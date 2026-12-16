@@ -14,6 +14,9 @@ use crate::worker::Job;
 pub const EMPTY_OR_PRIVATE_MSG: &str =
     "願望清單是空的，或 Steam 個人檔案的「遊戲詳細資料」不是公開的";
 
+/// Menu reason when there is no worker: refreshing cannot help.
+const NO_NETWORK_MSG: &str = "目前的模式沒有網路，無法取得願望清單";
+
 impl App {
     /// 請 worker 取得目前帳號的願望清單（快取 1 天內不重抓）；取得期間留著上次的清單。
     pub(super) fn request_wishlist(&mut self) {
@@ -65,7 +68,11 @@ impl App {
                 Err(self
                     .wishlist
                     .error()
-                    .unwrap_or("還沒取得願望清單，請按「重新抓取」")
+                    .unwrap_or(if self.jobs.is_none() {
+                        NO_NETWORK_MSG
+                    } else {
+                        "還沒取得願望清單，請按「重新抓取」"
+                    })
                     .to_string())
             },
         )

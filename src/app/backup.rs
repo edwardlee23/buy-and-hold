@@ -44,7 +44,12 @@ impl App {
     }
 
     /// 備份全部資料到 path；回傳給視窗顯示的結果。
-    pub fn export_backup(&self, path: &Path, steam_root: Option<&Path>) -> Result<String, String> {
+    /// `installed_steam` is refused in addition to the App's own Steam folder.
+    pub fn export_backup(
+        &self,
+        path: &Path,
+        installed_steam: Option<&Path>,
+    ) -> Result<String, String> {
         let note = match &self.settings_loss {
             None => "",
             Some(SettingsLoss::Partial) => "。設定有部分內容讀不懂，沒有備份到",
@@ -67,19 +72,22 @@ impl App {
                 ));
             }
         };
-        export_file(path, steam_root, || self.collect_backup()?.to_json())?;
+        export_file(path, &self.steam_roots(installed_steam), || {
+            self.collect_backup()?.to_json()
+        })?;
         Ok(format!("已備份到 {}{note}", path.display()))
     }
 
     /// 檢查備份檔並留著等確認；回傳內容的摘要，一行一項。
+    /// `installed_steam` is refused in addition to the App's own Steam folder.
     pub fn check_backup(
         &mut self,
         path: &Path,
-        steam_root: Option<&Path>,
+        installed_steam: Option<&Path>,
     ) -> Result<Vec<String>, String> {
         self.pending_restore = None;
         let target = std::fs::canonicalize(path).map_err(|e| format!("找不到備份檔：{e}"))?;
-        if in_steam(path, &target, steam_root) {
+        if in_steam(path, &target, &self.steam_roots(installed_steam)) {
             return Err("不能從 Steam 資料夾裡還原".to_string());
         }
         let json = std::fs::read(&target).map_err(|e| format!("讀取備份檔失敗：{e}"))?;
@@ -608,6 +616,12 @@ mod tests {
         }
         let target = steam.join("new.json");
         assert!(pc.app.export_backup(&target, Some(&steam)).is_err());
+        assert!(!target.exists());
+        // The App's own Steam folder is refused even when the caller passes none.
+        pc.app.thumb_dirs.steam_root = Some(steam.clone());
+        let err = pc.app.check_backup(&inside, None).unwrap_err();
+        assert!(err.contains("Steam 資料夾"), "{err}");
+        assert!(pc.app.export_backup(&target, None).is_err());
         assert!(!target.exists());
         assert!(pc.app.export_backup(&good, None).is_err(), "不覆寫");
         assert!(pc.app.import_notes(&good).is_err(), "註記匯入不收備份檔");

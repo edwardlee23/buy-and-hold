@@ -1571,6 +1571,26 @@ mod tests {
         assert_eq!(std::fs::read_dir(&root.0).unwrap().count(), 1);
     }
 
+    /// Nothing is cached: every network column of the table says so, and neither the table nor
+    /// the details panel waits for a value or a picture.
+    fn assert_nothing_pending(app: &App) {
+        let rows = serde_json::to_value(app.table()).unwrap();
+        assert!(!rows.as_array().unwrap().is_empty());
+        for row in rows.as_array().unwrap() {
+            // Tags, reviews, release date.
+            for column in [2, 3, 5] {
+                assert_eq!(row["c"][column], "無資料", "{row}");
+            }
+            assert_eq!(row["x"], true, "no picture will come: {row}");
+            assert!(!row.to_string().contains('…'), "{row}");
+        }
+        for row in &app.rows {
+            let details = serde_json::to_value(app.details(row.appid).unwrap()).unwrap();
+            assert_eq!(details["x"], true, "{details}");
+            assert!(!details.to_string().contains('…'), "{details}");
+        }
+    }
+
     #[test]
     fn without_network_nothing_is_queued_or_waited_for() {
         for access in [Access::Offline, Access::ReadOnly] {
@@ -1593,7 +1613,23 @@ mod tests {
                 app.tick();
                 assert!(!app.loading, "no answer will come: {access:?} {choice:?}");
                 assert_eq!(shown(&app), [1, 2], "{access:?} {choice:?}");
+                assert_nothing_pending(&app);
             }
+            let reason = app.wishlist_menu().unwrap().unwrap_err();
+            assert!(reason.contains("沒有網路"), "{reason}");
+            assert!(!reason.contains("重新抓取"), "{reason}");
+            // A wishlist that came with the data: its prices cannot be fetched either.
+            app.wishlist = Source::Ready(vec![WishlistItem {
+                appid: 7,
+                priority: None,
+                date_added: None,
+            }]);
+            app.rebuild_all(true);
+            assert_eq!(shown(&app), [7]);
+            assert!(app.rows[0].price_wanted);
+            assert_nothing_pending(&app);
+            app.update_rows(&HashSet::from([7]));
+            assert_nothing_pending(&app);
             assert!(app.friends.is_empty(), "{access:?}");
             assert!(app.errors.lines().is_empty(), "{:?}", app.errors.lines());
             app.close();
