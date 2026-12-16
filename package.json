@@ -1,0 +1,36 @@
+{
+    "name": "steam-collection-sorter",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "dev": "vite",
+        "build": "tsc && vite build",
+        "test": "vitest run",
+        "lint": "biome check",
+        "format": "biome check --write",
+        "tauri": "tauri",
+        "check:privacy": "node scripts/check-privacy.mjs && node --test scripts/check-privacy.test.mjs",
+        "check:web": "npm run lint && npm run build && npm test",
+        "check:rust": "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test",
+        "check": "npm run check:privacy && npm run check:web && npm run check:rust",
+        "check:mutants": "git diff --merge-base origin/main --output=mutants.diff -- src && cargo mutants --in-diff mutants.diff -j 4"
+    },
+    "dependencies": {
+        "@tauri-apps/api": "^2.13.0",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1"
+    },
+    "devDependencies": {
+        "@biomejs/biome": "^2.6.11",
+        "@tauri-apps/cli": "^2.13.1",
+        "@testing-library/react": "^16.3.3",
+        "@testing-library/user-event": "^14.6.15",
+        "@types/react": "^19.3.4",
+        "@types/react-dom": "^19.3.0",
+        "@vitejs/plugin-react": "^6.3.1",
+        "jsdom": "^31.3.0",
+        "typescript": "^7.0.2",
+        "vite": "^8.4.4",
+        "vitest": "^5.1.2"
+    }
+}

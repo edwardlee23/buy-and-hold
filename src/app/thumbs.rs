@@ -1,0 +1,93 @@
+//! 縮圖的版本與下載狀態，以及依 appid 讀出圖檔。
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
+use crate::thumbs::{ThumbSource, resolve_thumb};
+
+/// 找縮圖的兩個位置；圖檔在畫面要顯示時才找、才讀（唯讀）。
+#[derive(Clone)]
+pub struct ThumbDirs {
+    /// 找不到 Steam 時為 None，只找自己的縮圖目錄。
+    pub steam_root: Option<PathBuf>,
+    pub own_dir: PathBuf,
+}
+
+impl ThumbDirs {
+    /// 這一款的縮圖內容；兩處都沒有或讀不到時為 None。
+    pub fn read(&self, appid: u32) -> Option<Vec<u8>> {
+        match resolve_thumb(self.steam_root.as_deref(), &self.own_dir, appid) {
+            ThumbSource::SteamCache(p) | ThumbSource::OwnCache(p) => std::fs::read(p).ok(),
+            ThumbSource::NeedDownload => None,
+        }
+    }
+}
+
+/// 各縮圖的版本與失敗紀錄；前端靠版本知道要重新載入圖片。
+#[derive(Default)]
+pub(super) struct Thumbs {
+    /// 下載過幾次；沒有下載過的不在裡面（版本 0）。
+    versions: HashMap<u32, u32>,
+    /// worker 回報下載失敗的 appid：載入不到圖時顯示「無資料」而不是「…」。
+    failed: HashSet<u32>,
+}
+
+impl Thumbs {
+    pub(super) fn version(&self, appid: u32) -> u32 {
+        self.versions.get(&appid).copied().unwrap_or_default()
+    }
+
+    pub(super) fn is_failed(&self, appid: u32) -> bool {
+        self.failed.contains(&appid)
+    }
+
+    /// worker 下載好縮圖：強制更新後檔名不變，要換版本才會重新載入。
+    pub(super) fn ready(&mut self, appid: u32) {
+        self.failed.remove(&appid);
+        *self.versions.entry(appid).or_default() += 1;
+    }
+
+    /// worker 下載縮圖失敗；已經顯示的舊圖不受影響。
+    pub(super) fn failed(&mut self, appid: u32) {
+        self.failed.insert(appid);
+    }
+
+    /// 強制更新：忘掉失敗紀錄，重新等待下載。
+    pub(super) fn retry(&mut self, appid: u32) {
+        self.failed.remove(&appid);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_changes_only_after_download() {
+        let mut th = Thumbs::default();
+        assert_eq!((th.version(7), th.is_failed(7)), (0, false));
+        th.failed(7);
+        assert_eq!((th.version(7), th.is_failed(7)), (0, true));
+        assert!(!th.is_failed(8));
+        th.retry(7);
+        assert_eq!((th.version(7), th.is_failed(7)), (0, false), "重新等待下載");
+        th.failed(7);
+        th.ready(7);
+        assert_eq!((th.version(7), th.is_failed(7)), (1, false));
+    }
+
+    #[test]
+    fn read_returns_file_or_none() {
+        let dir = std::env::temp_dir().join(format!("scs-app-thumbs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("7.jpg"), b"old").unwrap();
+        let dirs = ThumbDirs {
+            steam_root: None,
+            own_dir: dir.clone(),
+        };
+        let got = (dirs.read(7), dirs.read(8));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(got, (Some(b"old".to_vec()), None));
+        assert_eq!(dirs.read(7), None, "檔案已經不在");
+    }
+}

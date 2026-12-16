@@ -1,0 +1,696 @@
+//! 前端送來的使用者動作（對應 web/src/types.ts 的 Action，兩邊要一起改）。
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use super::App;
+use super::columns::{COLUMNS, default_key, header_click};
+use crate::model::{Filter, NoteStatus, SortField};
+use crate::notes::NoteChange;
+use crate::score::{FACTORS, PRESETS, TAG_PREF_MAX, WEIGHT_MAX};
+use crate::settings::{CollectionChoice, Layout, ViewAction};
+use crate::worker::Job;
+
+/// act 的結果（對應 web/src/types.ts 的 Acted）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Acted {
+    /// 包含這次結果的狀態版本。
+    pub version: u64,
+    /// 存註記或檢視的動作沒有做到時是 false，前端要留著使用者的輸入；原因在錯誤列。
+    pub ok: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Action {
+    Account {
+        id: u32,
+    },
+    Collection {
+        choice: CollectionChoice,
+    },
+    View {
+        action: ViewAction,
+    },
+    Refresh,
+    /// 換顯示方式（表格或卡片）。
+    Layout {
+        layout: Layout,
+    },
+    /// 全部欄的寬度，順序同 Ui 的 columns。
+    ColumnWidths {
+        widths: Vec<u16>,
+    },
+    /// 篩選條件裡要改的欄位，其餘不變。
+    Filter {
+        filter: Map<String, Value>,
+    },
+    /// 勾選或取消篩選清單裡的一項。
+    FilterItem {
+        item: FilterItem,
+        on: bool,
+    },
+    /// 清掉「更多篩選」的條件。
+    ClearExtra,
+    /// 這一層排序往前或往後移一層。
+    MoveSort {
+        field: SortField,
+        forward: bool,
+    },
+    /// 切換這一層排序的方向。
+    FlipSort {
+        field: SortField,
+    },
+    RemoveSort {
+        field: SortField,
+    },
+    /// 依預設方向加一層排序。
+    AddSort {
+        field: SortField,
+    },
+    /// 點欄標題。
+    Header {
+        field: SortField,
+        shift: bool,
+    },
+    /// 第 index 個因子的權重。
+    Weight {
+        index: usize,
+        value: u8,
+    },
+    /// 第 index 個預設組。
+    Preset {
+        index: usize,
+    },
+    /// 標籤偏好；pref 為 None 時移除。
+    TagPref {
+        id: u32,
+        pref: Option<i8>,
+    },
+    SaveNote {
+        account: u32,
+        id: u32,
+        change: NoteChange,
+    },
+    /// 一次改多款；全部存成功才算數。
+    BulkNote {
+        account: u32,
+        ids: Vec<u32>,
+        change: NoteChange,
+    },
+    /// 強制更新這一款。
+    Force {
+        id: u32,
+    },
+    /// 在 Steam 應用程式開啟商店頁。
+    OpenSteam {
+        id: u32,
+    },
+    /// 在瀏覽器開啟商店頁。
+    OpenStore {
+        id: u32,
+    },
+    DismissError {
+        line: String,
+    },
+    DismissDropped,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FilterItem {
+    /// 同一個標籤只會在其中一邊：加入時取代另一邊，取消任一邊就是不選。
+    TagIds(u32),
+    TagExcluded(u32),
+    Features(u32),
+    Languages(u32),
+    HiddenStatuses(NoteStatus),
+}
+
+/// 把要改的欄位套進目前的篩選條件。
+fn merged(filter: &Filter, patch: Map<String, Value>) -> serde_json::Result<Filter> {
+    let mut all = serde_json::to_value(filter)?;
+    for (name, value) in patch {
+        // 舊版標籤由後端換成 ID，不採用前端帶回來的。
+        if name != "tags" {
+            all[name] = value;
+        }
+    }
+    serde_json::from_value(all)
+}
+
+fn set_item<T: PartialEq>(list: &mut Vec<T>, item: T, on: bool) {
+    list.retain(|x| *x != item);
+    if on {
+        list.push(item);
+    }
+}
+
+/// Steam 應用程式的商店頁網址；交給 Windows 開啟時由 Steam 處理。
+fn steam_uri(appid: u32) -> String {
+    format!("steam://store/{appid}")
+}
+
+fn store_url(appid: u32) -> String {
+    format!("https://store.steampowered.com/app/{appid}")
+}
+
+impl App {
+    pub fn act(&mut self, action: Action) -> Acted {
+        let mut ok = true;
+        self.version += 1;
+        self.touch(false);
+        match action {
+            Action::Account { id } => {
+                let known = self.accounts.iter().any(|a| a.account_id == id);
+                if known && self.settings.account_id != Some(id) {
+                    self.settings.account_id = Some(id);
+                    self.mark_dirty();
+                    self.load_account();
+                }
+            }
+            Action::Collection { choice } => {
+                // 和存起來的選擇比，不是和畫面上顯示的比：存的是「整個收藏庫」但暫時退回時，
+                // 選「所有收藏」仍要生效。
+                if self.settings.collection != choice {
+                    self.settings.collection = choice;
+                    self.mark_dirty();
+                    self.rebuild_all(true);
+                }
+            }
+            Action::View { action } => ok = self.apply_view(action),
+            Action::Refresh => self.refresh(),
+            Action::Layout { layout } => {
+                self.settings.layout = layout;
+                self.mark_dirty();
+                self.touch(false);
+            }
+            Action::ColumnWidths { widths } => {
+                let titles = COLUMNS.iter().map(|(title, _)| title.to_string());
+                self.settings.column_widths = titles.zip(widths).collect();
+                self.mark_dirty();
+            }
+            Action::Filter { filter } => match merged(&self.settings.filter, filter) {
+                Ok(filter) => {
+                    self.settings.filter = filter;
+                    self.filter_changed();
+                }
+                Err(e) => self.push_error(format!("篩選條件無法套用：{e}")),
+            },
+            Action::FilterItem { item, on } => {
+                let f = &mut self.settings.filter;
+                match item {
+                    FilterItem::TagIds(id) => {
+                        set_item(&mut f.tag_ids, id, on);
+                        set_item(&mut f.tag_excluded, id, false);
+                    }
+                    FilterItem::TagExcluded(id) => {
+                        set_item(&mut f.tag_excluded, id, on);
+                        set_item(&mut f.tag_ids, id, false);
+                    }
+                    FilterItem::Features(id) => set_item(&mut f.features, id, on),
+                    FilterItem::Languages(id) => set_item(&mut f.languages, id, on),
+                    FilterItem::HiddenStatuses(s) => set_item(&mut f.hidden_statuses, s, on),
+                }
+                self.filter_changed();
+            }
+            Action::ClearExtra => {
+                self.settings.filter.clear_extra();
+                self.filter_changed();
+            }
+            Action::MoveSort { field, forward } => {
+                let sort = &mut self.settings.sort;
+                if let Some(i) = sort.iter().position(|k| k.field == field) {
+                    let to = if forward { i.saturating_sub(1) } else { i + 1 };
+                    if to < sort.len() {
+                        sort.swap(i, to);
+                        self.sort_changed();
+                    }
+                }
+            }
+            Action::FlipSort { field } => {
+                if let Some(k) = self.settings.sort.iter_mut().find(|k| k.field == field) {
+                    k.descending = !k.descending;
+                    self.sort_changed();
+                }
+            }
+            Action::RemoveSort { field } => {
+                self.settings.sort.retain(|k| k.field != field);
+                self.sort_changed();
+            }
+            Action::AddSort { field } => {
+                if !self.settings.sort.iter().any(|k| k.field == field) {
+                    self.settings.sort.push(default_key(field));
+                    self.sort_changed();
+                }
+            }
+            Action::Header { field, shift } => {
+                header_click(&mut self.settings.sort, field, shift);
+                self.sort_changed();
+            }
+            Action::Weight { index, value } => {
+                if let Some(f) = FACTORS.get(index) {
+                    *f.weight_mut(&mut self.settings.score.weights) = value.min(WEIGHT_MAX);
+                    self.score_changed();
+                }
+            }
+            Action::Preset { index } => {
+                if let Some((_, w)) = PRESETS.get(index) {
+                    self.settings.score.weights = *w;
+                    self.score_changed();
+                }
+            }
+            Action::TagPref { id, pref } => {
+                let prefs = &mut self.settings.score.tag_prefs;
+                let i = prefs.iter().position(|(t, _)| *t == id);
+                match (pref.map(|p| p.clamp(-TAG_PREF_MAX, TAG_PREF_MAX)), i) {
+                    (Some(p), Some(i)) => prefs[i].1 = p,
+                    (Some(p), None) => prefs.push((id, p)),
+                    (None, Some(i)) => {
+                        prefs.remove(i);
+                    }
+                    (None, None) => {}
+                }
+                self.score_changed();
+            }
+            Action::SaveNote {
+                account,
+                id,
+                change,
+            } => ok = self.change_notes(account, &[id], change),
+            Action::BulkNote {
+                account,
+                ids,
+                change,
+            } => ok = self.change_notes(account, &ids, change),
+            Action::Force { id } => {
+                self.thumbs.retry(id);
+                self.touch(true);
+                self.send(Job::ForceOne(id));
+                if self.wanted_achievements().contains(&id) {
+                    self.request_achievements(true);
+                }
+            }
+            Action::OpenSteam { id } => self.open(&steam_uri(id), "Steam 應用程式"),
+            Action::OpenStore { id } => self.open(&store_url(id), "瀏覽器"),
+            Action::DismissError { line } => self.errors.dismiss(&line),
+            Action::DismissDropped => self.errors.clear_dropped(),
+        }
+        Acted {
+            version: self.version,
+            ok,
+        }
+    }
+
+    fn filter_changed(&mut self) {
+        self.mark_dirty();
+        self.touch(true);
+    }
+
+    fn sort_changed(&mut self) {
+        self.mark_dirty();
+        self.resort();
+    }
+
+    fn score_changed(&mut self) {
+        self.mark_dirty();
+        self.rescore();
+    }
+
+    /// 交給 explorer 依協定關聯開啟：https 用預設瀏覽器，steam:// 直接交給 Steam
+    /// （沒開時會先啟動），不會多一道瀏覽器的確認。網址都由這裡組出，前端只給 appid。
+    fn open(&mut self, url: &str, place: &str) {
+        if let Err(e) = std::process::Command::new("explorer.exe").arg(url).spawn() {
+            self.push_error(format!("無法在{place}開啟商店頁：{e}"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_app::{app, refreshed};
+    use super::*;
+    use crate::model::SortKey;
+
+    /// 前端送來的 JSON。
+    fn send(app: &mut App, json: serde_json::Value) {
+        app.act(serde_json::from_value(json).unwrap());
+    }
+
+    fn shown(app: &App) -> Vec<u32> {
+        app.visible().iter().map(|r| r.appid).collect()
+    }
+
+    #[test]
+    fn urls_contain_only_appid() {
+        assert_eq!(steam_uri(620), "steam://store/620");
+        assert_eq!(store_url(620), "https://store.steampowered.com/app/620");
+    }
+
+    #[test]
+    fn states_carry_the_version_act_returned() {
+        let (mut app, _jobs, _ev) = app();
+        app.rebuild_all(false);
+        for _ in 0..2 {
+            let before = serde_json::to_value(app.ui()).unwrap()["version"].clone();
+            let Acted { version, ok } = app.act(Action::DismissDropped);
+            assert!(ok);
+            assert_ne!(before, version);
+            assert_eq!(serde_json::to_value(app.ui()).unwrap()["version"], version);
+            let details = serde_json::to_value(app.details(1).unwrap()).unwrap();
+            assert_eq!(details["version"], version);
+        }
+    }
+
+    #[test]
+    fn filter_applies_and_is_saved_without_bringing_back_legacy_tags() {
+        let (mut app, jobs, _ev) = app();
+        app.rebuild_all(false);
+        app.take_changes();
+        app.settings.filter.min_rating = Some(0);
+        app.settings.filter.unplayed_only = true;
+        send(
+            &mut app,
+            serde_json::json!({
+                "type": "filter",
+                "filter": {"name_query": "App 2", "min_rating": null, "tags": ["Action"]},
+            }),
+        );
+        assert_eq!(shown(&app), [2]);
+        assert!(app.settings.filter.unplayed_only, "沒帶的欄位不變");
+        assert!(app.settings.filter.legacy_tags.is_empty());
+        assert!(app.settings_dirty.is_some());
+        assert_eq!(app.take_changes(), Some(true));
+        assert!(refreshed(&jobs).is_empty(), "篩選不重抓");
+
+        app.settings.filter.installed_only = true;
+        app.settings.filter.legacy_tags = vec!["Indie".into()];
+        send(&mut app, serde_json::json!({"type": "clear_extra"}));
+        assert!(!app.settings.filter.installed_only);
+        assert_eq!(app.settings.filter.name_query, "App 2");
+        assert_eq!(app.settings.filter.legacy_tags, ["Indie"], "還沒轉換的留著");
+    }
+
+    #[test]
+    fn invalid_filter_value_is_reported_and_changes_nothing() {
+        let (mut app, _jobs, _ev) = app();
+        let before = app.settings.filter.clone();
+        send(
+            &mut app,
+            serde_json::json!({"type": "filter", "filter": {"name_query": "a", "min_rating": 300}}),
+        );
+        assert_eq!(app.settings.filter, before);
+        assert!(app.settings_dirty.is_none());
+        assert!(app.errors.lines()[0].contains("篩選條件無法套用"));
+    }
+
+    #[test]
+    fn filter_items_are_added_and_removed_one_by_one() {
+        let (mut app, _jobs, _ev) = app();
+        for (item, on) in [
+            (serde_json::json!({"tag_ids": 19}), true),
+            (serde_json::json!({"tag_ids": 492}), true),
+            (serde_json::json!({"tag_ids": 19}), true),
+            (serde_json::json!({"features": 7}), true),
+            (serde_json::json!({"languages": 8}), true),
+            (serde_json::json!({"hidden_statuses": "want"}), true),
+            (serde_json::json!({"tag_ids": 492}), false),
+        ] {
+            send(
+                &mut app,
+                serde_json::json!({"type": "filter_item", "item": item, "on": on}),
+            );
+        }
+        let f = &app.settings.filter;
+        assert_eq!(f.tag_ids, [19]);
+        assert_eq!(f.features, [7]);
+        assert_eq!(f.languages, [8]);
+        assert_eq!(f.hidden_statuses, [NoteStatus::Want]);
+        assert!(app.settings_dirty.is_some());
+        assert_eq!(app.take_changes(), Some(true));
+    }
+
+    #[test]
+    fn tag_is_either_included_or_excluded() {
+        let (mut app, _jobs, _ev) = app();
+        for (list, on, included, excluded) in [
+            ("tag_ids", true, vec![19], vec![]),
+            ("tag_excluded", true, vec![], vec![19]),
+            ("tag_ids", true, vec![19], vec![]),
+            ("tag_excluded", true, vec![], vec![19]),
+            ("tag_ids", false, vec![], vec![]),
+            ("tag_ids", true, vec![19], vec![]),
+            ("tag_excluded", false, vec![], vec![]),
+        ] {
+            send(
+                &mut app,
+                serde_json::json!({"type": "filter_item", "item": {list: 19}, "on": on}),
+            );
+            let f = &app.settings.filter;
+            assert_eq!(
+                (&f.tag_ids, &f.tag_excluded),
+                (&included, &excluded),
+                "{list} {on}"
+            );
+        }
+    }
+
+    #[test]
+    fn reselecting_items_restores_the_view() {
+        let (mut app, _jobs, _ev) = app();
+        let item = |app: &mut App, name: &str, value: &serde_json::Value, on: bool| {
+            let item = serde_json::json!({name: value});
+            send(
+                app,
+                serde_json::json!({"type": "filter_item", "item": item, "on": on}),
+            );
+        };
+        let lists = [
+            ("tag_ids", serde_json::json!([19, 21])),
+            ("tag_excluded", serde_json::json!([492, 493])),
+            ("features", serde_json::json!([2, 22])),
+            ("languages", serde_json::json!([7, 0])),
+            ("hidden_statuses", serde_json::json!(["want", "finished"])),
+        ];
+        for (name, values) in &lists {
+            for value in values.as_array().unwrap() {
+                item(&mut app, name, value, true);
+            }
+        }
+        for id in [19, 21] {
+            app.act(Action::TagPref { id, pref: Some(2) });
+        }
+        app.act(Action::View {
+            action: ViewAction::SaveAs("甲".into()),
+        });
+        for (name, values) in &lists {
+            item(&mut app, name, &values[0], false);
+            assert!(app.settings.view_modified(), "{name}");
+            item(&mut app, name, &values[0], true);
+            assert!(!app.settings.view_modified(), "{name}");
+        }
+        for (pref, modified) in [(None, true), (Some(2), false)] {
+            app.act(Action::TagPref { id: 19, pref });
+            assert_eq!(app.settings.view_modified(), modified, "標籤偏好 {pref:?}");
+        }
+        // 排序層的順序有意義。
+        for field in [SortField::Name, SortField::Rating] {
+            app.act(Action::AddSort { field });
+        }
+        app.act(Action::View {
+            action: ViewAction::Save,
+        });
+        assert!(!app.settings.view_modified());
+        app.act(Action::MoveSort {
+            field: SortField::Rating,
+            forward: true,
+        });
+        assert!(app.settings.view_modified());
+    }
+
+    #[test]
+    fn sort_layers_move_flip_and_remove() {
+        let (mut app, _jobs, _ev) = app();
+        let key = |field, descending| SortKey { field, descending };
+        app.settings.sort = vec![
+            key(SortField::Rating, true),
+            key(SortField::Name, false),
+            key(SortField::Score, true),
+        ];
+        for action in [
+            serde_json::json!({"type": "move_sort", "field": "Rating", "forward": true}),
+            serde_json::json!({"type": "move_sort", "field": "Score", "forward": false}),
+        ] {
+            send(&mut app, action);
+        }
+        assert_eq!(app.settings.sort[0].field, SortField::Rating, "已在最前面");
+        assert_eq!(app.settings.sort[2].field, SortField::Score, "已在最後面");
+        for action in [
+            serde_json::json!({"type": "move_sort", "field": "Rating", "forward": false}),
+            serde_json::json!({"type": "move_sort", "field": "Score", "forward": true}),
+            serde_json::json!({"type": "flip_sort", "field": "Name"}),
+            serde_json::json!({"type": "remove_sort", "field": "Rating"}),
+            serde_json::json!({"type": "flip_sort", "field": "Rating"}),
+        ] {
+            send(&mut app, action);
+        }
+        assert_eq!(
+            app.settings.sort,
+            [key(SortField::Name, true), key(SortField::Score, true)]
+        );
+        assert!(app.settings_dirty.is_some());
+    }
+
+    #[test]
+    fn layout_is_saved_and_keeps_rows() {
+        let (mut app, jobs, _ev) = app();
+        app.rebuild_all(false);
+        app.take_changes();
+        let before = shown(&app);
+        send(
+            &mut app,
+            serde_json::json!({"type": "layout", "layout": "Cards"}),
+        );
+        let saved = serde_json::to_string(&app.settings).unwrap();
+        let back: crate::settings::Settings = serde_json::from_str(&saved).unwrap();
+        assert_eq!(back.layout, Layout::Cards);
+        assert!(app.settings_dirty.is_some());
+        assert_eq!(app.take_changes(), Some(false), "列沒有變");
+        assert_eq!(shown(&app), before);
+        assert!(jobs.try_iter().next().is_none());
+    }
+
+    #[test]
+    fn column_widths_are_saved_and_survive_view_and_account_changes() {
+        let (mut app, _jobs, _ev) = app();
+        app.rebuild_all(false);
+        let columns = |app: &App| serde_json::to_value(app.ui()).unwrap()["columns"].clone();
+        assert!(columns(&app)[1]["width"].is_null());
+        app.act(Action::View {
+            action: ViewAction::SaveAs("甲".into()),
+        });
+        app.take_changes();
+        app.settings_dirty = None;
+        let widths: Vec<u16> = (0..COLUMNS.len() as u16).map(|i| 100 + i).collect();
+        send(
+            &mut app,
+            serde_json::json!({"type": "column_widths", "widths": widths}),
+        );
+        assert!(app.settings_dirty.is_some());
+        assert_eq!(app.take_changes(), Some(false), "列沒有變");
+        assert!(!app.settings.view_modified(), "不屬於檢視");
+        let saved = serde_json::to_string(&app.settings).unwrap();
+        app.settings = serde_json::from_str(&saved).unwrap();
+        app.act(Action::View {
+            action: ViewAction::Switch("甲".into()),
+        });
+        app.act(Action::Account { id: 2 });
+        for (i, width) in widths.into_iter().enumerate() {
+            assert_eq!(columns(&app)[i]["width"], width);
+        }
+    }
+
+    #[test]
+    fn sort_actions_reorder_rows() {
+        let (mut app, _jobs, _ev) = app();
+        app.rebuild_all(false);
+        let key = |field, descending| SortKey { field, descending };
+        app.settings.sort = vec![key(SortField::WishlistAdded, true)];
+        for _ in 0..2 {
+            send(
+                &mut app,
+                serde_json::json!({"type": "add_sort", "field": "Playtime"}),
+            );
+        }
+        assert_eq!(
+            app.settings.sort,
+            [
+                key(SortField::WishlistAdded, true),
+                key(SortField::Playtime, true)
+            ],
+            "同一欄不重複加"
+        );
+        app.rows[0].playtime_min = 10;
+        app.rows[1].playtime_min = 20;
+        send(
+            &mut app,
+            serde_json::json!({"type": "header", "field": "Playtime", "shift": false}),
+        );
+        assert_eq!(app.settings.sort, [key(SortField::Playtime, true)]);
+        assert_eq!(shown(&app), [2, 1]);
+    }
+
+    #[test]
+    fn score_actions_update_weights_and_ignore_bad_index() {
+        let (mut app, _jobs, _ev) = app();
+        app.rebuild_all(false);
+        assert!(app.rows[0].score.is_some(), "沒玩過的因子一定有值");
+        send(
+            &mut app,
+            serde_json::json!({"type": "weight", "index": 0, "value": 200}),
+        );
+        assert_eq!(app.settings.score.weights.rating, WEIGHT_MAX);
+        let before = app.settings.score.clone();
+        send(
+            &mut app,
+            serde_json::json!({"type": "weight", "index": 99, "value": 1}),
+        );
+        send(&mut app, serde_json::json!({"type": "preset", "index": 99}));
+        assert_eq!(app.settings.score, before);
+        send(&mut app, serde_json::json!({"type": "preset", "index": 1}));
+        assert_eq!(app.settings.score.weights, PRESETS[1].1);
+        assert_eq!(app.rows[0].score, None, "改用「口碑優先」後重算分數");
+        for pref in [1, 9] {
+            send(
+                &mut app,
+                serde_json::json!({"type": "tag_pref", "id": 19, "pref": pref}),
+            );
+        }
+        assert_eq!(app.settings.score.tag_prefs, [(19, TAG_PREF_MAX)]);
+        send(
+            &mut app,
+            serde_json::json!({"type": "tag_pref", "id": 19, "pref": null}),
+        );
+        assert!(app.settings.score.tag_prefs.is_empty());
+    }
+
+    #[test]
+    fn unchanged_or_unknown_choices_do_nothing() {
+        let (mut app, jobs, _ev) = app();
+        send(&mut app, serde_json::json!({"type": "account", "id": 1}));
+        send(&mut app, serde_json::json!({"type": "account", "id": 99}));
+        send(
+            &mut app,
+            serde_json::json!({"type": "collection", "choice": "AllCollections"}),
+        );
+        assert_eq!(app.settings.account_id, Some(1));
+        assert!(app.settings_dirty.is_none());
+        assert!(jobs.try_iter().next().is_none());
+    }
+
+    #[test]
+    fn force_update_waits_for_new_thumbnail() {
+        let (mut app, jobs, _ev) = app();
+        app.thumbs.failed(2);
+        send(&mut app, serde_json::json!({"type": "force", "id": 2}));
+        assert!(!app.thumbs.is_failed(2));
+        assert_eq!(app.take_changes(), Some(true));
+        let sent: Vec<Job> = jobs.try_iter().collect();
+        assert!(matches!(sent[..], [Job::ForceOne(2)]));
+    }
+
+    #[test]
+    fn dismissing_errors() {
+        let (mut app, _jobs, _ev) = app();
+        for i in 0..6 {
+            app.push_error(format!("錯誤 {i}"));
+        }
+        send(
+            &mut app,
+            serde_json::json!({"type": "dismiss_error", "line": "錯誤 3"}),
+        );
+        send(&mut app, serde_json::json!({"type": "dismiss_dropped"}));
+        assert_eq!(app.errors.lines().len(), 4);
+        assert!(app.errors.dropped_note().is_none());
+    }
+}

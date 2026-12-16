@@ -1,0 +1,332 @@
+//! 備份檔：全部帳號的註記、歷史紀錄與設定，不含 API key。
+//!
+//! 這裡只有格式與檢查；讀寫檔案與還原在 src/app/backup.rs。格式變到舊程式讀不懂，
+//! 或會讀錯時，VERSION 要加 1。
+
+use std::collections::HashSet;
+use std::hash::Hash;
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::history::{HistoryRows, PlayRow, PriceRow, ReadRow};
+use crate::notes::{NoteRow, RATING_MAX};
+use crate::settings::Settings;
+
+const FORMAT: &str = "steam-collection-sorter-backup";
+const VERSION: u32 = 1;
+
+/// 西元 9999 年底（Unix 秒）；更晚的時間一定不對。
+const MAX_TIME: i64 = 253_402_300_799;
+
+/// 一份備份的內容。
+pub struct Backup {
+    /// 產生備份的程式版本。
+    pub app_version: String,
+    /// 備份的時間（Unix 秒）。
+    pub created_at: i64,
+    pub notes: Vec<NoteRow>,
+    pub history: HistoryRows,
+    pub settings: Settings,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BackupFile<D> {
+    format: String,
+    version: u32,
+    app_version: String,
+    created_at: i64,
+    /// 不放在最上層：註記匯入只看 version 與 notes，會把全部帳號的註記匯入目前帳號。
+    data: D,
+}
+
+#[derive(Serialize)]
+struct DataOut<'a> {
+    notes: &'a [NoteRow],
+    playtime: &'a [PlayRow],
+    reads: &'a [ReadRow],
+    prices: &'a [PriceRow],
+    settings: &'a Settings,
+}
+
+/// 各筆先不解析，錯誤訊息才能指出是哪一筆。
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DataIn {
+    notes: Vec<Value>,
+    playtime: Vec<Value>,
+    reads: Vec<Value>,
+    prices: Vec<Value>,
+    settings: Value,
+}
+
+/// 解析一種資料的每一筆；有一筆格式不對、check 不通過或和前面重複就回傳錯誤。
+fn rows<T: DeserializeOwned, K: Hash + Eq>(
+    name: &str,
+    values: Vec<Value>,
+    key: impl Fn(&T) -> K,
+    check: impl Fn(&T) -> Result<(), &'static str>,
+) -> Result<Vec<T>, String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::with_capacity(values.len());
+    for (i, v) in values.into_iter().enumerate() {
+        let fail = |e: String| format!("{name}第 {} 筆不對：{e}", i + 1);
+        let row: T = serde_json::from_value(v).map_err(|e| fail(e.to_string()))?;
+        check(&row).map_err(|e| fail(e.to_string()))?;
+        if !seen.insert(key(&row)) {
+            return Err(fail("和前面的重複".to_string()));
+        }
+        out.push(row);
+    }
+    Ok(out)
+}
+
+/// input 裡有、解析後卻不見的欄位，例如較新版本的設定；直接套用會默默少掉它。
+fn unknown_field(input: &Value, kept: &Value) -> Option<String> {
+    match (input, kept) {
+        (Value::Object(input), Value::Object(kept)) => {
+            input.iter().find_map(|(name, v)| match kept.get(name) {
+                Some(k) => unknown_field(v, k),
+                None => Some(name.clone()),
+            })
+        }
+        (Value::Array(input), Value::Array(kept)) => input
+            .iter()
+            .zip(kept)
+            .find_map(|(i, k)| unknown_field(i, k)),
+        _ => None,
+    }
+}
+
+fn parse_settings(value: Value) -> Result<Settings, String> {
+    let fail = |e: String| format!("設定不對：{e}");
+    let settings: Settings =
+        serde_json::from_value(value.clone()).map_err(|e| fail(e.to_string()))?;
+    let kept = serde_json::to_value(&settings).map_err(|e| fail(e.to_string()))?;
+    match unknown_field(&value, &kept) {
+        Some(name) => Err(fail(format!("不認得的欄位 {name}"))),
+        None => Ok(settings),
+    }
+}
+
+impl Backup {
+    pub fn to_json(&self) -> Result<String, String> {
+        serde_json::to_string(&BackupFile {
+            format: FORMAT.to_string(),
+            version: VERSION,
+            app_version: self.app_version.clone(),
+            created_at: self.created_at,
+            data: DataOut {
+                notes: &self.notes,
+                playtime: &self.history.playtime,
+                reads: &self.history.reads,
+                prices: &self.history.prices,
+                settings: &self.settings,
+            },
+        })
+        .map_err(|e| e.to_string())
+    }
+
+    /// 檢查並解析整份檔案；任何一筆不對就回傳錯誤。
+    pub fn parse(json: &[u8]) -> Result<Backup, String> {
+        let value: Value =
+            serde_json::from_slice(json).map_err(|e| format!("檔案不是完整的 JSON：{e}"))?;
+        if value["format"] != FORMAT {
+            return Err("這不是本程式的備份檔".to_string());
+        }
+        // 先看版本：較新的格式解析不了時，才說得出原因。
+        match value["version"].as_u64() {
+            Some(v) if v == u64::from(VERSION) => {}
+            Some(v) if v > u64::from(VERSION) => {
+                return Err(format!(
+                    "備份檔來自較新的版本（格式 {v}），請先更新程式再還原"
+                ));
+            }
+            _ => return Err("不支援的備份檔版本".to_string()),
+        }
+        let file: BackupFile<DataIn> =
+            serde_json::from_value(value).map_err(|e| format!("備份檔格式不對：{e}"))?;
+        let DataIn {
+            notes,
+            playtime,
+            reads,
+            prices,
+            settings,
+        } = file.data;
+        Ok(Backup {
+            app_version: file.app_version,
+            created_at: file.created_at,
+            notes: rows(
+                "註記",
+                notes,
+                |n: &NoteRow| (n.account, n.appid),
+                |n| match n.rating {
+                    Some(r) if !(1..=RATING_MAX).contains(&r) => Err("自評不在 1–5 之間"),
+                    _ if n.is_empty() => Err("沒有內容"),
+                    _ => Ok(()),
+                },
+            )?,
+            history: HistoryRows {
+                playtime: rows(
+                    "遊玩紀錄",
+                    playtime,
+                    |p: &PlayRow| (p.account, p.appid, p.source, p.day),
+                    |_| Ok(()),
+                )?,
+                reads: rows(
+                    "讀取日期",
+                    reads,
+                    |r: &ReadRow| (r.account, r.source, r.day),
+                    |_| Ok(()),
+                )?,
+                prices: rows(
+                    "價格紀錄",
+                    prices,
+                    |p: &PriceRow| (p.appid, p.at),
+                    |p| {
+                        let too_big = |cents| i64::try_from(cents).is_err();
+                        if !(0..=MAX_TIME).contains(&p.at) {
+                            Err("時間超出範圍")
+                        } else if too_big(p.final_cents) || too_big(p.original_cents) {
+                            Err("價格超出範圍")
+                        } else if p.discount_pct > 100 {
+                            Err("折扣超過 100%")
+                        } else {
+                            Ok(())
+                        }
+                    },
+                )?,
+            },
+            settings: parse_settings(settings)?,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// 自編的備份，每種資料各一筆。
+    fn sample() -> Value {
+        json!({
+            "format": FORMAT, "version": 1, "app_version": "0.6.0", "created_at": 1_700_000_000,
+            "data": {
+                "notes": [{"account": 1, "appid": 620, "status": "finished", "rating": 4,
+                           "note": "好", "updated_at": 5}],
+                "playtime": [{"account": 1, "appid": 620, "source": "local",
+                              "day": "2026-12-16", "minutes": 90}],
+                "reads": [{"account": 1, "source": "local", "day": "2026-12-16"}],
+                "prices": [{"appid": 620, "at": 5, "final_cents": 8000,
+                            "original_cents": 26800, "discount_pct": 70}],
+                "settings": {"account_id": 1, "views": [{"name": "我的檢視"}]}
+            }
+        })
+    }
+
+    fn parse(v: &Value) -> Result<Backup, String> {
+        Backup::parse(v.to_string().as_bytes())
+    }
+
+    #[test]
+    fn parsed_file_writes_back_the_same_content() {
+        let b = parse(&sample()).unwrap();
+        assert_eq!(b.settings.views[0].name, "我的檢視");
+        let again: Value = serde_json::from_str(&b.to_json().unwrap()).unwrap();
+        for part in ["notes", "playtime", "reads", "prices"] {
+            assert_eq!(again["data"][part], sample()["data"][part], "{part}");
+        }
+        assert_eq!(parse(&again).unwrap().to_json(), b.to_json());
+    }
+
+    #[test]
+    fn any_bad_value_rejects_the_whole_file() {
+        assert!(Backup::parse(b"{\"format\":").is_err(), "寫到一半的檔案");
+        assert!(Backup::parse(b"[]").is_err());
+        for (path, value, want) in [
+            ("/format", json!("x"), "不是本程式的備份檔"),
+            ("/version", json!(2), "請先更新程式"),
+            ("/version", json!(0), "不支援"),
+            ("/version", json!("1"), "不支援"),
+            ("/data/notes", json!(null), "格式不對"),
+            ("/data/notes/0/status", json!("done"), "註記第 1 筆"),
+            ("/data/notes/0/rating", json!(6), "自評不在 1–5"),
+            ("/data/notes/0/account", json!(-1), "註記第 1 筆"),
+            ("/data/playtime/0/source", json!("cloud"), "遊玩紀錄第 1 筆"),
+            ("/data/playtime/0/day", json!("2026-02-30"), "日期不對"),
+            ("/data/playtime/0/day", json!("2026-2-3"), "日期不對"),
+            (
+                "/data/playtime/0/minutes",
+                json!(1_u64 << 32),
+                "遊玩紀錄第 1 筆",
+            ),
+            ("/data/reads/0/day", json!("昨天"), "讀取日期第 1 筆"),
+            ("/data/prices/0/at", json!(i64::MAX), "時間超出範圍"),
+            (
+                "/data/prices/0/final_cents",
+                json!(u64::MAX),
+                "價格超出範圍",
+            ),
+            ("/data/prices/0/discount_pct", json!(101), "折扣"),
+            ("/data/settings/account_id", json!("一"), "設定不對"),
+            ("/data/settings/views", json!([{"sort": [1]}]), "設定不對"),
+        ] {
+            let mut v = sample();
+            *v.pointer_mut(path).unwrap() = value;
+            let err = parse(&v).err().unwrap_or_else(|| panic!("{path} 應該拒絕"));
+            assert!(err.contains(want), "{path}：{err}");
+        }
+    }
+
+    #[test]
+    fn values_at_the_limits_are_accepted() {
+        for (path, value) in [
+            // 限時免費。
+            ("/data/prices/0/discount_pct", json!(100)),
+            ("/data/prices/0/final_cents", json!(0)),
+            ("/data/prices/0/at", json!(0)),
+            ("/data/prices/0/at", json!(MAX_TIME)),
+            ("/data/notes/0/rating", json!(1)),
+            ("/data/notes/0/rating", json!(RATING_MAX)),
+        ] {
+            let mut v = sample();
+            *v.pointer_mut(path).unwrap() = value.clone();
+            assert!(parse(&v).is_ok(), "{path} {value}");
+        }
+    }
+
+    #[test]
+    fn missing_extra_and_repeated_rows_are_rejected() {
+        for part in ["notes", "playtime", "reads", "prices"] {
+            let first = sample()["data"][part][0].clone();
+            for name in first.as_object().unwrap().keys() {
+                let mut v = sample();
+                v["data"][part][0].as_object_mut().unwrap().remove(name);
+                assert!(parse(&v).is_err(), "{part} 少了 {name}");
+            }
+            let mut v = sample();
+            v["data"][part][0]["extra"] = json!(1);
+            assert!(parse(&v).is_err(), "{part} 多了欄位");
+            let mut v = sample();
+            v["data"][part].as_array_mut().unwrap().push(first);
+            let err = parse(&v).err().unwrap();
+            assert!(err.contains("第 2 筆") && err.contains("重複"), "{err}");
+            let mut v = sample();
+            v["data"].as_object_mut().unwrap().remove(part);
+            assert!(parse(&v).is_err(), "少了 {part}");
+        }
+        let mut v = sample();
+        v["data"]["notes"][0] = json!({"account": 1, "appid": 620, "status": null,
+            "rating": null, "note": " ", "updated_at": 5});
+        assert!(parse(&v).err().unwrap().contains("沒有內容"));
+        let mut v = sample();
+        v["data"]["settings"]["views"][0]["future"] = json!(true);
+        assert!(parse(&v).err().unwrap().contains("future"));
+        // 設定只有缺少的欄位用預設值。
+        let mut v = sample();
+        v["data"]["settings"] = json!({});
+        assert!(parse(&v).is_ok());
+    }
+}

@@ -1,0 +1,244 @@
+//! 詳細面板的「歷史」區：一款遊戲近一年的時數與全部的價格紀錄。
+
+use serde::Serialize;
+
+use super::App;
+use super::data::{local_day, now_secs};
+use super::format::{format_date, format_discount, format_price, format_recent, format_twd};
+use super::stats::{Bar, unit_text};
+use crate::history::{Period, PricePoint};
+use crate::model::Price;
+
+/// 對應 web/src/types.ts 的 GameHistory。
+#[derive(Debug, PartialEq, Serialize)]
+pub struct GameHistory {
+    /// 近一年的時數；還沒有這一款的紀錄時為 None。
+    play: Option<Play>,
+    /// 沒有價格紀錄時為 None。
+    price: Option<Prices>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+struct Play {
+    /// 從哪天開始記錄。
+    since: String,
+    total: String,
+    minutes: u32,
+    earlier: bool,
+    /// 同 Stats。
+    unit: &'static str,
+    bars: Vec<Bar>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+struct Prices {
+    /// 依時間遞增，不含時鐘曾調快時記的。
+    points: Vec<PriceItem>,
+    /// 時鐘曾調快時記的，比現在晚；不畫進圖。
+    future: Vec<PriceItem>,
+    /// 最後一次抓到價格的時間（Unix 秒）與日期；圖畫到這裡。
+    until: i64,
+    until_date: String,
+    /// 記錄以來的最低價與第一次看到的日期。
+    low: String,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+struct PriceItem {
+    at: i64,
+    cents: u64,
+    date: String,
+    price: String,
+    discount: String,
+    /// 是記錄以來的最低價，而且有過更高的價格。
+    low: bool,
+}
+
+impl App {
+    pub(super) fn game_history(&self, appid: u32) -> GameHistory {
+        GameHistory {
+            play: self.game_play(appid),
+            price: self.game_prices(appid, now_secs()),
+        }
+    }
+
+    fn game_play(&self, appid: u32) -> Option<Play> {
+        let log = self.play_log()?;
+        let game = log.game(appid, Period::Year, local_day(now_secs()))?;
+        Some(Play {
+            since: log.since()?.to_string(),
+            total: format_recent(game.total.minutes, game.total.earlier),
+            minutes: game.total.minutes,
+            earlier: game.total.earlier,
+            unit: unit_text(game.unit),
+            bars: (game.bars.into_iter())
+                .map(|b| Bar::new(b, game.unit))
+                .collect(),
+        })
+    }
+
+    fn game_prices(&self, appid: u32, now: i64) -> Option<Prices> {
+        let (past, future) = self.history.prices(appid, now);
+        let all = || past.iter().chain(future);
+        // 同價時取最早的一筆，和價格欄的提示相同。
+        let low = all().min_by_key(|p| p.final_cents)?;
+        let varies = all().any(|p| p.final_cents > low.final_cents);
+        let item = |p: &PricePoint| {
+            let price = Price {
+                original_cents: p.original_cents,
+                final_cents: p.final_cents,
+                discount_pct: p.discount_pct,
+                updated: None,
+            };
+            PriceItem {
+                at: p.at,
+                cents: p.final_cents,
+                date: format_date(p.at),
+                price: format_price(&price),
+                discount: format_discount(&price),
+                low: varies && p.final_cents == low.final_cents,
+            }
+        };
+        // 紀錄只在價格變了才多一筆；價格沒變的期間看快取是什麼時候抓的。
+        // 停售後抓到的回應沒有價格，不能當成還在賣。
+        let fetched = self.cached_price(appid).and_then(|p| p.updated);
+        let last = past.last().unwrap_or(low).at;
+        let until = fetched.map_or(last, |at| at.min(now).max(last));
+        let low_price = match low.final_cents {
+            0 => "免費".to_string(),
+            cents => format_twd(cents),
+        };
+        Some(Prices {
+            points: past.iter().map(item).collect(),
+            future: future.iter().map(item).collect(),
+            until,
+            until_date: format_date(until),
+            low: format!("{low_price}（{}）", format_date(low.at)),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Days;
+
+    use super::super::test_app::app;
+    use super::*;
+    use crate::cache::Source as CacheSource;
+    use crate::history::{PlaySource, Total};
+
+    const DAY: i64 = 86_400;
+
+    fn play(app: &mut App, account: u32, days_ago: u64, minutes: u32) {
+        let total = Total {
+            appid: 1,
+            minutes,
+            last_played: None,
+        };
+        let day = local_day(now_secs()).checked_sub_days(Days::new(days_ago));
+        app.history
+            .record_play(account, PlaySource::Local, [total], day.unwrap());
+    }
+
+    fn price(app: &mut App, at: i64, final_cents: u64) {
+        let price = Price {
+            original_cents: 26_800,
+            final_cents,
+            discount_pct: if final_cents < 26_800 { 70 } else { 0 },
+            updated: Some(at),
+        };
+        app.history.record_prices([(1, price)], now_secs());
+    }
+
+    const SOLD: &str = r#"{"id":1,"success":1,"type":0,"best_purchase_option":{"final_price_in_cents":"8000","original_price_in_cents":"26800"}}"#;
+    /// 停售：查得到這一款，沒有購買選項。
+    const NOT_SOLD: &str = r#"{"id":1,"success":1,"type":0}"#;
+
+    /// 快取裡最近一次抓價格的回應。
+    fn fetch(app: &App, body: &str, at: i64) {
+        let cache = app.cache.as_ref().unwrap();
+        cache.put_ok(1, CacheSource::Price, body, at).unwrap();
+    }
+
+    #[test]
+    fn playtime_is_of_this_game_and_account() {
+        let (mut app, _jobs, _ev) = app();
+        assert_eq!(app.game_history(1).play, None);
+        play(&mut app, 2, 3, 0);
+        play(&mut app, 2, 0, 600);
+        assert_eq!(app.game_history(1).play, None, "別的帳號的");
+        play(&mut app, 1, 50, 0);
+        let p = app.game_history(1).play.unwrap();
+        assert_eq!((p.minutes, p.total.as_str()), (0, "沒玩"));
+        play(&mut app, 1, 0, 90);
+        let p = app.game_history(1).play.unwrap();
+        assert_eq!((p.total.as_str(), p.unit), ("1.5 小時", "每週"));
+        let last = serde_json::to_value(p.bars.last().unwrap()).unwrap();
+        assert_eq!(last["minutes"], 90);
+        assert_eq!(app.game_history(2).play, None, "沒有這一款的紀錄");
+        // 詳細面板帶著同一份內容。
+        app.rebuild_all(false);
+        assert_eq!(app.details(1).unwrap().history, app.game_history(1));
+    }
+
+    #[test]
+    fn prices_mark_the_lowest_and_end_at_the_last_fetch() {
+        let (mut app, _jobs, _ev) = app();
+        let now = now_secs();
+        assert_eq!(app.game_history(1).price, None);
+        price(&mut app, now - 90 * DAY, 26_800);
+        let p = app.game_history(1).price.unwrap();
+        assert!(!p.points[0].low, "只有一種價格時不算最低");
+        assert_eq!(p.until, now - 90 * DAY, "不知道之後還是不是這個價格");
+        for (days, cents) in [(60, 8_000), (50, 26_800), (10, 8_000)] {
+            price(&mut app, now - days * DAY, cents);
+        }
+        let fetched = now - 3 * DAY;
+        fetch(&app, SOLD, fetched);
+        let p = app.game_history(1).price.unwrap();
+        let low: Vec<bool> = p.points.iter().map(|p| p.low).collect();
+        assert_eq!(low, [false, true, false, true]);
+        assert_eq!(p.points[1].price, "NT$ 80（原價 NT$ 268）");
+        assert_eq!(p.points[1].discount, "-70%");
+        assert_eq!(p.low, format!("NT$ 80（{}）", format_date(now - 60 * DAY)));
+        assert_eq!((p.until, p.until_date), (fetched, format_date(fetched)));
+        assert_eq!(p.future, []);
+    }
+
+    #[test]
+    fn price_line_ends_between_the_last_record_and_now() {
+        let (mut app, _jobs, _ev) = app();
+        let now = now_secs();
+        price(&mut app, now - 90 * DAY, 26_800);
+        price(&mut app, now - 60 * DAY, 8_000);
+        for (body, fetched, until) in [
+            (NOT_SOLD, now, now - 60 * DAY),
+            ("壞掉", now, now - 60 * DAY),
+            // 還原的紀錄比這台電腦的快取新。
+            (SOLD, now - 70 * DAY, now - 60 * DAY),
+            (SOLD, now - DAY, now - DAY),
+        ] {
+            fetch(&app, body, fetched);
+            let p = app.game_history(1).price.unwrap();
+            assert_eq!(p.until, until, "{body} {}", (now - fetched) / DAY);
+        }
+        // 時鐘曾調快時抓的：只畫到現在。
+        fetch(&app, SOLD, now + 400 * DAY);
+        let until = app.game_history(1).price.unwrap().until;
+        assert!((now..=now_secs()).contains(&until), "{}", until - now);
+    }
+
+    #[test]
+    fn prices_recorded_with_a_fast_clock_are_kept_apart() {
+        let (mut app, _jobs, _ev) = app();
+        let now = now_secs();
+        price(&mut app, now + 400 * DAY, 8_000);
+        let p = app.game_history(1).price.unwrap();
+        assert_eq!((p.points.len(), p.future.len()), (0, 1));
+        price(&mut app, now - DAY, 26_800);
+        let p = app.game_history(1).price.unwrap();
+        assert_eq!((p.points.len(), p.future.len()), (1, 1));
+        assert!(p.future[0].low && p.low.starts_with("NT$ 80"), "仍算最低價");
+        assert_eq!(p.until, now - DAY);
+    }
+}

@@ -1,0 +1,19 @@
+"users"
+{
+	"76561197960265729"
+	{
+		"AccountName"		"test_account_one"
+		"PersonaName"		"測試帳號一"
+		"RememberPassword"		"1"
+		"MostRecent"		"0"
+		"Timestamp"		"1700000000"
+	}
+	"76561197960265730"
+	{
+		"AccountName"		"test_account_two"
+		"PersonaName"		"Persona Two"
+		"RememberPassword"		"1"
+		"MostRecent"		"1"
+		"Timestamp"		"1700000100"
+	}
+}

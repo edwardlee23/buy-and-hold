@@ -1,0 +1,456 @@
+//! 詳細面板的成就清單（開啟面板時才讀那一款的兩個檔案），以及用 API 補的完成度。
+
+use std::cmp::Reverse;
+use std::io::ErrorKind;
+use std::path::PathBuf;
+
+use serde::Serialize;
+
+use super::App;
+use super::format::format_date;
+use crate::cache::Source as CacheSource;
+use crate::fetch::parse::parse_player_achievements;
+use crate::steam::SteamError;
+use crate::steam::achievements::{Achievement, Achievements, load_achievement_list};
+use crate::worker::{Job, newest_play};
+
+/// 對應 web/src/types.ts 的 Achievement。
+#[derive(Debug, PartialEq, Serialize)]
+pub struct AchievementItem {
+    /// 在定義檔裡的順序；排序後前端仍認得是同一個。
+    id: usize,
+    name: String,
+    desc: String,
+    /// 隱藏且未解鎖：前端先不顯示內容，避免劇透。
+    secret: bool,
+    status: String,
+}
+
+impl AchievementItem {
+    fn new(id: usize, a: Achievement) -> Self {
+        Self {
+            id,
+            name: a.name,
+            desc: a.desc,
+            secret: a.hidden && !a.unlocked,
+            status: match a.time {
+                Some(t) => format!("{} 解鎖", format_date(t)),
+                None if a.unlocked => "已解鎖，沒有日期紀錄".into(),
+                None => "未解鎖".into(),
+            },
+        }
+    }
+}
+
+/// 讀成就清單需要的位置與帳號；讀檔不必鎖住 App。
+pub struct AchievementSource {
+    root: PathBuf,
+    account_id: u32,
+    appid: u32,
+    /// 快取裡 API 的回應；本機沒有清單時才用。
+    api: Option<String>,
+}
+
+impl AchievementSource {
+    /// 未解鎖在前，已解鎖依時間由新到舊；沒有清單可顯示時回傳原因。
+    pub fn read(&self) -> Result<Vec<AchievementItem>, String> {
+        let local = load_achievement_list(&self.root, self.account_id, self.appid);
+        let api = || parse_player_achievements(self.api.as_deref()?).ok()?;
+        let list = match local {
+            Ok(list) if !list.is_empty() => list,
+            local => match api() {
+                Some(list) => list,
+                None => local.map_err(|e| match e {
+                    SteamError::Io(_, e) if e.kind() == ErrorKind::NotFound => {
+                        "這台電腦沒有這一款的成就資料（在這台電腦玩過，或設定 API key 查到後才會有）"
+                            .into()
+                    }
+                    e => e.to_string(),
+                })?,
+            },
+        };
+        if list.is_empty() {
+            return Err("這款遊戲沒有成就".into());
+        }
+        let mut list: Vec<_> = list.into_iter().enumerate().collect();
+        list.sort_by_key(|(_, a)| (a.unlocked, Reverse(a.time)));
+        Ok(list
+            .into_iter()
+            .map(|(id, a)| AchievementItem::new(id, a))
+            .collect())
+    }
+}
+
+impl App {
+    pub fn achievement_source(&self, appid: u32) -> Result<AchievementSource, String> {
+        let root = self.thumb_dirs.steam_root.clone();
+        Ok(AchievementSource {
+            root: root.ok_or_else(|| SteamError::NotInstalled.to_string())?,
+            account_id: self.current_account().ok_or("沒有選帳號")?.account_id,
+            appid,
+            api: self.cached_achievements(appid),
+        })
+    }
+
+    /// 快取裡目前帳號這一款的 API 回應；沒有 key 時不用。
+    fn cached_achievements(&self, appid: u32) -> Option<String> {
+        self.key.value()?;
+        let src = CacheSource::Achievements(self.current_account()?.account_id);
+        self.cache.as_ref()?.body(appid, src).ok()?
+    }
+
+    /// 要用 API 查成就的遊戲：有 key、擁有、玩過，而且本機沒有完成度。
+    /// 不查沒擁有的：Steam 可能回「不公開」，會和真正的不公開混在一起。
+    pub(super) fn wanted_achievements(&self) -> Vec<u32> {
+        let (Some(_), Some(owned), Some(local)) = (
+            self.key.value(),
+            self.owned.value(),
+            self.achievements.value(),
+        ) else {
+            return Vec::new();
+        };
+        let mut ids: Vec<u32> = owned
+            .values()
+            .filter(|g| {
+                let play = self.local.value().and_then(|m| m.get(&g.appid));
+                let (minutes, last_played) = newest_play(Some(g), play);
+                (minutes > 0 || last_played.is_some()) && !local.contains_key(&g.appid)
+            })
+            .map(|g| g.appid)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// 請 worker 查成就，取代上一次的；沒有要查的也送，讓它停止舊帳號或舊 key 的查詢。
+    /// retry 表示使用者主動要求。
+    pub(super) fn request_achievements(&mut self, retry: bool) {
+        let Some(accountid) = self.current_account().map(|a| a.account_id) else {
+            return;
+        };
+        let appids = self.wanted_achievements();
+        self.send(Job::Achievements {
+            key: self.key.value().cloned().unwrap_or_default(),
+            accountid,
+            appids,
+            retry,
+        });
+    }
+
+    /// 從快取讀出目前帳號查過的完成度；沒有 key 時清空。
+    pub(super) fn load_api_achievements(&mut self) {
+        self.api_achievements.clear();
+        let (Some(_), Some(account), Some(cache)) =
+            (self.key.value(), self.current_account(), &self.cache)
+        else {
+            return;
+        };
+        match cache.bodies(CacheSource::Achievements(account.account_id)) {
+            Ok(bodies) => {
+                self.api_achievements = bodies
+                    .into_iter()
+                    .filter_map(|(appid, body)| {
+                        let list = parse_player_achievements(&body).ok()??;
+                        Some((appid, Achievements::of(&list)?))
+                    })
+                    .collect();
+            }
+            Err(e) => self.push_error(format!("讀取快取失敗：{e}")),
+        }
+    }
+
+    /// 套用一款查到的完成度；切換帳號前送出的，或 key 已刪除時丟掉，回傳 false。
+    pub(super) fn achievements_fetched(
+        &mut self,
+        accountid: u32,
+        appid: u32,
+        done: Option<Achievements>,
+    ) -> bool {
+        let current = self.current_account().map(|a| a.account_id);
+        if current != Some(accountid) || self.key.value().is_none() {
+            return false;
+        }
+        match done {
+            Some(done) => self.api_achievements.insert(appid, done),
+            None => self.api_achievements.remove(&appid),
+        };
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::Receiver;
+
+    use super::super::action::Action;
+    use super::super::test_app::{FakeKeyStore, app};
+    use super::*;
+    use crate::fetch::parse::OwnedGame;
+    use crate::state::{Reason, Source};
+    use crate::steam::achievements::stats_dir;
+    use crate::steam::achievements::tests::{Kv, TempRoot, encode, list_schema, list_user};
+    use crate::worker::Event;
+
+    #[test]
+    fn locked_first_then_newest_unlocked() {
+        let root = TempRoot::new("app-list");
+        root.write("UserGameStatsSchema_10.bin", &list_schema());
+        root.write("UserGameStats_1_10.bin", &list_user());
+        let (mut app, _jobs, _ev) = app();
+        app.thumb_dirs.steam_root = Some(root.0.clone());
+        let list = app.achievement_source(10).unwrap().read().unwrap();
+        assert_eq!(list.len(), 35);
+        assert_eq!(
+            list[0],
+            AchievementItem {
+                id: 0,
+                name: "第一步".into(),
+                desc: "開始遊戲".into(),
+                secret: false,
+                status: "未解鎖".into(),
+            }
+        );
+        assert!(list[..32].iter().all(|a| a.status == "未解鎖"));
+        let unlocked: Vec<_> = list[32..]
+            .iter()
+            .map(|a| (a.id, a.status.clone(), a.secret))
+            .collect();
+        assert_eq!(
+            unlocked,
+            [
+                (34, format!("{} 解鎖", format_date(1_710_000_000)), false),
+                (2, format!("{} 解鎖", format_date(1_700_000_000)), false),
+                (1, "已解鎖，沒有日期紀錄".into(), false),
+            ],
+            "沒有時間的排最後；已解鎖的隱藏成就照常顯示"
+        );
+    }
+
+    #[test]
+    fn only_locked_hidden_achievements_are_secret() {
+        let root = TempRoot::new("app-secret");
+        root.write("UserGameStatsSchema_10.bin", &list_schema());
+        root.write("UserGameStats_1_10.bin", &encode(&Kv::Obj("cache", vec![])));
+        let source = AchievementSource {
+            root: root.0.clone(),
+            account_id: 1,
+            appid: 10,
+            api: None,
+        };
+        let list = source.read().unwrap();
+        let secret: Vec<_> = list.iter().filter(|a| a.secret).map(|a| a.id).collect();
+        assert_eq!(secret, [1, 2]);
+    }
+
+    const API_LIST: &str = r#"{"playerstats":{"success":true,"achievements":[
+        {"apiname":"A","achieved":1,"unlocktime":1700000000,"name":"遠方","description":"說明"}]}}"#;
+
+    #[test]
+    fn list_falls_back_to_cached_api_reply() {
+        let root = TempRoot::new("app-api");
+        let (mut app, _jobs, _ev) = app();
+        app.thumb_dirs.steam_root = Some(root.0.clone());
+        let put = |app: &App, account, body| {
+            let src = CacheSource::Achievements(account);
+            app.cache
+                .as_ref()
+                .unwrap()
+                .put_ok(10, src, body, 1)
+                .unwrap();
+        };
+        let read = |app: &App| app.achievement_source(10).unwrap().read();
+        put(&app, 2, API_LIST);
+        assert!(read(&app).is_err(), "別的帳號的資料不用");
+        put(&app, 1, API_LIST);
+        assert_eq!(read(&app).unwrap()[0].name, "遠方");
+        put(&app, 1, r#"{"playerstats":{"success":true}}"#);
+        assert_eq!(read(&app).unwrap_err(), "這款遊戲沒有成就");
+        put(&app, 1, API_LIST);
+        root.write("UserGameStatsSchema_10.bin", &list_schema());
+        root.write("UserGameStats_1_10.bin", &list_user());
+        assert_eq!(read(&app).unwrap().len(), 35, "本機優先");
+    }
+
+    fn owned(appid: u32, playtime_min: u32, last_played: Option<i64>) -> (u32, OwnedGame) {
+        let game = OwnedGame {
+            appid,
+            name: String::new(),
+            playtime_min,
+            last_played,
+        };
+        (appid, game)
+    }
+
+    const DONE: Achievements = Achievements {
+        unlocked: 1,
+        total: 2,
+    };
+
+    /// 送給 worker 的成就工作：(key, 帳號, appid)。
+    fn asked(jobs: &Receiver<Job>) -> Vec<(String, u32, Vec<u32>)> {
+        jobs.try_iter()
+            .filter_map(|j| match j {
+                Job::Achievements {
+                    key,
+                    accountid,
+                    appids,
+                    ..
+                } => Some((key, accountid, appids)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn asks_only_for_played_games_without_local_data() {
+        let (mut app, jobs, ev) = app();
+        app.achievements = Source::Ready([(1, DONE)].into());
+        let games = [
+            owned(1, 60, None),
+            owned(2, 60, None),
+            owned(3, 0, None),
+            owned(4, 0, Some(5)),
+        ];
+        ev.send(Event::Owned {
+            steamid64: 1,
+            result: Ok(games.into_iter().map(|(_, g)| g).collect()),
+        })
+        .unwrap();
+        app.handle_events();
+        assert_eq!(asked(&jobs), [("test-key".into(), 1, vec![2, 4])]);
+
+        app.achievements = Source::Loading { last: None };
+        assert!(app.wanted_achievements().is_empty(), "還不知道本機缺哪些");
+        app.achievements = Source::Ready(Default::default());
+        app.key = Source::Unavailable(Reason::NoKey);
+        assert!(app.wanted_achievements().is_empty(), "沒有 key");
+    }
+
+    #[test]
+    fn force_update_asks_again_only_when_api_is_used() {
+        let (mut app, jobs, _ev) = app();
+        app.owned = Source::Ready([owned(1, 60, None), owned(2, 60, None)].into());
+        app.achievements = Source::Ready([(1, DONE)].into());
+        app.act(Action::Force { id: 1 });
+        assert_eq!(asked(&jobs), []);
+        app.act(Action::Force { id: 2 });
+        let sent: Vec<Job> = jobs.try_iter().collect();
+        assert!(
+            matches!(&sent[..], [Job::ForceOne(2), Job::Achievements { appids, .. }] if appids == &[2])
+        );
+    }
+
+    /// 只有使用者主動要求的才帶 retry。
+    #[test]
+    fn refresh_and_force_ask_to_retry() {
+        let (mut app, jobs, _ev) = app();
+        app.owned = Source::Ready([owned(2, 60, None)].into());
+        let sent = |app: &mut App, action: Action| -> Vec<(Vec<u32>, bool)> {
+            app.act(action);
+            jobs.try_iter()
+                .filter_map(|j| match j {
+                    Job::Achievements { appids, retry, .. } => Some((appids, retry)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let want = [(vec![2], true)];
+        assert_eq!(sent(&mut app, Action::Refresh), want);
+        assert_eq!(sent(&mut app, Action::Force { id: 2 }), want);
+        app.load_account();
+        assert!(
+            jobs.try_iter()
+                .any(|j| matches!(j, Job::Achievements { retry: false, .. }))
+        );
+    }
+
+    #[test]
+    fn api_results_fill_rows_but_local_wins() {
+        let (mut app, _jobs, ev) = app();
+        let local = Achievements {
+            unlocked: 2,
+            total: 2,
+        };
+        app.achievements = Source::Ready([(1, local)].into());
+        app.rebuild_all(false);
+        let send = |accountid, appid, done| {
+            ev.send(Event::Achievements {
+                accountid,
+                appid,
+                done,
+            })
+            .unwrap();
+        };
+        let shown = |app: &App, id| {
+            app.rows
+                .iter()
+                .find(|r| r.appid == id)
+                .unwrap()
+                .achievements
+        };
+        send(1, 1, Some(DONE));
+        send(1, 2, Some(DONE));
+        app.handle_events();
+        assert_eq!(shown(&app, 1), Some(local));
+        assert_eq!(shown(&app, 2), Some(DONE));
+        send(2, 2, None);
+        app.handle_events();
+        assert_eq!(shown(&app, 2), Some(DONE), "別的帳號的結果");
+    }
+
+    #[test]
+    fn cached_results_follow_account_and_key() {
+        let (mut app, jobs, _ev) = app();
+        FakeKeyStore::install(&mut app);
+        let cache = app.cache.as_ref().unwrap();
+        for (appid, account) in [(1, 1), (2, 2)] {
+            let src = CacheSource::Achievements(account);
+            cache.put_ok(appid, src, API_LIST, 1).unwrap();
+        }
+        let ids = |app: &App| app.api_achievements.keys().copied().collect::<Vec<_>>();
+        app.load_account();
+        assert_eq!(ids(&app), [1]);
+        assert_eq!(asked(&jobs), [("test-key".into(), 1, vec![])]);
+        app.accounts[0].account_id = 2;
+        app.settings.account_id = Some(2);
+        app.load_account();
+        assert_eq!(ids(&app), [2]);
+        asked(&jobs);
+        app.delete_key().unwrap();
+        assert!(ids(&app).is_empty());
+        assert!(
+            jobs.try_iter().any(|j| matches!(j, Job::ForgetKey)),
+            "停止查詢"
+        );
+        app.set_key("0123456789ABCDEF0123456789ABCDEF").unwrap();
+        assert_eq!(ids(&app), [2]);
+    }
+
+    #[test]
+    fn says_why_there_is_no_list() {
+        let (mut app, _jobs, _ev) = app();
+        let reason = |app: &App| app.achievement_source(10).err();
+        assert_eq!(reason(&app).as_deref(), Some("找不到 Steam 安裝"));
+        let root = TempRoot::new("app-reason");
+        app.thumb_dirs.steam_root = Some(root.0.clone());
+        let source = app.achievement_source(10).unwrap();
+        app.settings.account_id = None;
+        assert_eq!(reason(&app).as_deref(), Some("沒有選帳號"));
+
+        let read = || source.read().unwrap_err();
+        assert!(read().contains("這台電腦沒有"), "{}", read());
+        root.write("UserGameStatsSchema_10.bin", b"garbage");
+        root.write("UserGameStats_1_10.bin", &list_user());
+        assert!(read().contains("損壞"), "{}", read());
+        root.write(
+            "UserGameStatsSchema_10.bin",
+            &encode(&Kv::Obj("10", vec![])),
+        );
+        assert_eq!(read(), "這款遊戲沒有成就");
+        // 檔案存在卻讀不到：用資料夾代替。
+        let schema = stats_dir(&root.0).join("UserGameStatsSchema_10.bin");
+        std::fs::remove_file(&schema).unwrap();
+        std::fs::create_dir(&schema).unwrap();
+        assert!(read().starts_with("讀取 "), "{}", read());
+    }
+}

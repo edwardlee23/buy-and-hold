@@ -1,0 +1,83 @@
+[
+ [
+  "user-collections.favorite",
+  {
+   "key": "user-collections.favorite",
+   "timestamp": 1700000000,
+   "value": "{\"id\":\"favorite\",\"name\":\"favorite\",\"added\":[],\"removed\":[]}",
+   "version": "1"
+  }
+ ],
+ [
+  "user-collections.hidden",
+  {
+   "key": "user-collections.hidden",
+   "timestamp": 1700000000,
+   "value": "{\"id\":\"hidden\",\"name\":\"hidden\",\"added\":[10],\"removed\":[]}",
+   "version": "1"
+  }
+ ],
+ [
+  "user-collections.uc-act",
+  {
+   "key": "user-collections.uc-act",
+   "timestamp": 1700000000,
+   "value": "{\"id\":\"uc-act\",\"name\":\"動作\",\"added\":[10,20,30],\"removed\":[20]}",
+   "version": "1"
+  }
+ ],
+ [
+  "user-collections.uc-abc",
+  {
+   "key": "user-collections.uc-abc",
+   "timestamp": 1700000000,
+   "value": "{\"id\":\"uc-abc\",\"name\":\"\",\"added\":[30,40],\"removed\":[]}",
+   "version": "1"
+  }
+ ],
+ [
+  "user-collections.uc-gone",
+  {
+   "key": "user-collections.uc-gone",
+   "timestamp": 1700000000,
+   "is_deleted": true,
+   "version": "1"
+  }
+ ],
+ [
+  "user-collections.uc-dyn",
+  {
+   "key": "user-collections.uc-dyn",
+   "timestamp": 1700000000,
+   "value": "{\"id\":\"uc-dyn\",\"name\":\"Dynamic\",\"added\":[],\"removed\":[],\"filterSpec\":{\"nFormatVersion\":2,\"strCollectionName\":\"Dynamic\"}}",
+   "version": "1"
+  }
+ ],
+ [
+  "user-collections.uc-unplayed",
+  {
+   "key": "user-collections.uc-unplayed",
+   "timestamp": 1700000000,
+   "value": "{\"id\":\"uc-unplayed\",\"name\":\"沒玩過\",\"added\":[50],\"removed\":[60],\"filterSpec\":{\"nFormatVersion\":2,\"strSearchText\":\"\",\"filterGroups\":[{\"rgOptions\":[],\"bAcceptUnion\":true},{\"rgOptions\":[4],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false}],\"setSuggestions\":{}}}",
+   "version": "1"
+  }
+ ],
+ [
+  "user-collections.uc-tagged",
+  {
+   "key": "user-collections.uc-tagged",
+   "timestamp": 1700000000,
+   "value": "{\"id\":\"uc-tagged\",\"name\":\"標籤收藏\",\"added\":[],\"removed\":[],\"filterSpec\":{\"nFormatVersion\":2,\"strSearchText\":\"\",\"filterGroups\":[{\"rgOptions\":[],\"bAcceptUnion\":true},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[19],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false}],\"setSuggestions\":{}}}",
+   "version": "1"
+  }
+ ],
+ [
+  "showcases.1",
+  {
+   "key": "showcases.1",
+   "timestamp": 1700000000,
+   "value": "{\"type\":1}",
+   "version": "1"
+  }
+ ]
+]
