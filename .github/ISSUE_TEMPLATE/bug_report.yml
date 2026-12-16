@@ -1,0 +1,42 @@
+name: Bug report
+description: Something does not work as it should
+labels: ["type: bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Remove your SteamID, account name, API key and local paths, and do not attach a backup file.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The app version, or the commit if you built it yourself.
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 25H2
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Include the full error message, if there is one.
+    validations:
+      required: true
