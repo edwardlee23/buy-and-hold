@@ -348,6 +348,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
+name = "buy-and-hold"
+version = "1.0.0-dev"
+dependencies = [
+ "chrono",
+ "directories",
+ "image",
+ "keyring",
+ "keyvalues-parser",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-single-instance",
+ "thiserror 2.0.21",
+ "winreg",
+]
+
+[[package]]
 name = "bytemuck"
 version = "1.25.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3523,26 +3543,6 @@ name = "static_vcruntime"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff7589a1859b09232522bb9edf076ca7fcf14ded96685d3fa629db73023ffbb7"
-
-[[package]]
-name = "steam-collection-sorter"
-version = "0.6.3"
-dependencies = [
- "chrono",
- "directories",
- "image",
- "keyring",
- "keyvalues-parser",
- "reqwest",
- "rusqlite",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-single-instance",
- "thiserror 2.0.21",
- "winreg",
-]
 
 [[package]]
 name = "string_cache"

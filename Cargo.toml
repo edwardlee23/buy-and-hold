@@ -1,9 +1,9 @@
 [package]
-name = "steam-collection-sorter"
-version = "0.6.3"
+name = "buy-and-hold"
+version = "1.0.0-dev"
 edition = "2024"
 rust-version = "1.96"
-description = "Steam 收藏排序"
+description = "Sort, filter and annotate your Steam library"
 
 [dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
@@ -25,7 +25,7 @@ tauri-build = { version = "2.8", features = [] }
 
 # 單元測試都在程式庫；執行檔只有 Tauri 外殼。
 [[bin]]
-name = "steam-collection-sorter"
+name = "buy-and-hold"
 path = "src/main.rs"
 test = false
 

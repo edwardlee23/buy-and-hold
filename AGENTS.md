@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Steam 收藏排序：唯讀的 Windows 桌面程式（Rust、Tauri 2、React）。讀取本機 Steam 的收藏與遊玩資料，再用 Steam 商店與 Web API 補上評價、發售日、標籤等欄位，讓使用者在一張表格裡多欄排序、篩選收藏。程式只讀不寫，不會改動使用者的 Steam 收藏。
+Buy and Hold：唯讀的 Windows 桌面程式（Rust、Tauri 2、React）。讀取本機 Steam 的收藏與遊玩資料，再用 Steam 商店與 Web API 補上評價、發售日、標籤等欄位，讓使用者在一張表格裡多欄排序、篩選收藏。程式只讀不寫，不會改動使用者的 Steam 收藏。
 
 ## Commands
 
@@ -24,7 +24,8 @@ cargo 通常在 `%USERPROFILE%\.cargo\bin\cargo.exe`，PATH 可能沒有：用�
 ## Rules
 
 - commit 訊息與新檔案用英文；commit 用 Conventional Commits。既有的介面字串、註解與這份文件目前是繁體中文，之後再翻譯。
-- 程式自己的資料放在 `%LOCALAPPDATA%\steam-collection-sorter\data\`（`cache.sqlite`、`thumbs\`、`settings.json`、`notes.sqlite`、`history.sqlite`）。`notes.sqlite` 是使用者的個人註記，`history.sqlite` 是累積的遊玩與價格紀錄，兩者都抓不回來，不是快取，不能當成可刪的資料。
+- 程式自己的資料放在 `%LOCALAPPDATA%\buy-and-hold\data\`（`cache.sqlite`、`thumbs\`、`settings.json`、`notes.sqlite`、`history.sqlite`）。`notes.sqlite` 是使用者的個人註記，`history.sqlite` 是累積的遊玩與價格紀錄，兩者都抓不回來，不是快取，不能當成可刪的資料。WebView2 的檔案在旁邊的 `webview\`。這些位置只由 `src/env.rs` 的 `AppEnv` 決定；手動測試時把環境變數 `LOCALAPPDATA` 設成暫存資料夾（絕對路徑），就不會用到真正的資料（API key 仍在認證管理員）。
+- 版本號只寫在 `Cargo.toml`；`package.json` 與 `tauri.conf.json` 不寫。
 - 節流：每個主機每秒最多 1 次請求，store.steampowered.com 每 1.5 秒 1 次；收到 HTTP 429（或商店回 403、appdetails 回 `null`）該主機暫停 60 秒。
 - 排序時無資料的值一律排在最後（不論遞增或遞減）。
 - 規則（排序、篩選、欄位文字、選單能不能選）都在 Rust 的 `src/app/`；前端只顯示與收集輸入。`src/app/snapshot.rs`、`src/app/action.rs` 與 `web/src/types.ts` 是同一份約定，要一起改。
@@ -70,6 +71,7 @@ src/shell/mod.rs           Tauri 外殼：只開一份、視窗、通知前端�
 src/shell/commands.rs      前端可呼叫的 command
 src/shell/thumb.rs         縮圖協定
 src/lib.rs                 模組宣告（程式庫不依賴 Tauri，單元測試都在這裡）
+src/env.rs                 AppEnv：程式的名稱、資料位置、Steam 目錄、key 存放處與權限（Access）
 src/model.rs               GameRow、排序、篩選
 src/filter.rs              自訂篩選的額外條件（已安裝、功能、語言、數值門檻）
 src/score.rs               「下一款玩什麼」分數（自訂權重的加權平均）

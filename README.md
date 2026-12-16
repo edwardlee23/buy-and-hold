@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon-256.png" width="128" alt="Buy and Hold app icon">
+</p>
+
 # Buy and Hold
 
 [![CI](https://github.com/edwardlee23/buy-and-hold/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/edwardlee23/buy-and-hold/actions/workflows/ci.yml)

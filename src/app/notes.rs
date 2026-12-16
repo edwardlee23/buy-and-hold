@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use super::App;
 use super::data::now_secs;
+use crate::env::APP_ID;
 use crate::notes::{Note, NoteChange, NoteMap, NotesStore, RATING_MAX};
 use crate::state::{Reason, Source};
 
@@ -22,19 +23,19 @@ pub struct NoteEdit {
     pub note: Note,
 }
 
-/// 匯出檔的預設路徑：「文件」資料夾（找不到時用目前資料夾）下的 `steam-collection-sorter-notes-<日期>.json`；
+/// 匯出檔的預設路徑：「文件」資料夾（找不到時用目前資料夾）下的 `buy-and-hold-notes-<日期>.json`；
 /// 已有同名的檔案時加上序號。
 pub fn default_port_path() -> PathBuf {
     default_path("notes")
 }
 
-/// 「文件」資料夾下的 `steam-collection-sorter-<kind>-<日期>.json`，避開已有的檔案。
+/// 「文件」資料夾下的 `buy-and-hold-<kind>-<日期>.json`，避開已有的檔案。
 pub(super) fn default_path(kind: &str) -> PathBuf {
     let dir = directories::UserDirs::new()
         .and_then(|u| u.document_dir().map(Path::to_path_buf))
         .unwrap_or_default();
     free_path(&dir.join(format!(
-        "steam-collection-sorter-{kind}-{}.json",
+        "{APP_ID}-{kind}-{}.json",
         chrono::Local::now().format("%Y-%m-%d")
     )))
 }
@@ -115,8 +116,8 @@ fn resolved_target(path: &Path) -> Result<PathBuf, String> {
 }
 
 /// path 或它實際指向的 target 是否在 Steam 資料夾裡。
-pub(super) fn in_steam(path: &Path, target: &Path, steam_root: Option<&Path>) -> bool {
-    steam_root.is_some_and(|root| {
+pub(super) fn in_steam(path: &Path, target: &Path, steam_roots: &[&Path]) -> bool {
+    steam_roots.iter().any(|root| {
         let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         is_inside(path, root) || is_inside(target, &real_root)
     })
@@ -125,11 +126,11 @@ pub(super) fn in_steam(path: &Path, target: &Path, steam_root: Option<&Path>) ->
 /// 把 content 的內容匯出到 path。已有的檔案不覆寫：它可能是唯一的備份。
 pub(super) fn export_file(
     path: &Path,
-    steam_root: Option<&Path>,
+    steam_roots: &[&Path],
     content: impl FnOnce() -> Result<String, String>,
 ) -> Result<(), String> {
     let target = resolved_target(path)?;
-    if in_steam(path, &target, steam_root) {
+    if in_steam(path, &target, steam_roots) {
         return Err("不能匯出到 Steam 資料夾裡".to_string());
     }
     let exists = || {
@@ -150,6 +151,14 @@ pub(super) fn export_file(
 }
 
 impl App {
+    /// The Steam folders no file may be exported to or restored from: the one of this App's
+    /// environment and `installed`, the one Windows reports now. They can differ, and either
+    /// can be missing.
+    pub(super) fn steam_roots<'a>(&'a self, installed: Option<&'a Path>) -> Vec<&'a Path> {
+        let own = self.thumb_dirs.steam_root.as_deref();
+        own.into_iter().chain(installed).collect()
+    }
+
     /// 一款的註記；沒有時是空的。
     pub(super) fn note_of(&self, appid: u32) -> Note {
         self.notes
@@ -255,8 +264,13 @@ impl App {
     }
 
     /// 匯出目前帳號的註記；回傳給視窗顯示的結果。
-    pub fn export_notes(&self, path: &Path, steam_root: Option<&Path>) -> Result<String, String> {
-        export_file(path, steam_root, || {
+    /// `installed_steam` is refused in addition to the App's own Steam folder.
+    pub fn export_notes(
+        &self,
+        path: &Path,
+        installed_steam: Option<&Path>,
+    ) -> Result<String, String> {
+        export_file(path, &self.steam_roots(installed_steam), || {
             let account = self.current_account_id().ok_or("沒有選帳號")?;
             let store = self.note_store.as_ref().ok_or("註記檔無法開啟")?;
             store.export_json(account)
@@ -641,6 +655,17 @@ mod tests {
             Err("不能匯出到 Steam 資料夾裡".to_string())
         );
         assert!(!steam.join("y.json").exists());
+        // The App's own Steam folder is refused as well, whatever the caller passes.
+        app.thumb_dirs.steam_root = Some(steam.clone());
+        for other in [None, Some(dir.join("other"))] {
+            let refused = app.export_notes(&steam.join("x.json"), other.as_deref());
+            assert_eq!(refused, Err("不能匯出到 Steam 資料夾裡".to_string()));
+        }
+        assert!(
+            app.export_notes(&dir.join("other").join("x.json"), Some(&dir.join("other")))
+                .is_err(),
+            "the caller's folder is refused too"
+        );
         // 上層資料夾不存在：不匯出。
         assert!(
             app.export_notes(&dir.join("nope").join("z.json"), Some(&steam))

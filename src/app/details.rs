@@ -110,7 +110,7 @@ impl App {
             id: appid,
             name: r.name.clone(),
             t: self.thumbs.version(appid),
-            x: self.thumbs.is_failed(appid),
+            x: self.no_thumb_coming(appid),
             tags: r.tags.iter().map(Item::of).collect(),
             fields,
             score: self.explain(appid),

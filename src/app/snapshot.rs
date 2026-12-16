@@ -319,7 +319,7 @@ impl App {
                 id: r.appid,
                 c: cell_texts(r, self.pending.get(&r.appid).copied().unwrap_or_default()),
                 t: self.thumbs.version(r.appid),
-                x: self.thumbs.is_failed(r.appid),
+                x: self.no_thumb_coming(r.appid),
                 m: r.note.text.trim(),
                 s: r.price_trend.as_ref().map_or("", price_mark),
                 h: r.price_trend.as_ref().map(price_record_hint),

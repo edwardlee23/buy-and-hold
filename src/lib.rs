@@ -1,8 +1,9 @@
-//! Steam 收藏排序：唯讀的 Steam 收藏排序工具。
+//! Buy and Hold: a read-only tool to sort, filter and annotate a Steam library.
 
 pub mod app;
 pub mod backup;
 pub mod cache;
+pub mod env;
 pub mod fetch;
 pub mod filter;
 pub mod history;

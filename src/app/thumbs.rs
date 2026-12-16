@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+use super::App;
 use crate::thumbs::{ThumbSource, resolve_thumb};
 
 /// 找縮圖的兩個位置；圖檔在畫面要顯示時才找、才讀（唯讀）。
@@ -58,6 +59,13 @@ impl Thumbs {
     }
 }
 
+impl App {
+    /// No picture will arrive for this game: the download failed, or there is no worker.
+    pub(super) fn no_thumb_coming(&self, appid: u32) -> bool {
+        self.jobs.is_none() || self.thumbs.is_failed(appid)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,6 +82,15 @@ mod tests {
         th.failed(7);
         th.ready(7);
         assert_eq!((th.version(7), th.is_failed(7)), (1, false));
+    }
+
+    #[test]
+    fn picture_may_still_come_until_the_download_fails() {
+        let (mut app, _jobs, _ev) = super::super::test_app::app();
+        assert!(!app.no_thumb_coming(7));
+        app.thumbs.failed(7);
+        assert!(app.no_thumb_coming(7));
+        assert!(!app.no_thumb_coming(8));
     }
 
     #[test]
