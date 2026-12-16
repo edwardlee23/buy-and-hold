@@ -1,0 +1,760 @@
+:root {
+    color-scheme: light dark;
+    --row-height: 50px;
+    --bg: light-dark(#f6f7f9, #14181f);
+    --panel: light-dark(#ffffff, #1d232d);
+    --stripe: light-dark(#eef1f5, #191e27);
+    --hover: light-dark(#dfe8f5, #283346);
+    --line: light-dark(#d3d9e2, #313a49);
+    --text: light-dark(#1b2230, #dfe5ee);
+    --muted: light-dark(#566176, #9aa7bb);
+    --accent: light-dark(#1b62b8, #69b1ff);
+    --error: light-dark(#b3261e, #ff8a80);
+    font:
+        14px / 1.4 "Segoe UI",
+        "Microsoft JhengHei UI",
+        sans-serif;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    /* 像桌面程式：介面文字不可選取，表格與輸入欄除外。 */
+    user-select: none;
+}
+
+.app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+}
+
+header {
+    padding: 8px 10px 4px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+}
+
+main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+p,
+h2,
+h3 {
+    margin: 0;
+}
+
+h2 {
+    display: flex;
+    justify-content: space-between;
+    font-size: 16px;
+}
+
+h3 {
+    margin-top: 8px;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+button,
+select,
+input,
+textarea {
+    font: inherit;
+    color: inherit;
+}
+
+button,
+select,
+textarea,
+input:not([type="checkbox"], [type="radio"], [type="range"]) {
+    padding: 3px 8px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+}
+
+button:disabled {
+    color: var(--muted);
+    opacity: 0.7;
+}
+
+button:hover:enabled,
+select:hover {
+    background: var(--hover);
+}
+
+:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"] {
+    accent-color: var(--accent);
+}
+
+input[type="number"] {
+    width: 100px;
+    margin: 0 4px;
+}
+
+label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+fieldset {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+}
+
+.center {
+    margin: auto;
+    padding-top: 40vh;
+    text-align: center;
+}
+
+main + .center,
+header + .center {
+    padding-top: 0;
+}
+
+.bar,
+.inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+}
+
+.bar {
+    margin-bottom: 4px;
+}
+
+.gap {
+    margin-left: 10px;
+}
+
+.small {
+    padding: 0 5px;
+    border-color: transparent;
+    background: none;
+}
+
+.sort-key {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 4px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+}
+
+.error {
+    color: var(--error);
+}
+
+/* 訊息再多，最小的視窗也要留幾列給清單。 */
+.errors {
+    max-height: 20vh;
+    overflow-y: auto;
+}
+
+/* 沒有訊息時，Tab 不停在這裡。 */
+.errors:empty {
+    display: none;
+}
+
+.count {
+    /* 固定高度，選取時出現按鈕才不會把清單往下推。 */
+    min-height: 30px;
+    padding: 4px 10px;
+    color: var(--muted);
+}
+
+.bulk {
+    margin-left: 8px;
+    color: var(--accent);
+}
+
+.count [role="status"]:not(:empty) {
+    margin-left: 16px;
+    color: var(--text);
+}
+
+.warn {
+    margin-left: 8px;
+    color: var(--error);
+}
+
+.popover {
+    position: relative;
+}
+
+.drop {
+    display: flex;
+    max-width: 220px;
+}
+
+.drop span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.drop::after {
+    content: "▾";
+    margin-left: 6px;
+    color: var(--muted);
+}
+
+.panel,
+.menu {
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    box-shadow: 0 6px 24px rgb(0 0 0 / 30%);
+}
+
+.panel {
+    position: absolute;
+    top: calc(100% + 3px);
+    left: 0;
+    min-width: 180px;
+    width: max-content;
+    max-width: 420px;
+    max-height: min(520px, 75vh);
+    overflow-y: auto;
+}
+
+.menu {
+    position: fixed;
+    /* 先放在游標位置再量寬度；不指定的話，靠近右緣時量到的是被擠窄的寬度。 */
+    width: max-content;
+}
+
+.item {
+    border-color: transparent;
+    background: none;
+    text-align: left;
+}
+
+.item[aria-current="true"],
+button[aria-pressed="true"] {
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.split {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    /* 詳細面板從右邊滑進來時，頁面才不會出現捲軸。 */
+    overflow: clip;
+}
+
+.table,
+.cards {
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+}
+
+.table {
+    user-select: text;
+}
+
+/* 固定留捲軸的位置，寬度才不會隨捲軸出現而來回變。 */
+.cards {
+    overflow: hidden scroll;
+}
+
+.table:focus-visible,
+.cards:focus-visible {
+    outline-offset: -2px;
+}
+
+.card {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow: hidden;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    cursor: pointer;
+}
+
+.card:hover {
+    background: var(--hover);
+}
+
+.card[aria-selected="true"] {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+}
+
+.card > strong,
+.card > span {
+    overflow: hidden;
+    flex: none;
+    padding: 0 8px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.card > span {
+    color: var(--muted);
+}
+
+.picture {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 460 / 215;
+    background: var(--stripe);
+    color: var(--muted);
+}
+
+.picture img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.details {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 8px;
+    width: min(380px, 45vw);
+    padding: 10px 14px;
+    overflow-y: auto;
+    background: var(--panel);
+    border-left: 1px solid var(--line);
+    user-select: text;
+    overflow-wrap: anywhere;
+    animation: slide-in 120ms ease-out;
+}
+
+@keyframes slide-in {
+    from {
+        transform: translateX(100%);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .details {
+        animation: none;
+    }
+}
+
+.details h2 {
+    align-items: flex-start;
+}
+
+.details summary h3 {
+    display: inline;
+}
+
+.achievements {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* 有的遊戲有幾百個成就：畫面外的不排版也不繪製。 */
+.achievements li {
+    padding: 6px 0;
+    border-bottom: 1px solid var(--line);
+    content-visibility: auto;
+    contain-intrinsic-height: auto 72px;
+}
+
+.tag {
+    padding: 1px 7px;
+}
+
+.tag-filter {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.excluded {
+    color: var(--muted);
+    text-decoration: line-through;
+}
+
+dl {
+    margin: 0;
+}
+
+dl > div {
+    display: grid;
+    grid-template-columns: 90px 1fr;
+    padding: 2px 0;
+}
+
+dt {
+    color: var(--muted);
+}
+
+dd {
+    margin: 0;
+}
+
+dd,
+.lines {
+    white-space: pre-line;
+}
+
+.row {
+    display: grid;
+    grid-template-columns: var(--columns);
+    height: var(--row-height);
+    width: max-content;
+    min-width: 100%;
+}
+
+.row > div {
+    display: block;
+    overflow: hidden;
+    padding: 0 6px;
+    line-height: var(--row-height);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    --row-height: 28px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    font-weight: 600;
+    user-select: none;
+}
+
+.head > div {
+    position: relative;
+}
+
+.sort {
+    padding: 0;
+    border: none;
+    background: none;
+    font-weight: 600;
+}
+
+.grip {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 7px;
+    height: 100%;
+    border-right: 1px solid var(--line);
+    cursor: col-resize;
+    touch-action: none;
+}
+
+.body {
+    position: relative;
+    height: var(--body-height);
+}
+
+.body .row {
+    position: absolute;
+    top: 0;
+    left: 0;
+}
+
+.odd {
+    background: var(--stripe);
+}
+
+.body .row:hover {
+    background: var(--hover);
+}
+
+.body .row[aria-selected="true"] {
+    background: var(--hover);
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+}
+
+.row > div:first-child {
+    padding: 0;
+}
+
+.thumb {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 96px;
+    height: var(--row-height);
+    padding: 0;
+    border: none;
+    background: none;
+    cursor: pointer;
+    color: var(--muted);
+}
+
+.thumb img {
+    max-width: 96px;
+    max-height: 45px;
+}
+
+dialog {
+    width: min(560px, 92vw);
+    max-height: 88vh;
+    overflow-y: auto;
+    padding: 14px 18px;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+}
+
+dialog[open] {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+dialog::backdrop {
+    background: rgb(0 0 0 / 45%);
+}
+
+form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.block {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.slider {
+    display: grid;
+    grid-template-columns: 130px 1fr 28px;
+    flex: 1;
+}
+
+.slider span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mark {
+    margin-right: 6px;
+    padding: 1px 5px;
+    border: 1px solid var(--accent);
+    border-radius: 5px;
+    color: var(--accent);
+    font-size: 12px;
+}
+
+.hint,
+.readout,
+.axis {
+    color: var(--muted);
+}
+
+/* 圖上方的說明固定一行高，指到長條時版面不會跳動。 */
+.readout {
+    min-height: 1.4em;
+}
+
+.bars {
+    display: flex;
+    height: 120px;
+    border-bottom: 1px solid var(--line);
+}
+
+.bars span,
+.track span {
+    display: block;
+    background: var(--accent);
+}
+
+.bars span {
+    width: 100%;
+    max-width: 24px;
+    margin: 0 auto;
+    border-radius: 4px 4px 0 0;
+}
+
+/* 整條高度都能指到，矮的長條也不難對準。 */
+.day {
+    display: flex;
+    flex: 1;
+    align-items: flex-end;
+    padding: 0 1px;
+}
+
+.day:hover {
+    background: var(--hover);
+}
+
+.history {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.history .bars,
+.prices {
+    height: 90px;
+}
+
+/* 上面留空間給線寬，右邊留給最後一段的指向範圍。 */
+.prices {
+    position: relative;
+    margin: 6px 8px 0 4px;
+    border-bottom: 1px solid var(--line);
+}
+
+/* 特價常常只有幾天，太窄的也要指得到。 */
+.step {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    min-width: 8px;
+}
+
+.step:hover {
+    background: var(--hover);
+}
+
+.prices svg {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.prices path {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2px;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
+/* 最低價的圓點，外圈用底色和線分開。 */
+.prices i {
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    margin: 0 0 -6px -6px;
+    border: 2px solid var(--panel);
+    border-radius: 50%;
+    background: var(--accent);
+}
+
+.low {
+    margin-left: 6px;
+    padding: 0 4px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    white-space: nowrap;
+}
+
+.track span {
+    height: 10px;
+    border-radius: 0 4px 4px 0;
+}
+
+.axis {
+    display: flex;
+    justify-content: space-between;
+}
+
+.top {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.top li {
+    display: grid;
+    grid-template-columns: 180px 1fr 80px;
+    align-items: center;
+    gap: 8px;
+}
+
+.top li > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.top li > span:last-child {
+    text-align: right;
+}
+
+th,
+td {
+    padding: 1px 16px 1px 0;
+    text-align: left;
+}
+
+/* 面板窄：日期與折扣不斷行，讓售價那一欄換行。 */
+.history td:not(:nth-child(2)) {
+    white-space: nowrap;
+}
+
+/* 高對比模式把底色都換成同一色，也拿掉陰影：靠底色畫的圖與選取的卡片要另外標出來。 */
+@media (forced-colors: active) {
+    .bars span,
+    .track span,
+    .prices i {
+        forced-color-adjust: none;
+        background: CanvasText;
+    }
+
+    .prices i {
+        border-color: Canvas;
+    }
+
+    .prices path {
+        stroke: CanvasText;
+    }
+
+    .card[aria-selected="true"] {
+        outline: 3px solid Highlight;
+        outline-offset: -3px;
+    }
+}

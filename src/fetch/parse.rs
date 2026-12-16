@@ -1,0 +1,928 @@
+//! 解析 Steam 商店、評論、標籤清單與 Web API 的回應（純函式，不碰網路）。
+
+use crate::model::{Price, Review};
+use crate::steam::achievements::Achievement;
+use chrono::TimeZone;
+use serde_json::Value;
+
+/// 取得外部資料時的錯誤。
+#[derive(thiserror::Error, Debug)]
+pub enum FetchError {
+    #[error("HTTP 錯誤：{0}")]
+    Http(u16),
+    #[error("請求過於頻繁（429）")]
+    RateLimited,
+    #[error("網路錯誤：{0}")]
+    Network(String),
+    #[error("解析失敗：{0}")]
+    Parse(String),
+}
+
+/// appdetails 的精簡結果。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppDetails {
+    pub name: String,
+    pub kind: String,
+    pub release_date: Option<String>,
+    pub coming_soon: bool,
+    /// 商店的橫幅圖網址；缺少或空字串為 None。
+    pub header_image: Option<String>,
+}
+
+/// IStoreBrowseService/GetItems 回傳的一款。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoreItem {
+    pub name: String,
+    /// 換成和 appdetails 相同的種類名稱（game、dlc、music…）。
+    pub kind: String,
+    /// 發行時間（Unix 秒）；未定或只到季、年的預定日期為 None。
+    pub release_ts: Option<i64>,
+    /// 商店自訂的發行日文字（例如「2028 年第 1 季」）；沒有時為 None。
+    pub release_note: Option<String>,
+    /// 商店的橫幅圖網址；沒有時為 None。
+    pub header_image: Option<String>,
+    /// 商店頁顯示的評價摘要（已過濾）；沒有評論時為 None。
+    pub review: Option<Review>,
+    /// 商店標籤 ID，依權重遞減（appinfo 沒有這一款的標籤時才用）。
+    pub tag_ids: Vec<u32>,
+}
+
+/// GetItems 圖片網址的前綴；asset_url_format 接在後面。
+const STORE_ASSET_BASE: &str = "https://shared.akamai.steamstatic.com/store_item_assets/";
+
+/// GetItems 的 type（EStoreAppType）對應 appdetails 的種類名稱；看不懂的為 "other"。
+fn store_kind(n: u64) -> &'static str {
+    match n {
+        0 => "game",
+        1 => "demo",
+        2 => "mod",
+        3 => "movie",
+        4 => "dlc",
+        5 => "guide",
+        6 => "application",
+        7 => "video",
+        8 => "series",
+        9 => "episode",
+        10 => "hardware",
+        11 => "music",
+        12 => "beta",
+        13 => "tool",
+        14 => "advertising",
+        _ => "other",
+    }
+}
+
+/// 把 GetItems 的回應拆成各款：(appid, 該款的 JSON)。appid 取請求時的 `id`（查無的款
+/// `appid` 是 0）。
+pub fn split_store_items(json: &str) -> Result<Vec<(u32, String)>, FetchError> {
+    let v = parse_json(json)?;
+    let items = v
+        .get("response")
+        .and_then(|r| r.get("store_items"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| missing("store_items"))?;
+    Ok(items
+        .iter()
+        .filter_map(|item| {
+            let id = u32::try_from(item.get("id")?.as_u64()?).ok()?;
+            Some((id, item.to_string()))
+        })
+        .collect())
+}
+
+/// GetItems 回應裡有沒有這一款。success 是 EResult：1 有資料；8（參數無效）、9（找不到）、
+/// 15（拒絕存取，已下架）是明確的查無；其他代碼（失敗、逾時、限流…）是暫時的，當成錯誤。
+fn store_item_found(item: &Value) -> Result<bool, FetchError> {
+    match item.get("success").and_then(Value::as_u64) {
+        Some(1) => Ok(true),
+        Some(8 | 9 | 15) => Ok(false),
+        Some(code) => Err(FetchError::Parse(format!("success 是 {code}"))),
+        None => Err(missing("success")),
+    }
+}
+
+/// 一款的 JSON（split_store_items 拆出來的）；查無、下架回傳 `Ok(None)`。
+pub fn parse_store_item(json: &str) -> Result<Option<StoreItem>, FetchError> {
+    let v = parse_json(json)?;
+    if !v.is_object() {
+        return Err(missing("store_item"));
+    }
+    if !store_item_found(&v)? {
+        return Ok(None);
+    }
+    let text = |key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default();
+    let rel = v.get("release");
+    let rel_text = |key: &str| {
+        rel.and_then(|r| r.get(key))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+    };
+    let coming_soon = rel
+        .and_then(|r| r.get("is_coming_soon"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    // 預定日期只到季或年時，steam_release_date 只是估計，不拿來排序。
+    let exact = !coming_soon || rel_text("coming_soon_display").is_none_or(|d| d == "date_full");
+    let release_ts = rel
+        .and_then(|r| r.get("steam_release_date"))
+        .and_then(Value::as_i64)
+        .filter(|&t| t > 0 && exact);
+    let assets = v.get("assets");
+    let asset = |key: &str| {
+        assets
+            .and_then(|a| a.get(key))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+    };
+    let header_image = asset("asset_url_format")
+        .zip(asset("header"))
+        .map(|(fmt, file)| format!("{STORE_ASSET_BASE}{}", fmt.replace("${FILENAME}", file)));
+    let summary = v.get("reviews").and_then(|r| r.get("summary_filtered"));
+    let review = summary.and_then(|s| {
+        let total = u32::try_from(s.get("review_count")?.as_u64()?).unwrap_or(u32::MAX);
+        if total == 0 {
+            return None;
+        }
+        let pct = s
+            .get("percent_positive")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            .min(100);
+        // GetItems 只給整數百分比：原樣保留，正評數由它換算（四捨五入）。
+        let positive = (u64::from(total) * pct + 50) / 100;
+        Some(Review {
+            desc: s
+                .get("review_score_label")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            percent: u32::try_from(pct).unwrap_or(100),
+            positive: u32::try_from(positive).unwrap_or(total),
+            total,
+        })
+    });
+    let tag_ids = v
+        .get("tagids")
+        .and_then(Value::as_array)
+        .map(|ids| {
+            ids.iter()
+                .filter_map(|t| u32::try_from(t.as_u64()?).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(Some(StoreItem {
+        name: text("name").trim().to_owned(),
+        kind: store_kind(v.get("type").and_then(Value::as_u64).unwrap_or(0)).to_owned(),
+        release_ts,
+        release_note: rel_text("custom_release_date_message").map(str::to_owned),
+        header_image,
+        review,
+        tag_ids,
+    }))
+}
+
+/// IStoreService/GetTagList 的回應：(標籤 ID, 名稱)。
+pub fn parse_tag_list(json: &str) -> Result<Vec<(u32, String)>, FetchError> {
+    let v = parse_json(json)?;
+    let tags = v
+        .get("response")
+        .and_then(|r| r.get("tags"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| missing("tags"))?;
+    Ok(tags
+        .iter()
+        .filter_map(|t| {
+            let id = u32::try_from(t.get("tagid")?.as_u64()?).ok()?;
+            let name = t.get("name")?.as_str()?.trim();
+            (!name.is_empty()).then(|| (id, name.to_owned()))
+        })
+        .collect())
+}
+
+/// 玩家擁有的遊戲。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnedGame {
+    pub appid: u32,
+    pub name: String,
+    pub playtime_min: u32,
+    pub last_played: Option<i64>,
+}
+
+/// 願望清單的一款（IWishlistService/GetWishlist）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WishlistItem {
+    pub appid: u32,
+    /// 優先順序（0 起算，0 最前面）；沒有這個欄位時為 None。
+    pub priority: Option<u32>,
+    /// 加入時間（Unix 秒）；沒有這個欄位時為 None。
+    pub date_added: Option<i64>,
+}
+
+/// IWishlistService/GetWishlist 的回應。願望清單是空的，或個人檔案的遊戲詳細資料不公開時，
+/// 回應都是 `{"response":{}}`（兩者分不出來）：回傳 `Ok(None)`。沒有 appid 的項目略過。
+pub fn parse_wishlist(json: &str) -> Result<Option<Vec<WishlistItem>>, FetchError> {
+    let v = parse_json(json)?;
+    let resp = v
+        .get("response")
+        .filter(|r| r.is_object())
+        .ok_or_else(|| missing("response"))?;
+    let Some(items) = resp.get("items") else {
+        return Ok(None);
+    };
+    let items = items.as_array().ok_or_else(|| missing("items"))?;
+    let list: Vec<WishlistItem> = items
+        .iter()
+        .filter_map(|it| {
+            Some(WishlistItem {
+                appid: u32::try_from(it.get("appid")?.as_u64()?).ok()?,
+                priority: it
+                    .get("priority")
+                    .and_then(Value::as_u64)
+                    .and_then(|p| u32::try_from(p).ok()),
+                date_added: it
+                    .get("date_added")
+                    .and_then(Value::as_i64)
+                    .filter(|&t| t > 0),
+            })
+        })
+        .collect();
+    Ok((!list.is_empty()).then_some(list))
+}
+
+/// GetItems 一款的價格（split_store_items 拆出來的 JSON）：取 `best_purchase_option`
+/// （和商店頁頂端的購買區塊相同）；免費遊戲（`is_free`）是 0 元。
+/// 查無、還不能買，或金額看不懂時為 `Ok(None)`（無資料，不當成 0 元）。
+pub fn parse_price(json: &str) -> Result<Option<Price>, FetchError> {
+    let v = parse_json(json)?;
+    if !v.is_object() {
+        return Err(missing("store_item"));
+    }
+    if !store_item_found(&v)? {
+        return Ok(None);
+    }
+    // 金額是字串（"39900"），保險起見也收數字。
+    let cents = |o: &Value, key: &str| -> Option<u64> {
+        let x = o.get(key)?;
+        x.as_u64().or_else(|| x.as_str()?.parse().ok())
+    };
+    if let Some(opt) = v.get("best_purchase_option") {
+        let Some(final_cents) = cents(opt, "final_price_in_cents") else {
+            return Ok(None);
+        };
+        let original_cents = cents(opt, "original_price_in_cents").unwrap_or(final_cents);
+        let discount_pct = opt
+            .get("discount_pct")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            .min(100);
+        return Ok(Some(Price {
+            original_cents,
+            final_cents,
+            discount_pct: u8::try_from(discount_pct).unwrap_or(100),
+            updated: None,
+        }));
+    }
+    if v.get("is_free").and_then(Value::as_bool) == Some(true) {
+        return Ok(Some(Price {
+            original_cents: 0,
+            final_cents: 0,
+            discount_pct: 0,
+            updated: None,
+        }));
+    }
+    Ok(None)
+}
+
+fn parse_json(json: &str) -> Result<Value, FetchError> {
+    serde_json::from_str(json).map_err(|e| FetchError::Parse(e.to_string()))
+}
+
+fn missing(what: &str) -> FetchError {
+    FetchError::Parse(format!("缺少欄位：{what}"))
+}
+
+/// success:false（下架或查不到）回傳 `Ok(None)`。
+pub fn parse_appdetails(appid: u32, json: &str) -> Result<Option<AppDetails>, FetchError> {
+    let v = parse_json(json)?;
+    let entry = v.get(appid.to_string()).ok_or_else(|| missing("appid"))?;
+    if entry.get("success").and_then(Value::as_bool) != Some(true) {
+        return Ok(None);
+    }
+    let data = entry.get("data").ok_or_else(|| missing("data"))?;
+    let text = |key: &str| data.get(key).and_then(Value::as_str).unwrap_or_default();
+    let rd = data.get("release_date");
+    let date = rd
+        .and_then(|r| r.get("date"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    Ok(Some(AppDetails {
+        name: text("name").to_owned(),
+        kind: text("type").to_owned(),
+        release_date: date,
+        coming_soon: rd
+            .and_then(|r| r.get("coming_soon"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        header_image: Some(text("header_image"))
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
+    }))
+}
+
+/// 評論總數為 0 或缺少回傳 `Ok(None)`。
+pub fn parse_reviews(json: &str) -> Result<Option<Review>, FetchError> {
+    let v = parse_json(json)?;
+    let q = v
+        .get("response")
+        .and_then(|r| r.get("query_summary"))
+        .ok_or_else(|| missing("query_summary"))?;
+    let num = |key: &str| {
+        q.get(key)
+            .and_then(Value::as_u64)
+            .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+    };
+    // 缺少 total_reviews 視同 0（無評論的遊戲可能省略）。
+    let total = num("total_reviews").unwrap_or(0);
+    if total == 0 {
+        return Ok(None);
+    }
+    let desc = q
+        .get("review_score_desc")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let positive = num("total_positive").unwrap_or(0);
+    Ok(Some(Review::from_counts(desc, positive, total)))
+}
+
+/// `response` 為空物件（私人個人檔案）回傳 `Ok(None)`。
+pub fn parse_owned_games(json: &str) -> Result<Option<Vec<OwnedGame>>, FetchError> {
+    let v = parse_json(json)?;
+    let resp = v
+        .get("response")
+        .and_then(Value::as_object)
+        .ok_or_else(|| missing("response"))?;
+    if resp.is_empty() {
+        return Ok(None);
+    }
+    let games = resp
+        .get("games")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    Ok(Some(
+        games
+            .iter()
+            .filter_map(|g| {
+                let appid = u32::try_from(g.get("appid")?.as_u64()?).ok()?;
+                Some(OwnedGame {
+                    appid,
+                    name: g
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    playtime_min: g
+                        .get("playtime_forever")
+                        .and_then(Value::as_u64)
+                        .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)),
+                    last_played: g
+                        .get("rtime_last_played")
+                        .and_then(Value::as_i64)
+                        .filter(|&t| t > 0),
+                })
+            })
+            .collect(),
+    ))
+}
+
+/// GetPlayerAchievements 的回應。沒有成就的遊戲是空的；Steam 說個人檔案不公開時為 None。
+/// 官方文件沒有寫錯誤的內容：「不公開」在實機看過，「沒有成就」是社群回報。
+/// 不認得的回應一律是 Err，當成抓取失敗，保留舊資料。
+pub fn parse_player_achievements(json: &str) -> Result<Option<Vec<Achievement>>, FetchError> {
+    let v = parse_json(json)?;
+    let stats = v
+        .get("playerstats")
+        .and_then(Value::as_object)
+        .ok_or_else(|| missing("playerstats"))?;
+    if let Some(list) = stats.get("achievements").and_then(Value::as_array) {
+        return Ok(Some(list.iter().map(player_achievement).collect()));
+    }
+    if stats.get("success").and_then(Value::as_bool) == Some(true) {
+        return Ok(Some(Vec::new()));
+    }
+    match stats.get("error").and_then(Value::as_str) {
+        Some("Requested app has no stats") => Ok(Some(Vec::new())),
+        Some("Profile is not public") => Ok(None),
+        Some(other) => Err(FetchError::Parse(format!("不認得的回應：{other}"))),
+        None => Err(missing("achievements")),
+    }
+}
+
+/// GetPlayerAchievements 的一個成就。
+fn player_achievement(v: &Value) -> Achievement {
+    let text = |key: &str| {
+        v.get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
+    let unlocked = v.get("achieved").and_then(Value::as_u64) == Some(1);
+    let desc = text("description").unwrap_or_default();
+    Achievement {
+        name: text("name")
+            .or_else(|| text("apiname"))
+            .unwrap_or_default()
+            .to_owned(),
+        desc: desc.to_owned(),
+        // 回應沒有說哪些是隱藏的；Steam 通常不給隱藏成就的說明，寧可多藏也不要劇透。
+        hidden: desc.is_empty(),
+        unlocked,
+        time: v
+            .get("unlocktime")
+            .and_then(Value::as_i64)
+            .filter(|&t| unlocked && t > 0),
+    }
+}
+
+const MONTHS: [&str; 12] = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+];
+
+/// 月份英文名（全名或至少 3 個字母的縮寫）轉 1..=12。
+fn month_from_name(s: &str) -> Option<u32> {
+    let s = s.to_lowercase();
+    if s.len() < 3 {
+        return None;
+    }
+    let i = MONTHS.iter().position(|m| m.starts_with(&s))?;
+    u32::try_from(i + 1).ok()
+}
+
+/// 支援「2020 年 3 月 5 日」「5 Mar, 2020」「Mar 5, 2020」；回傳該日在時區 tz 的中午
+/// （Unix 秒）。篩選年份時以本機時區換回日期，用 UTC 午夜會讓 UTC 以西差一天；
+/// 有些時區換日光節約時間那天沒有午夜，所以取中午。
+pub fn parse_release_ts(s: &str, tz: &impl TimeZone) -> Option<i64> {
+    let s = s.trim();
+    let cleaned: String = s
+        .chars()
+        .map(|c| {
+            if matches!(c, '年' | '月' | '日' | ',') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let toks: Vec<&str> = cleaned.split_whitespace().collect();
+    let num = |t: &str| t.parse::<u32>().ok();
+    let (y, m, d) = match toks.as_slice() {
+        [y, m, d] if s.contains('年') => (num(y)?, num(m)?, num(d)?),
+        [d, m, y] if num(d).is_some() => (num(y)?, month_from_name(m)?, num(d)?),
+        [m, d, y] => (num(y)?, month_from_name(m)?, num(d)?),
+        _ => return None,
+    };
+    let noon = tz.with_ymd_and_hms(i32::try_from(y).ok()?, m, d, 12, 0, 0);
+    Some(noon.earliest()?.timestamp())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    macro_rules! fx {
+        ($n:literal) => {
+            include_str!(concat!("../../tests/fixtures/api/", $n))
+        };
+    }
+
+    #[test]
+    fn appdetails_ok() {
+        let a = parse_appdetails(620, fx!("appdetails_ok.json"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(a.name, "Portal 2");
+        assert_eq!(a.kind, "game");
+        assert_eq!(a.release_date.as_deref(), Some("2011 年 4 月 18 日"));
+        assert!(!a.coming_soon);
+        assert_eq!(
+            a.header_image.as_deref(),
+            Some(
+                "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/0123456789abcdef0123456789abcdef01234567/header_tchinese.jpg?t=1700000000"
+            )
+        );
+    }
+
+    #[test]
+    fn appdetails_missing_or_empty_header_image_is_none() {
+        let a = parse_appdetails(777, fx!("appdetails_nodate.json"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(a.header_image, None);
+        let j = r#"{"5":{"success":true,"data":{"name":"X","header_image":""}}}"#;
+        assert_eq!(parse_appdetails(5, j).unwrap().unwrap().header_image, None);
+    }
+
+    #[test]
+    fn appdetails_unsuccessful_is_none() {
+        assert_eq!(
+            parse_appdetails(12345, fx!("appdetails_fail.json")).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn appdetails_empty_date_is_none() {
+        let a = parse_appdetails(777, fx!("appdetails_nodate.json"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(a.release_date, None);
+        assert!(a.coming_soon);
+    }
+
+    #[test]
+    fn appdetails_without_release_date_object() {
+        let body = r#"{"5":{"success":true,"data":{"type":"game","name":"N"}}}"#;
+        let a = parse_appdetails(5, body).unwrap().unwrap();
+        assert_eq!(a.release_date, None);
+        assert!(!a.coming_soon);
+        assert_eq!(a.header_image, None);
+    }
+
+    #[test]
+    fn appdetails_bad_json_is_err() {
+        assert!(matches!(
+            parse_appdetails(1, "{oops"),
+            Err(FetchError::Parse(_))
+        ));
+        assert!(matches!(
+            parse_appdetails(1, "{}"),
+            Err(FetchError::Parse(_))
+        ));
+    }
+
+    fn store_item(appid: u32) -> Option<StoreItem> {
+        let items = split_store_items(fx!("store_items_ok.json")).unwrap();
+        let (_, body) = items.into_iter().find(|(id, _)| *id == appid).unwrap();
+        parse_store_item(&body).unwrap()
+    }
+
+    #[test]
+    fn store_items_split_by_requested_id() {
+        let ids: Vec<u32> = split_store_items(fx!("store_items_ok.json"))
+            .unwrap()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        // 查無的款 appid 是 0，要用請求時的 id。
+        assert_eq!(ids, [620, 323180, 5000001, 12345]);
+    }
+
+    #[test]
+    fn store_item_game() {
+        let s = store_item(620).unwrap();
+        assert_eq!(s.name, "Portal 2");
+        assert_eq!(s.kind, "game");
+        assert_eq!(s.release_ts, Some(1_303_186_800));
+        assert_eq!(s.release_note, None);
+        assert_eq!(
+            s.header_image.as_deref(),
+            Some(
+                "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/0123456789abcdef0123456789abcdef01234567/header_tchinese.jpg?t=1700000000"
+            )
+        );
+        // 96% × 1290 = 1238.4，四捨五入。
+        assert_eq!(
+            s.review,
+            Some(Review {
+                desc: "壓倒性好評".into(),
+                percent: 96,
+                positive: 1238,
+                total: 1290
+            })
+        );
+    }
+
+    #[test]
+    fn store_item_soundtrack_without_reviews_or_assets() {
+        let s = store_item(323180).unwrap();
+        assert_eq!(s.kind, "music");
+        assert_eq!(s.review, None, "0 則評論視為無資料");
+        assert_eq!(s.header_image, None);
+    }
+
+    #[test]
+    fn store_item_coming_soon_quarter_has_no_sort_date() {
+        let s = store_item(5000001).unwrap();
+        assert_eq!(s.release_ts, None, "只到季的預定日期不拿來排序");
+        assert_eq!(s.release_note.as_deref(), Some("2028 年第 1 季"));
+        assert_eq!(s.review, None, "沒有 reviews 區塊");
+    }
+
+    #[test]
+    fn store_item_not_found_is_none() {
+        assert_eq!(store_item(12345), None);
+    }
+
+    /// 只有 8、9、15 是明確的查無，其他代碼（例如 2 失敗、16 逾時、84 限流）是暫時的錯誤。
+    #[test]
+    fn only_explicit_codes_mean_not_found() {
+        for code in [8, 9, 15] {
+            let body = format!(r#"{{"id":7,"success":{code}}}"#);
+            assert_eq!(parse_store_item(&body).unwrap(), None, "{code}");
+            assert_eq!(parse_price(&body).unwrap(), None, "{code}");
+        }
+        for body in [
+            r#"{"id":7,"success":2}"#,
+            r#"{"id":7,"success":16}"#,
+            r#"{"id":7,"success":84}"#,
+            r#"{"id":7}"#,
+        ] {
+            assert!(parse_store_item(body).is_err(), "{body}");
+            assert!(parse_price(body).is_err(), "{body}");
+        }
+    }
+
+    #[test]
+    fn store_item_tolerates_missing_fields() {
+        let s = parse_store_item(r#"{"id":7,"success":1}"#)
+            .unwrap()
+            .unwrap();
+        assert_eq!(s.name, "");
+        assert_eq!(s.kind, "game", "protobuf 省略預設值 0");
+        assert_eq!((s.release_ts, s.header_image, s.review), (None, None, None));
+        let s = parse_store_item(r#"{"id":7,"success":1,"type":99}"#)
+            .unwrap()
+            .unwrap();
+        assert_eq!(s.kind, "other");
+    }
+
+    #[test]
+    fn store_items_bad_responses_are_errors() {
+        assert!(matches!(
+            split_store_items("{oops"),
+            Err(FetchError::Parse(_))
+        ));
+        assert!(matches!(split_store_items("{}"), Err(FetchError::Parse(_))));
+        assert!(matches!(parse_store_item("[]"), Err(FetchError::Parse(_))));
+        assert_eq!(
+            split_store_items(r#"{"response":{"store_items":[]}}"#).unwrap(),
+            []
+        );
+    }
+
+    #[test]
+    fn reviews_ok() {
+        let r = parse_reviews(fx!("reviews_ok.json")).unwrap().unwrap();
+        assert_eq!(r.desc, "壓倒性好評");
+        assert_eq!((r.positive, r.total), (1234, 1290));
+    }
+
+    #[test]
+    fn reviews_zero_total_is_none() {
+        assert_eq!(parse_reviews(fx!("reviews_none.json")).unwrap(), None);
+        assert!(parse_reviews("nope").is_err());
+    }
+
+    #[test]
+    fn reviews_without_query_summary_is_err() {
+        assert!(matches!(
+            parse_reviews(r#"{"response":{}}"#),
+            Err(FetchError::Parse(_))
+        ));
+    }
+
+    #[test]
+    fn reviews_without_total_is_none() {
+        let j = r#"{"response":{"query_summary":{"review_score_desc":"x","total_positive":3}}}"#;
+        assert_eq!(parse_reviews(j).unwrap(), None);
+    }
+
+    #[test]
+    fn tag_list_ok() {
+        let j = r#"{"response":{"version_hash":"1","tags":[{"tagid":19,"name":"動作"},{"tagid":492,"name":" 獨立 "},{"tagid":7,"name":""},{"name":"沒有 ID"}]}}"#;
+        assert_eq!(
+            parse_tag_list(j).unwrap(),
+            [(19, "動作".to_string()), (492, "獨立".to_string())]
+        );
+        assert!(parse_tag_list("{}").is_err());
+        assert!(parse_tag_list("nope").is_err());
+    }
+
+    #[test]
+    fn store_item_tag_ids_keep_weight_order() {
+        assert_eq!(store_item(620).unwrap().tag_ids, [1664, 3839, 19]);
+        assert!(store_item(323180).unwrap().tag_ids.is_empty());
+    }
+
+    #[test]
+    fn owned_games_ok() {
+        let g = parse_owned_games(fx!("owned_ok.json")).unwrap().unwrap();
+        assert_eq!(g.len(), 2);
+        assert_eq!(
+            g[0],
+            OwnedGame {
+                appid: 10,
+                name: "X".into(),
+                playtime_min: 120,
+                last_played: Some(1_700_000_000)
+            }
+        );
+        assert_eq!(g[1].name, "");
+        assert_eq!(g[1].last_played, None);
+    }
+
+    #[test]
+    fn player_achievements_list() {
+        let list = parse_player_achievements(
+            r#"{"playerstats":{"steamID":"1","gameName":"X","success":true,"achievements":[
+                {"apiname":"A","achieved":1,"unlocktime":1700000000,"name":" 第一步 ","description":"開始遊戲"},
+                {"apiname":"B","achieved":0,"unlocktime":0,"name":"秘密","description":""},
+                {"apiname":"C","achieved":1,"unlocktime":0}]}}"#,
+        )
+        .unwrap()
+        .unwrap();
+        let ach = |name: &str, desc: &str, hidden, unlocked, time| Achievement {
+            name: name.into(),
+            desc: desc.into(),
+            hidden,
+            unlocked,
+            time,
+        };
+        assert_eq!(
+            list,
+            [
+                ach("第一步", "開始遊戲", false, true, Some(1_700_000_000)),
+                ach("秘密", "", true, false, None),
+                ach("C", "", true, true, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn player_achievements_errors() {
+        let parse = parse_player_achievements;
+        let error = |e: &str| format!(r#"{{"playerstats":{{"error":"{e}","success":false}}}}"#);
+        let empty = |r: Result<Option<Vec<_>>, _>| r.unwrap().unwrap().is_empty();
+        assert!(empty(parse(&error("Requested app has no stats"))));
+        assert!(empty(parse(r#"{"playerstats":{"success":true}}"#)));
+        assert_eq!(parse(&error("Profile is not public")).unwrap(), None);
+        for unknown in [
+            error("Something else"),
+            r#"{"playerstats":{}}"#.into(),
+            "{}".into(),
+            "<html>Forbidden</html>".into(),
+        ] {
+            assert!(parse(&unknown).is_err(), "{unknown}");
+        }
+    }
+
+    #[test]
+    fn owned_games_private_profile_is_none() {
+        assert_eq!(parse_owned_games(fx!("owned_private.json")).unwrap(), None);
+        assert!(parse_owned_games("nope").is_err());
+    }
+
+    fn price_of(appid: u32) -> Option<Price> {
+        let items = split_store_items(fx!("price_items_ok.json")).unwrap();
+        let (_, body) = items.into_iter().find(|(id, _)| *id == appid).unwrap();
+        parse_price(&body).unwrap()
+    }
+
+    #[test]
+    fn price_on_sale_has_original_and_discount() {
+        let p = price_of(400).unwrap();
+        assert_eq!(
+            p,
+            Price {
+                original_cents: 26_800,
+                final_cents: 8_000,
+                discount_pct: 70,
+                updated: None,
+            }
+        );
+        assert!(p.on_sale());
+    }
+
+    #[test]
+    fn price_without_sale_uses_final_as_original() {
+        let p = price_of(620).unwrap();
+        assert_eq!(
+            (p.original_cents, p.final_cents, p.discount_pct),
+            (26_800, 26_800, 0)
+        );
+        assert!(!p.on_sale());
+    }
+
+    #[test]
+    fn free_game_price_is_zero_not_missing() {
+        let p = price_of(570).unwrap();
+        assert_eq!((p.original_cents, p.final_cents, p.discount_pct), (0, 0, 0));
+    }
+
+    #[test]
+    fn unpurchasable_or_unknown_has_no_price() {
+        assert_eq!(price_of(999), None, "還不能買");
+        assert_eq!(price_of(12345), None, "查無");
+        assert!(parse_price("[]").is_err());
+        assert!(parse_price("{oops").is_err());
+        // 金額看不懂：當成沒有價格，不當成 0 元。
+        let bad = r#"{"success":1,"best_purchase_option":{"final_price_in_cents":"abc"}}"#;
+        assert_eq!(parse_price(bad).unwrap(), None);
+        // 折扣超過 100 夾到 100。
+        let odd = r#"{"success":1,"best_purchase_option":{"final_price_in_cents":"0","original_price_in_cents":"100","discount_pct":250}}"#;
+        assert_eq!(parse_price(odd).unwrap().unwrap().discount_pct, 100);
+    }
+
+    #[test]
+    fn wishlist_items() {
+        let w = parse_wishlist(fx!("wishlist_ok.json")).unwrap().unwrap();
+        assert_eq!(
+            w,
+            [
+                WishlistItem {
+                    appid: 400,
+                    priority: Some(0),
+                    date_added: Some(1_700_000_000),
+                },
+                WishlistItem {
+                    appid: 620,
+                    priority: Some(1),
+                    date_added: Some(1_700_100_000),
+                },
+                WishlistItem {
+                    appid: 70,
+                    priority: None,
+                    date_added: None,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn wishlist_empty_or_private_is_none() {
+        assert_eq!(parse_wishlist(fx!("wishlist_empty.json")).unwrap(), None);
+        assert_eq!(
+            parse_wishlist(r#"{"response":{"items":[]}}"#).unwrap(),
+            None,
+            "空陣列也算空的"
+        );
+    }
+
+    #[test]
+    fn wishlist_bad_response_is_error() {
+        assert!(parse_wishlist("{oops").is_err());
+        assert!(parse_wishlist("{}").is_err(), "沒有 response");
+        assert!(parse_wishlist(r#"{"response":{"items":{}}}"#).is_err());
+        // 沒有 appid 的項目略過。
+        let w = parse_wishlist(r#"{"response":{"items":[{"priority":1},{"appid":5}]}}"#)
+            .unwrap()
+            .unwrap();
+        assert_eq!(w.len(), 1);
+        assert_eq!(w[0].appid, 5);
+    }
+
+    /// 換回同一個時區時，日期（因此年份）和顯示的文字相同。
+    #[test]
+    fn release_ts_keeps_the_shown_date_in_every_time_zone() {
+        for hours in -12..=14 {
+            let tz = chrono::FixedOffset::east_opt(hours * 3_600).unwrap();
+            for (text, want) in [
+                ("2020 年 1 月 1 日", "2020-01-01"),
+                ("2020 年 12 月 31 日", "2020-12-31"),
+            ] {
+                let ts = parse_release_ts(text, &tz).unwrap();
+                let date = tz.timestamp_opt(ts, 0).unwrap().date_naive();
+                assert_eq!(date.to_string(), want, "UTC{hours:+}");
+            }
+        }
+    }
+
+    #[test]
+    fn release_ts_formats() {
+        let parse_release_ts = |s| super::parse_release_ts(s, &chrono::Utc);
+        // 2020-03-05 12:00 UTC
+        let want = Some(1_583_409_600);
+        assert_eq!(parse_release_ts("2020 年 3 月 5 日"), want);
+        assert_eq!(parse_release_ts("2020年3月5日"), want);
+        assert_eq!(parse_release_ts("5 Mar, 2020"), want);
+        assert_eq!(parse_release_ts("Mar 5, 2020"), want);
+        assert_eq!(parse_release_ts("March 5, 2020"), want);
+        assert_eq!(parse_release_ts("1 Jan, 1970"), Some(43_200));
+        assert_eq!(parse_release_ts("Coming soon"), None);
+        assert_eq!(parse_release_ts(""), None);
+        assert_eq!(parse_release_ts("Q4 2020"), None);
+        assert_eq!(parse_release_ts("31 Feb, 2020"), None);
+    }
+}

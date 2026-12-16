@@ -1,0 +1,30 @@
+{
+    "$schema": "../gen/schemas/desktop-schema.json",
+    "identifier": "main",
+    "description": "主視窗：接收變更通知，並呼叫 build.rs 列出的 command。",
+    "windows": [
+        "main"
+    ],
+    "permissions": [
+        "core:event:allow-listen",
+        "core:event:allow-unlisten",
+        "allow-get-ui",
+        "allow-get-rows",
+        "allow-act",
+        "allow-explain",
+        "allow-get-note",
+        "allow-get-stats",
+        "allow-get-details",
+        "allow-get-achievements",
+        "allow-set-key",
+        "allow-delete-key",
+        "allow-notes-path",
+        "allow-export-notes",
+        "allow-import-notes",
+        "allow-finish-close",
+        "allow-backup-path",
+        "allow-export-backup",
+        "allow-check-backup",
+        "allow-restore-backup"
+    ]
+}

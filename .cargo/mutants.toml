@@ -1,0 +1,21 @@
+# 突變測試的設定（npm run check:mutants）。
+# 單元測試都在程式庫；不加 --lib 會連執行檔一起建置，需要前端的 web/dist。
+additional_cargo_test_args = ["--lib"]
+# Tauri 外殼沒有單元測試；test_app、test_rig 是測試共用的程式。
+exclude_globs = ["src/main.rs", "src/shell/**", "src/app/test_app.rs", "src/worker/test_rig.rs"]
+# 其他建置同時在跑時測試會變慢，逾時放寬，免得誤判。
+minimum_test_timeout = 60
+# 等價突變：改了以後結果仍然一樣，沒有測試抓得到。欄號是為了不排除同一個函式的其他突變；
+# 程式改動後欄號不符時會重新列出來，再確認一次即可。
+exclude_re = [
+    # 兩個起訖相等時，對調前後相同。
+    'replace > with >= in ordered',
+    # 曆法最後一年的 1/1 加一天仍遠早於 MAX_TS，這個上限差一秒不影響搜尋範圍。
+    'filter\.rs:\d+:68: replace \+ with [-*] in year_start',
+    # 先轉好名稱再排只是比較快，順序和逐次轉換相同。
+    'model\.rs:\d+:44: replace != with == in sort_rows',
+    # 版本相同的情況在前一個分支已經處理。
+    'src/backup\.rs:\d+:26: replace > with >= in Backup::parse',
+    # 改壞後少了 URI 旗標，但 rusqlite 內建的 SQLite 編譯時就開了 URI（SQLITE_USE_URI）。
+    'cache\.rs:\d+:42: replace \| with \^ in Cache::open_shared_memory',
+]

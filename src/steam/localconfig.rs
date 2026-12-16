@@ -1,0 +1,186 @@
+//! 解析 Steam 的 localconfig.vdf（本機遊玩時數與最後遊玩時間，唯讀）。
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use keyvalues_parser::{Obj, Value};
+
+use super::SteamError;
+use super::paths::read_text_with_retry;
+
+const FILE_NAME: &str = "localconfig.vdf";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalPlay {
+    pub playtime_min: u32,
+    /// Unix 秒；缺少或為 0 時為 None。
+    pub last_played: Option<i64>,
+}
+
+/// 忽略大小寫取得子區塊。
+fn child<'a>(obj: &'a Obj<'a>, name: &str) -> Option<&'a Obj<'a>> {
+    obj.iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .and_then(|(_, vs)| vs.iter().find_map(Value::get_obj))
+}
+
+/// 忽略大小寫取得字串欄位。
+fn field<'a>(obj: &'a Obj<'a>, name: &str) -> Option<&'a str> {
+    obj.iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .and_then(|(_, vs)| vs.iter().find_map(Value::get_str))
+}
+
+/// 解析檔案文字；只認 UserLocalConfigStore > Software > Valve > Steam > apps。
+/// 此函式不知道路徑，錯誤只帶檔名，由 load_localconfig 補上完整路徑。
+pub fn parse_localconfig(text: &str) -> Result<HashMap<u32, LocalPlay>, SteamError> {
+    let fail = |msg: String| SteamError::Parse(PathBuf::from(FILE_NAME), msg);
+    let vdf = keyvalues_parser::parse(text).map_err(|e| fail(e.to_string()))?;
+    if !vdf.key.eq_ignore_ascii_case("UserLocalConfigStore") {
+        return Err(fail("最上層不是 UserLocalConfigStore".to_string()));
+    }
+    let root = vdf
+        .value
+        .get_obj()
+        .ok_or_else(|| fail("最上層不是區塊".to_string()))?;
+    let apps = ["Software", "Valve", "Steam", "apps"]
+        .iter()
+        .try_fold(root, |obj, name| child(obj, name));
+    let mut out = HashMap::new();
+    let Some(apps) = apps else {
+        return Ok(out);
+    };
+    for (id, values) in apps.iter() {
+        let Ok(appid) = id.parse::<u32>() else {
+            continue;
+        };
+        let Some(block) = values.iter().find_map(Value::get_obj) else {
+            continue;
+        };
+        let playtime_min = field(block, "Playtime")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        let last_played = field(block, "LastPlayed")
+            .and_then(|s| s.parse::<i64>().ok())
+            .filter(|&t| t != 0);
+        out.insert(
+            appid,
+            LocalPlay {
+                playtime_min,
+                last_played,
+            },
+        );
+    }
+    Ok(out)
+}
+
+/// 指定帳號的 localconfig.vdf 路徑。
+pub fn localconfig_path(root: &Path, account_id: u32) -> PathBuf {
+    root.join("userdata")
+        .join(account_id.to_string())
+        .join("config")
+        .join(FILE_NAME)
+}
+
+/// 讀取指定帳號的 localconfig.vdf。
+pub fn load_localconfig(
+    root: &Path,
+    account_id: u32,
+) -> Result<HashMap<u32, LocalPlay>, SteamError> {
+    let path = localconfig_path(root, account_id);
+    let text = read_text_with_retry(&path)?;
+    parse_localconfig(&text).map_err(|e| match e {
+        SteamError::Parse(_, msg) => SteamError::Parse(path.clone(), msg),
+        other => other,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/localconfig.vdf"
+    ));
+
+    /// 測試用暫存資料夾；離開作用域（含 panic）時清除。
+    struct TempRoot(PathBuf);
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn playtime_and_last_played_parsed() {
+        let m = parse_localconfig(SAMPLE).unwrap();
+        assert_eq!(
+            m[&10],
+            LocalPlay {
+                playtime_min: 1200,
+                last_played: Some(1700000200)
+            }
+        );
+    }
+
+    #[test]
+    fn missing_last_played_is_none() {
+        let m = parse_localconfig(SAMPLE).unwrap();
+        assert_eq!(m[&20].playtime_min, 5);
+        assert_eq!(m[&20].last_played, None);
+    }
+
+    #[test]
+    fn zero_last_played_is_none() {
+        let m = parse_localconfig(SAMPLE).unwrap();
+        assert_eq!(m[&30].playtime_min, 12);
+        assert_eq!(m[&30].last_played, None);
+    }
+
+    #[test]
+    fn other_apps_blocks_ignored() {
+        let m = parse_localconfig(SAMPLE).unwrap();
+        assert!(!m.contains_key(&99));
+        assert!(!m.contains_key(&98));
+        assert_eq!(m.len(), 3);
+    }
+
+    #[test]
+    fn garbage_is_err() {
+        assert!(matches!(
+            parse_localconfig("{{{"),
+            Err(SteamError::Parse(..))
+        ));
+    }
+
+    #[test]
+    fn load_localconfig_reads_account_file() {
+        let root = std::env::temp_dir().join(format!("scs-lc-ok-{}", std::process::id()));
+        let _guard = TempRoot(root.clone());
+        let dir = root.join("userdata/8/config");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(FILE_NAME), SAMPLE).unwrap();
+        let m = load_localconfig(&root, 8).unwrap();
+        assert_eq!(m.len(), 3);
+        assert_eq!(m[&10].playtime_min, 1200);
+        // 別的帳號沒有檔案：回讀檔錯誤。
+        assert!(matches!(
+            load_localconfig(&root, 9),
+            Err(SteamError::Io(..))
+        ));
+    }
+
+    #[test]
+    fn load_localconfig_reports_full_path_on_parse_error() {
+        let root = std::env::temp_dir().join(format!("scs-lc-test-{}", std::process::id()));
+        let _guard = TempRoot(root.clone());
+        let dir = root.join("userdata/7/config");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(FILE_NAME), "{{{").unwrap();
+        match load_localconfig(&root, 7).unwrap_err() {
+            SteamError::Parse(p, _) => assert!(p.starts_with(&root) && p.ends_with(FILE_NAME)),
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+}

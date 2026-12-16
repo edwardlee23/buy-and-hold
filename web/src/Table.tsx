@@ -1,0 +1,270 @@
+import {
+    type CSSProperties,
+    type MouseEvent,
+    memo,
+    type PointerEvent,
+    useRef,
+    useState,
+} from "react";
+import { explain } from "./api";
+import {
+    modifiedDown,
+    ROW_HEIGHT,
+    type Selection,
+    useSelection,
+    useViewport,
+    visibleRange,
+} from "./list";
+import { RowMenu } from "./RowMenu";
+import { Thumb } from "./Thumb";
+import type { Action, Row, Run, Ui } from "./types";
+import { useDraft } from "./useDraft";
+
+/** 標題列的高度，同 style.css 的 .head。 */
+const HEAD_HEIGHT = 28;
+const MIN_WIDTH = 50;
+/** 縮圖與 14 個文字欄的預設寬度，順序同 ui.columns。 */
+const WIDTHS = [96, 260, 60, 240, 220, 95, 120, 90, 150, 95, 120, 90, 90, 190, 70];
+const SCORE_CELL = 1;
+const STATUS_CELL = 10;
+const PRICE_CELL = 12;
+
+export type Menu = { id: number; x: number; y: number };
+
+export function Table({
+    ui,
+    rows,
+    selection,
+    run,
+    editNote,
+    editMany,
+}: {
+    ui: Ui;
+    rows: Row[];
+    selection: Selection;
+    run: Run;
+    editNote: (id: number) => void;
+    editMany: () => void;
+}) {
+    const box = useRef<HTMLDivElement>(null);
+    const view = useViewport(box);
+    const [widths, setWidths] = useDraft(
+        ui.columns.map((c, i) => c.width ?? WIDTHS[i] ?? MIN_WIDTH),
+        ui.version,
+        (widths) => run({ type: "column_widths", widths }),
+    );
+    const [menu, setMenu] = useState<Menu | null>(null);
+    const keys = useSelection(box, rows, selection, setMenu, { top: HEAD_HEIGHT });
+
+    const [start, end] = visibleRange(view.top, view.height, rows.length);
+    const style = {
+        "--columns": widths.map((w) => `${w}px`).join(" "),
+        "--body-height": `${rows.length * ROW_HEIGHT}px`,
+    } as CSSProperties;
+    return (
+        <>
+            {/* biome-ignore lint/a11y/useSemanticElements: 只建立可見的列，原生 table 的排版做不到 */}
+            <div
+                className="table"
+                role="grid"
+                aria-label="遊戲清單"
+                aria-multiselectable={true}
+                aria-rowcount={rows.length + 1}
+                aria-activedescendant={selection.id === null ? undefined : `game-${selection.id}`}
+                tabIndex={0}
+                ref={box}
+                style={style}
+                {...keys}
+            >
+                {/* biome-ignore lint/a11y/useSemanticElements: 同上 */}
+                {/* biome-ignore lint/a11y/useFocusableInteractive: 標題列裡的按鈕可以取得焦點 */}
+                <div className="row head" role="row">
+                    {ui.columns.map((c, i) => (
+                        <Header
+                            key={c.title}
+                            column={c}
+                            sort={ui.sort}
+                            run={run}
+                            resize={(delta, from) =>
+                                setWidths(
+                                    widths.map((w, j) =>
+                                        i === j ? Math.max(MIN_WIDTH, Math.round(from + delta)) : w,
+                                    ),
+                                )
+                            }
+                            width={widths[i] ?? MIN_WIDTH}
+                        />
+                    ))}
+                </div>
+                <div className="body">
+                    {rows.slice(start, end).map((r, i) => (
+                        <GameRow
+                            key={r.id}
+                            row={r}
+                            index={start + i}
+                            selected={selection.ids.has(r.id)}
+                            click={selection.click}
+                            run={run}
+                            editNote={editNote}
+                            openMenu={setMenu}
+                        />
+                    ))}
+                </div>
+            </div>
+            {/* 放在清單外面，選單的按鍵才不會也移動清單的選取。 */}
+            {menu && (
+                <RowMenu
+                    menu={menu}
+                    many={selection.ids.has(menu.id) ? selection.ids.size : 1}
+                    run={run}
+                    editNote={editNote}
+                    editMany={editMany}
+                    close={() => setMenu(null)}
+                />
+            )}
+        </>
+    );
+}
+
+function Header({
+    column,
+    sort,
+    run,
+    resize,
+    width,
+}: {
+    column: Ui["columns"][number];
+    sort: Ui["sort"];
+    run: (a: Action) => void;
+    resize: (delta: number, from: number) => void;
+    width: number;
+}) {
+    const { title, field, hint } = column;
+    const level = sort.findIndex((k) => k.field === field);
+    const key = sort[level];
+    const drag = (e: PointerEvent<HTMLSpanElement>) => {
+        const x = e.clientX;
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        const move = (m: globalThis.PointerEvent) => resize(m.clientX - x, width);
+        el.addEventListener("pointermove", move);
+        el.addEventListener(
+            "lostpointercapture",
+            () => el.removeEventListener("pointermove", move),
+            {
+                once: true,
+            },
+        );
+    };
+    return (
+        // biome-ignore lint/a11y/useSemanticElements: 同表格
+        // biome-ignore lint/a11y/useFocusableInteractive: 欄標題裡的按鈕可以取得焦點
+        <div role="columnheader" aria-sort={key && (key.descending ? "descending" : "ascending")}>
+            {field ? (
+                <button
+                    type="button"
+                    className="sort"
+                    title={hint}
+                    onClick={(e) => run({ type: "header", field, shift: e.shiftKey })}
+                >
+                    {title}
+                    {key && ` ${key.descending ? "↓" : "↑"}${level + 1}`}
+                </button>
+            ) : (
+                title
+            )}
+            <span className="grip" onPointerDown={drag} />
+        </div>
+    );
+}
+
+const GameRow = memo(function GameRow({
+    row,
+    index,
+    selected,
+    click,
+    run,
+    editNote,
+    openMenu,
+}: {
+    row: Row;
+    index: number;
+    selected: boolean;
+    click: Selection["click"];
+    run: (a: Action) => void;
+    editNote: (id: number) => void;
+    openMenu: (m: Menu) => void;
+}) {
+    const context = (e: MouseEvent) => {
+        e.preventDefault();
+        openMenu({ id: row.id, x: e.clientX, y: e.clientY });
+    };
+    return (
+        // biome-ignore lint/a11y/useSemanticElements: 同表格
+        // biome-ignore lint/a11y/useFocusableInteractive: 焦點在清單上，用 aria-activedescendant 指到這裡
+        // biome-ignore lint/a11y/useKeyWithClickEvents: 鍵盤由清單處理
+        <div
+            role="row"
+            id={`game-${row.id}`}
+            aria-rowindex={index + 2}
+            aria-selected={selected}
+            className={index % 2 ? "row odd" : "row"}
+            style={{ transform: `translateY(${index * ROW_HEIGHT}px)` }}
+            onMouseDown={modifiedDown}
+            onClick={(e) => {
+                // 拖曳選取文字後放開不算點擊；Ctrl 與 Shift 不會選到文字，之前選的文字不算。
+                const modified = e.ctrlKey || e.shiftKey;
+                if (modified || window.getSelection()?.isCollapsed !== false) click(e, row.id);
+            }}
+            onDoubleClick={(e) => {
+                // 連續按住 Ctrl 或 Shift 點是在選取。
+                if (!e.ctrlKey && !e.shiftKey) editNote(row.id);
+            }}
+            onContextMenu={context}
+        >
+            {/* biome-ignore lint/a11y/useSemanticElements: 同表格 */}
+            {/* biome-ignore lint/a11y/useFocusableInteractive: 以列為單位選取 */}
+            <div role="gridcell">
+                <Thumb row={row} open={() => run({ type: "open_steam", id: row.id })} />
+            </div>
+            {row.c.map((text, i) =>
+                i === SCORE_CELL ? (
+                    <ScoreCell key="score" id={row.id} text={text} />
+                ) : (
+                    // biome-ignore lint/a11y/useSemanticElements: 同表格
+                    // biome-ignore lint/a11y/useFocusableInteractive: 以列為單位選取
+                    // biome-ignore lint/suspicious/noArrayIndexKey: 欄位的順序與數量固定
+                    <div role="gridcell" key={i} title={cellHint(row, i)}>
+                        {i === PRICE_CELL && row.s && <span className="mark">{row.s}</span>}
+                        {text}
+                    </div>
+                ),
+            )}
+        </div>
+    );
+});
+
+/** 備註與價格紀錄放在滑鼠提示；其他欄提示全文，欄寬不夠時才看得完。 */
+function cellHint(row: Row, i: number): string | undefined {
+    if (i === STATUS_CELL && row.m) return row.m;
+    if (i === PRICE_CELL && row.h) return `${row.c[i]}\n${row.h}`;
+    return row.c[i];
+}
+
+/** 滑鼠移上來才向後端要各因子的明細。 */
+function ScoreCell({ id, text }: { id: number; text: string }) {
+    const [hint, setHint] = useState("");
+    return (
+        // biome-ignore lint/a11y/useSemanticElements: 同表格
+        // biome-ignore lint/a11y/useFocusableInteractive: 以列為單位選取
+        <div
+            role="gridcell"
+            title={hint}
+            onPointerEnter={() => {
+                explain(id).then(setHint, () => {});
+            }}
+        >
+            {text}
+        </div>
+    );
+}

@@ -1,0 +1,166 @@
+import { type MouseEvent, memo, useRef, useState } from "react";
+import { modifiedDown, type Selection, useSelection, useViewport, visibleRange } from "./list";
+import { RowMenu } from "./RowMenu";
+import type { Menu } from "./Table";
+import { Picture } from "./Thumb";
+import type { Row, Run, Ui } from "./types";
+
+const GAP = 10;
+const MIN_WIDTH = 220;
+/** 圖下方文字的高度；願望清單多一行價格。 */
+const TEXT_HEIGHT = 76;
+const PRICE_HEIGHT = 22;
+const OVERSCAN = 2;
+
+/** Row.c 的位置。 */
+const NAME = 0;
+const SCORE = 1;
+const RATING = 3;
+const STATUS = 10;
+const PRICE = 12;
+
+/** 依容器寬度決定一列幾張與每張的大小；圖的比例是 460×215。 */
+export function cardLayout(width: number, textHeight: number) {
+    const columns = Math.max(1, Math.floor((width - GAP) / (MIN_WIDTH + GAP)));
+    const cardWidth = Math.max(MIN_WIDTH, (width - GAP * (columns + 1)) / columns);
+    return { columns, cardWidth, rowHeight: (cardWidth * 215) / 460 + textHeight + GAP };
+}
+
+export function Cards({
+    ui,
+    rows,
+    selection,
+    run,
+    editNote,
+    editMany,
+}: {
+    ui: Ui;
+    rows: Row[];
+    selection: Selection;
+    run: Run;
+    editNote: (id: number) => void;
+    editMany: () => void;
+}) {
+    const box = useRef<HTMLDivElement>(null);
+    const view = useViewport(box);
+    const [menu, setMenu] = useState<Menu | null>(null);
+    const priced = ui.shown.choice === "Wishlist";
+    const { columns, cardWidth, rowHeight } = cardLayout(
+        view.width,
+        TEXT_HEIGHT + (priced ? PRICE_HEIGHT : 0),
+    );
+    const keys = useSelection(box, rows, selection, setMenu, { columns, rowHeight, top: GAP });
+
+    const lines = Math.ceil(rows.length / columns);
+    const [first, last] = visibleRange(view.top, view.height, lines, rowHeight, OVERSCAN);
+    const start = first * columns;
+    return (
+        <>
+            <div
+                className="cards"
+                role="listbox"
+                aria-label="遊戲清單"
+                aria-multiselectable={true}
+                aria-activedescendant={selection.id === null ? undefined : `game-${selection.id}`}
+                tabIndex={0}
+                ref={box}
+                {...keys}
+            >
+                <div className="body" style={{ height: lines * rowHeight + GAP }}>
+                    {rows.slice(start, last * columns).map((r, i) => (
+                        <Card
+                            key={r.id}
+                            row={r}
+                            index={start + i}
+                            count={rows.length}
+                            left={GAP + ((start + i) % columns) * (cardWidth + GAP)}
+                            top={GAP + Math.floor((start + i) / columns) * rowHeight}
+                            width={cardWidth}
+                            height={rowHeight - GAP}
+                            priced={priced}
+                            selected={selection.ids.has(r.id)}
+                            click={selection.click}
+                            openMenu={setMenu}
+                        />
+                    ))}
+                </div>
+            </div>
+            {/* 放在清單外面，選單的按鍵才不會也移動清單的選取。 */}
+            {menu && (
+                <RowMenu
+                    menu={menu}
+                    many={selection.ids.has(menu.id) ? selection.ids.size : 1}
+                    run={run}
+                    editNote={editNote}
+                    editMany={editMany}
+                    close={() => setMenu(null)}
+                />
+            )}
+        </>
+    );
+}
+
+const Card = memo(function Card({
+    row,
+    index,
+    count,
+    left,
+    top,
+    width,
+    height,
+    priced,
+    selected,
+    click,
+    openMenu,
+}: {
+    row: Row;
+    index: number;
+    count: number;
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    priced: boolean;
+    selected: boolean;
+    click: Selection["click"];
+    openMenu: (m: Menu) => void;
+}) {
+    const { c } = row;
+    const context = (e: MouseEvent) => {
+        e.preventDefault();
+        openMenu({ id: row.id, x: e.clientX, y: e.clientY });
+    };
+    return (
+        // biome-ignore lint/a11y/useFocusableInteractive: 焦點在清單上，用 aria-activedescendant 指到這裡
+        // biome-ignore lint/a11y/useKeyWithClickEvents: 鍵盤由清單處理
+        <div
+            role="option"
+            id={`game-${row.id}`}
+            className="card"
+            aria-selected={selected}
+            aria-posinset={index + 1}
+            aria-setsize={count}
+            title={c[NAME]}
+            style={{ transform: `translate(${left}px, ${top}px)`, width, height }}
+            onMouseDown={modifiedDown}
+            onClick={(e) => click(e, row.id)}
+            onContextMenu={context}
+        >
+            <div className="picture">
+                <Picture image={row} />
+            </div>
+            <strong>{c[NAME]}</strong>
+            <span>評價：{c[RATING]}</span>
+            <span>
+                分數：{c[SCORE]}
+                {c[STATUS] && ` · ${c[STATUS]}`}
+            </span>
+            {priced && (
+                <span>
+                    {row.s && <span className="mark">{row.s}</span>}
+                    {c[PRICE]}
+                </span>
+            )}
+        </div>
+    );
+});
