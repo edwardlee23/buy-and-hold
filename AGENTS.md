@@ -8,7 +8,7 @@ Steam 收藏排序：唯讀的 Windows 桌面程式（Rust、Tauri 2、React）�
 - 執行：`npm run tauri dev`
 - 安裝檔：`npm run tauri build`（在 `target\release\bundle\nsis\`）
 - 完整本機檢查（合併前必跑）：`npm run check`（個資檢查，前端 lint、型別、建置、測試，再 `cargo fmt`、`clippy`、`test`）
-- 只跑個資檢查：`npm run check:privacy`。掃描所有 git 追蹤的檔案，找本機路徑、email、SteamID64 與像 API key 的字串，列出 `檔案:行` 與規則名稱；新檔案要先 `git add` 才掃得到
+- 只跑個資檢查：`npm run check:privacy`。掃描所有 git 追蹤的檔案與它們的路徑，找本機路徑、email、SteamID64 與像 API key 的字串，列出 `檔案:行` 與規則名稱（路徑本身有命中的檔案只列序號）；新檔案要先 `git add` 才掃得到
 - 突變測試：改到 `src/` 的規則時，開 PR 前跑 `npm run check:mutants`（不在 `npm run check` 裡）。它把和 `origin/main` 不同的程式逐處改壞，結束碼不是 0 時看列出的位置：MISSED 是測試抓不到，TIMEOUT 多半是改壞後停不下來，確認是無窮迴圈就算抓到。先 `git fetch`，新檔案要先 `git add`；工具用 `cargo install --locked cargo-mutants` 安裝
 - 整個模組的突變測試：`cargo mutants -j 4 -f src/model.rs`。抓不到的就補測試；改了行為也一樣的（等價突變）才在 `.cargo/mutants.toml` 排除，並寫明原因
 - 只跑 Rust 測試：`cargo test --lib`（不需要前端；執行檔會嵌入 `web/dist`，要先 `npm run build`）

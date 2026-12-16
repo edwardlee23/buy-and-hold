@@ -1,5 +1,7 @@
 // Looks for personal data in every tracked file: `node scripts/check-privacy.mjs`.
 // Prints "file:line: rule" for each hit, never the matched value, and exits with 1.
+// Paths are scanned too. A path with a hit is itself private, so that file is called
+// "tracked file #N" instead: `git ls-files | sed -n Np` at the repository root names it.
 // The rules are generic; a check against real values must stay outside the repository.
 
 import { execFileSync } from "node:child_process";
@@ -10,12 +12,30 @@ import { fileURLToPath } from "node:url";
 const FAKE_KEY = "0123456789ABCDEF".repeat(2);
 const LOCKFILES = new Set(["Cargo.lock", "package-lock.json"]);
 
+// A path separator, also percent-encoded.
+const SEP = String.raw`(?:[\\/]|%5[Cc]|%2[Ff])`;
+// The start of a real folder name, not of a placeholder such as <name>, %USERNAME% or $USER.
+// Two percent-encoded bytes above 7F are a name outside ASCII.
+const NAME = String.raw`(?:[^\s\\/<>%$*"'\x60{}()[\]|:?…]|(?:%[89A-Fa-f][0-9A-Fa-f]){2})`;
+
 const RULES = [
     {
-        // A profile folder. Placeholders such as <name>, %USERNAME% and $USER are fine.
+        // A profile folder. A lowercase /users/ counts only after a drive: alone it is
+        // usually an API route.
         name: "user-path",
-        pattern:
-            /(?:[A-Za-z]:[\\/]+[Uu][Ss][Ee][Rr][Ss]|[\\/]Users)[\\/]+[^\s\\/<>%$*"'`{}()[\]|:?…]/g,
+        pattern: new RegExp(
+            [
+                // C:\Users\<name>
+                `[A-Za-z](?::|%3[Aa])${SEP}+[Uu][Ss][Ee][Rr][Ss]${SEP}+${NAME}`,
+                // /c/users/<name>, /mnt/c/users/<name>
+                String.raw`(?:(?<![\w.-])|(?<=\\[nrt]))(?:${SEP}(?:mnt|cygdrive))?${SEP}[A-Za-z]${SEP}+[Uu][Ss][Ee][Rr][Ss]${SEP}+${NAME}`,
+                // /Users/<name>
+                `${SEP}Users${SEP}+${NAME}`,
+                // C--Users-<name>-project, how Claude Code names a project's folder
+                `[A-Za-z]--[Uu][Ss][Ee][Rr][Ss]-${NAME}`,
+            ].join("|"),
+            "g",
+        ),
     },
     {
         name: "email",
@@ -28,14 +48,16 @@ const RULES = [
     {
         // The base value and the made-up accounts right after it belong to nobody we know.
         name: "steamid64",
-        pattern: /(?<!\d)7656119\d{10}(?!\d)/g,
+        pattern: /(?:(?<!\d)|(?<=%[0-9A-Fa-f]{2}))7656119\d{10}(?!\d)/g,
         allowed: (found) => found >= "76561197960265728" && found <= "76561197960265999",
     },
     {
         // The shape of a Steam Web API key. Whole tokens only, so commit SHAs do not hit;
-        // the letter of an escaped line break (\n) is not part of the token.
+        // an escaped line break (\n), a percent-encoded byte (%3D) or 0x before it is not part
+        // of the token.
         name: "hex32",
-        pattern: /(?:(?<![0-9A-Za-z])|(?<=\\[nrt]))[0-9A-Fa-f]{32}(?![0-9A-Za-z])/g,
+        pattern:
+            /(?:(?<![0-9A-Za-z])|(?<=\\[nrt]|%[0-9A-Fa-f]{2}|0[xX]))[0-9A-Fa-f]{32}(?![0-9A-Za-z])/g,
         allowed: (found) => found === FAKE_KEY,
         skip: (path) => LOCKFILES.has(basename(path)),
     },
@@ -99,10 +121,16 @@ function scanFile(root, path) {
 
 function main() {
     const { root, paths } = trackedFiles();
-    const hits = paths.flatMap((path) => scanFile(root, path).map((hit) => ({ path, ...hit })));
-    for (const { path, line, rule } of hits) {
-        console.error(`${path}:${line}: ${rule}`);
-    }
+    const hits = paths.flatMap((path, index) => {
+        // The leading slash lets a top-level folder count; no path is a lockfile's content.
+        const inPath = scanText(`/${path}`, "");
+        const label = inPath.length > 0 ? `tracked file #${index + 1}` : path;
+        return [
+            ...inPath.map(({ rule }) => `${label} (path): ${rule}`),
+            ...scanFile(root, path).map(({ line, rule }) => `${label}:${line}: ${rule}`),
+        ];
+    });
+    for (const hit of hits) console.error(hit);
     if (hits.length > 0) {
         console.error(`check-privacy: ${hits.length} possible personal data hit(s)`);
         process.exitCode = 1;

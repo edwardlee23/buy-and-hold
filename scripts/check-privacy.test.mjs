@@ -22,10 +22,30 @@ test("user-path: a real profile folder hits, a placeholder does not", () => {
         "/c/" + "Users/alice",
         "/" + "Users/alice/file",
         "C:\\" + "Users\\愛麗絲",
+        "/c/" + "users/alice",
+        "/mnt/c/" + "users/alice",
+        "C:%5C" + "Users%5Calice",
+        "c%3a%2f" + "users%2falice",
+        "%2F" + "Users%2Falice",
+        "C:%5C" + "Users%5C%E6%84%9B",
+        "C--" + "Users-alice-github-project",
+        "c--" + "users-alice",
     ]) {
         assert.deepEqual(rules(`see ${path} here`), ["user-path"], path);
     }
-    for (const path of ["C:\\Users\\<name>\\file", "/Users/<name>", "%USERPROFILE%\\file"]) {
+    for (const path of [
+        "C:\\Users\\<name>\\file",
+        "/Users/<name>",
+        "/c/users/<name>",
+        "C:%5CUsers%5C<name>",
+        "C:%5CUsers%5C%3Cname%3E",
+        "C:\\Users\\%USERNAME%",
+        "C--Users-<name>-project",
+        "%USERPROFILE%\\file",
+        "/users/alice",
+        "https://api.example/users/alice",
+        "https://api.example/c/users/alice",
+    ]) {
         assert.deepEqual(rules(path), [], path);
     }
 });
@@ -47,6 +67,7 @@ test("steamid64: only the made-up range next to the base is allowed", () => {
     assert.deepEqual(rules("id " + "76561197960" + "266000"), ["steamid64"]);
     assert.deepEqual(rules("id " + "76561197960" + "265727"), ["steamid64"]);
     assert.deepEqual(rules("steamid=" + "7656119" + "8000000001&x"), ["steamid64"]);
+    assert.deepEqual(rules("a%20" + "76561197960" + "266000"), ["steamid64"], "after %20");
     assert.deepEqual(rules("76561197960265728 76561197960265999"), []);
     assert.deepEqual(rules("1" + "76561197960" + "266000"), [], "18 digits are not a SteamID64");
 });
@@ -56,7 +77,11 @@ test("hex32: only whole 32-digit tokens other than the fake key hit", () => {
     assert.deepEqual(rules(`key=${other}${other}&x`), ["hex32"]);
     assert.deepEqual(rules(`KEY_${other.toLowerCase()}${other}`), ["hex32"]);
     assert.deepEqual(rules(`"a\\n${other}${other}"`), ["hex32"], "after an escaped newline");
+    assert.deepEqual(rules(`key%3D${other}${other}`), ["hex32"], "after a percent-encoded byte");
+    assert.deepEqual(rules(`0x${other}${other}`), ["hex32"], "after 0x");
+    assert.deepEqual(rules(`%3D${other}${other}01234567 0x${other}${other}01234567`), []);
     assert.deepEqual(rules(HEX + HEX), []);
+    assert.deepEqual(rules(`key%3D${HEX}${HEX} 0x${HEX}${HEX}`), []);
     assert.deepEqual(rules(`${other}${other}01234567`), [], "a 40-digit commit SHA");
 });
 
@@ -101,6 +126,32 @@ test("the command scans tracked files and reports file:line with the rule only",
         assert.match(stdout + stderr, /^資料\.txt:2: email$/m);
         assert.ok(!(stdout + stderr).includes(EMAIL));
         assert.ok(!(stdout + stderr).includes("untracked"));
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test("the command scans tracked paths and names such a file by its index only", () => {
+    const dir = mkdtempSync(join(tmpdir(), "check-privacy-"));
+    const git = (...args) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });
+    const folder = "C--" + "Users-alice-project";
+    try {
+        git("init", "--quiet");
+        mkdirSync(join(dir, folder));
+        writeFileSync(join(dir, "A.txt"), "fine\n");
+        writeFileSync(join(dir, folder, "b.txt"), `fine\n${EMAIL}\n`);
+        writeFileSync(join(dir, `${EMAIL}.txt`), "fine\n");
+        git("add", ".");
+        const { status, stdout, stderr } = spawnSync(process.execPath, [SCRIPT], {
+            cwd: dir,
+            encoding: "utf8",
+        });
+        assert.equal(status, 1);
+        assert.match(stderr, /^tracked file #2 \(path\): user-path$/m);
+        assert.match(stderr, /^tracked file #2:2: email$/m, "a content hit hides the path too");
+        assert.match(stderr, /^tracked file #3 \(path\): email$/m);
+        assert.ok(!(stdout + stderr).includes("alice"));
+        assert.ok(!(stdout + stderr).includes(EMAIL));
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
