@@ -16,6 +16,7 @@
         }
     },
     "bundle": {
+        "publisher": "edwardlee23",
         "active": true,
         "targets": ["nsis"],
         "icon": ["assets/icon.ico"],
