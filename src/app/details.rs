@@ -3,7 +3,7 @@
 use serde::Serialize;
 
 use super::App;
-use super::columns::COLUMNS;
+use super::columns::{COLUMNS, column_label};
 use super::format::{cell_texts, price_record_hint};
 use super::game_history::GameHistory;
 use super::notes::NoteEdit;
@@ -16,6 +16,8 @@ const NO_DATA: &str = "無資料";
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Field {
+    /// Stable id: the column's, or its own for fields the table does not have.
+    id: &'static str,
     label: &'static str,
     value: String,
 }
@@ -66,8 +68,8 @@ impl App {
         let r = self.rows.iter().find(|r| r.appid == appid)?;
         let cells = cell_texts(r, self.pending.get(&appid).copied().unwrap_or_default());
         let mut fields = Vec::new();
-        for ((title, field), text) in COLUMNS.into_iter().skip(1).zip(cells) {
-            match field {
+        for (column, text) in COLUMNS.into_iter().skip(1).zip(cells) {
+            match column.field {
                 // 面板裡另外顯示，或在註記區編輯。
                 Some(
                     SortField::Name | SortField::Tag | SortField::Status | SortField::MyRating,
@@ -79,7 +81,8 @@ impl App {
                 _ => {}
             }
             fields.push(Field {
-                label: title,
+                id: column.id,
+                label: column_label(column.id),
                 value: if text.is_empty() {
                     NO_DATA.into()
                 } else {
@@ -89,16 +92,19 @@ impl App {
         }
         if let Some(t) = &r.price_trend {
             fields.push(Field {
+                id: "price_history",
                 label: "價格紀錄",
                 value: price_record_hint(t),
             });
         }
         let meta = self.filter_context().meta.and_then(|m| m.get(&appid));
         fields.push(Field {
+            id: "languages",
             label: "語言",
             value: meta.and_then(languages_text).unwrap_or(NO_DATA.into()),
         });
         fields.push(Field {
+            id: "steam_deck",
             label: "Steam Deck",
             value: meta.and_then(deck_text).unwrap_or(NO_DATA).into(),
         });
@@ -126,12 +132,13 @@ impl App {
 mod tests {
     use super::super::test_app::app;
     use super::*;
+    use crate::history::PriceTrend;
     use crate::model::{Price, Tag};
     use crate::notes::Note;
     use crate::state::Source;
 
-    fn value<'a>(d: &'a Details, label: &str) -> Option<&'a str> {
-        let field = d.fields.iter().find(|f| f.label == label)?;
+    fn value<'a>(d: &'a Details, id: &str) -> Option<&'a str> {
+        let field = d.fields.iter().find(|f| f.id == id)?;
         Some(&field.value)
     }
 
@@ -141,19 +148,19 @@ mod tests {
         app.rebuild_all(false);
         app.pending.clear();
         let d = app.details(1).unwrap();
-        for label in [
-            "評價",
-            "發行日",
-            "最後玩",
-            "成就",
-            "近 30 天",
-            "語言",
-            "Steam Deck",
+        for id in [
+            "rating",
+            "released",
+            "last_played",
+            "achievements",
+            "recent",
+            "languages",
+            "steam_deck",
         ] {
-            assert_eq!(value(&d, label), Some(NO_DATA), "{label}");
+            assert_eq!(value(&d, id), Some(NO_DATA), "{id}");
         }
-        assert_eq!(value(&d, "時數"), Some("沒玩過"));
-        assert_eq!(value(&d, "價格"), None, "已擁有的不列價格");
+        assert_eq!(value(&d, "playtime"), Some("沒玩過"));
+        assert_eq!(value(&d, "price"), None, "已擁有的不列價格");
         assert!(d.note.is_none() && d.note_problem.is_some(), "註記還沒讀到");
         assert!(app.details(99).is_none(), "不在清單裡");
     }
@@ -194,12 +201,48 @@ mod tests {
         });
         let d = app.details(1).unwrap();
         assert_eq!(d.tags.len(), 20, "全部標籤");
-        assert_eq!(value(&d, "語言"), Some("繁體中文、日文"));
-        assert_eq!(value(&d, "Steam Deck"), Some("已驗證"));
-        assert_eq!(value(&d, "價格"), Some("NT$ 80（原價 NT$ 100）"));
-        assert_eq!(value(&d, "折扣"), Some("-20%"));
+        assert_eq!(value(&d, "languages"), Some("繁體中文、日文"));
+        assert_eq!(value(&d, "steam_deck"), Some("已驗證"));
+        assert_eq!(value(&d, "price"), Some("NT$ 80（原價 NT$ 100）"));
+        assert_eq!(value(&d, "discount"), Some("-20%"));
         assert_eq!(d.note.unwrap().note, note);
         assert_eq!(d.score, app.explain(1));
+    }
+
+    /// A wishlist game with a price record shows every field.
+    #[test]
+    fn fields_have_unique_ids_and_keep_their_labels() {
+        let (mut app, _jobs, _ev) = app();
+        app.rebuild_all(false);
+        let r = app.rows.iter_mut().find(|r| r.appid == 1).unwrap();
+        r.price_wanted = true;
+        r.price_trend = Some(PriceTrend {
+            low_cents: 8_000,
+            low_at: 1_700_000_000,
+            since: 1_700_000_000,
+            at_low: false,
+            dropped: false,
+        });
+        let d = app.details(1).unwrap();
+        let fields: Vec<_> = d.fields.iter().map(|f| (f.id, f.label)).collect();
+        assert_eq!(
+            fields,
+            [
+                ("score", "分數"),
+                ("rating", "評價"),
+                ("updated", "最近更新"),
+                ("released", "發行日"),
+                ("playtime", "時數"),
+                ("recent", "近 30 天"),
+                ("last_played", "最後玩"),
+                ("achievements", "成就"),
+                ("price", "價格"),
+                ("discount", "折扣"),
+                ("price_history", "價格紀錄"),
+                ("languages", "語言"),
+                ("steam_deck", "Steam Deck"),
+            ]
+        );
     }
 
     #[test]

@@ -47,8 +47,8 @@ test("別款更新時不重讀；這一款完成度變了才重讀，看過的�
         backend.replies.get_details = () => ({
             ...sampleDetails(1),
             fields: [
-                { label: "成就", value: achievements },
-                { label: "時數", value: hours },
+                { id: "achievements", label: "成就", value: achievements },
+                { id: "playtime", label: "時數", value: hours },
             ],
         });
         await act(() => backend.changed(true));

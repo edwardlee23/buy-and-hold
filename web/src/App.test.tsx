@@ -358,6 +358,20 @@ test("分數設定：滑桿、預設組與標籤偏好", async () => {
     ]);
 });
 
+test("the current preset is matched by id and shown by its label", async () => {
+    const ui = sampleUi();
+    ui.score.presets = [
+        { id: "balanced", label: "acclaimed" },
+        { id: "acclaimed", label: "Well reviewed" },
+    ];
+    ui.score.preset = "acclaimed";
+    const { user } = await start(ui);
+    await user.click(screen.getByRole("button", { name: "分數設定…" }));
+    expect(screen.getByRole("button", { name: "Well reviewed", pressed: true })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "acclaimed", pressed: false })).toBeTruthy();
+    expect(screen.getByText("目前：Well reviewed")).toBeTruthy();
+});
+
 test("縮圖載入失敗顯示原因，版本變了再試", async () => {
     const { backend } = await start(sampleUi(), sampleRows(1));
     const button = screen.getByRole("button", { name: "在 Steam 應用程式開啟遊戲 1" });

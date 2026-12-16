@@ -1,6 +1,6 @@
 //! 好友的遊戲庫。
 
-use super::report::{ErrorKind, scrub_key};
+use super::report::{ErrorKind, FetchKind, scrub_key};
 use super::{Event, FRIEND_FAILED_RECENTLY_MSG, FriendResult, INVALID_KEY_MSG, Worker, now_secs};
 use crate::cache::Cached;
 use crate::fetch::FetchError;
@@ -73,7 +73,7 @@ impl Worker {
                 // 有舊資料就用舊的，錯誤改放錯誤列提示。
                 Some(stale) => {
                     w.report(
-                        ErrorKind::Fetch("好友遊戲庫"),
+                        ErrorKind::Fetch(FetchKind::FriendLibrary),
                         &format!("抓取好友遊戲庫失敗：{msg}"),
                     );
                     stale
@@ -94,7 +94,7 @@ impl Worker {
                 Err(FetchError::Http(401 | 403)) => match self.stale_friend(accountid) {
                     Some(stale) => {
                         let msg = format!("抓取好友遊戲庫失敗：{INVALID_KEY_MSG}");
-                        self.report(ErrorKind::Fetch("好友遊戲庫"), &msg);
+                        self.report(ErrorKind::Fetch(FetchKind::FriendLibrary), &msg);
                         stale
                     }
                     None => FriendResult::Failed(INVALID_KEY_MSG.to_string()),

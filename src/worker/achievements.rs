@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::time::Instant;
 
-use super::report::{ErrorKind, scrub_key};
+use super::report::{ErrorKind, FetchKind, scrub_key};
 use super::{Event, INVALID_KEY_MSG, Worker, now_secs};
 use crate::cache::{Cached, Source};
 use crate::fetch::FetchError;
@@ -149,7 +149,7 @@ impl Worker {
             }
             Err(e) => {
                 let msg = scrub_key(&self.achievements.key, &format!("抓取成就失敗：{e}"));
-                self.report(ErrorKind::Fetch("成就"), &msg);
+                self.report(ErrorKind::Fetch(FetchKind::Achievements), &msg);
                 self.cache.put_failed(appid, src, now_secs())
             }
         };

@@ -25,24 +25,58 @@ pub const ALL_FIELDS: [SortField; 16] = [
     SortField::WishlistAdded,
 ];
 
-/// 表格欄位：標題與對應的排序欄位（縮圖不能排序）。
-pub const COLUMNS: [(&str, Option<SortField>); 15] = [
-    ("縮圖", None),
-    ("名稱", Some(SortField::Name)),
-    ("分數", Some(SortField::Score)),
-    ("標籤", Some(SortField::Tag)),
-    ("評價", Some(SortField::Rating)),
-    ("最近更新", Some(SortField::LastUpdate)),
-    ("發行日", Some(SortField::Release)),
-    ("時數", Some(SortField::Playtime)),
-    ("近 30 天", Some(SortField::Recent)),
-    ("最後玩", Some(SortField::LastPlayed)),
-    ("成就", Some(SortField::Achievements)),
-    ("狀態", Some(SortField::Status)),
-    ("自評", Some(SortField::MyRating)),
-    ("價格", Some(SortField::Price)),
-    ("折扣", Some(SortField::Discount)),
+/// A table column. The id is stable: saved widths and the frontend refer to it, never to the label.
+#[derive(Clone, Copy, Debug)]
+pub struct ColumnDef {
+    pub id: &'static str,
+    /// What the column sorts by; the thumbnail does not sort.
+    pub field: Option<SortField>,
+}
+
+const fn column(id: &'static str, field: Option<SortField>) -> ColumnDef {
+    ColumnDef { id, field }
+}
+
+/// The table's columns, in display order.
+pub const COLUMNS: [ColumnDef; 15] = [
+    column("thumbnail", None),
+    column("name", Some(SortField::Name)),
+    column("score", Some(SortField::Score)),
+    column("tags", Some(SortField::Tag)),
+    column("rating", Some(SortField::Rating)),
+    column("updated", Some(SortField::LastUpdate)),
+    column("released", Some(SortField::Release)),
+    column("playtime", Some(SortField::Playtime)),
+    column("recent", Some(SortField::Recent)),
+    column("last_played", Some(SortField::LastPlayed)),
+    column("achievements", Some(SortField::Achievements)),
+    column("status", Some(SortField::Status)),
+    column("my_rating", Some(SortField::MyRating)),
+    column("price", Some(SortField::Price)),
+    column("discount", Some(SortField::Discount)),
 ];
+
+/// The column title shown to the user; an unknown id is shown as it is.
+pub fn column_label(id: &'static str) -> &'static str {
+    match id {
+        "thumbnail" => "縮圖",
+        "name" => "名稱",
+        "score" => "分數",
+        "tags" => "標籤",
+        "rating" => "評價",
+        "updated" => "最近更新",
+        "released" => "發行日",
+        "playtime" => "時數",
+        "recent" => "近 30 天",
+        "last_played" => "最後玩",
+        "achievements" => "成就",
+        "status" => "狀態",
+        "my_rating" => "自評",
+        "price" => "價格",
+        "discount" => "折扣",
+        other => other,
+    }
+}
 
 pub fn field_label(f: SortField) -> &'static str {
     match f {

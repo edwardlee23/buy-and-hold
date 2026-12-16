@@ -26,6 +26,27 @@ test("註記的全部清除", async () => {
     );
 });
 
+test("the completion is found by field id, whatever the labels say", async () => {
+    const { backend, user } = await start();
+    const show = (value: string) => {
+        backend.replies.get_details = () => ({
+            ...sampleDetails(1),
+            fields: [
+                { id: "playtime", label: "成就", value: "1.0 小時" },
+                { id: "achievements", label: "Any text", value },
+            ],
+        });
+    };
+    show("1/3（33%）");
+    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
+    const panel = within(await screen.findByRole("complementary"));
+    await panel.findAllByRole("listitem");
+    const before = backend.count("get_achievements");
+    show("2/3（66%）");
+    await act(() => backend.changed(true));
+    await waitFor(() => expect(backend.count("get_achievements")).toBe(before + 1));
+});
+
 test("上一款的資料比較晚到時不會蓋掉目前這一款", async () => {
     const { backend, user } = await start();
     const release = backend.hold("get_details");

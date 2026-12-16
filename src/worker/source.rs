@@ -1,6 +1,7 @@
 //! 各來源的網址、快取判斷與回應驗證。
 
 use super::now_secs;
+use super::report::FetchKind;
 use super::row::cached_body;
 use crate::cache::{Cache, Cached, Source};
 use crate::fetch::FetchError;
@@ -25,6 +26,18 @@ pub(super) fn source_step(cached: &Cached, host_paused: bool) -> Step {
         Cached::Fresh(_) | Cached::FailedRecently => Step::Skip,
         Cached::Stale(_) | Cached::Missing if host_paused => Step::Defer,
         Cached::Stale(_) | Cached::Missing => Step::Fetch,
+    }
+}
+
+/// The kind that limits how often this source's errors are reported.
+pub(super) fn source_kind(src: Source) -> FetchKind {
+    match src {
+        Source::StoreItems | Source::AppDetails => FetchKind::StoreData,
+        Source::Reviews => FetchKind::Reviews,
+        Source::TagListZh | Source::TagListEn => FetchKind::TagList,
+        Source::Price => FetchKind::Price,
+        Source::Wishlist => FetchKind::Wishlist,
+        Source::Achievements(_) | Source::AchievementsPrivate(_) => FetchKind::Achievements,
     }
 }
 

@@ -81,7 +81,7 @@ export function Table({
                 <div className="row head" role="row">
                     {ui.columns.map((c, i) => (
                         <Header
-                            key={c.title}
+                            key={c.id}
                             column={c}
                             sort={ui.sort}
                             run={run}

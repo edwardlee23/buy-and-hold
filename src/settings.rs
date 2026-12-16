@@ -37,7 +37,7 @@ pub enum Layout {
 #[serde(default)]
 pub struct Settings {
     pub layout: Layout,
-    /// 使用者調整過的欄寬（px），依欄標題；同樣不屬於檢視。
+    /// 使用者調整過的欄寬（px），依欄位代碼；同樣不屬於檢視。
     pub column_widths: HashMap<String, u16>,
     pub account_id: Option<u32>,
     pub collection: CollectionChoice,
@@ -88,10 +88,10 @@ pub fn builtin_views() -> Vec<View> {
         field: SortField::Score,
         descending: true,
     }];
-    let preset = |name: &str| {
+    let preset = |id: &str| {
         PRESETS
             .iter()
-            .find(|(n, _)| *n == name)
+            .find(|(p, _)| *p == id)
             .map(|(_, w)| ScoreSettings {
                 weights: *w,
                 tag_prefs: Vec::new(),
@@ -102,7 +102,7 @@ pub fn builtin_views() -> Vec<View> {
         View {
             name: "口碑優先".into(),
             sort: by_score.clone(),
-            score: preset("口碑優先"),
+            score: preset("acclaimed"),
             ..View::default()
         },
         View {
@@ -112,7 +112,7 @@ pub fn builtin_views() -> Vec<View> {
                 unplayed_only: true,
                 ..Filter::default()
             },
-            score: preset("清庫存"),
+            score: preset("backlog"),
             ..View::default()
         },
     ]
@@ -315,7 +315,8 @@ fn load_report(
             );
         }
     };
-    let (settings, problem) = parse_lenient(&bytes);
+    let (mut settings, problem) = parse_lenient(&bytes);
+    settings.column_widths = upgrade_column_widths(settings.column_widths);
     let usable = serde_json::from_slice::<Map<String, Value>>(&bytes).is_ok();
     // 沒有 views 欄位（舊版設定或整份壞掉）才補；views 是空陣列表示使用者全刪了。
     let has_views =
@@ -482,6 +483,38 @@ fn salvage(
             None
         }
     }
+}
+
+/// The titles that older versions saved widths under, and the column ids that replaced them.
+/// These are keys in existing files, not text to show: never translate or rename them.
+const OLD_COLUMN_TITLES: [(&str, &str); 15] = [
+    ("縮圖", "thumbnail"),
+    ("名稱", "name"),
+    ("分數", "score"),
+    ("標籤", "tags"),
+    ("評價", "rating"),
+    ("最近更新", "updated"),
+    ("發行日", "released"),
+    ("時數", "playtime"),
+    ("近 30 天", "recent"),
+    ("最後玩", "last_played"),
+    ("成就", "achievements"),
+    ("狀態", "status"),
+    ("自評", "my_rating"),
+    ("價格", "price"),
+    ("折扣", "discount"),
+];
+
+/// Converts widths saved under the old column titles to column ids. Ids stay, and win over
+/// the old title of the same column; unknown keys are dropped.
+pub fn upgrade_column_widths(old: HashMap<String, u16>) -> HashMap<String, u16> {
+    OLD_COLUMN_TITLES
+        .iter()
+        .filter_map(|&(title, id)| {
+            let width = old.get(id).or_else(|| old.get(title))?;
+            Some((id.to_string(), *width))
+        })
+        .collect()
 }
 
 /// 先寫 `.tmp` 再改名，避免留下寫到一半的設定檔。
@@ -844,6 +877,76 @@ mod tests {
         }
     }
 
+    /// Every title the app used as a key, with the id that replaced it.
+    const UPGRADES: [(&str, &str); 15] = [
+        ("縮圖", "thumbnail"),
+        ("名稱", "name"),
+        ("分數", "score"),
+        ("標籤", "tags"),
+        ("評價", "rating"),
+        ("最近更新", "updated"),
+        ("發行日", "released"),
+        ("時數", "playtime"),
+        ("近 30 天", "recent"),
+        ("最後玩", "last_played"),
+        ("成就", "achievements"),
+        ("狀態", "status"),
+        ("自評", "my_rating"),
+        ("價格", "price"),
+        ("折扣", "discount"),
+    ];
+
+    fn widths(pairs: &[(&str, u16)]) -> HashMap<String, u16> {
+        pairs.iter().map(|(k, w)| (k.to_string(), *w)).collect()
+    }
+
+    #[test]
+    fn old_column_titles_become_ids_and_ids_stay() {
+        for (title, id) in UPGRADES {
+            let want = widths(&[(id, 123)]);
+            assert_eq!(upgrade_column_widths(widths(&[(title, 123)])), want);
+            assert_eq!(upgrade_column_widths(want.clone()), want);
+        }
+        let ids = UPGRADES.map(|(_, id)| id);
+        assert_eq!(ids, crate::app::columns::COLUMNS.map(|c| c.id));
+    }
+
+    #[test]
+    fn unknown_column_keys_are_dropped() {
+        let old = widths(&[("不存在", 80), ("", 90), ("Name", 100), ("名稱", 300)]);
+        assert_eq!(upgrade_column_widths(old), widths(&[("name", 300)]));
+        assert!(upgrade_column_widths(HashMap::new()).is_empty());
+    }
+
+    /// All columns hold both keys, so whichever order the map yields, an old title would
+    /// win somewhere if order mattered.
+    #[test]
+    fn column_id_wins_over_the_old_title() {
+        let ids: Vec<_> = (100..).zip(UPGRADES).map(|(w, (_, id))| (id, w)).collect();
+        let titles = UPGRADES.map(|(title, _)| (title, 999));
+        for both in [
+            [&ids[..], &titles[..]].concat(),
+            [&titles[..], &ids[..]].concat(),
+        ] {
+            assert_eq!(upgrade_column_widths(widths(&both)), widths(&ids));
+        }
+    }
+
+    #[test]
+    fn loading_settings_upgrades_column_widths() {
+        let dir = TempDir::new("widths");
+        let path = dir.0.join("settings.json");
+        // The second file also has a broken field, which takes the lenient path.
+        for text in [
+            r#"{"column_widths": {"名稱": 300, "price": 120}}"#,
+            r#"{"account_id": "x", "column_widths": {"名稱": 300, "price": 120}}"#,
+        ] {
+            std::fs::write(&path, text).unwrap();
+            let want = widths(&[("name", 300), ("price", 120)]);
+            assert_eq!(load_settings(&path).column_widths, want, "{text}");
+        }
+    }
+
     #[test]
     fn old_settings_upgrade_to_unnamed_view() {
         let dir = TempDir::new("upgrade");
@@ -893,9 +996,11 @@ mod tests {
     #[test]
     fn builtin_views_match_score_presets() {
         let views = builtin_views();
-        for v in &views {
-            let preset = PRESETS.iter().find(|(n, _)| *n == v.name).unwrap();
-            assert_eq!(v.score.weights, preset.1, "{}", v.name);
+        let names: Vec<&str> = views.iter().map(|v| v.name.as_str()).collect();
+        assert_eq!(names, ["口碑優先", "清庫存"]);
+        for (v, id) in views.iter().zip(["acclaimed", "backlog"]) {
+            let preset = PRESETS.iter().find(|(p, _)| *p == id).unwrap();
+            assert_eq!(v.score.weights, preset.1, "{id}");
             assert_eq!(
                 v.sort,
                 [SortKey {
