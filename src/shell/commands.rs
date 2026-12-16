@@ -5,13 +5,13 @@
 
 use std::path::Path;
 
-use steam_collection_sorter::app::achievements::AchievementItem;
-use steam_collection_sorter::app::action::{Acted, Action};
-use steam_collection_sorter::app::details::Details;
-use steam_collection_sorter::app::stats::Stats;
-use steam_collection_sorter::app::{NoteEdit, default_backup_path, default_port_path};
-use steam_collection_sorter::history::Period;
-use steam_collection_sorter::steam::paths::steam_root;
+use buy_and_hold::app::achievements::AchievementItem;
+use buy_and_hold::app::action::{Acted, Action};
+use buy_and_hold::app::details::Details;
+use buy_and_hold::app::stats::Stats;
+use buy_and_hold::app::{NoteEdit, default_backup_path, default_port_path};
+use buy_and_hold::history::Period;
+use buy_and_hold::steam::paths::steam_root;
 use tauri::ipc::Response;
 use tauri::{AppHandle, State, Window};
 

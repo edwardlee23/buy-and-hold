@@ -2,6 +2,7 @@
 //! 限流（429，或商店的 403 與 `null` 回應）則該主機暫停 60 秒。
 
 use super::parse::FetchError;
+use crate::env::APP_ID;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -294,10 +295,7 @@ impl ReqwestTransport {
     pub fn new() -> Result<Self, FetchError> {
         let client = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(20))
-            .user_agent(concat!(
-                "steam-collection-sorter/",
-                env!("CARGO_PKG_VERSION")
-            ))
+            .user_agent(format!("{APP_ID}/{}", env!("CARGO_PKG_VERSION")))
             // 網址可能帶 API key：不送 Referer，也不自動跟隨轉址。自動轉址還會繞過
             // 節流與縮圖主機的檢查；3xx 交給 classify_status 當成 HTTP 錯誤。
             .referer(false)
@@ -853,6 +851,33 @@ mod tests {
         net.route("header.jpg", Reply::status(429));
         assert!(matches!(h.get_bytes(url), Err(FetchError::RateLimited)));
         assert!(h.is_paused(url));
+    }
+
+    #[test]
+    fn requests_identify_the_app_and_its_version() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", server.local_addr().unwrap());
+        let request = std::thread::spawn(move || {
+            let (mut stream, _) = server.accept().unwrap();
+            let mut lines = Vec::new();
+            for line in std::io::BufRead::lines(std::io::BufReader::new(&stream)) {
+                let line = line.unwrap();
+                if line.is_empty() {
+                    break;
+                }
+                lines.push(line.to_ascii_lowercase());
+            }
+            let reply = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            std::io::Write::write_all(&mut stream, reply).unwrap();
+            lines
+        });
+        assert_eq!(
+            ReqwestTransport::new().unwrap().get(&url).unwrap().status,
+            200
+        );
+        let want = concat!("user-agent: buy-and-hold/", env!("CARGO_PKG_VERSION"));
+        let headers = request.join().unwrap();
+        assert!(headers.iter().any(|h| h == want), "{headers:?}");
     }
 
     #[test]

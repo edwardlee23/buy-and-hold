@@ -2,7 +2,9 @@
 
 use keyring::Entry;
 
-const SERVICE: &str = "steam-collection-sorter";
+use crate::env::APP_ID;
+
+const SERVICE: &str = APP_ID;
 const DEFAULT_USER: &str = "steam-web-api-key";
 
 /// 金鑰保存介面。
@@ -115,7 +117,8 @@ mod tests {
     }
 
     #[test]
-    fn default_store_uses_standard_user() {
+    fn default_store_uses_the_app_service_and_standard_user() {
+        assert_eq!(SERVICE, "buy-and-hold");
         assert_eq!(WindowsKeyStore::default().user, "steam-web-api-key");
     }
 

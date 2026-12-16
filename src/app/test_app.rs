@@ -55,7 +55,7 @@ pub(super) fn add_collection(app: &mut App, c: Collection) {
 pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
     let (jobs, job_rx) = channel();
     let (ev_tx, events) = channel();
-    let dir = std::env::temp_dir().join("steam-collection-sorter-test-unused");
+    let dir = std::env::temp_dir().join("buy-and-hold-test-unused");
     let app = App {
         paths: DataPaths {
             settings: dir.join("settings.json"),
@@ -94,7 +94,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         key_store: Box::new(WindowsKeyStore::for_user("test-unused")),
         key: Source::Ready("test-key".into()),
         cache: Some(Cache::open_in_memory().expect("in-memory 快取")),
-        jobs,
+        jobs: Some(jobs),
         key_version: Default::default(),
         events,
         rows: Vec::new(),

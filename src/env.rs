@@ -1,0 +1,159 @@
+//! Names of the app, and the environment an `App` runs in: where its data is, which Steam
+//! folder it reads, where the API key is kept, and what it may do.
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+use crate::secrets::{KeyStore, WindowsKeyStore};
+use crate::steam::paths::steam_root;
+
+/// Machine-readable name: the data folder, the Credential Manager service, the User-Agent and
+/// the names of exported files.
+pub const APP_ID: &str = "buy-and-hold";
+/// Display name, the same in every language.
+pub const APP_NAME: &str = "Buy and Hold";
+
+/// What the app may do besides reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// Network requests and writes to the app's own data.
+    Full,
+    /// No network.
+    Offline,
+    /// No network, no writes.
+    ReadOnly,
+}
+
+impl Access {
+    /// Whether the background worker, which makes every network request, may run.
+    pub(crate) fn allows_network(self) -> bool {
+        self == Self::Full
+    }
+}
+
+/// Everything an `App` takes from the outside. Does not derive `Debug`: the key store may hold
+/// the API key.
+pub struct AppEnv {
+    /// The app's own folder, `%LOCALAPPDATA%\buy-and-hold`.
+    pub root: PathBuf,
+    /// `None` when Steam is not installed.
+    pub steam_root: Option<PathBuf>,
+    pub key_store: Box<dyn KeyStore + Send>,
+    pub access: Access,
+}
+
+impl AppEnv {
+    /// The environment of the installed app, and the problems to show the user. Only looks up
+    /// locations: it creates nothing and does not read the API key.
+    pub fn system() -> (Self, Vec<String>) {
+        let mut problems = Vec::new();
+        let base = local_app_data(std::env::var_os("LOCALAPPDATA"), || {
+            directories::BaseDirs::new().map(|d| d.data_local_dir().to_path_buf())
+        });
+        let root = root_in(base, &mut problems);
+        let steam_root = steam_root().map_err(|e| problems.push(e.to_string())).ok();
+        let env = Self {
+            root,
+            steam_root,
+            key_store: Box::new(WindowsKeyStore::default()),
+            access: Access::Full,
+        };
+        (env, problems)
+    }
+
+    /// Settings, databases and thumbnails.
+    pub fn data_dir(&self) -> PathBuf {
+        self.root.join("data")
+    }
+
+    /// WebView2's own files.
+    pub fn webview_dir(&self) -> PathBuf {
+        self.root.join("webview")
+    }
+}
+
+/// The environment variable when it is an absolute path, so that tests and manual runs can use
+/// another folder; otherwise what the system reports.
+fn local_app_data(
+    variable: Option<OsString>,
+    system: impl FnOnce() -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    variable
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(system)
+}
+
+/// The app's folder inside `base`, or inside the temporary folder when there is no `base`.
+fn root_in(base: Option<PathBuf>, problems: &mut Vec<String>) -> PathBuf {
+    base.unwrap_or_else(|| {
+        problems.push("找不到使用者資料夾，改用暫存資料夾".to_string());
+        std::env::temp_dir()
+    })
+    .join(APP_ID)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_and_webview_are_separate_folders_in_the_root() {
+        let (mut env, _) = AppEnv::system();
+        env.root = PathBuf::from("root");
+        assert_eq!(env.data_dir(), PathBuf::from("root").join("data"));
+        assert_eq!(env.webview_dir(), PathBuf::from("root").join("webview"));
+    }
+
+    #[test]
+    fn system_environment_has_full_access_to_the_app_folder() {
+        let (env, _) = AppEnv::system();
+        assert!(env.root.is_absolute(), "{}", env.root.display());
+        assert_eq!(env.root.file_name().unwrap(), "buy-and-hold");
+        assert_eq!(env.access, Access::Full);
+    }
+
+    #[test]
+    fn absolute_variable_replaces_the_system_folder() {
+        let system = || Some(PathBuf::from("C:\\system"));
+        let pick = |v: Option<&str>| local_app_data(v.map(OsString::from), system);
+        assert_eq!(pick(Some("D:\\temp")), Some(PathBuf::from("D:\\temp")));
+        for ignored in [None, Some(""), Some("temp"), Some("\\temp")] {
+            assert_eq!(pick(ignored), system(), "{ignored:?}");
+        }
+    }
+
+    #[test]
+    fn missing_user_folder_falls_back_to_the_temporary_folder() {
+        let mut problems = Vec::new();
+        let base = std::env::temp_dir().join("base");
+        assert_eq!(
+            root_in(Some(base.clone()), &mut problems),
+            base.join("buy-and-hold")
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(
+            root_in(None, &mut problems),
+            std::env::temp_dir().join("buy-and-hold")
+        );
+        assert_eq!(problems.len(), 1);
+    }
+
+    #[test]
+    fn only_full_access_allows_network() {
+        assert!(Access::Full.allows_network());
+        assert!(!Access::Offline.allows_network());
+        assert!(!Access::ReadOnly.allows_network());
+    }
+
+    /// The installer uses `%LOCALAPPDATA%\<productName>`, next to the data folder.
+    #[test]
+    fn tauri_config_uses_the_same_names() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["productName"], APP_NAME);
+        assert_eq!(config["identifier"], "io.github.edwardlee23.buy-and-hold");
+        assert!(config.get("version").is_none(), "Cargo.toml has it");
+        assert!(!APP_NAME.eq_ignore_ascii_case(APP_ID));
+    }
+}

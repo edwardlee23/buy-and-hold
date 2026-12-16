@@ -1,6 +1,6 @@
 //! 縮圖協定 `http://thumb.localhost/<appid>?v=<版本>`：只接受數字的 appid，檔案由 Rust 找，唯讀。
 
-use steam_collection_sorter::app::ThumbDirs;
+use buy_and_hold::app::ThumbDirs;
 use tauri::http::{Response, StatusCode, header};
 
 /// path 是網址的路徑部分；不是單純的 appid 或沒有圖檔時回 404。

@@ -18,6 +18,8 @@ impl App {
     /// 請 worker 取得目前帳號的願望清單（快取 1 天內不重抓）；取得期間留著上次的清單。
     pub(super) fn request_wishlist(&mut self) {
         match self.current_account().map(|a| a.steamid64) {
+            // Without a worker no answer comes: do not show the list as loading.
+            Some(_) if self.jobs.is_none() => {}
             Some(steamid64) => {
                 self.wishlist.start_loading();
                 self.send(Job::Wishlist { steamid64 });

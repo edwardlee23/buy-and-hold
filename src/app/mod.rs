@@ -25,20 +25,21 @@ mod views;
 mod wishlist;
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use chrono::NaiveDate;
 
 use crate::backup::Backup;
 use crate::cache::{Cache, CacheLocation};
+use crate::env::AppEnv;
 use crate::fetch::parse::{OwnedGame, WishlistItem};
 use crate::history::{History, PlaySource};
 use crate::model::{GameRow, Tag, migrate_legacy_tags};
 use crate::notes::{NoteMap, NotesStore};
-use crate::secrets::{KeyStore, WindowsKeyStore};
+use crate::secrets::KeyStore;
 use crate::settings::{
     CollectionChoice, Settings, SettingsLoss, back_up, load_settings_report, save_settings,
 };
@@ -48,7 +49,7 @@ use crate::steam::appinfo::AppMetaMap;
 use crate::steam::collections::{Collection, FriendLibraries, FriendLibrary};
 use crate::steam::loader::{Loader, LoaderEvent};
 use crate::steam::localconfig::LocalPlay;
-use crate::steam::paths::{Account, steam_root};
+use crate::steam::paths::Account;
 use crate::tag_names::TagNames;
 use crate::worker::{self, Event, FriendResult, Job, KeyVersion, Notify};
 pub use backup::default_backup_path;
@@ -58,7 +59,6 @@ pub use notes::{NoteEdit, default_port_path};
 pub use thumbs::ThumbDirs;
 use thumbs::Thumbs;
 
-const APP_NAME: &str = "steam-collection-sorter";
 /// 設定變更後等這麼久沒有新變更才存檔。
 const SAVE_DEBOUNCE: Duration = Duration::from_secs(1);
 /// 上次存檔失敗時，等這麼久再試。
@@ -80,15 +80,8 @@ struct DataPaths {
     history: PathBuf,
 }
 
-fn data_paths(errors: &mut Vec<String>) -> DataPaths {
-    let dir = match directories::ProjectDirs::from("", "", APP_NAME) {
-        Some(d) => d.data_local_dir().to_path_buf(),
-        None => {
-            errors.push("找不到使用者資料夾，改用暫存資料夾".to_string());
-            std::env::temp_dir().join(APP_NAME)
-        }
-    };
-    if let Err(e) = std::fs::create_dir_all(&dir) {
+fn data_paths(dir: &Path, errors: &mut Vec<String>) -> DataPaths {
+    if let Err(e) = std::fs::create_dir_all(dir) {
         errors.push(format!("無法建立資料夾 {}：{e}", dir.display()));
     }
     DataPaths {
@@ -150,7 +143,8 @@ pub struct App {
     key: Source<String>,
     /// UI 自己的讀取連線（WAL，worker 可同時寫入）。
     cache: Option<Cache>,
-    jobs: Sender<Job>,
+    /// None when the environment does not allow network: there is no worker.
+    jobs: Option<Sender<Job>>,
     key_version: KeyVersion,
     events: Receiver<Event>,
     /// 目前選擇的集合，已排序。
@@ -186,19 +180,15 @@ pub struct App {
 impl App {
     /// 啟動：讀設定、開快取、啟動 worker 與背景讀取；帳號與收藏讀完後再送出第一批工作。
     /// notify 在背景有新事件時呼叫（可能來自任何執行緒），收到後要呼叫 tick。
-    pub fn new(notify: Notify) -> Self {
+    ///
+    /// Without network access there is no worker, and nothing is asked of it.
+    pub fn new(env: AppEnv, notify: Notify) -> Self {
         let mut errors = Vec::new();
-        let paths = data_paths(&mut errors);
+        let paths = data_paths(&env.data_dir(), &mut errors);
         let (settings, settings_problems, settings_need_backup, settings_loss) =
             load_settings_report(&paths.settings);
         errors.extend(settings_problems);
-        let root = match steam_root() {
-            Ok(root) => Some(root),
-            Err(e) => {
-                errors.push(e.to_string());
-                None
-            }
-        };
+        let root = env.steam_root;
         // 先由 UI 建好資料表，再讓 worker 開第二條連線。檔案開不起來時改用
         // 具名的共享記憶體資料庫，並把同一個位置交給 worker，兩邊才讀寫同一份資料。
         let file = CacheLocation::File(paths.cache.clone());
@@ -219,15 +209,19 @@ impl App {
             }
         };
         let key_version = KeyVersion::default();
-        let (jobs, events) = worker::spawn(
-            location,
-            paths.thumbs.clone(),
-            root.clone(),
-            notify.clone(),
-            key_version.clone(),
-        );
-        let key_store = WindowsKeyStore::default();
-        let key = match key_store.get() {
+        let (jobs, events) = if env.access.allows_network() {
+            let (jobs, events) = worker::spawn(
+                location,
+                paths.thumbs.clone(),
+                root.clone(),
+                notify.clone(),
+                key_version.clone(),
+            );
+            (Some(jobs), events)
+        } else {
+            (None, channel().1)
+        };
+        let key = match env.key_store.get() {
             Ok(Some(k)) if !k.trim().is_empty() => Source::Ready(k),
             Ok(_) => Source::Unavailable(Reason::NoKey),
             Err(e) => {
@@ -277,7 +271,7 @@ impl App {
             owned: Source::NotLoaded,
             wishlist: Source::NotLoaded,
             friends: FriendLibraries::new(),
-            key_store: Box::new(key_store),
+            key_store: env.key_store,
             key,
             cache,
             jobs,
@@ -404,7 +398,7 @@ impl App {
         }
     }
 
-    fn push_error(&mut self, msg: String) {
+    pub fn push_error(&mut self, msg: String) {
         self.errors.push(msg);
         self.touch(false);
     }
@@ -525,7 +519,9 @@ impl App {
     }
 
     fn send(&mut self, job: Job) {
-        if self.jobs.send(job).is_err() {
+        if let Some(jobs) = &self.jobs
+            && jobs.send(job).is_err()
+        {
             self.push_error("背景抓取已停止".to_string());
         }
     }
@@ -550,6 +546,8 @@ impl App {
             return;
         };
         match self.key.value().cloned() {
+            // Without a worker no answer comes: do not show the list as loading.
+            Some(_) if self.jobs.is_none() => {}
             Some(key) => {
                 self.owned.start_loading();
                 self.send(Job::OwnedGames {
@@ -565,6 +563,9 @@ impl App {
     /// 請 worker 抓動態收藏「好友」條件裡的好友遊戲庫（只抓條件裡出現的好友；
     /// 快取 1 天內的不重抓）。refresh 時連已有結果的也再問一次，抓取失敗的會改回等待中。
     fn request_friends(&mut self, refresh: bool) {
+        if self.jobs.is_none() {
+            return;
+        }
         let Some(key) = self.key.value().cloned() else {
             return;
         };
@@ -729,8 +730,9 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::action::Action;
-    use super::test_app::{add_collection, app, col, friend_col, refreshed};
+    use super::test_app::{FakeKeyStore, add_collection, app, col, friend_col, refreshed};
     use super::*;
+    use crate::env::Access;
     use crate::settings::{backup_path, hold_for_test};
 
     #[test]
@@ -1530,6 +1532,72 @@ mod tests {
         let saved = load_settings_report(&app.paths.settings).0;
         assert_eq!(saved.account_id, Some(1));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// An App started by `App::new` in its own temporary folder, without Steam but with a key
+    /// (kept in memory). The folder has to outlive the App.
+    fn app_without_network(access: Access) -> (TempRoot, App) {
+        let root = TempRoot(
+            std::env::temp_dir().join(format!("bnh-app-{access:?}-{}", std::process::id())),
+        );
+        let _ = std::fs::remove_dir_all(&root.0);
+        let key_store = FakeKeyStore::default();
+        key_store.set("test-key").unwrap();
+        let env = AppEnv {
+            root: root.0.clone(),
+            steam_root: None,
+            key_store: Box::new(key_store),
+            access,
+        };
+        let app = App::new(env, std::sync::Arc::new(|| {}));
+        (root, app)
+    }
+
+    #[test]
+    fn data_files_are_in_the_data_folder_of_the_environment() {
+        let (root, mut app) = app_without_network(Access::Offline);
+        app.mark_dirty();
+        app.close();
+        let data = root.0.join("data");
+        for name in [
+            "settings.json",
+            "cache.sqlite",
+            "notes.sqlite",
+            "history.sqlite",
+        ] {
+            assert!(data.join(name).is_file(), "{name}");
+        }
+        assert_eq!(app.thumb_dirs.own_dir, data.join("thumbs"));
+        assert_eq!(std::fs::read_dir(&root.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn without_network_nothing_is_queued_or_waited_for() {
+        for access in [Access::Offline, Access::ReadOnly] {
+            let (_root, mut app) = app_without_network(access);
+            assert!(app.jobs.is_none(), "{access:?}");
+            assert_eq!(app.key, Source::Ready("test-key".into()));
+            app.accounts = vec![Account {
+                steamid64: 1,
+                account_id: 1,
+                persona_name: String::new(),
+                most_recent: true,
+            }];
+            app.settings.account_id = Some(1);
+            app.collections = Source::Ready(vec![col("uc-a", &[1, 2], false), friend_col("uc-f")]);
+            for choice in [CollectionChoice::Library, CollectionChoice::Wishlist] {
+                app.settings.collection = choice.clone();
+                app.request_owned();
+                app.rebuild_all(true);
+                app.act(Action::Refresh);
+                app.tick();
+                assert!(!app.loading, "no answer will come: {access:?} {choice:?}");
+                assert_eq!(shown(&app), [1, 2], "{access:?} {choice:?}");
+            }
+            assert!(app.friends.is_empty(), "{access:?}");
+            assert!(app.errors.lines().is_empty(), "{:?}", app.errors.lines());
+            app.close();
+        }
     }
 
     #[test]

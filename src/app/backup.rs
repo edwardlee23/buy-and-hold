@@ -425,10 +425,7 @@ mod tests {
     fn default_path_names_a_backup_file() {
         let path = default_backup_path();
         let name = path.file_name().unwrap().to_str().unwrap();
-        assert!(
-            name.starts_with("steam-collection-sorter-backup-"),
-            "{name}"
-        );
+        assert!(name.starts_with("buy-and-hold-backup-"), "{name}");
         assert!(name.ends_with(".json"), "{name}");
     }
 

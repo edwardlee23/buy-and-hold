@@ -9,7 +9,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use steam_collection_sorter::app::{App, ThumbDirs};
+use buy_and_hold::app::{App, ThumbDirs};
+use buy_and_hold::env::{APP_NAME, AppEnv};
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
 };
@@ -146,23 +147,24 @@ pub fn run() {
         .on_window_event(close_after_flush)
         .setup(move |tauri_app| {
             // 資料檔在這裡才開：兩份同時開著會互相蓋掉設定與註記。
-            let app = App::new(notify);
+            let (env, problems) = AppEnv::system();
+            let webview_dir = env.webview_dir();
+            let mut app = App::new(env, notify);
+            for problem in problems {
+                app.push_error(problem);
+            }
             tauri_app.manage(app.thumb_dirs());
             tauri_app.manage(Shell {
                 app: Mutex::new(app),
                 wake,
             });
             // WebView2 的資料放在程式自己的資料夾旁，不用預設的識別碼資料夾。
-            let mut window = WebviewWindowBuilder::new(tauri_app, "main", WebviewUrl::default())
-                .title("Steam 收藏排序")
+            WebviewWindowBuilder::new(tauri_app, "main", WebviewUrl::default())
+                .title(APP_NAME)
                 .inner_size(1200.0, 800.0)
-                .min_inner_size(640.0, 400.0);
-            if let Some(dirs) = directories::ProjectDirs::from("", "", env!("CARGO_PKG_NAME"))
-                && let Some(root) = dirs.data_local_dir().parent()
-            {
-                window = window.data_directory(root.join("webview"));
-            }
-            window.build()?;
+                .min_inner_size(640.0, 400.0)
+                .data_directory(webview_dir)
+                .build()?;
             let handle = tauri_app.handle().clone();
             std::thread::Builder::new()
                 .name("push".into())

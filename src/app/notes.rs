@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use super::App;
 use super::data::now_secs;
+use crate::env::APP_ID;
 use crate::notes::{Note, NoteChange, NoteMap, NotesStore, RATING_MAX};
 use crate::state::{Reason, Source};
 
@@ -22,19 +23,19 @@ pub struct NoteEdit {
     pub note: Note,
 }
 
-/// 匯出檔的預設路徑：「文件」資料夾（找不到時用目前資料夾）下的 `steam-collection-sorter-notes-<日期>.json`；
+/// 匯出檔的預設路徑：「文件」資料夾（找不到時用目前資料夾）下的 `buy-and-hold-notes-<日期>.json`；
 /// 已有同名的檔案時加上序號。
 pub fn default_port_path() -> PathBuf {
     default_path("notes")
 }
 
-/// 「文件」資料夾下的 `steam-collection-sorter-<kind>-<日期>.json`，避開已有的檔案。
+/// 「文件」資料夾下的 `buy-and-hold-<kind>-<日期>.json`，避開已有的檔案。
 pub(super) fn default_path(kind: &str) -> PathBuf {
     let dir = directories::UserDirs::new()
         .and_then(|u| u.document_dir().map(Path::to_path_buf))
         .unwrap_or_default();
     free_path(&dir.join(format!(
-        "steam-collection-sorter-{kind}-{}.json",
+        "{APP_ID}-{kind}-{}.json",
         chrono::Local::now().format("%Y-%m-%d")
     )))
 }
