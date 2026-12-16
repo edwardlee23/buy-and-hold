@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Dialog } from "./Dialog";
 import { focusList } from "./list";
 import { RATINGS, Radio } from "./NoteDialog";
@@ -120,14 +120,15 @@ function Choices<T extends string | number>({
     value: T | null | undefined;
     pick: (value: T | null | undefined) => void;
 }) {
+    const group = useId();
     const all = [{ value: undefined, label: "不改" }, { value: null, label: "未設定" }, ...options];
     return (
         <fieldset>
             <legend>{legend}</legend>
             {all.map((o) => (
                 <Radio
-                    key={o.label}
-                    name={`bulk-${legend}`}
+                    key={String(o.value)}
+                    name={`bulk-${group}`}
                     label={o.label}
                     on={value === o.value}
                     pick={() => pick(o.value)}

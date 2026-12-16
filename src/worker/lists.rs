@@ -1,7 +1,7 @@
 //! 整份的清單：擁有的遊戲、標籤名稱、願望清單。
 
-use super::report::{ErrorKind, scrub_key};
-use super::source::{source_label, source_url};
+use super::report::{ErrorKind, FetchKind, scrub_key};
+use super::source::{source_kind, source_url};
 use super::{
     INVALID_KEY_MSG, PRIVATE_PROFILE_MSG, RATE_LIMITED_MSG, WISHLIST_FAILED_RECENTLY_MSG, Worker,
     now_secs,
@@ -73,7 +73,7 @@ impl Worker {
             }
             Err(e) => {
                 self.report(
-                    ErrorKind::Fetch(source_label(src)),
+                    ErrorKind::Fetch(source_kind(src)),
                     &format!("抓取標籤清單失敗：{e}"),
                 );
                 if let Err(e) = self.cache.put_failed(0, src, now) {
@@ -153,7 +153,7 @@ impl Worker {
         match stale(self) {
             Some(items) => {
                 self.report(
-                    ErrorKind::Fetch(source_label(Source::Wishlist)),
+                    ErrorKind::Fetch(FetchKind::Wishlist),
                     &format!("抓取願望清單失敗：{msg}（沿用上次的資料）"),
                 );
                 Ok(Some(items))

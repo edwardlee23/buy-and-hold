@@ -42,10 +42,10 @@ impl Default for Weights {
     }
 }
 
-/// 預設組：名稱與權重。第一組是預設值。
+/// The presets: stable id and weights. The first one is the default.
 pub const PRESETS: [(&str, Weights); 4] = [
     (
-        "均衡",
+        "balanced",
         Weights {
             rating: 4,
             reviews: 1,
@@ -61,7 +61,7 @@ pub const PRESETS: [(&str, Weights); 4] = [
         },
     ),
     (
-        "口碑優先",
+        "acclaimed",
         Weights {
             rating: 5,
             reviews: 3,
@@ -77,7 +77,7 @@ pub const PRESETS: [(&str, Weights); 4] = [
         },
     ),
     (
-        "新作優先",
+        "newest",
         Weights {
             rating: 2,
             reviews: 0,
@@ -93,7 +93,7 @@ pub const PRESETS: [(&str, Weights); 4] = [
         },
     ),
     (
-        "清庫存",
+        "backlog",
         Weights {
             rating: 2,
             reviews: 0,

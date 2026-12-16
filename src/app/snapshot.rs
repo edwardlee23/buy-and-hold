@@ -3,13 +3,13 @@
 use serde::Serialize;
 
 use super::App;
-use super::columns::{ALL_FIELDS, COLUMNS, field_label, header_hint};
+use super::columns::{ALL_FIELDS, COLUMNS, column_label, field_label, header_hint};
 use super::format::{cell_texts, price_mark, price_record_hint};
 use super::menus::{
     CollectionEntry, CollectionView, account_label, choice_label, collection_entries, count_text,
     shown_choice, tag_filter_text, tag_options, view_title,
 };
-use super::score_options::{addable_tags, preset_name};
+use super::score_options::{addable_tags, preset_id, preset_label};
 use crate::filter::{FEATURE_OPTIONS, FilterContext, LANGUAGE_OPTIONS, unavailable_note};
 use crate::model::{Filter, GameRow, NoteStatus, SortField, Tag, filter_rows};
 use crate::score::{FACTORS, PRESETS, TAG_PREF_MAX, WEIGHT_MAX, explain};
@@ -71,6 +71,7 @@ struct FieldItem {
 
 #[derive(Serialize)]
 struct Column {
+    id: &'static str,
     title: &'static str,
     field: Option<SortField>,
     hint: String,
@@ -98,8 +99,15 @@ struct TagPref {
 }
 
 #[derive(Serialize)]
+struct Preset {
+    id: &'static str,
+    label: &'static str,
+}
+
+#[derive(Serialize)]
 struct Score {
-    presets: Vec<&'static str>,
+    presets: Vec<Preset>,
+    /// The id of the preset equal to the current weights.
     preset: Option<&'static str>,
     weights: Vec<Weight>,
     weight_max: u8,
@@ -195,8 +203,14 @@ impl App {
     fn score_view(&self) -> Score {
         let s = &self.settings.score;
         Score {
-            presets: PRESETS.iter().map(|(name, _)| *name).collect(),
-            preset: preset_name(&s.weights),
+            presets: PRESETS
+                .iter()
+                .map(|(id, _)| Preset {
+                    id,
+                    label: preset_label(id),
+                })
+                .collect(),
+            preset: preset_id(&s.weights),
             weights: FACTORS
                 .iter()
                 .map(|f| Weight {
@@ -269,11 +283,12 @@ impl App {
                 .collect(),
             columns: COLUMNS
                 .into_iter()
-                .map(|(title, field)| Column {
-                    title,
-                    field,
-                    hint: field.map_or_else(String::new, |f| header_hint(f, &visible, since)),
-                    width: s.column_widths.get(title).copied(),
+                .map(|c| Column {
+                    id: c.id,
+                    title: column_label(c.id),
+                    field: c.field,
+                    hint: (c.field).map_or_else(String::new, |f| header_hint(f, &visible, since)),
+                    width: s.column_widths.get(c.id).copied(),
                 })
                 .collect(),
             layout: s.layout,
@@ -379,6 +394,73 @@ mod tests {
             (&json["loading"], &json["shown"]["choice"]),
             (&true.into(), &"Library".into())
         );
+    }
+
+    #[test]
+    fn columns_have_stable_ids_and_keep_their_titles() {
+        let (app, _jobs, _ev) = app();
+        let json = ui(&app);
+        let columns: Vec<_> = json["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| (c["id"].as_str().unwrap(), c["title"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            columns,
+            [
+                ("thumbnail", "縮圖"),
+                ("name", "名稱"),
+                ("score", "分數"),
+                ("tags", "標籤"),
+                ("rating", "評價"),
+                ("updated", "最近更新"),
+                ("released", "發行日"),
+                ("playtime", "時數"),
+                ("recent", "近 30 天"),
+                ("last_played", "最後玩"),
+                ("achievements", "成就"),
+                ("status", "狀態"),
+                ("my_rating", "自評"),
+                ("price", "價格"),
+                ("discount", "折扣"),
+            ]
+        );
+    }
+
+    #[test]
+    fn widths_saved_under_old_titles_reach_the_columns() {
+        let (mut app, _jobs, _ev) = app();
+        let file = format!("bah-old-widths-{}.json", std::process::id());
+        let path = std::env::temp_dir().join(file);
+        std::fs::write(&path, r#"{"column_widths": {"名稱": 300}}"#).unwrap();
+        app.settings = crate::settings::load_settings(&path);
+        std::fs::remove_file(&path).unwrap();
+        let json = ui(&app);
+        for c in json["columns"].as_array().unwrap() {
+            let want = (c["id"] == "name").then_some(300);
+            assert_eq!(c["width"], serde_json::json!(want), "{c}");
+        }
+    }
+
+    #[test]
+    fn presets_have_stable_ids_and_keep_their_labels() {
+        let (mut app, _jobs, _ev) = app();
+        assert_eq!(
+            ui(&app)["score"]["presets"],
+            serde_json::json!([
+                {"id": "balanced", "label": "均衡"},
+                {"id": "acclaimed", "label": "口碑優先"},
+                {"id": "newest", "label": "新作優先"},
+                {"id": "backlog", "label": "清庫存"},
+            ])
+        );
+        for (id, weights) in PRESETS {
+            app.settings.score.weights = weights;
+            assert_eq!(ui(&app)["score"]["preset"], id);
+        }
+        app.settings.score.weights.rating = 9;
+        assert!(ui(&app)["score"]["preset"].is_null());
     }
 
     /// 排除了目前清單沒有的標籤也要列出，才能取消。

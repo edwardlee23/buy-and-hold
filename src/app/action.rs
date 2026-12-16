@@ -186,8 +186,8 @@ impl App {
                 self.touch(false);
             }
             Action::ColumnWidths { widths } => {
-                let titles = COLUMNS.iter().map(|(title, _)| title.to_string());
-                self.settings.column_widths = titles.zip(widths).collect();
+                let ids = COLUMNS.iter().map(|c| c.id.to_string());
+                self.settings.column_widths = ids.zip(widths).collect();
                 self.mark_dirty();
             }
             Action::Filter { filter } => match merged(&self.settings.filter, filter) {
@@ -579,6 +579,7 @@ mod tests {
         assert!(app.settings_dirty.is_some());
         assert_eq!(app.take_changes(), Some(false), "列沒有變");
         assert!(!app.settings.view_modified(), "不屬於檢視");
+        assert_eq!(app.settings.column_widths.get("name"), Some(&101));
         let saved = serde_json::to_string(&app.settings).unwrap();
         app.settings = serde_json::from_str(&saved).unwrap();
         app.act(Action::View {

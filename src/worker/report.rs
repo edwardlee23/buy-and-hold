@@ -13,10 +13,24 @@ const ERROR_COOLDOWN: Duration = Duration::from_secs(30);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum ErrorKind {
     Network,
-    /// HTTP 錯誤狀態碼（限流除外）、回應解析失敗或缺少某些款；帶著來源名稱，各來源分開計算。
-    Fetch(&'static str),
+    /// HTTP 錯誤狀態碼（限流除外）、回應解析失敗或缺少某些款；帶著來源，各來源分開計算。
+    Fetch(FetchKind),
     CacheRead,
     CacheWrite,
+}
+
+/// What was being fetched. Sources that the user sees as one (the two store data sources, the
+/// two tag lists) share a kind.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) enum FetchKind {
+    StoreData,
+    Reviews,
+    TagList,
+    Price,
+    Wishlist,
+    Achievements,
+    Thumbnail,
+    FriendLibrary,
 }
 
 /// 錯誤訊息去 key：key= 參數與 key 本身都換掉。
@@ -138,6 +152,18 @@ mod tests {
         }
         r.w.report(ErrorKind::Network, "二");
         r.w.report(ErrorKind::Network, "三");
+        assert_eq!(
+            r.events(),
+            [Event::Error("一".into()), Event::Error("二".into())]
+        );
+    }
+
+    #[test]
+    fn each_fetch_kind_has_its_own_cooldown() {
+        let mut r = Rig::new();
+        r.w.report(ErrorKind::Fetch(FetchKind::Price), "一");
+        r.w.report(ErrorKind::Fetch(FetchKind::Thumbnail), "二");
+        r.w.report(ErrorKind::Fetch(FetchKind::Price), "三");
         assert_eq!(
             r.events(),
             [Event::Error("一".into()), Event::Error("二".into())]

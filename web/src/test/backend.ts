@@ -2,22 +2,22 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { Achievement, Action, Details, GameHistory, Row, Stats, Ui } from "../types";
 
-const COLUMNS: [string, string | null][] = [
-    ["縮圖", null],
-    ["名稱", "Name"],
-    ["分數", "Score"],
-    ["標籤", "Tag"],
-    ["評價", "Rating"],
-    ["最近更新", "LastUpdate"],
-    ["發行日", "Release"],
-    ["時數", "Playtime"],
-    ["近 30 天", "Recent"],
-    ["最後玩", "LastPlayed"],
-    ["成就", "Achievements"],
-    ["狀態", "Status"],
-    ["自評", "MyRating"],
-    ["價格", "Price"],
-    ["折扣", "Discount"],
+const COLUMNS: [string, string, string | null][] = [
+    ["thumbnail", "縮圖", null],
+    ["name", "名稱", "Name"],
+    ["score", "分數", "Score"],
+    ["tags", "標籤", "Tag"],
+    ["rating", "評價", "Rating"],
+    ["updated", "最近更新", "LastUpdate"],
+    ["released", "發行日", "Release"],
+    ["playtime", "時數", "Playtime"],
+    ["recent", "近 30 天", "Recent"],
+    ["last_played", "最後玩", "LastPlayed"],
+    ["achievements", "成就", "Achievements"],
+    ["status", "狀態", "Status"],
+    ["my_rating", "自評", "MyRating"],
+    ["price", "價格", "Price"],
+    ["discount", "折扣", "Discount"],
 ];
 
 /** 自編的畫面狀態。 */
@@ -51,7 +51,8 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
             { field: "Name", label: "名稱", descending: false },
         ],
         sort_addable: [{ field: "Score", label: "分數" }],
-        columns: COLUMNS.map(([title, field]) => ({
+        columns: COLUMNS.map(([id, title, field]) => ({
+            id,
             title,
             field,
             hint: "點擊：只依此欄排序",
@@ -91,8 +92,11 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
         ],
         this_year: 2026,
         score: {
-            presets: ["均衡", "口碑優先"],
-            preset: "均衡",
+            presets: [
+                { id: "balanced", label: "均衡" },
+                { id: "acclaimed", label: "口碑優先" },
+            ],
+            preset: "balanced",
             weights: [{ label: "好評（信賴修正）", value: 4 }],
             weight_max: 10,
             tags: [{ id: 19, name: "動作", pref: 1 }],
@@ -198,8 +202,8 @@ export function sampleDetails(id: number): Details {
             { id: 492, name: "獨立" },
         ],
         fields: [
-            { label: "時數", value: "12.5 小時" },
-            { label: "語言", value: "無資料" },
+            { id: "playtime", label: "時數", value: "12.5 小時" },
+            { id: "languages", label: "語言", value: "無資料" },
         ],
         score: "好評（信賴修正）：90 分 × 權重 4\n沒玩過：0 分 × 權重 2",
         history: { play: null, price: null },

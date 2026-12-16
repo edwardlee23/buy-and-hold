@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::history::{HistoryRows, PlayRow, PriceRow, ReadRow};
 use crate::notes::{NoteRow, RATING_MAX};
-use crate::settings::Settings;
+use crate::settings::{Settings, upgrade_column_widths};
 
 const FORMAT: &str = "steam-collection-sorter-backup";
 const VERSION: u32 = 1;
@@ -102,12 +102,15 @@ fn unknown_field(input: &Value, kept: &Value) -> Option<String> {
 
 fn parse_settings(value: Value) -> Result<Settings, String> {
     let fail = |e: String| format!("設定不對：{e}");
-    let settings: Settings =
+    let mut settings: Settings =
         serde_json::from_value(value.clone()).map_err(|e| fail(e.to_string()))?;
     let kept = serde_json::to_value(&settings).map_err(|e| fail(e.to_string()))?;
     match unknown_field(&value, &kept) {
         Some(name) => Err(fail(format!("不認得的欄位 {name}"))),
-        None => Ok(settings),
+        None => {
+            settings.column_widths = upgrade_column_widths(settings.column_widths);
+            Ok(settings)
+        }
     }
 }
 
@@ -239,6 +242,16 @@ mod tests {
             assert_eq!(again["data"][part], sample()["data"][part], "{part}");
         }
         assert_eq!(parse(&again).unwrap().to_json(), b.to_json());
+    }
+
+    /// A backup written before columns had ids keeps its widths.
+    #[test]
+    fn old_column_widths_are_upgraded() {
+        let mut v = sample();
+        v["data"]["settings"]["column_widths"] = json!({"名稱": 300, "price": 120, "x": 1});
+        let widths = parse(&v).unwrap().settings.column_widths;
+        let want = [("name".to_string(), 300), ("price".to_string(), 120)];
+        assert_eq!(widths, want.into());
     }
 
     #[test]

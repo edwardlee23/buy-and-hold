@@ -52,8 +52,14 @@ export type Ui = {
     shown: { choice: Choice; label: string };
     sort: { field: string; label: string; descending: boolean }[];
     sort_addable: { field: string; label: string }[];
-    /** width 是使用者調整過的欄寬；沒調整過為 null。 */
-    columns: { title: string; field: string | null; hint: string; width: number | null }[];
+    /** id 是固定的代碼；width 是使用者調整過的欄寬，沒調整過為 null。 */
+    columns: {
+        id: string;
+        title: string;
+        field: string | null;
+        hint: string;
+        width: number | null;
+    }[];
     filter: Filter;
     /** 「更多篩選」裡生效的條件數。 */
     extra_count: number;
@@ -64,7 +70,8 @@ export type Ui = {
     statuses: { value: NoteStatus; label: string }[];
     this_year: number;
     score: {
-        presets: string[];
+        presets: { id: string; label: string }[];
+        /** The id of the preset equal to the current weights. */
         preset: string | null;
         weights: { label: string; value: number }[];
         weight_max: number;
@@ -115,7 +122,8 @@ export type Details = {
     t: number;
     x: boolean;
     tags: Option[];
-    fields: { label: string; value: string }[];
+    /** Look fields up by id; the label is only for display. */
+    fields: { id: string; label: string; value: string }[];
     /** 分數各因子的值與權重，一行一個。 */
     score: string;
     history: GameHistory;

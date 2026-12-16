@@ -85,7 +85,7 @@ export function DetailsPanel({
             </div>
             <dl>
                 {details.fields.map((f) => (
-                    <div key={f.label}>
+                    <div key={f.id}>
                         <dt>{f.label}</dt>
                         <dd>{f.value}</dd>
                     </div>
@@ -110,7 +110,7 @@ export function DetailsPanel({
             <AchievementList
                 key={ui.account}
                 id={details.id}
-                completion={details.fields.find((f) => f.label === "成就")?.value}
+                completion={details.fields.find((f) => f.id === "achievements")?.value}
             />
         </aside>
     );

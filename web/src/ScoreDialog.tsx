@@ -21,22 +21,25 @@ export function ScoreDialog({
             </p>
             <div className="inline">
                 預設組：
-                {score.presets.map((name, index) => (
+                {score.presets.map(({ id, label }, index) => (
                     <button
                         type="button"
-                        key={name}
-                        aria-pressed={name === score.preset}
+                        key={id}
+                        aria-pressed={id === score.preset}
                         onClick={() => run({ type: "preset", index })}
                     >
-                        {name}
+                        {label}
                     </button>
                 ))}
-                <span>目前：{score.preset ?? "自訂"}</span>
+                <span>
+                    目前：{score.presets.find((p) => p.id === score.preset)?.label ?? "自訂"}
+                </span>
             </div>
             <h3>權重</h3>
             {score.weights.map((w, index) => (
                 <Slider
-                    key={w.label}
+                    // biome-ignore lint/suspicious/noArrayIndexKey: the factors and their order are fixed
+                    key={index}
                     label={w.label}
                     value={w.value}
                     version={version}

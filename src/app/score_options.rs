@@ -3,9 +3,20 @@
 use crate::model::Tag;
 use crate::score::{PRESETS, ScoreSettings, Weights};
 
-/// 目前的權重等於哪一個預設組；都不是時為 None。
-pub fn preset_name(w: &Weights) -> Option<&'static str> {
-    PRESETS.iter().find(|(_, p)| p == w).map(|(n, _)| *n)
+/// 目前的權重等於哪一個預設組（代碼）；都不是時為 None。
+pub fn preset_id(w: &Weights) -> Option<&'static str> {
+    PRESETS.iter().find(|(_, p)| p == w).map(|(id, _)| *id)
+}
+
+/// The preset name shown to the user; an unknown id is shown as it is.
+pub fn preset_label(id: &'static str) -> &'static str {
+    match id {
+        "balanced" => "均衡",
+        "acclaimed" => "口碑優先",
+        "newest" => "新作優先",
+        "backlog" => "清庫存",
+        other => other,
+    }
 }
 
 /// 還沒設偏好的標籤（給「加入標籤」選單）；只過濾，順序沿用 all_tags（呼叫端已依名稱排序）。
@@ -21,12 +32,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn preset_name_matches_exact_weights() {
-        assert_eq!(preset_name(&Weights::default()), Some("均衡"));
-        assert_eq!(preset_name(&PRESETS[3].1), Some("清庫存"));
+    fn preset_id_matches_exact_weights() {
+        assert_eq!(preset_id(&Weights::default()), Some("balanced"));
+        assert_eq!(preset_id(&PRESETS[3].1), Some("backlog"));
         let mut w = Weights::default();
         w.rating += 1;
-        assert_eq!(preset_name(&w), None);
+        assert_eq!(preset_id(&w), None);
     }
 
     #[test]

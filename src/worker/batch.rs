@@ -2,7 +2,8 @@
 
 use super::report::ErrorKind;
 use super::source::{
-    Step, is_details, source_label, source_step, source_url, store_item_missing, validate,
+    Step, is_details, source_kind, source_label, source_step, source_url, store_item_missing,
+    validate,
 };
 use super::thumbs::ThumbStep;
 use super::{Event, Worker, now_secs};
@@ -119,7 +120,7 @@ impl Worker {
                 }
                 Err(e) => {
                     let msg = format!("抓取{}失敗：{e}", source_label(src));
-                    self.report(ErrorKind::Fetch(source_label(src)), &msg);
+                    self.report(ErrorKind::Fetch(source_kind(src)), &msg);
                     self.cache.put_failed(appid, src, now_secs())
                 }
             };
@@ -249,7 +250,7 @@ impl Worker {
             }
             Err(e) => {
                 let msg = format!("抓取{}失敗：{e}", source_label(src));
-                self.report(ErrorKind::Fetch(source_label(src)), &msg);
+                self.report(ErrorKind::Fetch(source_kind(src)), &msg);
                 Vec::new()
             }
         };
@@ -289,7 +290,7 @@ impl Worker {
             // 整批失敗時上面剛報過原因，同來源的冷卻會擋下這一則。
             let label = source_label(src);
             let msg = format!("抓取{label}失敗：這一批有 {no_data} 款沒有拿到資料，1 天內不重試");
-            self.report(ErrorKind::Fetch(label), &msg);
+            self.report(ErrorKind::Fetch(source_kind(src)), &msg);
         }
         BatchStep::Done { progressed }
     }

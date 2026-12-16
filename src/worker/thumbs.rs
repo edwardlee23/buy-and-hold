@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::report::ErrorKind;
+use super::report::{ErrorKind, FetchKind};
 use super::source::thumb_download_url;
 use super::{Event, Worker, now_secs};
 use crate::fetch::FetchError;
@@ -94,7 +94,7 @@ impl Worker {
                 self.thumb_failed.insert(appid);
                 if has_old {
                     let msg = format!("更新縮圖失敗：{e}（沿用舊圖）");
-                    self.report(ErrorKind::Fetch("縮圖"), &msg);
+                    self.report(ErrorKind::Fetch(FetchKind::Thumbnail), &msg);
                 }
                 if let Err(e) = self.cache.put_thumb_failed(appid, now_secs()) {
                     self.report(ErrorKind::CacheWrite, &format!("寫入快取失敗：{e}"));
