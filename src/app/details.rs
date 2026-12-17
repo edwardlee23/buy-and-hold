@@ -9,16 +9,16 @@ use super::game_history::GameHistory;
 use super::notes::NoteEdit;
 use super::snapshot::Item;
 use crate::filter::LANGUAGE_OPTIONS;
+use crate::i18n::join;
 use crate::model::SortField;
 use crate::steam::appinfo::AppMeta;
-
-const NO_DATA: &str = "無資料";
+use crate::t;
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Field {
     /// Stable id: the column's, or its own for fields the table does not have.
     id: &'static str,
-    label: &'static str,
+    label: String,
     value: String,
 }
 
@@ -44,22 +44,22 @@ pub struct Details {
 }
 
 /// Steam Deck 相容等級的顯示文字；0（未知）與其他值算沒有資料。
-fn deck_text(meta: &AppMeta) -> Option<&'static str> {
+fn deck_text(meta: &AppMeta) -> Option<String> {
     match meta.deck {
-        1 => Some("不支援"),
-        2 => Some("可遊玩"),
-        3 => Some("已驗證"),
+        1 => Some(t!("deck.unsupported")),
+        2 => Some(t!("deck.playable")),
+        3 => Some(t!("deck.verified")),
         _ => None,
     }
 }
 
 fn languages_text(meta: &AppMeta) -> Option<String> {
-    let names: Vec<&str> = LANGUAGE_OPTIONS
+    let names: Vec<String> = LANGUAGE_OPTIONS
         .iter()
         .filter(|(i, _)| meta.languages >> i & 1 == 1)
-        .map(|(_, name)| *name)
+        .map(|(_, name)| name())
         .collect();
-    (!names.is_empty()).then(|| names.join("、"))
+    (!names.is_empty()).then(|| join(&names))
 }
 
 impl App {
@@ -84,7 +84,7 @@ impl App {
                 id: column.id,
                 label: column_label(column.id),
                 value: if text.is_empty() {
-                    NO_DATA.into()
+                    t!("value.no_data")
                 } else {
                     text
                 },
@@ -93,20 +93,25 @@ impl App {
         if let Some(t) = &r.price_trend {
             fields.push(Field {
                 id: "price_history",
-                label: "價格紀錄",
+                label: t!("details.price_history"),
                 value: price_record_hint(t),
             });
         }
         let meta = self.filter_context().meta.and_then(|m| m.get(&appid));
         fields.push(Field {
             id: "languages",
-            label: "語言",
-            value: meta.and_then(languages_text).unwrap_or(NO_DATA.into()),
+            label: t!("details.languages"),
+            value: meta
+                .and_then(languages_text)
+                .unwrap_or_else(|| t!("value.no_data")),
         });
         fields.push(Field {
             id: "steam_deck",
-            label: "Steam Deck",
-            value: meta.and_then(deck_text).unwrap_or(NO_DATA).into(),
+            // A product name, the same in every language.
+            label: "Steam Deck".into(),
+            value: meta
+                .and_then(deck_text)
+                .unwrap_or_else(|| t!("value.no_data")),
         });
         let (note, note_problem) = match self.note_edit(appid) {
             Ok(note) => (Some(note), None),
@@ -133,6 +138,7 @@ mod tests {
     use super::super::test_app::app;
     use super::*;
     use crate::history::PriceTrend;
+    use crate::i18n::{Lang, with_lang};
     use crate::model::{Price, Tag};
     use crate::notes::Note;
     use crate::state::Source;
@@ -144,78 +150,146 @@ mod tests {
 
     #[test]
     fn missing_data_is_never_blank() {
-        let (mut app, _jobs, _ev) = app();
-        app.rebuild_all(false);
-        app.pending.clear();
-        let d = app.details(1).unwrap();
-        for id in [
-            "rating",
-            "released",
-            "last_played",
-            "achievements",
-            "recent",
-            "languages",
-            "steam_deck",
-        ] {
-            assert_eq!(value(&d, id), Some(NO_DATA), "{id}");
-        }
-        assert_eq!(value(&d, "playtime"), Some("沒玩過"));
-        assert_eq!(value(&d, "price"), None, "已擁有的不列價格");
-        assert!(d.note.is_none() && d.note_problem.is_some(), "註記還沒讀到");
-        assert!(app.details(99).is_none(), "不在清單裡");
+        with_lang(Lang::ZhTw, || {
+            let (mut app, _jobs, _ev) = app();
+            app.rebuild_all(false);
+            app.pending.clear();
+            let d = app.details(1).unwrap();
+            for id in [
+                "rating",
+                "released",
+                "last_played",
+                "achievements",
+                "recent",
+                "languages",
+                "steam_deck",
+            ] {
+                assert_eq!(value(&d, id), Some("無資料"), "{id}");
+            }
+            assert_eq!(value(&d, "playtime"), Some("沒玩過"));
+            assert_eq!(value(&d, "price"), None, "已擁有的不列價格");
+            assert!(d.note.is_none() && d.note_problem.is_some(), "註記還沒讀到");
+            assert!(app.details(99).is_none(), "不在清單裡");
+        });
     }
 
     #[test]
     fn shows_everything_known() {
-        let (mut app, _jobs, _ev) = app();
-        app.rebuild_all(false);
-        app.app_meta = Source::Ready(
-            [(
-                1,
-                AppMeta {
-                    deck: 3,
-                    languages: 1 << 7 | 1 << 10,
-                    ..AppMeta::EMPTY
-                },
-            )]
-            .into(),
-        );
-        let note = Note {
-            text: "第二章".into(),
-            ..Note::default()
-        };
-        app.notes = Source::Ready([(1, note.clone())].into());
-        let r = app.rows.iter_mut().find(|r| r.appid == 1).unwrap();
-        r.tags = (1..=20)
-            .map(|id| Tag {
-                id,
-                name: format!("標籤 {id}"),
-            })
-            .collect();
-        r.price_wanted = true;
-        r.price = Some(Price {
-            original_cents: 10_000,
-            final_cents: 8_000,
-            discount_pct: 20,
-            updated: None,
+        with_lang(Lang::ZhTw, || {
+            let (mut app, _jobs, _ev) = app();
+            app.rebuild_all(false);
+            app.app_meta = Source::Ready(
+                [(
+                    1,
+                    AppMeta {
+                        deck: 3,
+                        languages: 1 << 7 | 1 << 10,
+                        ..AppMeta::EMPTY
+                    },
+                )]
+                .into(),
+            );
+            let note = Note {
+                text: "第二章".into(),
+                ..Note::default()
+            };
+            app.notes = Source::Ready([(1, note.clone())].into());
+            let r = app.rows.iter_mut().find(|r| r.appid == 1).unwrap();
+            r.tags = (1..=20)
+                .map(|id| Tag {
+                    id,
+                    name: format!("標籤 {id}"),
+                })
+                .collect();
+            r.price_wanted = true;
+            r.price = Some(Price {
+                original_cents: 10_000,
+                final_cents: 8_000,
+                discount_pct: 20,
+                updated: None,
+            });
+            let d = app.details(1).unwrap();
+            assert_eq!(d.tags.len(), 20, "全部標籤");
+            assert_eq!(value(&d, "languages"), Some("繁體中文、日文"));
+            assert_eq!(value(&d, "steam_deck"), Some("已驗證"));
+            assert_eq!(value(&d, "price"), Some("NT$ 80（原價 NT$ 100）"));
+            assert_eq!(value(&d, "discount"), Some("-20%"));
+            assert_eq!(d.note.unwrap().note, note);
+            assert_eq!(d.score, app.explain(1));
         });
-        let d = app.details(1).unwrap();
-        assert_eq!(d.tags.len(), 20, "全部標籤");
-        assert_eq!(value(&d, "languages"), Some("繁體中文、日文"));
-        assert_eq!(value(&d, "steam_deck"), Some("已驗證"));
-        assert_eq!(value(&d, "price"), Some("NT$ 80（原價 NT$ 100）"));
-        assert_eq!(value(&d, "discount"), Some("-20%"));
-        assert_eq!(d.note.unwrap().note, note);
-        assert_eq!(d.score, app.explain(1));
     }
 
     /// A wishlist game with a price record shows every field.
     #[test]
     fn fields_have_unique_ids_and_keep_their_labels() {
+        with_lang(Lang::ZhTw, || {
+            let (mut app, _jobs, _ev) = app();
+            app.rebuild_all(false);
+            let r = app.rows.iter_mut().find(|r| r.appid == 1).unwrap();
+            r.price_wanted = true;
+            r.price_trend = Some(PriceTrend {
+                low_cents: 8_000,
+                low_at: 1_700_000_000,
+                since: 1_700_000_000,
+                at_low: false,
+                dropped: false,
+            });
+            let d = app.details(1).unwrap();
+            let fields: Vec<_> = d.fields.iter().map(|f| (f.id, f.label.as_str())).collect();
+            assert_eq!(
+                fields,
+                [
+                    ("score", "分數"),
+                    ("rating", "評價"),
+                    ("updated", "最近更新"),
+                    ("released", "發行日"),
+                    ("playtime", "時數"),
+                    ("recent", "近 30 天"),
+                    ("last_played", "最後玩"),
+                    ("achievements", "成就"),
+                    ("price", "價格"),
+                    ("discount", "折扣"),
+                    ("price_history", "價格紀錄"),
+                    ("languages", "語言"),
+                    ("steam_deck", "Steam Deck"),
+                ]
+            );
+        });
+    }
+
+    #[test]
+    fn deck_levels() {
+        with_lang(Lang::ZhTw, || {
+            let text = |deck| {
+                deck_text(&AppMeta {
+                    deck,
+                    ..AppMeta::EMPTY
+                })
+            };
+            assert_eq!(
+                [0, 1, 2, 3, 9].map(text).each_ref().map(Option::as_deref),
+                [None, Some("不支援"), Some("可遊玩"), Some("已驗證"), None]
+            );
+        });
+    }
+
+    #[test]
+    fn texts_in_english() {
         let (mut app, _jobs, _ev) = app();
         app.rebuild_all(false);
+        app.pending.clear();
+        let d = app.details(1).unwrap();
+        for id in ["rating", "languages", "steam_deck"] {
+            assert_eq!(value(&d, id), Some("No data"), "{id}");
+        }
+        assert_eq!(value(&d, "playtime"), Some("Never played"));
+        let meta = |deck| AppMeta {
+            deck,
+            languages: 1 << 7 | 1 << 10,
+            ..AppMeta::EMPTY
+        };
+        app.app_meta = Source::Ready([(1, meta(3))].into());
         let r = app.rows.iter_mut().find(|r| r.appid == 1).unwrap();
-        r.price_wanted = true;
         r.price_trend = Some(PriceTrend {
             low_cents: 8_000,
             low_at: 1_700_000_000,
@@ -224,38 +298,21 @@ mod tests {
             dropped: false,
         });
         let d = app.details(1).unwrap();
-        let fields: Vec<_> = d.fields.iter().map(|f| (f.id, f.label)).collect();
+        let last: Vec<_> = d.fields[d.fields.len() - 3..]
+            .iter()
+            .map(|f| (f.id, f.label.as_str()))
+            .collect();
         assert_eq!(
-            fields,
+            last,
             [
-                ("score", "分數"),
-                ("rating", "評價"),
-                ("updated", "最近更新"),
-                ("released", "發行日"),
-                ("playtime", "時數"),
-                ("recent", "近 30 天"),
-                ("last_played", "最後玩"),
-                ("achievements", "成就"),
-                ("price", "價格"),
-                ("discount", "折扣"),
-                ("price_history", "價格紀錄"),
-                ("languages", "語言"),
+                ("price_history", "Price history"),
+                ("languages", "Languages"),
                 ("steam_deck", "Steam Deck"),
             ]
         );
-    }
-
-    #[test]
-    fn deck_levels() {
-        let text = |deck| {
-            deck_text(&AppMeta {
-                deck,
-                ..AppMeta::EMPTY
-            })
-        };
-        assert_eq!(
-            [0, 1, 2, 3, 9].map(text),
-            [None, Some("不支援"), Some("可遊玩"), Some("已驗證"), None]
-        );
+        let languages = "Traditional Chinese, Japanese";
+        assert_eq!(value(&d, "languages"), Some(languages));
+        let deck = [1, 2, 3].map(|deck| deck_text(&meta(deck)).unwrap());
+        assert_eq!(deck, ["Unsupported", "Playable", "Verified"]);
     }
 }

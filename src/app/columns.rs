@@ -4,6 +4,7 @@ use chrono::NaiveDate;
 
 use super::format::format_date;
 use crate::model::{GameRow, SortField, SortKey};
+use crate::t;
 
 /// 可排序欄位，依「+ 加一層」選單的順序。
 pub const ALL_FIELDS: [SortField; 16] = [
@@ -57,45 +58,45 @@ pub const COLUMNS: [ColumnDef; 15] = [
 ];
 
 /// The column title shown to the user; an unknown id is shown as it is.
-pub fn column_label(id: &'static str) -> &'static str {
+pub fn column_label(id: &'static str) -> String {
     match id {
-        "thumbnail" => "縮圖",
-        "name" => "名稱",
-        "score" => "分數",
-        "tags" => "標籤",
-        "rating" => "評價",
-        "updated" => "最近更新",
-        "released" => "發行日",
-        "playtime" => "時數",
-        "recent" => "近 30 天",
-        "last_played" => "最後玩",
-        "achievements" => "成就",
-        "status" => "狀態",
-        "my_rating" => "自評",
-        "price" => "價格",
-        "discount" => "折扣",
-        other => other,
+        "thumbnail" => t!("column.thumbnail"),
+        "name" => t!("column.name"),
+        "score" => t!("column.score"),
+        "tags" => t!("column.tags"),
+        "rating" => t!("column.rating"),
+        "updated" => t!("column.updated"),
+        "released" => t!("column.released"),
+        "playtime" => t!("column.playtime"),
+        "recent" => t!("column.recent"),
+        "last_played" => t!("column.last_played"),
+        "achievements" => t!("column.achievements"),
+        "status" => t!("column.status"),
+        "my_rating" => t!("column.my_rating"),
+        "price" => t!("column.price"),
+        "discount" => t!("column.discount"),
+        other => other.to_string(),
     }
 }
 
-pub fn field_label(f: SortField) -> &'static str {
+pub fn field_label(f: SortField) -> String {
     match f {
-        SortField::Name => "名稱",
-        SortField::Tag => "標籤",
-        SortField::Rating => "好評%",
-        SortField::ReviewCount => "評論數",
-        SortField::LastUpdate => "最近更新",
-        SortField::Release => "發行日",
-        SortField::Playtime => "時數",
-        SortField::Recent => "近 30 天",
-        SortField::LastPlayed => "最後玩",
-        SortField::Score => "分數",
-        SortField::Achievements => "成就完成度",
-        SortField::Status => "狀態",
-        SortField::MyRating => "自評",
-        SortField::Price => "價格",
-        SortField::Discount => "折扣",
-        SortField::WishlistAdded => "加入願望清單時間",
+        SortField::Name => t!("column.name"),
+        SortField::Tag => t!("column.tags"),
+        SortField::Rating => t!("sort.rating"),
+        SortField::ReviewCount => t!("sort.review_count"),
+        SortField::LastUpdate => t!("column.updated"),
+        SortField::Release => t!("column.released"),
+        SortField::Playtime => t!("column.playtime"),
+        SortField::Recent => t!("column.recent"),
+        SortField::LastPlayed => t!("column.last_played"),
+        SortField::Score => t!("column.score"),
+        SortField::Achievements => t!("sort.achievements"),
+        SortField::Status => t!("column.status"),
+        SortField::MyRating => t!("column.my_rating"),
+        SortField::Price => t!("column.price"),
+        SortField::Discount => t!("column.discount"),
+        SortField::WishlistAdded => t!("sort.wishlist_added"),
     }
 }
 
@@ -112,19 +113,24 @@ pub fn default_key(field: SortField) -> SortKey {
 
 /// 「價格」欄標題的滑鼠提示：價格多久更新一次，以及表格裡最新一筆的抓取時間。
 pub fn price_hint(rows: &[&GameRow]) -> String {
-    let base = "新台幣，商店頁的售價；每 6 小時更新";
+    let base = t!("header.price");
     match rows.iter().filter_map(|r| r.price?.updated).max() {
-        Some(t) => format!("{base}\n價格更新於 {}", format_date(t)),
-        None => base.to_string(),
+        Some(at) => {
+            let updated = t!("header.price_updated", date = format_date(at));
+            format!("{base}\n{updated}")
+        }
+        None => base,
     }
 }
 
 /// 「近 30 天」欄標題的滑鼠提示；since 是開始記錄的日期。
 fn recent_hint(rows: &[&GameRow], since: Option<NaiveDate>) -> String {
-    let since = since.map_or_else(|| "還沒有紀錄".to_string(), |d| format!("從 {d} 開始記錄"));
-    let hint = format!("近 30 天的遊玩時數，由本程式的紀錄計算；{since}");
+    let hint = match since {
+        Some(date) => t!("header.recent", date = date),
+        None => t!("header.recent_no_records"),
+    };
     if rows.iter().any(|r| r.recent_earlier) {
-        format!("{hint}\n「含更早」：隔了很久才讀取，其中可能有 30 天以前玩的")
+        format!("{hint}\n{}", t!("header.recent_earlier"))
     } else {
         hint
     }
@@ -132,11 +138,11 @@ fn recent_hint(rows: &[&GameRow], since: Option<NaiveDate>) -> String {
 
 /// 欄標題的滑鼠提示；since 是開始記錄遊玩時數的日期。
 pub fn header_hint(field: SortField, rows: &[&GameRow], since: Option<NaiveDate>) -> String {
-    let how = "點擊：只依此欄排序（再點切換方向）\nShift+點擊：加為下一層";
+    let how = t!("header.sort");
     match field {
         SortField::Price => format!("{}\n{how}", price_hint(rows)),
         SortField::Recent => format!("{}\n{how}", recent_hint(rows, since)),
-        _ => how.to_string(),
+        _ => how,
     }
 }
 
@@ -160,6 +166,7 @@ pub fn header_click(keys: &mut Vec<SortKey>, field: SortField, shift: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
 
     fn key(field: SortField, descending: bool) -> SortKey {
         SortKey { field, descending }
@@ -167,40 +174,42 @@ mod tests {
 
     #[test]
     fn price_sorts_cheapest_first_and_hint_shows_latest_update() {
-        assert!(!default_key(SortField::Price).descending);
-        assert!(default_key(SortField::Discount).descending);
-        assert!(default_key(SortField::WishlistAdded).descending);
-        let row = |updated| GameRow {
-            appid: 1,
-            name: String::new(),
-            kind: None,
-            tags: Vec::new(),
-            review: None,
-            last_update: None,
-            release_date: None,
-            release_ts: None,
-            playtime_min: 0,
-            last_played: None,
-            achievements: None,
-            price_wanted: true,
-            price: Some(crate::model::Price {
-                original_cents: 0,
-                final_cents: 0,
-                discount_pct: 0,
-                updated,
-            }),
-            wishlist_added: None,
-            recent_min: None,
-            recent_earlier: false,
-            price_trend: None,
-            note: Default::default(),
-            score: None,
-        };
-        let (a, b) = (row(Some(1_700_000_000)), row(Some(1_700_100_000)));
-        let hint = price_hint(&[&a, &b]);
-        assert!(hint.contains("每 6 小時更新"));
-        assert!(hint.contains(&format_date(1_700_100_000)), "{hint}");
-        assert!(!price_hint(&[&row(None)]).contains("更新於"));
+        with_lang(Lang::ZhTw, || {
+            assert!(!default_key(SortField::Price).descending);
+            assert!(default_key(SortField::Discount).descending);
+            assert!(default_key(SortField::WishlistAdded).descending);
+            let row = |updated| GameRow {
+                appid: 1,
+                name: String::new(),
+                kind: None,
+                tags: Vec::new(),
+                review: None,
+                last_update: None,
+                release_date: None,
+                release_ts: None,
+                playtime_min: 0,
+                last_played: None,
+                achievements: None,
+                price_wanted: true,
+                price: Some(crate::model::Price {
+                    original_cents: 0,
+                    final_cents: 0,
+                    discount_pct: 0,
+                    updated,
+                }),
+                wishlist_added: None,
+                recent_min: None,
+                recent_earlier: false,
+                price_trend: None,
+                note: Default::default(),
+                score: None,
+            };
+            let (a, b) = (row(Some(1_700_000_000)), row(Some(1_700_100_000)));
+            let hint = price_hint(&[&a, &b]);
+            assert!(hint.contains("每 6 小時更新"));
+            assert!(hint.contains(&format_date(1_700_100_000)), "{hint}");
+            assert!(!price_hint(&[&row(None)]).contains("更新於"));
+        });
     }
 
     #[test]
@@ -226,6 +235,89 @@ mod tests {
         assert_eq!(
             keys,
             [key(SortField::Tag, true), key(SortField::Rating, true)]
+        );
+    }
+
+    #[test]
+    fn field_labels() {
+        let labels = || ALL_FIELDS.map(field_label);
+        assert_eq!(
+            with_lang(Lang::ZhTw, labels),
+            [
+                "名稱",
+                "分數",
+                "標籤",
+                "好評%",
+                "評論數",
+                "最近更新",
+                "發行日",
+                "時數",
+                "近 30 天",
+                "最後玩",
+                "成就完成度",
+                "狀態",
+                "自評",
+                "價格",
+                "折扣",
+                "加入願望清單時間",
+            ]
+        );
+        assert_eq!(
+            labels(),
+            [
+                "Name",
+                "Score",
+                "Tags",
+                "Positive %",
+                "Review count",
+                "Last update",
+                "Release date",
+                "Playtime",
+                "Last 30 days",
+                "Last played",
+                "Achievement progress",
+                "Status",
+                "My rating",
+                "Price",
+                "Discount",
+                "Added to wishlist",
+            ]
+        );
+        assert_eq!(column_label("something_else"), "something_else");
+    }
+
+    #[test]
+    fn header_hints() {
+        let day = "2026-12-01".parse().ok();
+        let hints = || {
+            [
+                header_hint(SortField::Name, &[], day),
+                header_hint(SortField::Price, &[], day),
+                header_hint(SortField::Recent, &[], day),
+                header_hint(SortField::Recent, &[], None),
+            ]
+        };
+        let zh = "點擊：只依此欄排序（再點切換方向）\nShift+點擊：加為下一層";
+        assert_eq!(
+            with_lang(Lang::ZhTw, hints),
+            [
+                zh.to_string(),
+                format!("新台幣，商店頁的售價；每 6 小時更新\n{zh}"),
+                format!("近 30 天的遊玩時數，由本程式的紀錄計算；從 2026-12-01 開始記錄\n{zh}"),
+                format!("近 30 天的遊玩時數，由本程式的紀錄計算；還沒有紀錄\n{zh}"),
+            ]
+        );
+        let en = "Click: sort by this column only (again to reverse)\n\
+                  Shift+click: add as the next level";
+        let recent = "Playtime in the last 30 days, from the records of this app;";
+        assert_eq!(
+            hints(),
+            [
+                en.to_string(),
+                format!("Store price in New Taiwan dollars, updated every 6 hours\n{en}"),
+                format!("{recent} recorded since 2026-12-01\n{en}"),
+                format!("{recent} no records yet\n{en}"),
+            ]
         );
     }
 }

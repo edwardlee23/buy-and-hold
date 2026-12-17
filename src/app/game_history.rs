@@ -4,10 +4,11 @@ use serde::Serialize;
 
 use super::App;
 use super::data::{local_day, now_secs};
-use super::format::{format_date, format_discount, format_price, format_recent, format_twd};
+use super::format::{format_cents, format_date, format_discount, format_price, format_recent};
 use super::stats::{Bar, unit_text};
 use crate::history::{Period, PricePoint};
 use crate::model::Price;
+use crate::t;
 
 /// 對應 web/src/types.ts 的 GameHistory。
 #[derive(Debug, PartialEq, Serialize)]
@@ -26,7 +27,7 @@ struct Play {
     minutes: u32,
     earlier: bool,
     /// 同 Stats。
-    unit: &'static str,
+    unit: String,
     bars: Vec<Bar>,
 }
 
@@ -104,16 +105,16 @@ impl App {
         let fetched = self.cached_price(appid).and_then(|p| p.updated);
         let last = past.last().unwrap_or(low).at;
         let until = fetched.map_or(last, |at| at.min(now).max(last));
-        let low_price = match low.final_cents {
-            0 => "免費".to_string(),
-            cents => format_twd(cents),
-        };
         Some(Prices {
             points: past.iter().map(item).collect(),
             future: future.iter().map(item).collect(),
             until,
             until_date: format_date(until),
-            low: format!("{low_price}（{}）", format_date(low.at)),
+            low: t!(
+                "price.low_on",
+                price = format_cents(low.final_cents),
+                date = format_date(low.at)
+            ),
         })
     }
 }
@@ -126,6 +127,7 @@ mod tests {
     use super::*;
     use crate::cache::Source as CacheSource;
     use crate::history::{PlaySource, Total};
+    use crate::i18n::{Lang, with_lang};
 
     const DAY: i64 = 86_400;
 
@@ -162,47 +164,51 @@ mod tests {
 
     #[test]
     fn playtime_is_of_this_game_and_account() {
-        let (mut app, _jobs, _ev) = app();
-        assert_eq!(app.game_history(1).play, None);
-        play(&mut app, 2, 3, 0);
-        play(&mut app, 2, 0, 600);
-        assert_eq!(app.game_history(1).play, None, "別的帳號的");
-        play(&mut app, 1, 50, 0);
-        let p = app.game_history(1).play.unwrap();
-        assert_eq!((p.minutes, p.total.as_str()), (0, "沒玩"));
-        play(&mut app, 1, 0, 90);
-        let p = app.game_history(1).play.unwrap();
-        assert_eq!((p.total.as_str(), p.unit), ("1.5 小時", "每週"));
-        let last = serde_json::to_value(p.bars.last().unwrap()).unwrap();
-        assert_eq!(last["minutes"], 90);
-        assert_eq!(app.game_history(2).play, None, "沒有這一款的紀錄");
-        // 詳細面板帶著同一份內容。
-        app.rebuild_all(false);
-        assert_eq!(app.details(1).unwrap().history, app.game_history(1));
+        with_lang(Lang::ZhTw, || {
+            let (mut app, _jobs, _ev) = app();
+            assert_eq!(app.game_history(1).play, None);
+            play(&mut app, 2, 3, 0);
+            play(&mut app, 2, 0, 600);
+            assert_eq!(app.game_history(1).play, None, "別的帳號的");
+            play(&mut app, 1, 50, 0);
+            let p = app.game_history(1).play.unwrap();
+            assert_eq!((p.minutes, p.total.as_str()), (0, "沒玩"));
+            play(&mut app, 1, 0, 90);
+            let p = app.game_history(1).play.unwrap();
+            assert_eq!((p.total.as_str(), p.unit.as_str()), ("1.5 小時", "每週"));
+            let last = serde_json::to_value(p.bars.last().unwrap()).unwrap();
+            assert_eq!(last["minutes"], 90);
+            assert_eq!(app.game_history(2).play, None, "沒有這一款的紀錄");
+            // 詳細面板帶著同一份內容。
+            app.rebuild_all(false);
+            assert_eq!(app.details(1).unwrap().history, app.game_history(1));
+        });
     }
 
     #[test]
     fn prices_mark_the_lowest_and_end_at_the_last_fetch() {
-        let (mut app, _jobs, _ev) = app();
-        let now = now_secs();
-        assert_eq!(app.game_history(1).price, None);
-        price(&mut app, now - 90 * DAY, 26_800);
-        let p = app.game_history(1).price.unwrap();
-        assert!(!p.points[0].low, "只有一種價格時不算最低");
-        assert_eq!(p.until, now - 90 * DAY, "不知道之後還是不是這個價格");
-        for (days, cents) in [(60, 8_000), (50, 26_800), (10, 8_000)] {
-            price(&mut app, now - days * DAY, cents);
-        }
-        let fetched = now - 3 * DAY;
-        fetch(&app, SOLD, fetched);
-        let p = app.game_history(1).price.unwrap();
-        let low: Vec<bool> = p.points.iter().map(|p| p.low).collect();
-        assert_eq!(low, [false, true, false, true]);
-        assert_eq!(p.points[1].price, "NT$ 80（原價 NT$ 268）");
-        assert_eq!(p.points[1].discount, "-70%");
-        assert_eq!(p.low, format!("NT$ 80（{}）", format_date(now - 60 * DAY)));
-        assert_eq!((p.until, p.until_date), (fetched, format_date(fetched)));
-        assert_eq!(p.future, []);
+        with_lang(Lang::ZhTw, || {
+            let (mut app, _jobs, _ev) = app();
+            let now = now_secs();
+            assert_eq!(app.game_history(1).price, None);
+            price(&mut app, now - 90 * DAY, 26_800);
+            let p = app.game_history(1).price.unwrap();
+            assert!(!p.points[0].low, "只有一種價格時不算最低");
+            assert_eq!(p.until, now - 90 * DAY, "不知道之後還是不是這個價格");
+            for (days, cents) in [(60, 8_000), (50, 26_800), (10, 8_000)] {
+                price(&mut app, now - days * DAY, cents);
+            }
+            let fetched = now - 3 * DAY;
+            fetch(&app, SOLD, fetched);
+            let p = app.game_history(1).price.unwrap();
+            let low: Vec<bool> = p.points.iter().map(|p| p.low).collect();
+            assert_eq!(low, [false, true, false, true]);
+            assert_eq!(p.points[1].price, "NT$ 80（原價 NT$ 268）");
+            assert_eq!(p.points[1].discount, "-70%");
+            assert_eq!(p.low, format!("NT$ 80（{}）", format_date(now - 60 * DAY)));
+            assert_eq!((p.until, p.until_date), (fetched, format_date(fetched)));
+            assert_eq!(p.future, []);
+        });
     }
 
     #[test]
@@ -240,5 +246,17 @@ mod tests {
         assert_eq!((p.points.len(), p.future.len()), (1, 1));
         assert!(p.future[0].low && p.low.starts_with("NT$ 80"), "仍算最低價");
         assert_eq!(p.until, now - DAY);
+    }
+
+    #[test]
+    fn lowest_price_in_english() {
+        let (mut app, _jobs, _ev) = app();
+        let now = now_secs();
+        for (days, cents, low) in [(9, 26_800, "NT$ 268"), (5, 8_000, "NT$ 80"), (2, 0, "Free")] {
+            let at = now - days * DAY;
+            price(&mut app, at, cents);
+            let shown = app.game_history(1).price.unwrap().low;
+            assert_eq!(shown, format!("{low} ({})", format_date(at)));
+        }
     }
 }

@@ -17,6 +17,8 @@ pub enum Reason {
     NoAccount,
     /// 檔案不存在（沒裝或還沒產生）。
     NotFound,
+    /// The wishlist is empty, or the profile is private: Steam's answer is the same.
+    EmptyOrPrivate,
 }
 
 /// 一個資料來源的狀態。

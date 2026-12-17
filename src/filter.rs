@@ -10,58 +10,63 @@ use chrono::{Datelike, Local, NaiveDate, NaiveTime, TimeZone};
 use crate::model::{Filter, GameRow};
 use crate::steam::appinfo::AppMetaMap;
 use crate::steam::collections::{Cond, GameFacts};
+use crate::t;
 
-/// 「功能與硬體」可選的條件：動態收藏第 3 組的選項編號與顯示名稱。
-pub const FEATURE_OPTIONS: [(u32, &str); 14] = [
-    (12, "Steam Deck 已驗證"),
-    (13, "Steam Deck 可遊玩以上"),
-    (14, "Steam Deck 未標示不支援"),
-    (1, "完整控制器支援"),
-    (2, "部分控制器支援以上"),
-    (7, "單人"),
-    (8, "多人"),
-    (9, "合作"),
-    (27, "同畫面／分割畫面"),
-    (11, "Remote Play Together"),
-    (6, "Steam 成就"),
-    (4, "Steam 交換卡片"),
-    (5, "Steam 工作坊"),
-    (10, "Steam 雲端"),
+/// Gives a label in the current language.
+pub type Label = fn() -> String;
+
+/// The choices of the feature filter: option numbers of group 3 of dynamic collections.
+pub const FEATURE_OPTIONS: [(u32, Label); 14] = [
+    (12, || t!("feature.deck_verified")),
+    (13, || t!("feature.deck_playable")),
+    (14, || t!("feature.deck_not_unsupported")),
+    (1, || t!("feature.controller_full")),
+    (2, || t!("feature.controller_partial")),
+    (7, || t!("feature.single_player")),
+    (8, || t!("feature.multi_player")),
+    (9, || t!("feature.co_op")),
+    (27, || t!("feature.shared_screen")),
+    // A product name, the same in every language.
+    (11, || "Remote Play Together".into()),
+    (6, || t!("feature.achievements")),
+    (4, || t!("feature.trading_cards")),
+    (5, || t!("feature.workshop")),
+    (10, || t!("feature.cloud")),
 ];
 
-/// 「語言」可選的條件：Steam 語言編號（appinfo::LANGUAGES 的位置）與顯示名稱。
-pub const LANGUAGE_OPTIONS: [(u32, &str); 31] = [
-    (7, "繁體中文"),
-    (6, "簡體中文"),
-    (0, "英文"),
-    (10, "日文"),
-    (4, "韓文"),
-    (1, "德文"),
-    (2, "法文"),
-    (3, "義大利文"),
-    (5, "西班牙文（西班牙）"),
-    (27, "西班牙文（拉丁美洲）"),
-    (11, "葡萄牙文（葡萄牙）"),
-    (22, "葡萄牙文（巴西）"),
-    (8, "俄文"),
-    (9, "泰文"),
-    (12, "波蘭文"),
-    (13, "丹麥文"),
-    (14, "荷蘭文"),
-    (15, "芬蘭文"),
-    (16, "挪威文"),
-    (17, "瑞典文"),
-    (18, "匈牙利文"),
-    (19, "捷克文"),
-    (20, "羅馬尼亞文"),
-    (21, "土耳其文"),
-    (23, "保加利亞文"),
-    (24, "希臘文"),
-    (25, "阿拉伯文"),
-    (26, "烏克蘭文"),
-    (28, "越南文"),
-    (30, "印尼文"),
-    (31, "馬來文"),
+/// The choices of the language filter: Steam's language numbers (indexes of appinfo::LANGUAGES).
+pub const LANGUAGE_OPTIONS: [(u32, Label); 31] = [
+    (7, || t!("language.tchinese")),
+    (6, || t!("language.schinese")),
+    (0, || t!("language.english")),
+    (10, || t!("language.japanese")),
+    (4, || t!("language.koreana")),
+    (1, || t!("language.german")),
+    (2, || t!("language.french")),
+    (3, || t!("language.italian")),
+    (5, || t!("language.spanish")),
+    (27, || t!("language.latam")),
+    (11, || t!("language.portuguese")),
+    (22, || t!("language.brazilian")),
+    (8, || t!("language.russian")),
+    (9, || t!("language.thai")),
+    (12, || t!("language.polish")),
+    (13, || t!("language.danish")),
+    (14, || t!("language.dutch")),
+    (15, || t!("language.finnish")),
+    (16, || t!("language.norwegian")),
+    (17, || t!("language.swedish")),
+    (18, || t!("language.hungarian")),
+    (19, || t!("language.czech")),
+    (20, || t!("language.romanian")),
+    (21, || t!("language.turkish")),
+    (23, || t!("language.bulgarian")),
+    (24, || t!("language.greek")),
+    (25, || t!("language.arabic")),
+    (26, || t!("language.ukrainian")),
+    (28, || t!("language.vietnamese")),
+    (30, || t!("language.indonesian")),
+    (31, || t!("language.malay")),
 ];
 
 /// 篩選需要的本機資料；None 表示讀不到，相關條件不套用。
@@ -113,14 +118,14 @@ impl Filter {
 
 /// 因為讀不到資料而暫不套用的條件說明；都能套用時為 None。
 pub fn unavailable_note(f: &Filter, ctx: &FilterContext) -> Option<String> {
-    let mut parts = Vec::new();
-    if ctx.meta.is_none() && !(f.features.is_empty() && f.languages.is_empty()) {
-        parts.push("appinfo 讀不到，功能與硬體、語言條件暫不套用");
+    let no_appinfo = ctx.meta.is_none() && !(f.features.is_empty() && f.languages.is_empty());
+    let no_install_data = ctx.installed.is_none() && f.installed_only;
+    match (no_appinfo, no_install_data) {
+        (true, true) => Some(t!("filter.no_appinfo_or_install_data")),
+        (true, false) => Some(t!("filter.no_appinfo")),
+        (false, true) => Some(t!("filter.no_install_data")),
+        (false, false) => None,
     }
-    if ctx.installed.is_none() && f.installed_only {
-        parts.push("安裝資料讀不到，「已安裝」條件暫不套用");
-    }
-    (!parts.is_empty()).then(|| format!("（{}）", parts.join("；")))
 }
 
 /// 發行日在本機時區的年份。
@@ -256,6 +261,7 @@ pub(crate) fn extra_matches(
 mod tests {
     use super::*;
     use crate::history::PriceTrend;
+    use crate::i18n::{Lang, with_lang};
     use crate::model::{Review, filter_rows};
     use crate::steam::appinfo::LANGUAGES;
     use crate::steam::appinfo::{AppMeta, ControllerSupport};
@@ -373,59 +379,63 @@ mod tests {
 
     #[test]
     fn missing_appinfo_skips_its_conditions_and_says_so() {
-        let (rows, _, inst) = sample();
-        let ctx = FilterContext {
-            meta: None,
-            installed: Some(&inst),
-        };
-        let f = Filter {
-            features: vec![12],
-            languages: vec![7],
-            ..Filter::default()
-        };
-        assert_eq!(
-            ids(&rows, &f, &ctx),
-            [1, 2, 3],
-            "讀不到 appinfo：不當成沒有遊戲符合"
-        );
-        assert!(unavailable_note(&f, &ctx).unwrap().contains("appinfo"));
-        for f in [
-            Filter {
+        with_lang(Lang::ZhTw, || {
+            let (rows, _, inst) = sample();
+            let ctx = FilterContext {
+                meta: None,
+                installed: Some(&inst),
+            };
+            let f = Filter {
                 features: vec![12],
-                ..Filter::default()
-            },
-            Filter {
                 languages: vec![7],
                 ..Filter::default()
-            },
-        ] {
-            assert!(unavailable_note(&f, &ctx).is_some(), "只設一種也要說明");
-        }
-        let ok = FilterContext {
-            meta: Some(&HashMap::new()),
-            installed: Some(&inst),
-        };
-        assert_eq!(unavailable_note(&f, &ok), None);
-        assert_eq!(
-            unavailable_note(&Filter::default(), &ctx),
-            None,
-            "沒設這些條件就不提示"
-        );
+            };
+            assert_eq!(
+                ids(&rows, &f, &ctx),
+                [1, 2, 3],
+                "讀不到 appinfo：不當成沒有遊戲符合"
+            );
+            assert!(unavailable_note(&f, &ctx).unwrap().contains("appinfo"));
+            for f in [
+                Filter {
+                    features: vec![12],
+                    ..Filter::default()
+                },
+                Filter {
+                    languages: vec![7],
+                    ..Filter::default()
+                },
+            ] {
+                assert!(unavailable_note(&f, &ctx).is_some(), "只設一種也要說明");
+            }
+            let ok = FilterContext {
+                meta: Some(&HashMap::new()),
+                installed: Some(&inst),
+            };
+            assert_eq!(unavailable_note(&f, &ok), None);
+            assert_eq!(
+                unavailable_note(&Filter::default(), &ctx),
+                None,
+                "沒設這些條件就不提示"
+            );
+        });
     }
 
     #[test]
     fn missing_install_data_skips_installed_and_says_so() {
-        let (rows, metas, _) = sample();
-        let ctx = FilterContext {
-            meta: Some(&metas),
-            installed: None,
-        };
-        let f = Filter {
-            installed_only: true,
-            ..Filter::default()
-        };
-        assert_eq!(ids(&rows, &f, &ctx), [1, 2, 3]);
-        assert!(unavailable_note(&f, &ctx).unwrap().contains("安裝"));
+        with_lang(Lang::ZhTw, || {
+            let (rows, metas, _) = sample();
+            let ctx = FilterContext {
+                meta: Some(&metas),
+                installed: None,
+            };
+            let f = Filter {
+                installed_only: true,
+                ..Filter::default()
+            };
+            assert_eq!(ids(&rows, &f, &ctx), [1, 2, 3]);
+            assert!(unavailable_note(&f, &ctx).unwrap().contains("安裝"));
+        });
     }
 
     fn reviewed(appid: u32, positive: u32, total: u32) -> GameRow {
@@ -524,122 +534,128 @@ mod tests {
     /// 門檻和表格顯示的四捨五入值比較，表格上正好顯示 N 的遊戲不被「至少／至多 N」排除。
     #[test]
     fn thresholds_match_displayed_values() {
-        use crate::app::format::{format_playtime, format_review};
-        use crate::fetch::parse::parse_store_item;
-        let ctx = FilterContext::default();
-        let rating = |n: u8| Filter {
-            min_rating: Some(n),
-            ..Filter::default()
-        };
+        with_lang(Lang::ZhTw, || {
+            use crate::app::format::{format_playtime, format_review};
+            use crate::fetch::parse::parse_store_item;
+            let ctx = FilterContext::default();
+            let rating = |n: u8| Filter {
+                min_rating: Some(n),
+                ..Filter::default()
+            };
 
-        let a = reviewed(1, 57, 100);
-        assert_eq!(format_review(a.review.as_ref().unwrap()), "（57%，100 則）");
-        assert_eq!(ids(std::slice::from_ref(&a), &rating(57), &ctx), [1]);
-        assert_eq!(
-            ids(std::slice::from_ref(&a), &rating(58), &ctx),
-            [] as [u32; 0]
-        );
+            let a = reviewed(1, 57, 100);
+            assert_eq!(format_review(a.review.as_ref().unwrap()), "（57%，100 則）");
+            assert_eq!(ids(std::slice::from_ref(&a), &rating(57), &ctx), [1]);
+            assert_eq!(
+                ids(std::slice::from_ref(&a), &rating(58), &ctx),
+                [] as [u32; 0]
+            );
 
-        let b = reviewed(2, 795, 1000);
-        assert_eq!(
-            format_review(b.review.as_ref().unwrap()),
-            "（80%，1,000 則）"
-        );
-        assert_eq!(ids(std::slice::from_ref(&b), &rating(80), &ctx), [2]);
-        assert_eq!(
-            ids(std::slice::from_ref(&b), &rating(81), &ctx),
-            [] as [u32; 0]
-        );
+            let b = reviewed(2, 795, 1000);
+            assert_eq!(
+                format_review(b.review.as_ref().unwrap()),
+                "（80%，1,000 則）"
+            );
+            assert_eq!(ids(std::slice::from_ref(&b), &rating(80), &ctx), [2]);
+            assert_eq!(
+                ids(std::slice::from_ref(&b), &rating(81), &ctx),
+                [] as [u32; 0]
+            );
 
-        let s = parse_store_item(
+            let s = parse_store_item(
             r#"{"id":5,"success":1,"reviews":{"summary_filtered":{"review_count":1290,"percent_positive":96,"review_score_label":"x"}}}"#,
         )
         .unwrap()
         .unwrap();
-        let c = GameRow {
-            review: s.review,
-            ..row(5)
-        };
-        assert!(format_review(c.review.as_ref().unwrap()).contains("96%"));
-        assert_eq!(ids(std::slice::from_ref(&c), &rating(96), &ctx), [5]);
+            let c = GameRow {
+                review: s.review,
+                ..row(5)
+            };
+            assert!(format_review(c.review.as_ref().unwrap()).contains("96%"));
+            assert_eq!(ids(std::slice::from_ref(&c), &rating(96), &ctx), [5]);
 
-        let d = GameRow {
-            playtime_min: 62,
-            ..row(1)
-        };
-        assert_eq!(format_playtime(62), "1.0 小時");
-        let hours = |min: Option<u32>, max: Option<u32>| Filter {
-            hours_min: min,
-            hours_max: max,
-            ..Filter::default()
-        };
-        assert_eq!(
-            ids(std::slice::from_ref(&d), &hours(None, Some(1)), &ctx),
-            [1]
-        );
-        let e = GameRow {
-            playtime_min: 57,
-            ..row(2)
-        };
-        assert_eq!(format_playtime(57), "1.0 小時");
-        assert_eq!(
-            ids(std::slice::from_ref(&e), &hours(Some(1), None), &ctx),
-            [2]
-        );
+            let d = GameRow {
+                playtime_min: 62,
+                ..row(1)
+            };
+            assert_eq!(format_playtime(62), "1.0 小時");
+            let hours = |min: Option<u32>, max: Option<u32>| Filter {
+                hours_min: min,
+                hours_max: max,
+                ..Filter::default()
+            };
+            assert_eq!(
+                ids(std::slice::from_ref(&d), &hours(None, Some(1)), &ctx),
+                [1]
+            );
+            let e = GameRow {
+                playtime_min: 57,
+                ..row(2)
+            };
+            assert_eq!(format_playtime(57), "1.0 小時");
+            assert_eq!(
+                ids(std::slice::from_ref(&e), &hours(Some(1), None), &ctx),
+                [2]
+            );
+        });
     }
 
     /// GetItems 給的百分比原樣顯示，篩選門檻也比同一個值。
     #[test]
     fn store_percent_is_shown_and_filtered_as_given() {
-        use crate::app::format::format_review;
-        use crate::fetch::parse::parse_store_item;
-        let ctx = FilterContext::default();
-        for total in [10, 25, 32, 99, 1290] {
-            for pct in 0..=100u8 {
-                let json = format!(
-                    r#"{{"id":1,"success":1,"reviews":{{"summary_filtered":{{"review_count":{total},"percent_positive":{pct}}}}}}}"#
-                );
-                let review = parse_store_item(&json).unwrap().unwrap().review;
-                let text = format_review(review.as_ref().unwrap());
-                assert!(
-                    text.starts_with(&format!("（{pct}%，")),
-                    "{total} 則、{pct}%：{text}"
-                );
-                let r = GameRow { review, ..row(1) };
-                for (min, want) in [(pct, 1), (pct + 1, 0)] {
-                    let f = Filter {
-                        min_rating: Some(min),
-                        ..Filter::default()
-                    };
-                    let shown = ids(std::slice::from_ref(&r), &f, &ctx).len();
-                    assert_eq!(shown, want, "{total} 則、{pct}%，門檻 {min}");
+        with_lang(Lang::ZhTw, || {
+            use crate::app::format::format_review;
+            use crate::fetch::parse::parse_store_item;
+            let ctx = FilterContext::default();
+            for total in [10, 25, 32, 99, 1290] {
+                for pct in 0..=100u8 {
+                    let json = format!(
+                        r#"{{"id":1,"success":1,"reviews":{{"summary_filtered":{{"review_count":{total},"percent_positive":{pct}}}}}}}"#
+                    );
+                    let review = parse_store_item(&json).unwrap().unwrap().review;
+                    let text = format_review(review.as_ref().unwrap());
+                    assert!(
+                        text.starts_with(&format!("（{pct}%，")),
+                        "{total} 則、{pct}%：{text}"
+                    );
+                    let r = GameRow { review, ..row(1) };
+                    for (min, want) in [(pct, 1), (pct + 1, 0)] {
+                        let f = Filter {
+                            min_rating: Some(min),
+                            ..Filter::default()
+                        };
+                        let shown = ids(std::slice::from_ref(&r), &f, &ctx).len();
+                        assert_eq!(shown, want, "{total} 則、{pct}%，門檻 {min}");
+                    }
                 }
             }
-        }
+        });
     }
 
     /// 掃過由評論數換算百分比的資料：每一列都符合以自己顯示的百分比為門檻的篩選。
     #[test]
     fn rating_threshold_never_excludes_its_own_displayed_percent() {
-        use crate::app::format::format_review;
-        let ctx = FilterContext::default();
-        for total in 10..=600u32 {
-            for pct in 0..=100u64 {
-                let positive = ((u64::from(total) * pct + 50) / 100) as u32;
-                let r = reviewed(1, positive, total);
-                let text = format_review(r.review.as_ref().unwrap());
-                let shown: u8 = text["（".len()..text.find('%').unwrap()].parse().unwrap();
-                let f = Filter {
-                    min_rating: Some(shown),
-                    ..Filter::default()
-                };
-                assert_eq!(
-                    ids(std::slice::from_ref(&r), &f, &ctx),
-                    [1],
-                    "{positive}/{total}"
-                );
+        with_lang(Lang::ZhTw, || {
+            use crate::app::format::format_review;
+            let ctx = FilterContext::default();
+            for total in 10..=600u32 {
+                for pct in 0..=100u64 {
+                    let positive = ((u64::from(total) * pct + 50) / 100) as u32;
+                    let r = reviewed(1, positive, total);
+                    let text = format_review(r.review.as_ref().unwrap());
+                    let shown: u8 = text["（".len()..text.find('%').unwrap()].parse().unwrap();
+                    let f = Filter {
+                        min_rating: Some(shown),
+                        ..Filter::default()
+                    };
+                    assert_eq!(
+                        ids(std::slice::from_ref(&r), &f, &ctx),
+                        [1],
+                        "{positive}/{total}"
+                    );
+                }
             }
-        }
+        });
     }
 
     /// 「評論數至少 0 則」不排除任何遊戲，包括 GetItems 回 0 則（解析成沒有評價）與還沒抓到的。
@@ -1068,46 +1084,48 @@ mod tests {
 
     #[test]
     fn option_ids_match_steam_conditions() {
-        // 清單沒有排序，用 HashSet 查重才抓得到不相鄰的重複。
-        let mut features = HashSet::new();
-        for (n, label) in FEATURE_OPTIONS {
-            assert!(features.insert(n), "功能選項編號重複：{n}（{label}）");
-        }
-        let mut seen = HashSet::new();
-        for (i, _) in LANGUAGE_OPTIONS {
-            assert!((i as usize) < LANGUAGES.len());
-            assert!(seen.insert(i));
-        }
-        assert_eq!(
-            LANGUAGE_OPTIONS
-                .iter()
-                .find(|(i, _)| LANGUAGES[*i as usize] == "tchinese")
-                .unwrap()
-                .1,
-            "繁體中文"
-        );
-        // 每個功能選項都是 Cond 認得的（不是一律不符合的未知選項）。
-        let all = AppMeta {
-            deck: 3,
-            steam_os: 3,
-            machine: 3,
-            frame: 3,
-            controller: ControllerSupport::Full,
-            categories: (1..=70).collect(),
-            ..AppMeta::EMPTY
-        };
-        let metas: AppMetaMap = HashMap::from([(1, all)]);
-        let ctx = FilterContext {
-            meta: Some(&metas),
-            installed: None,
-        };
-        for (n, label) in FEATURE_OPTIONS {
-            let f = Filter {
-                features: vec![n],
-                ..Filter::default()
+        with_lang(Lang::ZhTw, || {
+            // 清單沒有排序，用 HashSet 查重才抓得到不相鄰的重複。
+            let mut features = HashSet::new();
+            for (n, label) in FEATURE_OPTIONS {
+                assert!(features.insert(n), "功能選項編號重複：{n}（{}）", label());
+            }
+            let mut seen = HashSet::new();
+            for (i, _) in LANGUAGE_OPTIONS {
+                assert!((i as usize) < LANGUAGES.len());
+                assert!(seen.insert(i));
+            }
+            assert_eq!(
+                LANGUAGE_OPTIONS
+                    .iter()
+                    .find(|(i, _)| LANGUAGES[*i as usize] == "tchinese")
+                    .unwrap()
+                    .1(),
+                "繁體中文"
+            );
+            // 每個功能選項都是 Cond 認得的（不是一律不符合的未知選項）。
+            let all = AppMeta {
+                deck: 3,
+                steam_os: 3,
+                machine: 3,
+                frame: 3,
+                controller: ControllerSupport::Full,
+                categories: (1..=70).collect(),
+                ..AppMeta::EMPTY
             };
-            assert_eq!(ids(&[row(1)], &f, &ctx), [1], "{label}");
-        }
+            let metas: AppMetaMap = HashMap::from([(1, all)]);
+            let ctx = FilterContext {
+                meta: Some(&metas),
+                installed: None,
+            };
+            for (n, label) in FEATURE_OPTIONS {
+                let f = Filter {
+                    features: vec![n],
+                    ..Filter::default()
+                };
+                assert_eq!(ids(&[row(1)], &f, &ctx), [1], "{}", label());
+            }
+        });
     }
 
     /// 量測：2,000 款、全部條件都開時篩選一次的耗時。執行：cargo test --release -- --ignored filter_speed --nocapture
@@ -1149,5 +1167,167 @@ mod tests {
             assert_eq!(filter_rows(&rows, &f, &ctx).len(), 2000);
         }
         println!("每次篩選 {:?}", start.elapsed() / n);
+    }
+
+    #[test]
+    fn option_labels() {
+        let features = || FEATURE_OPTIONS.map(|(_, label)| label());
+        assert_eq!(
+            with_lang(Lang::ZhTw, features),
+            [
+                "Steam Deck 已驗證",
+                "Steam Deck 可遊玩以上",
+                "Steam Deck 未標示不支援",
+                "完整控制器支援",
+                "部分控制器支援以上",
+                "單人",
+                "多人",
+                "合作",
+                "同畫面／分割畫面",
+                "Remote Play Together",
+                "Steam 成就",
+                "Steam 交換卡片",
+                "Steam 工作坊",
+                "Steam 雲端",
+            ]
+        );
+        assert_eq!(
+            features(),
+            [
+                "Steam Deck Verified",
+                "Steam Deck Playable or better",
+                "Steam Deck not marked Unsupported",
+                "Full controller support",
+                "Partial controller support or better",
+                "Single-player",
+                "Multi-player",
+                "Co-op",
+                "Shared/split screen",
+                "Remote Play Together",
+                "Steam Achievements",
+                "Steam Trading Cards",
+                "Steam Workshop",
+                "Steam Cloud",
+            ]
+        );
+        let languages = || LANGUAGE_OPTIONS.map(|(_, label)| label());
+        assert_eq!(
+            with_lang(Lang::ZhTw, languages),
+            [
+                "繁體中文",
+                "簡體中文",
+                "英文",
+                "日文",
+                "韓文",
+                "德文",
+                "法文",
+                "義大利文",
+                "西班牙文（西班牙）",
+                "西班牙文（拉丁美洲）",
+                "葡萄牙文（葡萄牙）",
+                "葡萄牙文（巴西）",
+                "俄文",
+                "泰文",
+                "波蘭文",
+                "丹麥文",
+                "荷蘭文",
+                "芬蘭文",
+                "挪威文",
+                "瑞典文",
+                "匈牙利文",
+                "捷克文",
+                "羅馬尼亞文",
+                "土耳其文",
+                "保加利亞文",
+                "希臘文",
+                "阿拉伯文",
+                "烏克蘭文",
+                "越南文",
+                "印尼文",
+                "馬來文",
+            ]
+        );
+        assert_eq!(
+            languages(),
+            [
+                "Traditional Chinese",
+                "Simplified Chinese",
+                "English",
+                "Japanese",
+                "Korean",
+                "German",
+                "French",
+                "Italian",
+                "Spanish (Spain)",
+                "Spanish (Latin America)",
+                "Portuguese (Portugal)",
+                "Portuguese (Brazil)",
+                "Russian",
+                "Thai",
+                "Polish",
+                "Danish",
+                "Dutch",
+                "Finnish",
+                "Norwegian",
+                "Swedish",
+                "Hungarian",
+                "Czech",
+                "Romanian",
+                "Turkish",
+                "Bulgarian",
+                "Greek",
+                "Arabic",
+                "Ukrainian",
+                "Vietnamese",
+                "Indonesian",
+                "Malay",
+            ]
+        );
+    }
+
+    #[test]
+    fn skipped_conditions_are_named() {
+        let note = |installed_only, features: &[u32], languages: &[u32]| {
+            let f = Filter {
+                installed_only,
+                features: features.to_vec(),
+                languages: languages.to_vec(),
+                ..Filter::default()
+            };
+            unavailable_note(&f, &FilterContext::default()).unwrap_or_default()
+        };
+        let notes = || {
+            [
+                note(false, &[], &[]),
+                note(false, &[12], &[]),
+                note(false, &[], &[7]),
+                note(true, &[], &[]),
+                note(true, &[12], &[]),
+            ]
+        };
+        let zh = "（appinfo 讀不到，功能與硬體、語言條件暫不套用）";
+        assert_eq!(
+            with_lang(Lang::ZhTw, notes),
+            [
+                "",
+                zh,
+                zh,
+                "（安裝資料讀不到，「已安裝」條件暫不套用）",
+                "（appinfo 讀不到，功能與硬體、語言條件暫不套用；安裝資料讀不到，「已安裝」條件暫不套用）",
+            ]
+        );
+        let en = "(appinfo cannot be read, so the feature, hardware and language filters \
+                  are not applied)";
+        assert_eq!(
+            notes(),
+            [
+                "",
+                en,
+                en,
+                "(The install data cannot be read, so the “Installed” filter is not applied)",
+                "(appinfo and the install data cannot be read, so the feature, hardware, \
+                 language and “Installed” filters are not applied)",
+            ]
+        );
     }
 }

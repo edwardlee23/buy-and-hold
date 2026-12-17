@@ -258,6 +258,7 @@ mod tests {
         CollectionChoice, backup_path, hold_for_test, load_settings, load_settings_report,
     };
     use crate::state::{Reason, Source};
+    use crate::steam::appinfo::AppMeta;
     use crate::steam::loader::Loader;
     use crate::steam::paths::Account;
 
@@ -448,8 +449,16 @@ mod tests {
         old.app.settings.language = german;
         let file = old.back_up("backup.json");
         assert_eq!(i18n::lang(), Lang::En);
+        let tagged = AppMeta {
+            store_tags: vec![7],
+            ..AppMeta::EMPTY
+        };
+        new.app.app_meta = Source::Ready([(1, tagged)].into());
+        new.app.rebuild_all(false);
+        assert_eq!(new.app.all_tags[0].name, "Tag #7");
         new.restore(&file).unwrap();
         assert_eq!(i18n::lang(), Lang::De);
+        assert_eq!(new.app.all_tags[0].name, "Tag Nr. 7", "rows are rebuilt");
         assert_eq!(new.app.settings.language, german);
         assert_eq!(load_settings(&new.app.paths.settings).language, german);
     }

@@ -9,7 +9,7 @@ use std::path::Path;
 use rusqlite::{Connection, Transaction};
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::userdb;
+use crate::{t, userdb};
 
 /// 狀態：固定四個。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -45,12 +45,12 @@ impl NoteStatus {
         NoteStatus::ALL.into_iter().find(|v| v.as_str() == s)
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            NoteStatus::Want => "想玩",
-            NoteStatus::Playing => "玩到一半",
-            NoteStatus::Finished => "玩完",
-            NoteStatus::Abandoned => "放棄",
+            NoteStatus::Want => t!("note.status.want"),
+            NoteStatus::Playing => t!("note.status.playing"),
+            NoteStatus::Finished => t!("note.status.finished"),
+            NoteStatus::Abandoned => t!("note.status.abandoned"),
         }
     }
 
@@ -295,16 +295,20 @@ impl NotesStore {
     /// 有任何一筆不對就整批不匯入。回傳匯入的筆數。
     pub fn import_json(&mut self, accountid: u32, json: &str, now: i64) -> Result<usize, String> {
         let file: ExportFile =
-            serde_json::from_str(json).map_err(|e| format!("匯入檔格式不對：{e}"))?;
+            serde_json::from_str(json).map_err(|e| t!("notes.import.bad_format", error = e))?;
         if file.version != EXPORT_VERSION {
-            return Err(format!("不支援的匯入檔版本：{}", file.version));
+            return Err(t!("notes.import.bad_version", version = file.version));
         }
         if let Some(bad) = file
             .notes
             .iter()
             .find(|n| n.rating.is_some_and(|r| !(1..=RATING_MAX).contains(&r)))
         {
-            return Err(format!("appid {} 的自評不在 1–5 之間", bad.appid));
+            return Err(t!(
+                "notes.import.bad_rating",
+                appid = bad.appid,
+                max = RATING_MAX
+            ));
         }
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         for n in &file.notes {
@@ -426,6 +430,7 @@ fn put(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
     use std::path::PathBuf;
 
     /// 測試專用的暫存資料夾（每個測試各自一個，開頭先清空）。
@@ -671,5 +676,40 @@ mod tests {
         assert!(Note::default().is_empty());
         assert!(!note(None, None, "x").is_empty());
         assert!(note(None, None, "  ").is_empty(), "只有空白算空");
+    }
+
+    #[test]
+    fn status_labels() {
+        let labels = || NoteStatus::ALL.map(NoteStatus::label);
+        assert_eq!(
+            with_lang(Lang::ZhTw, labels),
+            ["想玩", "玩到一半", "玩完", "放棄"]
+        );
+        assert_eq!(
+            labels(),
+            ["Want to play", "Playing", "Finished", "Abandoned"]
+        );
+    }
+
+    #[test]
+    fn import_problems_are_explained() {
+        let mut s = NotesStore::open_in_memory().unwrap();
+        let mut problems = || {
+            [
+                "{",
+                r#"{"version": 2, "notes": []}"#,
+                r#"{"version": 1, "notes": [{"appid": 10, "rating": 6}]}"#,
+            ]
+            .map(|json| s.import_json(1, json, 2).unwrap_err())
+        };
+        let zh = with_lang(Lang::ZhTw, &mut problems);
+        assert!(zh[0].starts_with("匯入檔格式不對：EOF"), "{zh:?}");
+        assert_eq!(zh[1], "不支援的匯入檔版本：2");
+        assert_eq!(zh[2], "appid 10 的自評不在 1–5 之間");
+        let en = problems();
+        let format = "The import file has the wrong format: EOF";
+        assert!(en[0].starts_with(format), "{en:?}");
+        assert_eq!(en[1], "Unsupported version of the import file: 2");
+        assert_eq!(en[2], "The rating of appid 10 is not between 1 and 5");
     }
 }

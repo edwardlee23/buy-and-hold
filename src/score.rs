@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::GameRow;
+use crate::t;
 
 const DAY: f64 = 86_400.0;
 const YEAR: f64 = 365.25 * DAY;
@@ -149,19 +150,19 @@ pub const FACTORS: [Factor; 11] = [
 ];
 
 impl Factor {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Factor::Rating => "好評（信賴修正）",
-            Factor::Reviews => "評論數",
-            Factor::Release => "發行日新近",
-            Factor::Update => "最近更新",
-            Factor::Unplayed => "沒玩過",
-            Factor::Idle => "多久沒玩",
-            Factor::Tags => "標籤偏好",
-            Factor::Completion => "成就完成度",
-            Factor::MyRating => "自評",
-            Factor::Status => "註記狀態",
-            Factor::Discount => "折扣",
+            Factor::Rating => t!("factor.rating"),
+            Factor::Reviews => t!("factor.reviews"),
+            Factor::Release => t!("factor.release"),
+            Factor::Update => t!("factor.update"),
+            Factor::Unplayed => t!("factor.unplayed"),
+            Factor::Idle => t!("factor.idle"),
+            Factor::Tags => t!("factor.tags"),
+            Factor::Completion => t!("factor.completion"),
+            Factor::MyRating => t!("factor.my_rating"),
+            Factor::Status => t!("factor.status"),
+            Factor::Discount => t!("factor.discount"),
         }
     }
 
@@ -283,11 +284,18 @@ pub fn score(r: &GameRow, s: &ScoreSettings, now: i64) -> Option<f64> {
 pub fn explain(r: &GameRow, s: &ScoreSettings, now: i64) -> String {
     let parts = contributions(r, s, now);
     if parts.is_empty() {
-        return "沒有可計算的因子（缺資料或權重都是 0）".to_string();
+        return t!("score.nothing");
     }
     parts
         .iter()
-        .map(|(f, v, w)| format!("{}：{:.0} 分 × 權重 {w}", f.label(), v * 100.0))
+        .map(|(f, v, w)| {
+            t!(
+                "score.part",
+                factor = f.label(),
+                count = format!("{:.0}", v * 100.0),
+                weight = w
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -295,6 +303,7 @@ pub fn explain(r: &GameRow, s: &ScoreSettings, now: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
     use crate::model::{Review, Tag};
 
     const NOW: i64 = 1_800_000_000;
@@ -586,30 +595,34 @@ mod tests {
 
     #[test]
     fn zero_weights_give_no_score() {
-        let s = ScoreSettings {
-            weights: Weights {
-                rating: 0,
-                reviews: 0,
-                release: 0,
-                update: 0,
-                unplayed: 0,
-                idle: 0,
-                tags: 0,
-                completion: 0,
-                my_rating: 0,
-                status: 0,
-                discount: 0,
-            },
-            tag_prefs: Vec::new(),
-        };
-        assert_eq!(score(&reviewed(9, 10), &s, NOW), None);
-        assert!(explain(&reviewed(9, 10), &s, NOW).contains("沒有可計算"));
+        with_lang(Lang::ZhTw, || {
+            let s = ScoreSettings {
+                weights: Weights {
+                    rating: 0,
+                    reviews: 0,
+                    release: 0,
+                    update: 0,
+                    unplayed: 0,
+                    idle: 0,
+                    tags: 0,
+                    completion: 0,
+                    my_rating: 0,
+                    status: 0,
+                    discount: 0,
+                },
+                tag_prefs: Vec::new(),
+            };
+            assert_eq!(score(&reviewed(9, 10), &s, NOW), None);
+            assert!(explain(&reviewed(9, 10), &s, NOW).contains("沒有可計算"));
+        });
     }
 
     #[test]
     fn explain_lists_each_factor() {
-        let text = explain(&row(), &ScoreSettings::default(), NOW);
-        assert_eq!(text, "沒玩過：100 分 × 權重 2\n多久沒玩：100 分 × 權重 1");
+        with_lang(Lang::ZhTw, || {
+            let text = explain(&row(), &ScoreSettings::default(), NOW);
+            assert_eq!(text, "沒玩過：100 分 × 權重 2\n多久沒玩：100 分 × 權重 1");
+        });
     }
 
     #[test]
@@ -623,5 +636,65 @@ mod tests {
         let back: ScoreSettings =
             serde_json::from_str(&serde_json::to_string(&custom).unwrap()).unwrap();
         assert_eq!(back, custom);
+    }
+
+    #[test]
+    fn labels() {
+        let labels = || FACTORS.map(Factor::label);
+        assert_eq!(
+            with_lang(Lang::ZhTw, labels),
+            [
+                "好評（信賴修正）",
+                "評論數",
+                "發行日新近",
+                "最近更新",
+                "沒玩過",
+                "多久沒玩",
+                "標籤偏好",
+                "成就完成度",
+                "自評",
+                "註記狀態",
+                "折扣",
+            ]
+        );
+        assert_eq!(
+            labels(),
+            [
+                "Positive reviews (adjusted)",
+                "Number of reviews",
+                "Newly released",
+                "Recently updated",
+                "Never played",
+                "Time since last played",
+                "Tag preferences",
+                "Achievement progress",
+                "My rating",
+                "Note status",
+                "Discount",
+            ]
+        );
+    }
+
+    #[test]
+    fn explanation_in_english() {
+        let s = only(Factor::Discount);
+        let nothing = "Nothing to calculate (no data, or all weights are 0)";
+        assert_eq!(explain(&row(), &s, NOW), nothing);
+        for (discount_pct, want) in [
+            (0, "Discount: 0 points × weight 1"),
+            (1, "Discount: 1 point × weight 1"),
+            (2, "Discount: 2 points × weight 1"),
+        ] {
+            let r = GameRow {
+                price: Some(crate::model::Price {
+                    original_cents: 100,
+                    final_cents: 100,
+                    discount_pct,
+                    updated: None,
+                }),
+                ..row()
+            };
+            assert_eq!(explain(&r, &s, NOW), want);
+        }
     }
 }
