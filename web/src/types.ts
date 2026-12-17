@@ -239,5 +239,14 @@ export type Action =
 /** ok 是 false 時動作沒有做到（註記沒存成、檢視名稱重複），原因在錯誤列。 */
 export type Acted = { version: number; ok: boolean };
 
+/** What was moved from the app's earlier name (Report in src/migrate.rs). */
+export type MigrationReport = {
+    notes: number;
+    play_records: number;
+    price_records: number;
+    damaged: ("notes" | "history" | "settings" | "cache" | "thumbs" | "key")[];
+    key_failed: boolean;
+};
+
 /** 送出動作；回傳包含結果的狀態版本，沒有做到是 null（原因顯示在畫面上）。 */
 export type Run = (action: Action) => Promise<number | null>;

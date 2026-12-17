@@ -24,12 +24,13 @@ cargo 通常在 `%USERPROFILE%\.cargo\bin\cargo.exe`，PATH 可能沒有：用�
 ## Rules
 
 - commit 訊息與新檔案用英文；commit 用 Conventional Commits。既有的介面字串、註解與這份文件目前是繁體中文，之後再翻譯。
-- 程式自己的資料放在 `%LOCALAPPDATA%\buy-and-hold\data\`（`cache.sqlite`、`thumbs\`、`settings.json`、`notes.sqlite`、`history.sqlite`）。`notes.sqlite` 是使用者的個人註記，`history.sqlite` 是累積的遊玩與價格紀錄，兩者都抓不回來，不是快取，不能當成可刪的資料。WebView2 的檔案在旁邊的 `webview\`。這些位置只由 `src/env.rs` 的 `AppEnv` 決定；手動測試時把環境變數 `LOCALAPPDATA` 設成暫存資料夾（絕對路徑），就不會用到真正的資料（API key 仍在認證管理員）。
+- 程式自己的資料放在 `%LOCALAPPDATA%\buy-and-hold\data\`（`cache.sqlite`、`thumbs\`、`settings.json`、`notes.sqlite`、`history.sqlite`）。`notes.sqlite` 是使用者的個人註記，`history.sqlite` 是累積的遊玩與價格紀錄，兩者都抓不回來，不是快取，不能當成可刪的資料。WebView2 的檔案在旁邊的 `webview\`。這些位置只由 `src/env.rs` 的 `AppEnv` 決定；手動測試時把環境變數 `LOCALAPPDATA` 設成暫存資料夾（絕對路徑），就不會用到真正的資料，也不會找到真正的舊資料（API key 仍在認證管理員）。
 - 版本號只寫在 `Cargo.toml`；`package.json` 與 `tauri.conf.json` 不寫。
 - 節流：每個主機每秒最多 1 次請求，store.steampowered.com 每 1.5 秒 1 次；收到 HTTP 429（或商店回 403、appdetails 回 `null`）該主機暫停 60 秒。
 - 排序時無資料的值一律排在最後（不論遞增或遞減）。
 - 規則（排序、篩選、欄位文字、選單能不能選）都在 Rust 的 `src/app/`；前端只顯示與收集輸入。`src/app/snapshot.rs`、`src/app/action.rs` 與 `web/src/types.ts` 是同一份約定，要一起改。
 - API key 不傳回前端，只傳「有沒有設定」。新增 command 要同時改 `build.rs`、`src/shell/mod.rs` 與 `capabilities/main.json`。
+- 改名前的資料還沒決定要不要搬移時，`App` 還不存在（建立它會產生 `data\`）：command 用 `shell.lock()?` 取得 `App`，這時會回傳錯誤。程式的舊名稱只出現在 `src/migrate.rs`、`src/backup.rs` 與測試。搬移先在 `data.migrating\` 完成並檢查，最後才改名成 `data\`。
 - 解析與排序是純函式，用自編的樣本資料做單元測試；樣本不得含真實的 SteamID、accountid 或收藏名稱。
 
 ## 合併與相依更新
@@ -64,19 +65,20 @@ web/src/useDraft.ts        輸入中的文字，停下來才送出
 web/src/useNoteDraft.ts    註記的輸入，每個欄位各自記錄有沒有存成
 web/src/useFileJob.ts      備份視窗處理中的狀態與結果，關掉視窗也留著
 web/src/useTagPick.ts      一個標籤在篩選裡的狀態（包含、排除、不選）
-web/src/App.tsx            主畫面；其餘元件各一個檔案
+web/src/App.tsx            主畫面（有舊資料時先顯示 MigrateDialog）；其餘元件各一個檔案
 web/src/test/              前端測試用的假後端與設定
 src/main.rs                執行檔進入點
 src/shell/mod.rs           Tauri 外殼：只開一份、視窗、通知前端的執行緒、關閉時存檔
 src/shell/commands.rs      前端可呼叫的 command
 src/shell/thumb.rs         縮圖協定
-src/lib.rs                 模組宣告（程式庫不依賴 Tauri，單元測試都在這裡）
+src/lib.rs                 模組宣告（程式庫不依賴 Tauri；除了外殼的啟動測試，單元測試都在這裡）
 src/env.rs                 AppEnv：程式的名稱、資料位置、Steam 目錄、key 存放處與權限（Access）
 src/model.rs               GameRow、排序、篩選
 src/filter.rs              自訂篩選的額外條件（已安裝、功能、語言、數值門檻）
 src/score.rs               「下一款玩什麼」分數（自訂權重的加權平均）
 src/notes.rs               個人註記（狀態、自評、備註）的 notes.sqlite 存取與 JSON 匯出匯入
-src/backup.rs              備份檔的格式與檢查（全部帳號的註記、歷史紀錄與設定；不含 API key）
+src/backup.rs              備份檔的格式與檢查（全部帳號的註記、歷史紀錄與設定；不含 API key）；也讀得懂改名前的格式
+src/migrate.rs             第一次啟動時，把改名前的資料與 API key 複製過來；舊資料只讀、不變動
 src/history.rs             每天的遊玩時數、讀取日期與價格紀錄（history.sqlite）、各期間的統計與最低價的計算
 src/userdb.rs              使用者資料庫的開檔檢查與壞檔備份（註記、紀錄共用）
 src/cache.rs               SQLite 快取

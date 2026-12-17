@@ -129,6 +129,23 @@ fieldset {
     text-align: center;
 }
 
+.migrate {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: min(560px, 92vw);
+    margin: 12vh auto 0;
+}
+
+.migrate h1,
+.migrate ul {
+    margin: 0;
+}
+
+.migrate h1 {
+    font-size: 20px;
+}
+
 main + .center,
 header + .center {
     padding-top: 0;

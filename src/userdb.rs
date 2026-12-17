@@ -6,19 +6,19 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, ErrorCode};
 
 /// 壞檔的備份路徑：`<檔名>.<時間>.bak`。
-fn corrupt_backup_path(path: &Path, now: i64) -> PathBuf {
+pub(crate) fn corrupt_backup_path(path: &Path, now: i64) -> PathBuf {
     with_suffix(path, &format!(".{now}.bak"))
 }
 
 /// 和主檔同名、加上後綴的附屬檔（`-wal`、`-shm`）。
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut p = path.as_os_str().to_owned();
     p.push(suffix);
     PathBuf::from(p)
 }
 
 /// 檔案本身壞掉（不是 SQLite 檔或內容損毀），不是被鎖住之類的暫時問題。
-fn is_corrupt(e: &rusqlite::Error) -> bool {
+pub(crate) fn is_corrupt(e: &rusqlite::Error) -> bool {
     matches!(e, rusqlite::Error::SqliteFailure(f, _)
         if matches!(f.code, ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt))
 }

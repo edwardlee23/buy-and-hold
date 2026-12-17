@@ -4,11 +4,12 @@ use buy_and_hold::app::ThumbDirs;
 use tauri::http::{Response, StatusCode, header};
 
 /// path 是網址的路徑部分；不是單純的 appid 或沒有圖檔時回 404。
-pub fn response(dirs: &ThumbDirs, path: &str) -> Response<Vec<u8>> {
+/// dirs is None while the migration is pending.
+pub fn response(dirs: Option<&ThumbDirs>, path: &str) -> Response<Vec<u8>> {
     let image = path
         .strip_prefix('/')
         .and_then(|id| id.parse().ok())
-        .and_then(|id| dirs.read(id));
+        .and_then(|id| dirs?.read(id));
     let mut response = Response::new(Vec::new());
     // 版本每次啟動從 0 算起，留著快取可能拿到換過的舊圖；讀本機檔案很快，不需要快取。
     response.headers_mut().insert(

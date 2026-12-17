@@ -20,6 +20,9 @@ const COMMANDS: &[&str] = &[
     "export_backup",
     "check_backup",
     "restore_backup",
+    "get_migration",
+    "run_migration",
+    "skip_migration",
 ];
 
 fn main() {

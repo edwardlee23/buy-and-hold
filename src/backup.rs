@@ -14,8 +14,11 @@ use crate::history::{HistoryRows, PlayRow, PriceRow, ReadRow};
 use crate::notes::{NoteRow, RATING_MAX};
 use crate::settings::{Settings, upgrade_column_widths};
 
-const FORMAT: &str = "steam-collection-sorter-backup";
-const VERSION: u32 = 1;
+const FORMAT: &str = "buy-and-hold-backup";
+const VERSION: u32 = 2;
+/// Backups of the app under its earlier name: the same content, only ever in this version.
+const OLD_FORMAT: &str = "steam-collection-sorter-backup";
+const OLD_VERSION: u32 = 1;
 
 /// 西元 9999 年底（Unix 秒）；更晚的時間一定不對。
 const MAX_TIME: i64 = 253_402_300_799;
@@ -136,18 +139,21 @@ impl Backup {
     pub fn parse(json: &[u8]) -> Result<Backup, String> {
         let value: Value =
             serde_json::from_slice(json).map_err(|e| format!("檔案不是完整的 JSON：{e}"))?;
-        if value["format"] != FORMAT {
-            return Err("這不是本程式的備份檔".to_string());
-        }
         // 先看版本：較新的格式解析不了時，才說得出原因。
-        match value["version"].as_u64() {
-            Some(v) if v == u64::from(VERSION) => {}
-            Some(v) if v > u64::from(VERSION) => {
+        let version = value["version"].as_u64();
+        match value["format"].as_str() {
+            Some(FORMAT) if version == Some(VERSION.into()) => {}
+            Some(OLD_FORMAT) if version == Some(OLD_VERSION.into()) => {}
+            Some(FORMAT) if version > Some(VERSION.into()) => {
                 return Err(format!(
-                    "備份檔來自較新的版本（格式 {v}），請先更新程式再還原"
+                    "備份檔來自較新的版本（格式 {}），請先更新程式再還原",
+                    version.unwrap_or_default()
                 ));
             }
-            _ => return Err("不支援的備份檔版本".to_string()),
+            Some(FORMAT | OLD_FORMAT) => {
+                return Err("這不是有效的備份檔：格式名稱和版本不符".to_string());
+            }
+            _ => return Err("這不是本程式的備份檔".to_string()),
         }
         let file: BackupFile<DataIn> =
             serde_json::from_value(value).map_err(|e| format!("備份檔格式不對：{e}"))?;
@@ -215,7 +221,7 @@ mod tests {
     /// 自編的備份，每種資料各一筆。
     fn sample() -> Value {
         json!({
-            "format": FORMAT, "version": 1, "app_version": "0.6.0", "created_at": 1_700_000_000,
+            "format": "buy-and-hold-backup", "version": 2, "app_version": "0.6.0", "created_at": 1_700_000_000,
             "data": {
                 "notes": [{"account": 1, "appid": 620, "status": "finished", "rating": 4,
                            "note": "好", "updated_at": 5}],
@@ -244,14 +250,42 @@ mod tests {
         assert_eq!(parse(&again).unwrap().to_json(), b.to_json());
     }
 
-    /// A backup written before columns had ids keeps its widths.
+    /// A backup of the app under its earlier name, written before columns had ids.
     #[test]
-    fn old_column_widths_are_upgraded() {
+    fn version_1_is_read_and_written_back_as_version_2() {
         let mut v = sample();
+        v["format"] = json!("steam-collection-sorter-backup");
+        v["version"] = json!(1);
         v["data"]["settings"]["column_widths"] = json!({"名稱": 300, "price": 120, "x": 1});
-        let widths = parse(&v).unwrap().settings.column_widths;
+        let b = parse(&v).unwrap();
         let want = [("name".to_string(), 300), ("price".to_string(), 120)];
-        assert_eq!(widths, want.into());
+        assert_eq!(b.settings.column_widths, want.into());
+        assert_eq!(b.app_version, "0.6.0");
+        let again: Value = serde_json::from_str(&b.to_json().unwrap()).unwrap();
+        assert_eq!(again["format"], "buy-and-hold-backup");
+        assert_eq!(again["version"], 2);
+        for part in ["notes", "playtime", "reads", "prices"] {
+            assert_eq!(again["data"][part], v["data"][part], "{part}");
+        }
+    }
+
+    #[test]
+    fn format_name_and_version_belong_together() {
+        for (format, version, want) in [
+            ("buy-and-hold-backup", 3, "請先更新程式"),
+            ("buy-and-hold-backup", 1, "不是有效的備份檔"),
+            ("buy-and-hold-backup", 0, "不是有效的備份檔"),
+            ("steam-collection-sorter-backup", 0, "不是有效的備份檔"),
+            ("steam-collection-sorter-backup", 2, "不是有效的備份檔"),
+            ("steam-collection-sorter-backup", 3, "不是有效的備份檔"),
+            ("another-backup", 2, "不是本程式的備份檔"),
+        ] {
+            let mut v = sample();
+            v["format"] = json!(format);
+            v["version"] = json!(version);
+            let err = parse(&v).err().unwrap();
+            assert!(err.contains(want), "{format} {version}: {err}");
+        }
     }
 
     #[test]
@@ -260,9 +294,7 @@ mod tests {
         assert!(Backup::parse(b"[]").is_err());
         for (path, value, want) in [
             ("/format", json!("x"), "不是本程式的備份檔"),
-            ("/version", json!(2), "請先更新程式"),
-            ("/version", json!(0), "不支援"),
-            ("/version", json!("1"), "不支援"),
+            ("/version", json!("2"), "不是有效的備份檔"),
             ("/data/notes", json!(null), "格式不對"),
             ("/data/notes/0/status", json!("done"), "註記第 1 筆"),
             ("/data/notes/0/rating", json!(6), "自評不在 1–5"),
