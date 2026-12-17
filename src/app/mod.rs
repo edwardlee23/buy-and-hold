@@ -37,7 +37,6 @@ use crate::cache::{Cache, CacheLocation};
 use crate::env::AppEnv;
 use crate::fetch::parse::{OwnedGame, WishlistItem};
 use crate::history::{History, PlaySource};
-use crate::i18n;
 use crate::model::{GameRow, Tag, migrate_legacy_tags};
 use crate::notes::{NoteMap, NotesStore};
 use crate::secrets::KeyStore;
@@ -186,10 +185,9 @@ impl App {
     pub fn new(env: AppEnv, notify: Notify) -> Self {
         let mut errors = Vec::new();
         let paths = data_paths(&env.data_dir(), &mut errors);
+        // Also sets the language, before any other thread starts: they use it too.
         let (settings, settings_problems, settings_need_backup, settings_loss) =
             load_settings_report(&paths.settings);
-        // Before any other thread starts: they use the language too.
-        i18n::apply(settings.language);
         errors.extend(settings_problems);
         let root = env.steam_root;
         // 先由 UI 建好資料表，再讓 worker 開第二條連線。檔案開不起來時改用
@@ -736,6 +734,7 @@ mod tests {
     use super::test_app::{FakeKeyStore, add_collection, app, col, friend_col, refreshed};
     use super::*;
     use crate::env::Access;
+    use crate::i18n;
     use crate::settings::{backup_path, hold_for_test};
 
     #[test]
@@ -1570,6 +1569,16 @@ mod tests {
         let mut app = start_without_steam(&root.0, Access::Offline);
         assert_eq!(i18n::lang(), i18n::Lang::Ja);
         app.close();
+    }
+
+    #[test]
+    fn without_a_saved_language_a_test_keeps_its_own() {
+        let zh = i18n::Lang::ZhTw;
+        i18n::with_lang(zh, || {
+            let (_root, mut app) = app_without_network(Access::Offline);
+            assert_eq!(i18n::lang(), zh);
+            app.close();
+        });
     }
 
     #[test]

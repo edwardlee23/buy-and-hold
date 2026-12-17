@@ -9,8 +9,8 @@ use std::sync::LazyLock;
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use serde::de::IntoDeserializer;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use serde_json::Value;
 use windows_sys::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
 
 /// A language the app is translated into.
@@ -62,12 +62,13 @@ impl Serialize for LangChoice {
     }
 }
 
-/// Anything but a known language is System, so a value from another version is not a problem to
-/// report.
 impl<'de> Deserialize<'de> for LangChoice {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = Value::deserialize(deserializer)?;
-        Ok(Lang::deserialize(value).map_or(Self::System, Self::Fixed))
+        let code = String::deserialize(deserializer)?;
+        if code == "system" {
+            return Ok(Self::System);
+        }
+        Lang::deserialize(code.into_deserializer()).map(Self::Fixed)
     }
 }
 
@@ -110,13 +111,15 @@ pub fn apply(choice: LangChoice) {
 #[cfg(not(test))]
 use system_lang as system_choice;
 
-/// Unit tests must not depend on the computer they run on.
+/// Unit tests must not depend on the computer they run on: System keeps the language that the
+/// thread has.
 #[cfg(test)]
 fn system_choice() -> Lang {
-    Lang::En
+    lang()
 }
 
-/// Runs f in another language, on this thread only.
+/// Runs f in another language, on this thread only. An App started in f keeps the language
+/// unless its settings name another.
 #[cfg(test)]
 pub fn with_lang<T>(l: Lang, f: impl FnOnce() -> T) -> T {
     /// Also restores after a panic.
@@ -132,12 +135,16 @@ pub fn with_lang<T>(l: Lang, f: impl FnOnce() -> T) -> T {
 }
 
 /// The translation for a language tag such as zh-Hant-TW; English when there is none. There is
-/// no Simplified Chinese, so only tags for Traditional Chinese count.
+/// no Simplified Chinese, so only tags for Traditional Chinese count. The script comes before
+/// the region in a tag and decides: zh-Hans-HK is Simplified.
 pub fn lang_from_tag(tag: &str) -> Lang {
     let tag = tag.to_ascii_lowercase();
     let mut parts = tag.split('-');
     match parts.next() {
-        Some("zh") if parts.any(|p| matches!(p, "hant" | "tw" | "hk" | "mo")) => Lang::ZhTw,
+        Some("zh") => match parts.find(|p| matches!(*p, "hans" | "hant" | "tw" | "hk" | "mo")) {
+            None | Some("hans") => Lang::En,
+            Some(_) => Lang::ZhTw,
+        },
         Some("ja") => Lang::Ja,
         Some("de") => Lang::De,
         Some("ko") => Lang::Ko,
@@ -249,6 +256,7 @@ fn fill(text: &str, args: &[(&str, String)]) -> String {
 }
 
 /// What t! calls; use the macro, so that the key is checked.
+#[doc(hidden)]
 pub fn text(key: &str, args: &[(&str, String)]) -> String {
     LOCALES.text(lang(), key, args)
 }
@@ -299,7 +307,17 @@ mod tests {
             (
                 Lang::En,
                 &[
-                    "zh-CN", "zh-Hans", "zh-SG", "zh", "fr", "en-US", "", "jam", "den-CA",
+                    "zh-CN",
+                    "zh-Hans",
+                    "zh-Hans-HK",
+                    "zh-Hans-MO",
+                    "zh-SG",
+                    "zh",
+                    "fr",
+                    "en-US",
+                    "",
+                    "jam",
+                    "den-CA",
                 ],
             ),
             (Lang::Ja, &["ja", "ja-JP", "JA-jp"]),
@@ -363,12 +381,6 @@ mod tests {
     }
 
     #[test]
-    fn the_macro_takes_parameters() {
-        assert_eq!(t!("list.separator"), ", ");
-        assert_eq!(t!("list.separator", count = 1 + 1, name = "x",), ", ");
-    }
-
-    #[test]
     fn the_test_language_belongs_to_the_thread() {
         assert_eq!(lang(), Lang::En);
         with_lang(Lang::Ko, || {
@@ -388,7 +400,7 @@ mod tests {
         apply(LangChoice::Fixed(Lang::De));
         assert_eq!(lang(), Lang::De);
         apply(LangChoice::System);
-        assert_eq!(lang(), Lang::En, "not the language of this computer");
+        assert_eq!(lang(), Lang::De, "not the language of this computer");
     }
 
     #[test]
@@ -412,6 +424,8 @@ mod tests {
             assert_eq!(Lang::ALL[lang as usize], lang);
         }
         assert_eq!(serde_json::to_value(LangChoice::System).unwrap(), "system");
+        let system = serde_json::from_value::<LangChoice>("system".into());
+        assert_eq!(system.unwrap(), LangChoice::System);
     }
 
     #[test]

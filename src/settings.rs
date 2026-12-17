@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::i18n::LangChoice;
+use crate::i18n::{self, LangChoice};
 use crate::model::{Filter, SortField, SortKey};
 use crate::score::{PRESETS, ScoreSettings};
 
@@ -50,8 +50,7 @@ pub struct Settings {
     pub views: Vec<View>,
     /// 目前選的檢視名稱；None（或名稱已不存在）表示目前狀態不屬於任何檢視。
     pub active_view: Option<String>,
-    /// The language of the app; not part of a view. Keep it last: it accepts any value, so as
-    /// the first field it would let serde read a broken file such as `[1]` as settings.
+    /// The language of the app; not part of a view either.
     pub language: LangChoice,
 }
 
@@ -293,6 +292,7 @@ pub enum SettingsLoss {
 /// 內容有問題時先把原檔備份（見 `back_up`），之後存檔就不會默默蓋掉使用者唯一的那份。
 /// 回傳設定、給錯誤列顯示的訊息、「存檔前要先備份成功」（原檔讀不到或備份失敗時為 true），
 /// 以及設定少了什麼。
+/// Also makes the saved language the current one.
 pub fn load_settings_report(path: &Path) -> (Settings, Vec<String>, bool, Option<SettingsLoss>) {
     load_report(path, || std::thread::sleep(READ_RETRY_DELAY))
 }
@@ -302,7 +302,10 @@ fn load_report(
     path: &Path,
     wait: impl FnMut(),
 ) -> (Settings, Vec<String>, bool, Option<SettingsLoss>) {
-    let bytes = match read_with_retry(path, wait) {
+    let read = read_with_retry(path, wait);
+    // First of all, as the messages below are in this language.
+    i18n::apply(read.as_deref().map(saved_language).unwrap_or_default());
+    let bytes = match read {
         Ok(b) => b,
         Err(e) if e.kind() == ErrorKind::NotFound => {
             let settings = with_default_views(Settings::default());
@@ -352,6 +355,14 @@ fn load_report(
     };
     let problems = vec![format!("{problem}；{note}")];
     (settings, problems, need_backup, Some(loss))
+}
+
+/// The language in a settings file; System when there is none to be read.
+fn saved_language(bytes: &[u8]) -> LangChoice {
+    serde_json::from_slice::<Value>(bytes)
+        .ok()
+        .and_then(|v| LangChoice::deserialize(v.get("language")?).ok())
+        .unwrap_or_default()
 }
 
 /// 設定檔的備份路徑：原檔名加 `.bak`。
@@ -695,21 +706,42 @@ mod tests {
         assert!(json.contains(r#""language": "zh-TW""#), "{json}");
         assert_eq!(load_settings(&path).language, language);
 
-        for field in [
-            "",
-            r#""language": "system","#,
-            r#""language": "fr","#,
-            r#""language": null,"#,
-            r#""language": 3,"#,
-            r#""language": ["en"],"#,
+        for (field, known) in [
+            ("", true),
+            (r#""language": "system","#, true),
+            (r#""language": "fr","#, false),
+            (r#""language": null,"#, false),
+            (r#""language": 3,"#, false),
+            (r#""language": {"en": null},"#, false),
         ] {
             let json = format!(r#"{{{field} "account_id": 7, "views": []}}"#);
-            std::fs::write(&path, json).unwrap();
+            std::fs::write(&path, &json).unwrap();
+            let _ = std::fs::remove_file(backup_path(&path));
             let (s, msgs, need_backup, loss) = load_settings_report(&path);
             assert_eq!(s.language, LangChoice::System, "{field}");
             assert_eq!(s.account_id, Some(7), "{field}");
-            assert!(msgs.is_empty() && !need_backup && loss.is_none(), "{field}");
+            assert!(!need_backup);
+            if known {
+                assert!(msgs.is_empty() && loss.is_none(), "{field}: {msgs:?}");
+            } else {
+                assert_eq!(loss, Some(SettingsLoss::Partial), "{field}");
+                assert!(msgs.len() == 1 && msgs[0].contains("language"), "{msgs:?}");
+                let bak = std::fs::read_to_string(backup_path(&path)).unwrap();
+                assert_eq!(bak, json);
+            }
         }
+    }
+
+    #[test]
+    fn loading_applies_the_language() {
+        let dir = TempDir::new("applies");
+        let path = dir.0.join("settings.json");
+        // Also when another field is bad: the message about it is in this language.
+        std::fs::write(&path, r#"{"language": "ja", "account_id": "x"}"#).unwrap();
+        let (s, msgs, ..) = load_settings_report(&path);
+        assert_eq!(s.language, LangChoice::Fixed(Lang::Ja));
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(i18n::lang(), Lang::Ja);
     }
 
     #[test]

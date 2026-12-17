@@ -58,13 +58,33 @@ fn table(lang: &str) -> Table {
     serde_json::from_str(&json).unwrap_or_else(|e| panic!("{lang}: {e}"))
 }
 
-/// The names in {braces}.
-fn params(text: &str) -> BTreeSet<&str> {
-    text.split('{')
-        .skip(1)
-        .filter_map(|rest| rest.split_once('}'))
-        .map(|(name, _)| name)
-        .collect()
+/// The names in {braces}; None when the braces are anything but pairs around a name.
+fn params(text: &str) -> Option<BTreeSet<&str>> {
+    let mut names = BTreeSet::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(['{', '}']) {
+        let (name, after) = rest[at..].strip_prefix('{')?.split_once('}')?;
+        if !is_name(name) {
+            return None;
+        }
+        names.insert(name);
+        rest = after;
+    }
+    Some(names)
+}
+
+fn is_name(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+}
+
+#[test]
+fn braces_are_pairs_around_a_name() {
+    let names = |list: &[&'static str]| Some(list.iter().copied().collect());
+    assert_eq!(params("plain"), names(&[]));
+    assert_eq!(params("{a}{b_c} {a}"), names(&["a", "b_c"]));
+    for bad in ["{", "}", "{a", "a}", "{}", "{ a}", "{ {a}", "{{a}}", "{A}"] {
+        assert_eq!(params(bad), None, "{bad}");
+    }
 }
 
 fn is_cjk(c: char) -> bool {
@@ -90,6 +110,10 @@ fn all_files_have_the_same_keys_and_parameters() {
         for (key, text) in &t {
             let source = &en[key];
             assert!(text.forms().all(|s| !s.is_empty()), "{lang} {key}: empty");
+            assert!(
+                text.forms().all(|s| params(s).is_some()),
+                "{lang} {key}: braces"
+            );
             assert_eq!(
                 params(text.other()),
                 params(source.other()),
@@ -102,9 +126,9 @@ fn all_files_have_the_same_keys_and_parameters() {
             assert_eq!(text.one().is_some(), needs_one, "{lang} {key}: \"one\"");
             if plural {
                 // "one" may say the number in words.
-                let mut one = text.one().map_or_else(BTreeSet::new, params);
+                let mut one = text.one().and_then(params).unwrap_or_default();
                 one.insert("count");
-                let other = params(text.other());
+                let other = params(text.other()).unwrap_or_default();
                 assert!(other.contains("count"), "{lang} {key}: {{count}}");
                 assert!(
                     text.one().is_none() || one == other,
@@ -143,9 +167,29 @@ fn texts_equal_to_english_are_listed() {
     assert_eq!(same, listed.collect(), "left: found, right: listed");
 }
 
-/// The keys in calls of the translation function (opening is t!( or t( up to the parenthesis).
-/// Err has the line of a call whose key is not a plain string.
-fn keys_in(source: &str, opening: &str, comments: &[&str]) -> Result<Vec<String>, usize> {
+/// A call of the translation function.
+#[derive(Debug, PartialEq)]
+struct Call {
+    line: usize,
+    key: String,
+    params: BTreeSet<String>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Syntax {
+    /// t!("key", name = value)
+    Rust,
+    /// t("key", { name: value, other })
+    Web,
+}
+
+/// All calls in a file. Err has the line of a call that the scan cannot read: the key has to be
+/// a plain string, and the parameters have to be written out in the call.
+fn calls_in(source: &str, syntax: Syntax) -> Result<Vec<Call>, usize> {
+    let (openings, comments) = match syntax {
+        Syntax::Rust => (&["t!(", "t![", "t!{"][..], &["//"][..]),
+        Syntax::Web => (&["t("][..], &["//", "/*", "* "][..]),
+    };
     // Comments may show made-up keys. Blank lines in their place keep the line numbers.
     let code: String = source
         .lines()
@@ -158,51 +202,140 @@ fn keys_in(source: &str, opening: &str, comments: &[&str]) -> Result<Vec<String>
             }
         })
         .collect();
-    let mut keys = Vec::new();
-    for (at, _) in code.match_indices(opening) {
-        let before = &code[..at];
-        // format!(, .at(, import(, object.t( and the definition itself are something else.
-        if before.ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '.' | '#'))
-            || before.ends_with("function ")
-        {
-            continue;
+    let mut calls = Vec::new();
+    for opening in openings {
+        for (at, _) in code.match_indices(opening) {
+            let before = &code[..at];
+            // format!(, .at(, import(, object.t( and the definition itself are something else.
+            if before.ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '.' | '#'))
+                || before.ends_with("function ")
+            {
+                continue;
+            }
+            let line = before.matches('\n').count() + 1;
+            if !opening.ends_with('(') {
+                return Err(line);
+            }
+            let (key, params) = key_and_params(&code[at + opening.len()..], syntax).ok_or(line)?;
+            calls.push(Call { line, key, params });
         }
-        let key = code[at + opening.len()..].trim_start();
-        let key = key
-            .strip_prefix('"')
-            .and_then(|rest| rest.split_once('"'))
-            .map(|(key, _)| key)
-            .filter(|key| !key.contains(['\\', '\n']))
-            .ok_or(before.matches('\n').count() + 1)?;
-        keys.push(key.to_string());
     }
-    Ok(keys)
+    Ok(calls)
 }
 
-fn rust_keys(source: &str) -> Result<Vec<String>, usize> {
-    keys_in(source, "t!(", &["//"])
+/// Reads a call from after its parenthesis.
+fn key_and_params(code: &str, syntax: Syntax) -> Option<(String, BTreeSet<String>)> {
+    let mut parts = split_list(code)?;
+    if parts.is_empty() {
+        return None;
+    }
+    let key = parts.remove(0).strip_prefix('"')?.strip_suffix('"')?;
+    if key.contains(['"', '\\', '\n']) {
+        return None;
+    }
+    let mut separator = '=';
+    if syntax == Syntax::Web {
+        separator = ':';
+        parts = match parts[..] {
+            [] => Vec::new(),
+            [object] => split_list(object.strip_prefix('{')?)?,
+            _ => return None,
+        };
+    }
+    let params = parts.into_iter().map(|part| {
+        let name = part.split(separator).next()?.trim();
+        // In TypeScript the name alone is enough.
+        let complete = syntax == Syntax::Web || part.contains(separator);
+        (complete && is_name(name)).then(|| name.to_string())
+    });
+    Some((key.to_string(), params.collect::<Option<_>>()?))
 }
 
-fn web_keys(source: &str) -> Result<Vec<String>, usize> {
-    keys_in(source, "t(", &["//", "/*", "* "])
+/// The parts between commas up to the bracket that closes the list; None without one.
+fn split_list(code: &str) -> Option<Vec<&str>> {
+    let mut parts = Vec::new();
+    let (mut depth, mut start) = (0, 0);
+    let mut chars = code.char_indices();
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '"' | '`' => loop {
+                match chars.next()?.1 {
+                    '\\' => drop(chars.next()),
+                    end if end == c => break,
+                    _ => {}
+                }
+            },
+            // A character such as ')' or '\''; otherwise a lifetime.
+            '\'' => {
+                let rest = chars.as_str();
+                let skip = if rest.starts_with('\\') { 3 } else { 2 };
+                if rest.chars().nth(skip - 1) == Some('\'') {
+                    chars.nth(skip - 1);
+                }
+            }
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' if depth > 0 => depth -= 1,
+            ',' | ')' | ']' | '}' if depth == 0 => {
+                parts.push(code[start..at].trim());
+                start = at + 1;
+                if c != ',' {
+                    // A trailing comma, or no parts at all.
+                    parts.pop_if(|last| last.is_empty());
+                    return Some(parts);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The line where the test code of a Rust file starts: at its first inline test module, which
+/// the files here have at the end. Later lines are past the code the program runs.
+fn rust_tests_start(source: &str) -> usize {
+    let lines: Vec<&str> = source.lines().collect();
+    lines
+        .windows(2)
+        .position(|w| w[0] == "#[cfg(test)]" && w[1].contains("mod ") && w[1].ends_with('{'))
+        .map_or(usize::MAX, |i| i + 1)
+}
+
+/// Whether a whole file is test code, by its name (with forward slashes).
+fn is_test_file(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    path.starts_with("web/src/test/")
+        || name.contains(".test.")
+        || (name.starts_with("test_") && name.ends_with(".rs"))
 }
 
 #[test]
 fn the_scan_finds_calls_only() {
+    let show = |calls: Result<Vec<Call>, usize>| -> Vec<String> {
+        let show = |c: Call| {
+            let params: Vec<_> = c.params.into_iter().collect();
+            format!("{}:{}({})", c.line, c.key, params.join(" "))
+        };
+        calls.unwrap().into_iter().map(show).collect()
+    };
     let rust = r#"
         /// t!("in.a.comment")
         let a = t!("one");
         *b = crate::t!(
             "two.lines",
-            count = format!("{n}"),
+            count = format!("{n}, \"{m})", f(x, [y])),
+            mark = ')',
         );
-        assert!(c.at("x")); import!("y"); let s = format!("z"); print!("w");
-        vec![t!("three"), buy_and_hold::t!("four", name = t!("nested"))];
+        assert!(c.at("x")); import!("y"); let s = format!("z"); print!["w"];
+        vec![t!("three"), buy_and_hold::t!("four", name = t!("nested"), is = a == b)];
     "#;
-    let want = ["one", "two.lines", "three", "four", "nested"];
-    assert_eq!(rust_keys(rust).unwrap(), want);
-    assert_eq!(rust_keys("\n// x\nt!(key)"), Err(3));
-    assert_eq!(rust_keys(r##"t!(r"raw")"##), Err(1));
+    let want = [
+        "3:one()",
+        "4:two.lines(count mark)",
+        "10:three()",
+        "10:four(is name)",
+        "10:nested()",
+    ];
+    assert_eq!(show(calls_in(rust, Syntax::Rust)), want);
 
     let web = r#"
         /** t("in.a.comment") */
@@ -210,11 +343,59 @@ fn the_scan_finds_calls_only() {
         items.at("x"); await import("./y"); format("z"); i18n.t("w"); $t("v"); expect("u");
         <b title={t("one")}>{t(
             "two.lines",
-            { count },
+            { count, name: f(a, { b: 1 }), },
         )}</b>;
     "#;
-    assert_eq!(web_keys(web).unwrap(), ["one", "two.lines"]);
-    assert_eq!(web_keys("t(`a.${b}`)"), Err(1));
+    let want = ["5:one()", "5:two.lines(count name)"];
+    assert_eq!(show(calls_in(web, Syntax::Web)), want);
+
+    for bad in [
+        "t!(key)",
+        "t!()",
+        r##"t!(r"raw")"##,
+        r#"t!["a"]"#,
+        r#"t!{"a"}"#,
+        r#"t!("a" "b")"#,
+        r#"t!("a", count)"#,
+        r#"t!("a""#,
+    ] {
+        assert_eq!(
+            calls_in(&format!("\n// x\n{bad}"), Syntax::Rust),
+            Err(3),
+            "{bad}"
+        );
+    }
+    for bad in [
+        "t(`a.${b}`)",
+        r#"t("a" + b)"#,
+        r#"t("a" + "b")"#,
+        r#"t(x ? "a" : "b")"#,
+        r#"t("a", values)"#,
+        r#"t("a", { ...values })"#,
+        r#"t("a", { b }, c)"#,
+    ] {
+        assert_eq!(calls_in(bad, Syntax::Web), Err(1), "{bad}");
+    }
+}
+
+#[test]
+fn test_code_is_recognized() {
+    let source = "#[cfg(test)]\nuse x;\nfn f() {}\n#[cfg(test)]\nmod tests {\n}\n";
+    assert_eq!(rust_tests_start(source), 4);
+    assert_eq!(
+        rust_tests_start("#[cfg(test)]\nmod test_app;\nfn f() {}\n"),
+        usize::MAX
+    );
+    for path in [
+        "src/app/test_app.rs",
+        "web/src/A.test.tsx",
+        "web/src/test/start.tsx",
+    ] {
+        assert!(is_test_file(path), "{path}");
+    }
+    for path in ["src/app/mod.rs", "web/src/test.ts", "web/src/latest_a.ts"] {
+        assert!(!is_test_file(path), "{path}");
+    }
 }
 
 fn source_files(dir: &Path, extensions: &[&str], found: &mut Vec<PathBuf>) {
@@ -232,29 +413,63 @@ fn source_files(dir: &Path, extensions: &[&str], found: &mut Vec<PathBuf>) {
 }
 
 #[test]
-fn used_keys_exist_and_no_key_is_unused() {
-    type Scan = fn(&str) -> Result<Vec<String>, usize>;
+fn used_keys_exist_with_their_parameters_and_no_key_is_unused() {
+    let en = table("en");
     let mut used = BTreeSet::new();
-    for (dir, extensions, scan) in [
-        ("src", &["rs"][..], rust_keys as Scan),
-        ("web/src", &["ts", "tsx"][..], web_keys as Scan),
+    for (dir, extensions, syntax) in [
+        ("src", &["rs"][..], Syntax::Rust),
+        ("web/src", &["ts", "tsx"][..], Syntax::Web),
     ] {
         let mut files = Vec::new();
         source_files(&root().join(dir), extensions, &mut files);
         assert!(!files.is_empty(), "{dir}");
         for path in files {
             let source = std::fs::read_to_string(&path).unwrap();
-            let name = path.strip_prefix(root()).unwrap().display();
-            let keys = scan(&source)
-                .unwrap_or_else(|line| panic!("{name}:{line}: the key must be a plain string"));
-            used.extend(keys);
+            let name = path.strip_prefix(root()).unwrap().to_string_lossy();
+            let name = name.replace('\\', "/");
+            assert!(
+                name == "src/i18n.rs" || !source.contains("i18n::text("),
+                "{name}: use t!, which this test can check"
+            );
+            let calls = calls_in(&source, syntax).unwrap_or_else(|line| {
+                panic!("{name}:{line}: write the key as a plain string and name each parameter")
+            });
+            let tests_start = match syntax {
+                _ if is_test_file(&name) => 0,
+                Syntax::Rust => rust_tests_start(&source),
+                Syntax::Web => usize::MAX,
+            };
+            for Call {
+                line,
+                key,
+                params: given,
+            } in calls
+            {
+                let text = en
+                    .get(&key)
+                    .unwrap_or_else(|| panic!("{name}:{line}: {key} is not in the locale files"));
+                let wanted = params(text.other()).unwrap_or_default();
+                assert!(
+                    given.iter().eq(wanted.iter()),
+                    "{name}:{line}: {key} takes {wanted:?}, not {given:?}"
+                );
+                // A key that only tests use is not needed.
+                if line < tests_start {
+                    used.insert(key);
+                }
+            }
         }
     }
-    let known: BTreeSet<String> = table("en").into_keys().collect();
-    let missing: Vec<_> = used.difference(&known).collect();
-    let unused: Vec<_> = known.difference(&used).collect();
-    assert!(missing.is_empty(), "not in the locale files: {missing:?}");
+    let unused: Vec<_> = en.keys().filter(|key| !used.contains(*key)).collect();
     assert!(unused.is_empty(), "not used in the code: {unused:?}");
+}
+
+/// Here and not in src, where the scan would refuse the parameters.
+#[test]
+fn the_macro_takes_parameters() {
+    let (n, name) = (1, "x");
+    let shown = buy_and_hold::t!("no.such.key", count = n + 1, name = name,);
+    assert_eq!(shown, "no.such.key");
 }
 
 /// The only test here that sets the language: it is shared by the whole process.
