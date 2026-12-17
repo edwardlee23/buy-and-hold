@@ -21,9 +21,11 @@ use super::App;
 use super::data::now_secs;
 use super::format::format_date;
 use super::notes::{default_path, export_file, free_path, in_steam, write_new};
+use super::views::Unusable;
 use crate::backup::Backup;
 use crate::i18n;
 use crate::settings::{Settings, SettingsLoss};
+use crate::t;
 use crate::worker::Job;
 
 /// 備份檔的預設路徑，在「文件」資料夾。
@@ -34,11 +36,11 @@ pub fn default_backup_path() -> PathBuf {
 impl App {
     /// 現有的全部資料；有一個資料庫讀不到就不備份，免得看起來完整、其實少了資料。
     fn collect_backup(&self) -> Result<Backup, String> {
-        let store = self.note_store.as_ref().ok_or("註記檔無法開啟")?;
+        let store = (self.note_store.as_ref()).ok_or_else(|| t!("notes.file_not_open"))?;
         Ok(Backup {
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             created_at: now_secs(),
-            notes: store.all().map_err(|e| format!("讀取註記失敗：{e}"))?,
+            notes: (store.all()).map_err(|e| t!("notes.not_read", error = e))?,
             history: self.history.export()?,
             settings: self.settings.clone(),
         })
@@ -51,32 +53,25 @@ impl App {
         path: &Path,
         installed_steam: Option<&Path>,
     ) -> Result<String, String> {
-        let note = match &self.settings_loss {
-            None => "",
-            Some(SettingsLoss::Partial) => "。設定有部分內容讀不懂，沒有備份到",
-            Some(SettingsLoss::Unread(None)) => {
-                return Err(
-                    "啟動時沒有讀到設定檔，目前不是你的設定，所以沒有備份。請關閉程式，重新開啟後再備份"
-                        .to_string(),
-                );
-            }
+        let path_shown = path.display();
+        let done = match &self.settings_loss {
+            None => t!("backup.done", path = path_shown),
+            Some(SettingsLoss::Partial) => t!("backup.done_partly", path = path_shown),
+            Some(SettingsLoss::Unread(None)) => return Err(t!("backup.settings_unread")),
             Some(SettingsLoss::Unread(Some(original))) => {
-                return Err(format!(
-                    "啟動時沒有讀到設定檔，目前不是你的設定，所以沒有備份。請關閉程式，用 {} 換回 settings.json，再開啟程式備份",
-                    original.display()
+                return Err(t!(
+                    "backup.settings_unread_saved",
+                    path = original.display()
                 ));
             }
             Some(SettingsLoss::Corrupt(original)) => {
-                return Err(format!(
-                    "啟動時設定檔的內容壞掉，目前不是你的設定，所以沒有備份。原檔在 {}；可以還原以前的備份，或關閉程式，把原檔修好後換回 settings.json，再開啟程式備份",
-                    original.display()
-                ));
+                return Err(t!("backup.settings_corrupt", path = original.display()));
             }
         };
         export_file(path, &self.steam_roots(installed_steam), || {
             self.collect_backup()?.to_json()
         })?;
-        Ok(format!("已備份到 {}{note}", path.display()))
+        Ok(done)
     }
 
     /// 檢查備份檔並留著等確認；回傳內容的摘要，一行一項。
@@ -87,11 +82,12 @@ impl App {
         installed_steam: Option<&Path>,
     ) -> Result<Vec<String>, String> {
         self.pending_restore = None;
-        let target = std::fs::canonicalize(path).map_err(|e| format!("找不到備份檔：{e}"))?;
+        let target =
+            std::fs::canonicalize(path).map_err(|e| t!("restore.file_not_found", error = e))?;
         if in_steam(path, &target, &self.steam_roots(installed_steam)) {
-            return Err("不能從 Steam 資料夾裡還原".to_string());
+            return Err(t!("restore.from_steam"));
         }
-        let json = std::fs::read(&target).map_err(|e| format!("讀取備份檔失敗：{e}"))?;
+        let json = std::fs::read(&target).map_err(|e| t!("restore.file_unreadable", error = e))?;
         let backup = Backup::parse(&json)?;
         let summary = self.summary(&backup)?;
         self.pending_restore = Some(backup);
@@ -99,10 +95,10 @@ impl App {
     }
 
     fn summary(&self, b: &Backup) -> Result<Vec<String>, String> {
-        let store = self.note_store.as_ref().ok_or("註記檔無法開啟")?;
+        let store = (self.note_store.as_ref()).ok_or_else(|| t!("notes.file_not_open"))?;
         let current: HashMap<(u32, u32), i64> = store
             .all()
-            .map_err(|e| format!("讀取註記失敗：{e}"))?
+            .map_err(|e| t!("notes.not_read", error = e))?
             .into_iter()
             .map(|n| ((n.account, n.appid), n.updated_at))
             .collect();
@@ -119,19 +115,27 @@ impl App {
             .chain(b.history.reads.iter().map(|r| r.account))
             .collect();
         Ok(vec![
-            format!(
-                "備份日期：{}（{} 版）",
-                format_date(b.created_at),
-                b.app_version
+            t!(
+                "restore.summary.date",
+                date = format_date(b.created_at),
+                version = b.app_version
             ),
-            format!("帳號：{} 個", accounts.len()),
-            format!(
-                "註記：{} 款（新增 {added} 款，覆寫 {replaced} 款）",
-                b.notes.len()
+            t!("restore.summary.accounts", number = accounts.len()),
+            t!(
+                "restore.summary.notes",
+                count = b.notes.len(),
+                added = added,
+                replaced = replaced
             ),
-            format!("遊玩紀錄：{} 筆", b.history.playtime.len()),
-            format!("價格紀錄：{} 筆", b.history.prices.len()),
-            format!("設定：整份取代現有的，含 {} 個檢視", b.settings.views.len()),
+            t!(
+                "restore.summary.play_records",
+                number = b.history.playtime.len()
+            ),
+            t!(
+                "restore.summary.price_records",
+                number = b.history.prices.len()
+            ),
+            t!("restore.summary.settings", count = b.settings.views.len()),
         ])
     }
 
@@ -140,22 +144,26 @@ impl App {
         let backup = self
             .pending_restore
             .take()
-            .ok_or("請先檢查要還原的備份檔")?;
+            .ok_or_else(|| t!("restore.check_first"))?;
         let saved = self
             .save_before_restore()
-            .map_err(|e| format!("現有資料另存失敗，沒有還原：{e}"))?;
-        let saved = format!("還原前的資料另存在 {}", saved.display());
+            .map_err(|e| t!("restore.current_not_saved", error = e))?;
+        let saved = saved.display();
         self.merge_databases(&backup)
-            .map_err(|e| format!("{e}。{saved}"))?;
+            .map_err(|e| t!("restore.failed", problem = e, path = saved))?;
+        // This can change the language, so the result is put into words afterwards.
         self.replace_settings(backup.settings);
-        let settings = match self.save_error {
-            Some(_) => "註記與紀錄已還原；設定已套用，但存檔失敗，稍後會重試",
-            None => "已還原",
-        };
-        let choice = self
-            .restored_choice_problem()
-            .map_or(String::new(), |p| format!("。{p}"));
-        Ok(format!("{settings}{choice}。{saved}"))
+        let problem = self.restored_choice_problem();
+        Ok(match (&self.save_error, problem) {
+            (None, None) => t!("restore.done", path = saved),
+            (None, Some(p)) => t!("restore.done_with_problem", problem = p, path = saved),
+            (Some(_), None) => t!("restore.settings_not_saved", path = saved),
+            (Some(_), Some(p)) => t!(
+                "restore.settings_not_saved_with_problem",
+                problem = p,
+                path = saved
+            ),
+        })
     }
 
     /// 把現有資料寫成備份檔，放在程式的資料夾；不會自動刪除。
@@ -170,19 +178,17 @@ impl App {
 
     /// 合併註記與歷史紀錄。兩個檔案沒有共同的交易，所以註記等歷史紀錄成功後才提交。
     fn merge_databases(&mut self, backup: &Backup) -> Result<(), String> {
-        let unchanged = |e: String| format!("還原失敗，現有資料不變：{e}");
-        let store = self.note_store.as_mut().ok_or("註記檔無法開啟")?;
+        let unchanged = |e: String| t!("restore.nothing_changed", error = e);
+        let store = (self.note_store.as_mut()).ok_or_else(|| t!("notes.file_not_open"))?;
         let notes = store
             .merge(&backup.notes)
-            .map_err(|e| unchanged(format!("合併註記失敗：{e}")))?;
+            .map_err(|e| unchanged(t!("restore.notes_not_merged", error = e)))?;
         self.history
             .merge(backup.history.clone())
             .map_err(unchanged)?;
         if let Err(e) = notes.commit() {
             self.rebuild_all(false);
-            return Err(format!(
-                "只還原了遊玩與價格紀錄，註記與設定不變；再還原一次就能補完：{e}"
-            ));
+            return Err(t!("restore.only_records", error = e));
         }
         Ok(())
     }
@@ -199,7 +205,13 @@ impl App {
         }
         // 也可能是使用者自己改選的。
         self.is_unusable(&choice)
-            .then(|| format!("備份裡{}；改顯示所有收藏", self.unusable_reason(&choice)))
+            .then(|| match self.unusable_reason(&choice) {
+                Unusable::NeedsKey => t!("restore.needs_key"),
+                Unusable::Unsupported(conditions) => {
+                    t!("restore.collection_unsupported", conditions = conditions)
+                }
+                Unusable::Gone => t!("restore.collection_gone"),
+            })
     }
 
     /// 換成備份裡的設定並重新載入；備份裡的帳號不在這台電腦上時，留著目前的帳號。
@@ -458,7 +470,9 @@ mod tests {
         new.app.app_meta = Source::Ready([(1, tagged)].into());
         new.app.rebuild_all(false);
         assert_eq!(new.app.all_tags[0].name, "Tag #7");
-        new.restore(&file).unwrap();
+        let msg = new.restore(&file).unwrap();
+        let start = "Wiederhergestellt. Die vorherigen Daten sind in ";
+        assert!(msg.starts_with(start), "all in the new language: {msg}");
         assert_eq!(i18n::lang(), Lang::De);
         assert_eq!(new.app.all_tags[0].name, "Tag Nr. 7", "rows are rebuilt");
         assert_eq!(new.app.settings.language, german);
@@ -1096,5 +1110,278 @@ mod tests {
         assert_eq!(pc.app.note_of(1).text, "另一個帳號");
         let saved = load_settings(&pc.app.paths.settings);
         assert_eq!(saved.account_id, Some(2), "已存檔");
+    }
+
+    #[test]
+    fn summary_in_both_languages() {
+        let mut old = Pc::new("summary-old");
+        let mut new = Pc::new("summary-new");
+        let round = |new: &mut Pc, file: &Path, want: [&str; 6]| {
+            let summary = new.app.check_backup(file, None).unwrap();
+            let want = want.map(|text| {
+                text.replace("<date>", &format_date(now_secs()))
+                    .replace("<version>", env!("CARGO_PKG_VERSION"))
+            });
+            assert_eq!(summary, want);
+        };
+        old.app.settings.views.clear();
+        let file = old.back_up("0.json");
+        round(
+            &mut new,
+            &file,
+            [
+                "Backup date: <date> (version <version>)",
+                "Accounts: 0",
+                "Notes: 0 games (0 new, 0 overwritten)",
+                "Playtime records: 0",
+                "Price records: 0",
+                "Settings: replace all current ones, with 0 views",
+            ],
+        );
+        new.note(1, 1, "x", 1);
+        for (n, notes, views) in [
+            (1, "1 game (0 new, 1 overwritten)", "1 view"),
+            (2, "2 games (1 new, 1 overwritten)", "2 views"),
+        ] {
+            old.note(1, n, "x", 2);
+            old.play(1, &format!("2026-12-0{n}"), 100 * n);
+            old.price(i64::from(n), u64::from(n));
+            let view = old.app.settings.snapshot(&n.to_string());
+            old.app.settings.views.push(view);
+            let file = old.back_up(&format!("{n}.json"));
+            round(
+                &mut new,
+                &file,
+                [
+                    "Backup date: <date> (version <version>)",
+                    "Accounts: 1",
+                    &format!("Notes: {notes}"),
+                    &format!("Playtime records: {n}"),
+                    &format!("Price records: {n}"),
+                    &format!("Settings: replace all current ones, with {views}"),
+                ],
+            );
+        }
+        with_lang(Lang::ZhTw, || {
+            round(
+                &mut new,
+                &old.file("2.json"),
+                [
+                    "備份日期：<date>（<version> 版）",
+                    "帳號：1 個",
+                    "註記：2 款（新增 1 款，覆寫 1 款）",
+                    "遊玩紀錄：2 筆",
+                    "價格紀錄：2 筆",
+                    "設定：整份取代現有的，含 2 個檢視",
+                ],
+            );
+        });
+    }
+
+    /// Texts that end with a colon go on with the words of Windows or SQLite.
+    fn assert_texts(shown: &[String], want: &[String]) {
+        assert_eq!(shown.len(), want.len(), "{shown:#?}");
+        for (text, want) in shown.iter().zip(want) {
+            if want.ends_with([' ', '：']) {
+                assert!(text.starts_with(want), "{text}\n{want}");
+            } else {
+                assert_eq!(text, want);
+            }
+        }
+    }
+
+    #[test]
+    fn backup_messages_in_both_languages() {
+        for (lang, want) in [
+            (
+                Lang::En,
+                [
+                    "Backed up to <0>",
+                    "Backed up to <1>. Parts of the settings could not be read and are not in the \
+                     backup",
+                    "The settings file could not be read at startup. The current settings are not \
+                     yours, so nothing was backed up. Close the app, open it again and then back up",
+                    "The settings file could not be read at startup. The current settings are not \
+                     yours, so nothing was backed up. Close the app, replace settings.json with \
+                     old.bak, then open the app and back up",
+                    "The settings file was damaged at startup. The current settings are not yours, \
+                     so nothing was backed up. The original file is old.bak. Restore an earlier \
+                     backup, or close the app, repair the original file, put it back as \
+                     settings.json, then open the app and back up",
+                    "Check the backup file to restore first",
+                    "The backup file was not found: ",
+                    "Backups cannot be restored from the Steam folder",
+                    "Could not read the backup file: ",
+                    "The notes file could not be opened",
+                    "The notes file could not be opened",
+                    "Could not read the notes: ",
+                    "Could not read the notes: ",
+                ],
+            ),
+            (
+                Lang::ZhTw,
+                [
+                    "已備份到 <0>",
+                    "已備份到 <1>。設定有部分內容讀不懂，沒有備份到",
+                    "啟動時沒有讀到設定檔，目前不是你的設定，所以沒有備份。請關閉程式，重新開啟後再備份",
+                    "啟動時沒有讀到設定檔，目前不是你的設定，所以沒有備份。請關閉程式，用 old.bak 換回 settings.json，再開啟程式備份",
+                    "啟動時設定檔的內容壞掉，目前不是你的設定，所以沒有備份。原檔在 old.bak；可以還原以前的備份，或關閉程式，把原檔修好後換回 settings.json，再開啟程式備份",
+                    "請先檢查要還原的備份檔",
+                    "找不到備份檔：",
+                    "不能從 Steam 資料夾裡還原",
+                    "讀取備份檔失敗：",
+                    "註記檔無法開啟",
+                    "註記檔無法開啟",
+                    "讀取註記失敗：",
+                    "讀取註記失敗：",
+                ],
+            ),
+        ] {
+            with_lang(lang, || {
+                let mut pc = Pc::new(&format!("texts-{lang:?}"));
+                let files = [0, 1, 2].map(|n| pc.file(&format!("{n}.json")));
+                let bak = || PathBuf::from("old.bak");
+                let mut shown = Vec::new();
+                for (file, loss) in [
+                    (0, None),
+                    (1, Some(SettingsLoss::Partial)),
+                    (2, Some(SettingsLoss::Unread(None))),
+                    (2, Some(SettingsLoss::Unread(Some(bak())))),
+                    (2, Some(SettingsLoss::Corrupt(bak()))),
+                ] {
+                    pc.app.settings_loss = loss;
+                    let (Ok(text) | Err(text)) = pc.app.export_backup(&files[file], None);
+                    shown.push(text);
+                }
+                pc.app.settings_loss = None;
+                shown.push(pc.app.restore_backup().unwrap_err());
+                let steam = pc.file("Steam");
+                std::fs::create_dir_all(&steam).unwrap();
+                // A folder is found but cannot be read as a file.
+                for path in [&files[2], &steam, &pc.dir.clone()] {
+                    shown.push(pc.app.check_backup(path, Some(&steam)).unwrap_err());
+                }
+                let store = pc.app.note_store.take();
+                let both = |pc: &mut Pc| {
+                    let export = pc.app.export_backup(&files[2], None).unwrap_err();
+                    [export, pc.app.check_backup(&files[0], None).unwrap_err()]
+                };
+                shown.extend(both(&mut pc));
+                pc.app.note_store = store;
+                pc.sabotage("notes.sqlite", "DROP TABLE notes");
+                shown.extend(both(&mut pc));
+                let want = want.map(|text| {
+                    (0..2).fold(text.to_string(), |text, n| {
+                        text.replace(&format!("<{n}>"), &files[n].display().to_string())
+                    })
+                });
+                assert_texts(&shown, &want);
+            });
+        }
+    }
+
+    #[test]
+    fn restore_results_in_both_languages() {
+        for (lang, want) in [
+            (
+                Lang::En,
+                [
+                    "Restored. The data from before is saved in <saved>",
+                    "Restored. The collection selected in the backup no longer exists. Showing all \
+                     collections instead. The data from before is saved in <saved>",
+                    "The notes and records were restored. The settings are in use but could not be \
+                     saved; this will be tried again later. The data from before is saved in \
+                     <saved>",
+                    "The notes and records were restored. The settings are in use but could not be \
+                     saved; this will be tried again later. The collection selected in the backup \
+                     needs an API key, which is not set yet. Showing all collections instead. \
+                     The data from before is saved in <saved>",
+                    "Restored. The collection selected in the backup has unsupported conditions \
+                     (x, y). Showing all collections instead. The data from before is saved in \
+                     <saved>",
+                ],
+            ),
+            (
+                Lang::ZhTw,
+                [
+                    "已還原。還原前的資料另存在 <saved>",
+                    "已還原。備份裡選的收藏已不存在；改顯示所有收藏。還原前的資料另存在 <saved>",
+                    "註記與紀錄已還原；設定已套用，但存檔失敗，稍後會重試。還原前的資料另存在 <saved>",
+                    "註記與紀錄已還原；設定已套用，但存檔失敗，稍後會重試。備份裡選的收藏需要 API key，請先設定；改顯示所有收藏。還原前的資料另存在 <saved>",
+                    "已還原。備份裡選的收藏含不支援的條件（x、y）；改顯示所有收藏。還原前的資料另存在 <saved>",
+                ],
+            ),
+        ] {
+            with_lang(lang, || {
+                for (i, (choice, locked)) in [
+                    (CollectionChoice::AllCollections, false),
+                    (CollectionChoice::One("uc-gone".into()), false),
+                    (CollectionChoice::AllCollections, true),
+                    (CollectionChoice::Library, true),
+                    (CollectionChoice::One("uc-v".into()), false),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let (_old, file) = chosen(&format!("result-old-{lang:?}-{i}"), &choice, 1);
+                    let mut pc = Pc::new(&format!("result-{lang:?}-{i}"));
+                    let mut unsupported = col("uc-v", &[], false);
+                    unsupported.filter = Some(crate::steam::collections::DynamicFilter {
+                        unsupported: vec!["x".into(), "y".into()],
+                        ..Default::default()
+                    });
+                    add_collection(&mut pc.app, unsupported);
+                    if choice == CollectionChoice::Library {
+                        pc.app.key = Source::Unavailable(Reason::NoKey);
+                    }
+                    let lock = locked.then(|| hold_for_test(&pc.app.paths.settings, 1));
+                    let msg = pc.restore(&file).unwrap();
+                    drop(lock);
+                    let saved = pc.saved()[0].display().to_string();
+                    assert_eq!(msg, want[i].replace("<saved>", &saved));
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn failed_restores_in_both_languages() {
+        let fail = "CREATE TRIGGER no BEFORE INSERT ON notes
+            BEGIN SELECT RAISE(ABORT, 'disk full'); END";
+        for (lang, merge, commit, save, end) in [
+            (
+                Lang::En,
+                "The restore failed; the current data is unchanged: Could not merge the notes: \
+                 disk full. The data from before is saved in ",
+                "Only the playtime and price records were restored; the notes and settings are \
+                 unchanged. Restore again to complete it: ",
+                "Could not save a copy of the current data, so nothing was restored: ",
+                ". The data from before is saved in ",
+            ),
+            (
+                Lang::ZhTw,
+                "還原失敗，現有資料不變：合併註記失敗：disk full。還原前的資料另存在 ",
+                "只還原了遊玩與價格紀錄，註記與設定不變；再還原一次就能補完：",
+                "現有資料另存失敗，沒有還原：",
+                "。還原前的資料另存在 ",
+            ),
+        ] {
+            with_lang(lang, || {
+                let (.., msg) = fail_restore(&format!("texts-merge-{lang:?}"), |pc| {
+                    pc.sabotage("notes.sqlite", fail)
+                });
+                assert!(msg.starts_with(merge), "{msg}");
+                let (.., msg) = fail_restore(&format!("texts-commit-{lang:?}"), |pc| {
+                    pc.sabotage("notes.sqlite", COMMIT_FAILS)
+                });
+                assert!(msg.starts_with(commit) && msg.contains(end), "{msg}");
+                let mut pc = Pc::new(&format!("texts-save-{lang:?}"));
+                let file = pc.back_up("backup.json");
+                pc.app.check_backup(&file, None).unwrap();
+                pc.app.paths.settings = pc.file("missing").join("settings.json");
+                let msg = pc.app.restore_backup().unwrap_err();
+                assert!(msg.starts_with(save), "{msg}");
+            });
+        }
     }
 }

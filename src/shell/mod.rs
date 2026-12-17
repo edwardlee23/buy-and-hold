@@ -13,6 +13,7 @@ use buy_and_hold::app::{App, ThumbDirs};
 use buy_and_hold::env::{APP_NAME, AppEnv};
 use buy_and_hold::migrate::{self, Legacy, Report, find_legacy};
 use buy_and_hold::secrets::KeyStore;
+use buy_and_hold::t;
 use buy_and_hold::worker::Notify;
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
@@ -105,7 +106,7 @@ impl Shell {
     /// Start the App with empty data.
     fn skip_migration(&self) -> Result<(), String> {
         self.finish_pending(|_, env| {
-            migrate::skip(env).map_err(|e| format!("無法略過搬移：{e}"))?;
+            migrate::skip(env).map_err(|e| t!("migrate.skip_failed", error = e))?;
             Ok(((), Vec::new()))
         })
     }
@@ -116,7 +117,9 @@ impl Shell {
         f: impl FnOnce(&Legacy, &AppEnv) -> Result<(T, Vec<String>), String>,
     ) -> Result<T, String> {
         let mut pending = self.pending();
-        let waiting = pending.as_ref().ok_or("沒有要搬移的資料")?;
+        let waiting = pending
+            .as_ref()
+            .ok_or_else(|| t!("migrate.nothing_to_move"))?;
         let (out, new_problems) = f(&waiting.legacy, &waiting.env)?;
         if let Some(Pending {
             env, mut problems, ..
@@ -142,8 +145,7 @@ impl Shell {
 
     /// The App, or the message for a command that came too early.
     fn lock(&self) -> Result<MutexGuard<'_, App>, String> {
-        self.try_lock()
-            .ok_or_else(|| "請先完成或略過舊資料的搬移".to_string())
+        self.try_lock().ok_or_else(|| t!("migrate.decide_first"))
     }
 
     /// 執行動作並立刻通知前端；再叫醒推送執行緒，讓它重新計算存檔時間。
@@ -281,7 +283,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("視窗建立失敗")
+        .expect("the app can be built")
         .run(|handle, event| {
             if let RunEvent::Exit = event {
                 // Closing during the migration is safe: it starts over next time.
@@ -297,6 +299,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use buy_and_hold::env::Access;
+    use buy_and_hold::i18n::{Lang, set_lang};
     use tauri::http::StatusCode;
 
     use super::*;
@@ -329,19 +332,27 @@ mod tests {
         }
     }
 
-    /// A made-up %LOCALAPPDATA%; removed afterwards.
-    struct Base(PathBuf);
+    /// The language belongs to the whole process, and each App that starts sets it.
+    static LANGUAGE: Mutex<()> = Mutex::new(());
+
+    /// A made-up %LOCALAPPDATA%; removed afterwards. Only one exists at a time, so that the
+    /// tests do not change the language of each other.
+    struct Base {
+        dir: PathBuf,
+        _alone: MutexGuard<'static, ()>,
+    }
 
     impl Base {
         fn new(name: &str) -> Self {
+            let alone = LANGUAGE.lock().unwrap_or_else(PoisonError::into_inner);
             let dir = std::env::temp_dir().join(format!("bah-shell-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
-            Self(dir)
+            Self { dir, _alone: alone }
         }
 
         fn root(&self) -> PathBuf {
-            self.0.join("buy-and-hold")
+            self.dir.join("buy-and-hold")
         }
 
         fn shell(&self) -> Shell {
@@ -357,7 +368,7 @@ mod tests {
 
     impl Drop for Base {
         fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+            let _ = std::fs::remove_dir_all(&self.dir);
         }
     }
 
@@ -365,7 +376,7 @@ mod tests {
         assert!(shell.pending().is_some());
         assert!(shell.try_lock().is_none());
         // Every command that needs the App gets this error.
-        assert!(shell.lock().is_err_and(|e| e.contains("搬移")));
+        assert!(shell.lock().is_err());
         let thumb = thumb::response(shell.thumbs(), "/620");
         assert_eq!(thumb.status(), StatusCode::NOT_FOUND);
         assert!(!root.exists(), "nothing is created");
@@ -374,28 +385,48 @@ mod tests {
     #[test]
     fn old_data_keeps_the_app_from_starting_until_the_decision() {
         let base = Base::new("pending");
-        std::fs::create_dir_all(base.0.join("steam-collection-sorter/data")).unwrap();
+        std::fs::create_dir_all(base.dir.join("steam-collection-sorter/data")).unwrap();
         let shell = base.shell();
-        assert_pending(&shell, &base.root());
-
-        let failed = shell.migrate(&NoKey, || true);
-        assert!(failed.is_err_and(|e| e.contains("還在執行")));
-        assert_pending(&shell, &base.root());
+        for (lang, early, running) in [
+            (Lang::ZhTw, "請先完成或略過舊資料的搬移", "舊版程式還在執行"),
+            (
+                Lang::En,
+                "First move the old data, or skip that",
+                "The old app is still running",
+            ),
+        ] {
+            set_lang(lang);
+            assert_pending(&shell, &base.root());
+            assert_eq!(shell.lock().err().as_deref(), Some(early));
+            let failed = shell.migrate(&NoKey, || true);
+            assert!(failed.is_err_and(|e| e.starts_with(running)));
+            assert_pending(&shell, &base.root());
+        }
 
         assert_eq!(shell.skip_migration(), Ok(()));
         assert!(shell.pending().is_none());
         assert!(shell.lock().is_ok());
         assert!(shell.thumbs().is_some());
-        assert!(shell.skip_migration().is_err(), "only once");
+        // The App has set its own language.
+        for (lang, want) in [
+            (Lang::ZhTw, "沒有要搬移的資料"),
+            (Lang::En, "There is no data to move"),
+        ] {
+            set_lang(lang);
+            assert_eq!(shell.skip_migration(), Err(want.into()), "only once");
+        }
     }
 
     #[test]
     fn what_was_not_moved_is_in_the_error_list() {
         let base = Base::new("problems");
-        let old = base.0.join("steam-collection-sorter/data");
+        let old = base.dir.join("steam-collection-sorter/data");
         std::fs::create_dir_all(&old).unwrap();
         std::fs::write(old.join("notes.sqlite"), b"not a database").unwrap();
+        // The App that starts takes its language from here.
+        std::fs::write(old.join("settings.json"), r#"{"language": "de"}"#).unwrap();
         let shell = base.shell();
+        set_lang(Lang::De);
         let report = shell.migrate(&BrokenKey, || false).unwrap();
         assert!(report.key_failed);
         let ui = serde_json::to_value(shell.lock().unwrap().ui()).unwrap();
@@ -404,6 +435,23 @@ mod tests {
             assert!(errors.contains(&problem), "{problem}: {errors}");
         }
         assert_eq!(report.problems().len(), 2);
+    }
+
+    #[test]
+    fn failed_skip_says_why() {
+        let base = Base::new("skip");
+        std::fs::create_dir_all(base.dir.join("steam-collection-sorter/data")).unwrap();
+        let shell = base.shell();
+        std::fs::write(base.root(), b"a file").unwrap();
+        for (lang, want) in [
+            (Lang::ZhTw, "無法略過搬移："),
+            (Lang::En, "Could not skip moving the data: "),
+        ] {
+            set_lang(lang);
+            let failed = shell.skip_migration();
+            assert!(failed.is_err_and(|e| e.starts_with(want)));
+        }
+        assert!(shell.pending().is_some());
     }
 
     #[test]

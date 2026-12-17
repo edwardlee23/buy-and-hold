@@ -1,7 +1,17 @@
 //! 檢視的切換與管理：把「檢視」選單的動作套用到 App。
 
 use super::App;
+use crate::i18n::join;
 use crate::settings::{CollectionChoice, ViewAction};
+use crate::t;
+
+/// Why a chosen collection cannot be used.
+pub(super) enum Unusable {
+    NeedsKey,
+    /// The conditions that are not supported, as a list to show.
+    Unsupported(String),
+    Gone,
+}
 
 impl App {
     /// 執行檢視動作；狀態有變時重建清單（只補沒有或過期的快取）。
@@ -23,9 +33,15 @@ impl App {
                 // fix_choice 只改目前狀態；收藏暫時讀不到時它不動選擇。
                 if self.fix_choice() {
                     let name = self.settings.active_view.clone().unwrap_or_default();
-                    self.push_error(format!(
-                        "檢視「{name}」{reason}；改顯示所有收藏（檢視本身不變）"
-                    ));
+                    self.push_error(match reason {
+                        Unusable::NeedsKey => t!("view.needs_key", name = name),
+                        Unusable::Unsupported(conditions) => t!(
+                            "view.collection_unsupported",
+                            name = name,
+                            conditions = conditions
+                        ),
+                        Unusable::Gone => t!("view.collection_gone", name = name),
+                    });
                 }
                 // 收藏變了才請 worker 補新的 appid（只抓沒有或過期的快取）。
                 let refresh = self.settings.collection != before;
@@ -35,10 +51,10 @@ impl App {
         }
     }
 
-    /// 選的收藏不能用時的原因；只在確定不能用時有意義。
-    pub(super) fn unusable_reason(&self, choice: &CollectionChoice) -> String {
+    /// Why the chosen collection cannot be used; only means something when it cannot.
+    pub(super) fn unusable_reason(&self, choice: &CollectionChoice) -> Unusable {
         if self.only_lacks_key(choice) {
-            return "選的收藏需要 API key，請先設定".into();
+            return Unusable::NeedsKey;
         }
         let filter = self
             .cols()
@@ -46,8 +62,8 @@ impl App {
             .find(|c| matches!(choice, CollectionChoice::One(id) if &c.id == id))
             .and_then(|c| c.filter.as_ref());
         match filter {
-            Some(f) => format!("選的收藏含不支援的條件（{}）", f.unsupported.join("、")),
-            None => "選的收藏已不存在".into(),
+            Some(f) => Unusable::Unsupported(join(&f.unsupported)),
+            None => Unusable::Gone,
         }
     }
 }
@@ -215,5 +231,50 @@ mod tests {
         assert_eq!(app.settings.views.len(), 1);
         assert!(app.settings_dirty.is_some());
         assert!(refreshed(&jobs).is_empty(), "狀態沒變，不重建");
+    }
+
+    #[test]
+    fn unusable_collections_are_explained_in_both_languages() {
+        let mut unsupported = col("uc-v", &[], false);
+        unsupported.filter = Some(crate::steam::collections::DynamicFilter {
+            unsupported: vec!["x".into(), "y".into()],
+            ..Default::default()
+        });
+        for (lang, want) in [
+            (
+                Lang::En,
+                [
+                    "The collection in the view “A” needs an API key, which is not set yet. \
+                     Showing all collections instead (the view itself is unchanged)",
+                    "The collection in the view “A” has unsupported conditions (x, y). \
+                     Showing all collections instead (the view itself is unchanged)",
+                    "The collection in the view “A” no longer exists. \
+                     Showing all collections instead (the view itself is unchanged)",
+                ],
+            ),
+            (
+                Lang::ZhTw,
+                [
+                    "檢視「A」選的收藏需要 API key，請先設定；改顯示所有收藏（檢視本身不變）",
+                    "檢視「A」選的收藏含不支援的條件（x、y）；改顯示所有收藏（檢視本身不變）",
+                    "檢視「A」選的收藏已不存在；改顯示所有收藏（檢視本身不變）",
+                ],
+            ),
+        ] {
+            with_lang(lang, || {
+                for (id, want) in ["uc-d", "uc-v", "uc-gone"].into_iter().zip(want) {
+                    let (mut app, _jobs, _ev) = app();
+                    add_collection(&mut app, unsupported.clone());
+                    if id == "uc-d" {
+                        app.key = Source::Unavailable(Reason::NoKey);
+                    }
+                    app.settings.views = vec![view("A", id)];
+                    app.act(Action::View {
+                        action: ViewAction::Switch("A".into()),
+                    });
+                    assert_eq!(errors(&app), [want]);
+                }
+            });
+        }
     }
 }

@@ -40,7 +40,7 @@ impl App {
             Ok(Some(items)) => self.wishlist.apply(Ok::<_, String>(items)),
             Ok(None) => self.wishlist = Source::Unavailable(Reason::EmptyOrPrivate),
             Err(msg) => {
-                self.push_error(format!("取得願望清單失敗：{msg}"));
+                self.push_error(t!("wishlist.fetch_failed", error = msg));
                 self.wishlist.apply(Err(msg));
             }
         }
@@ -462,5 +462,19 @@ mod tests {
                 "目前的模式沒有網路，無法取得願望清單",
             ]
         );
+    }
+
+    #[test]
+    fn failure_in_both_languages() {
+        for (lang, want) in [
+            (Lang::En, "Could not fetch the wishlist: x"),
+            (Lang::ZhTw, "取得願望清單失敗：x"),
+        ] {
+            with_lang(lang, || {
+                let (mut app, _jobs, _ev) = app();
+                app.wishlist_loaded(1, Err("x".into()));
+                assert_eq!(app.errors.lines(), [want]);
+            });
+        }
     }
 }

@@ -12,6 +12,7 @@ use crate::cache::Source as CacheSource;
 use crate::fetch::parse::parse_player_achievements;
 use crate::steam::SteamError;
 use crate::steam::achievements::{Achievement, Achievements, load_achievement_list};
+use crate::t;
 use crate::worker::{Job, newest_play};
 
 /// 對應 web/src/types.ts 的 Achievement。
@@ -34,9 +35,9 @@ impl AchievementItem {
             desc: a.desc,
             secret: a.hidden && !a.unlocked,
             status: match a.time {
-                Some(t) => format!("{} 解鎖", format_date(t)),
-                None if a.unlocked => "已解鎖，沒有日期紀錄".into(),
-                None => "未解鎖".into(),
+                Some(t) => t!("achievements.unlocked_on", date = format_date(t)),
+                None if a.unlocked => t!("achievements.unlocked"),
+                None => t!("achievements.locked"),
             },
         }
     }
@@ -62,15 +63,14 @@ impl AchievementSource {
                 Some(list) => list,
                 None => local.map_err(|e| match e {
                     SteamError::Io(_, e) if e.kind() == ErrorKind::NotFound => {
-                        "這台電腦沒有這一款的成就資料（在這台電腦玩過，或設定 API key 查到後才會有）"
-                            .into()
+                        t!("achievements.not_here")
                     }
                     e => e.to_string(),
                 })?,
             },
         };
         if list.is_empty() {
-            return Err("這款遊戲沒有成就".into());
+            return Err(t!("achievements.none"));
         }
         let mut list: Vec<_> = list.into_iter().enumerate().collect();
         list.sort_by_key(|(_, a)| (a.unlocked, Reverse(a.time)));
@@ -86,7 +86,10 @@ impl App {
         let root = self.thumb_dirs.steam_root.clone();
         Ok(AchievementSource {
             root: root.ok_or_else(|| SteamError::NotInstalled.to_string())?,
-            account_id: self.current_account().ok_or("沒有選帳號")?.account_id,
+            account_id: self
+                .current_account()
+                .ok_or_else(|| t!("notes.no_account"))?
+                .account_id,
             appid,
             api: self.cached_achievements(appid),
         })
@@ -155,7 +158,7 @@ impl App {
                     })
                     .collect();
             }
-            Err(e) => self.push_error(format!("讀取快取失敗：{e}")),
+            Err(e) => self.push_error(t!("cache.not_read", error = e)),
         }
     }
 
@@ -459,5 +462,75 @@ mod tests {
             std::fs::create_dir(&schema).unwrap();
             assert!(read().starts_with("讀取 "), "{}", read());
         });
+    }
+
+    #[test]
+    fn texts_in_both_languages() {
+        let root = TempRoot::new("app-texts");
+        let status = |unlocked, time| {
+            let achievement = Achievement {
+                name: String::new(),
+                desc: String::new(),
+                hidden: false,
+                unlocked,
+                time,
+            };
+            AchievementItem::new(0, achievement).status
+        };
+        let time = 1_700_000_000;
+        for (lang, want) in [
+            (
+                Lang::En,
+                [
+                    "Unlocked <date>",
+                    "Unlocked, date not recorded",
+                    "Locked",
+                    "This computer has no achievement data for this game (it appears after playing \
+                     here, or once it has been fetched with an API key)",
+                    "This game has no achievements",
+                    "No account is selected",
+                    "Could not read the cache: no such table: entries",
+                ],
+            ),
+            (
+                Lang::ZhTw,
+                [
+                    "<date> 解鎖",
+                    "已解鎖，沒有日期紀錄",
+                    "未解鎖",
+                    "這台電腦沒有這一款的成就資料（在這台電腦玩過，或設定 API key 查到後才會有）",
+                    "這款遊戲沒有成就",
+                    "沒有選帳號",
+                    "讀取快取失敗：no such table: entries",
+                ],
+            ),
+        ] {
+            with_lang(lang, || {
+                let (mut app, _jobs, _ev) = app();
+                app.thumb_dirs.steam_root = Some(root.0.clone());
+                let read = |app: &App| app.achievement_source(10)?.read();
+                let not_here = read(&app).unwrap_err();
+                let none = r#"{"playerstats":{"success":true,"achievements":[]}}"#;
+                let src = CacheSource::Achievements(1);
+                let cache = app.cache.as_ref().unwrap();
+                cache.put_ok(10, src, none, 1).unwrap();
+                let empty = read(&app).unwrap_err();
+                cache.fail_reads_for_test();
+                app.load_api_achievements();
+                let unreadable = app.errors.lines().pop().unwrap();
+                app.settings.account_id = None;
+                let shown = [
+                    status(true, Some(time)),
+                    status(true, None),
+                    status(false, None),
+                    not_here,
+                    empty,
+                    read(&app).unwrap_err(),
+                    unreadable,
+                ];
+                let want = want.map(|text| text.replace("<date>", &format_date(time)));
+                assert_eq!(shown, want);
+            });
+        }
     }
 }

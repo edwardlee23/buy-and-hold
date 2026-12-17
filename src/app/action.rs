@@ -9,6 +9,7 @@ use crate::model::{Filter, NoteStatus, SortField};
 use crate::notes::NoteChange;
 use crate::score::{FACTORS, PRESETS, TAG_PREF_MAX, WEIGHT_MAX};
 use crate::settings::{CollectionChoice, Layout, ViewAction};
+use crate::t;
 use crate::worker::Job;
 
 /// act 的結果（對應 web/src/types.ts 的 Acted）。
@@ -195,7 +196,7 @@ impl App {
                     self.settings.filter = filter;
                     self.filter_changed();
                 }
-                Err(e) => self.push_error(format!("篩選條件無法套用：{e}")),
+                Err(e) => self.push_error(t!("filter.not_applied", error = e)),
             },
             Action::FilterItem { item, on } => {
                 let f = &mut self.settings.filter;
@@ -291,8 +292,16 @@ impl App {
                     self.request_achievements(true);
                 }
             }
-            Action::OpenSteam { id } => self.open(&steam_uri(id), "Steam 應用程式"),
-            Action::OpenStore { id } => self.open(&store_url(id), "瀏覽器"),
+            Action::OpenSteam { id } => {
+                if let Err(e) = open(&steam_uri(id)) {
+                    self.push_error(t!("store.steam_not_opened", error = e));
+                }
+            }
+            Action::OpenStore { id } => {
+                if let Err(e) = open(&store_url(id)) {
+                    self.push_error(t!("store.browser_not_opened", error = e));
+                }
+            }
             Action::DismissError { line } => self.errors.dismiss(&line),
             Action::DismissDropped => self.errors.clear_dropped(),
         }
@@ -316,14 +325,22 @@ impl App {
         self.mark_dirty();
         self.rescore();
     }
+}
 
-    /// 交給 explorer 依協定關聯開啟：https 用預設瀏覽器，steam:// 直接交給 Steam
-    /// （沒開時會先啟動），不會多一道瀏覽器的確認。網址都由這裡組出，前端只給 appid。
-    fn open(&mut self, url: &str, place: &str) {
-        if let Err(e) = std::process::Command::new("explorer.exe").arg(url).spawn() {
-            self.push_error(format!("無法在{place}開啟商店頁：{e}"));
-        }
-    }
+/// Opens an address with the program Windows has for it: the default browser for https, and for
+/// steam:// Steam itself, which is started if needed, without the browser asking first.
+#[cfg(not(test))]
+const OPENER: &str = "explorer.exe";
+/// Does not exist: tests open nothing and see the message for a failure.
+#[cfg(test)]
+const OPENER: &str = "buy-and-hold-test-no-such-program.exe";
+
+/// The addresses are all made here; the front end only gives an appid.
+fn open(url: &str) -> std::io::Result<()> {
+    std::process::Command::new(OPENER)
+        .arg(url)
+        .spawn()
+        .map(drop)
 }
 
 #[cfg(test)]
@@ -696,5 +713,41 @@ mod tests {
         send(&mut app, serde_json::json!({"type": "dismiss_dropped"}));
         assert_eq!(app.errors.lines().len(), 4);
         assert!(app.errors.dropped_note().is_none());
+    }
+
+    /// Nothing is opened: tests have no program for it (see OPENER).
+    #[test]
+    fn failures_in_both_languages() {
+        for (lang, want) in [
+            (
+                Lang::En,
+                [
+                    "Could not open the store page in the Steam app: ",
+                    "Could not open the store page in the browser: ",
+                    "The filter could not be applied: ",
+                ],
+            ),
+            (
+                Lang::ZhTw,
+                [
+                    "無法在Steam 應用程式開啟商店頁：",
+                    "無法在瀏覽器開啟商店頁：",
+                    "篩選條件無法套用：",
+                ],
+            ),
+        ] {
+            with_lang(lang, || {
+                let (mut app, _jobs, _ev) = app();
+                app.act(Action::OpenSteam { id: 620 });
+                app.act(Action::OpenStore { id: 620 });
+                let filter = serde_json::json!({"type": "filter", "filter": {"min_rating": 300}});
+                send(&mut app, filter);
+                let shown = app.errors.lines();
+                assert_eq!(shown.len(), 3, "{shown:?}");
+                for (text, want) in shown.iter().zip(want) {
+                    assert!(text.starts_with(want), "{text}");
+                }
+            });
+        }
     }
 }

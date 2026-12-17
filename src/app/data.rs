@@ -21,6 +21,7 @@ use crate::steam::collections::{
     Collection, GameFacts, Known, MissingData, remove_hidden, union_apps,
 };
 use crate::steam::loader::{LoadKind, LocalLoad};
+use crate::t;
 use crate::tag_names::TagNames;
 use crate::worker::{Job, newest_play, row_from_cache};
 
@@ -141,7 +142,7 @@ fn take_result<T: PartialEq>(
         }
         Err(e) => {
             let msg = match slot.value() {
-                Some(_) => format!("{e}（沿用上次的資料）"),
+                Some(_) => t!("steam_files.kept_previous", error = e),
                 None => e.to_string(),
             };
             slot.apply(Err(e));
@@ -270,10 +271,7 @@ impl App {
                 if let Ok(l) = &r
                     && l.skipped > 0
                 {
-                    self.push_error(format!(
-                        "appinfo.vdf 有 {} 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料",
-                        l.skipped
-                    ));
+                    self.push_error(t!("steam_files.appinfo_skipped", count = l.skipped));
                 }
                 take_global(&mut self.app_meta, r.map(|l| l.map))
             }
@@ -355,15 +353,12 @@ impl App {
         if repeated {
             return map;
         }
-        let note = if kept {
-            "（沿用上次的資料）"
+        let count = unreadable.len();
+        self.push_error(if kept {
+            t!("achievements.unreadable_kept", count = count)
         } else {
-            ""
-        };
-        self.push_error(format!(
-            "有 {} 款遊戲的成就統計檔讀不到{note}，可按「重新抓取」再試",
-            unreadable.len()
-        ));
+            t!("achievements.unreadable", count = count)
+        });
         map
     }
 
@@ -1477,5 +1472,81 @@ mod tests {
         app.key = Source::Unavailable(crate::state::Reason::NoKey);
         assert!(app.fix_choice());
         assert_eq!(app.settings.collection, CollectionChoice::AllCollections);
+    }
+
+    #[test]
+    fn unreadable_steam_files_in_both_languages() {
+        use crate::model::Achievements;
+        use crate::steam::appinfo::AppMetaLoad;
+        let achievements = Achievements {
+            unlocked: 1,
+            total: 4,
+        };
+        for (lang, want) in [
+            (
+                Lang::En,
+                [
+                    "The entry of 1 game in appinfo.vdf could not be understood and was skipped; \
+                     this game has no tags, last update, features or languages",
+                    "The entries of 2 games in appinfo.vdf could not be understood and were \
+                     skipped; these games have no tags, last update, features or languages",
+                    "The achievement file of 1 game could not be read. \
+                     Click “Refresh” to try again",
+                    "The achievement files of 2 games could not be read. \
+                     Click “Refresh” to try again",
+                    "The achievement file of 1 game could not be read (still using the earlier \
+                     data). Click “Refresh” to try again",
+                    "The achievement files of 2 games could not be read (still using the earlier \
+                     data). Click “Refresh” to try again",
+                    "<error> (still using the earlier data)",
+                ],
+            ),
+            (
+                Lang::ZhTw,
+                [
+                    "appinfo.vdf 有 1 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料",
+                    "appinfo.vdf 有 2 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料",
+                    "有 1 款遊戲的成就統計檔讀不到，可按「重新抓取」再試",
+                    "有 2 款遊戲的成就統計檔讀不到，可按「重新抓取」再試",
+                    "有 1 款遊戲的成就統計檔讀不到（沿用上次的資料），可按「重新抓取」再試",
+                    "有 2 款遊戲的成就統計檔讀不到（沿用上次的資料），可按「重新抓取」再試",
+                    "<error>（沿用上次的資料）",
+                ],
+            ),
+        ] {
+            with_lang(lang, || {
+                let (mut app, _jobs, _events) = app();
+                let mut shown = Vec::new();
+                let mut send = |app: &mut App, change: &dyn Fn(&mut LocalLoad)| {
+                    let mut l = load(app.load_gen, LoadKind::Reload, Ok(app.cols().to_vec()));
+                    change(&mut l);
+                    app.apply_load(l);
+                    shown.extend(app.errors.lines().pop());
+                };
+                for skipped in [1, 2] {
+                    send(&mut app, &|l| {
+                        let map = HashMap::new();
+                        l.app_meta = Some(Ok(AppMetaLoad { map, skipped }));
+                    });
+                }
+                for old in [false, true] {
+                    for unreadable in [vec![1], vec![1, 2]] {
+                        app.achievements = Source::Ready(match old {
+                            true => [(1, achievements)].into(),
+                            false => AchievementMap::new(),
+                        });
+                        send(&mut app, &|l| {
+                            l.achievements = Some(Ok(AchievementLoad {
+                                unreadable: unreadable.clone(),
+                                ..AchievementLoad::default()
+                            }));
+                        });
+                    }
+                }
+                send(&mut app, &|l| l.collections = Err(io_err()));
+                let want = want.map(|text| text.replace("<error>", &io_err().to_string()));
+                assert_eq!(shown, want);
+            });
+        }
     }
 }

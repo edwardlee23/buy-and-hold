@@ -37,6 +37,7 @@ use crate::cache::{Cache, CacheLocation};
 use crate::env::AppEnv;
 use crate::fetch::parse::{OwnedGame, WishlistItem};
 use crate::history::{History, PlaySource};
+use crate::i18n::join;
 use crate::model::{GameRow, Tag, migrate_legacy_tags};
 use crate::notes::{NoteMap, NotesStore};
 use crate::secrets::KeyStore;
@@ -50,6 +51,7 @@ use crate::steam::collections::{Collection, FriendLibraries, FriendLibrary};
 use crate::steam::loader::{Loader, LoaderEvent};
 use crate::steam::localconfig::LocalPlay;
 use crate::steam::paths::Account;
+use crate::t;
 use crate::tag_names::TagNames;
 use crate::worker::{self, Event, FriendResult, Job, KeyVersion, Notify};
 pub use backup::default_backup_path;
@@ -82,7 +84,7 @@ struct DataPaths {
 
 fn data_paths(dir: &Path, errors: &mut Vec<String>) -> DataPaths {
     if let Err(e) = std::fs::create_dir_all(dir) {
-        errors.push(format!("無法建立資料夾 {}：{e}", dir.display()));
+        errors.push(t!("folder.not_created", path = dir.display(), error = e));
     }
     DataPaths {
         settings: dir.join("settings.json"),
@@ -199,11 +201,11 @@ impl App {
                 let temp = CacheLocation::new_shared_memory();
                 match temp.open() {
                     Ok(c) => {
-                        errors.push(format!("快取開啟失敗，改用暫時快取（關閉程式後清空）：{e}"));
+                        errors.push(t!("cache.temporary", error = e));
                         (Some(c), temp)
                     }
                     Err(e2) => {
-                        errors.push(format!("快取開啟失敗：{e}；暫時快取也無法建立：{e2}"));
+                        errors.push(t!("cache.unavailable", error = e, temporary_error = e2));
                         (None, temp)
                     }
                 }
@@ -226,7 +228,7 @@ impl App {
             Ok(Some(k)) if !k.trim().is_empty() => Source::Ready(k),
             Ok(_) => Source::Unavailable(Reason::NoKey),
             Err(e) => {
-                errors.push(format!("讀取 API key 失敗：{e}"));
+                errors.push(t!("key.not_read", error = e));
                 Source::failed(e)
             }
         };
@@ -245,11 +247,7 @@ impl App {
         errors.extend(history_problems);
         let loader = root.and_then(|r| {
             Loader::spawn(r, WATCH_INTERVAL, move || notify())
-                .map_err(|e| {
-                    errors.push(format!(
-                        "無法建立 Steam 檔案讀取執行緒，本次不讀取收藏：{e}"
-                    ))
-                })
+                .map_err(|e| errors.push(t!("steam.no_reader", error = e)))
                 .ok()
         });
         let mut app = Self {
@@ -414,10 +412,10 @@ impl App {
                 if !v.filter.legacy_tags.is_empty() {
                     let dropped = migrate_legacy_tags(&mut v.filter, en);
                     if !dropped.is_empty() {
-                        dropped_by_view.push(format!(
-                            "檢視「{}」少了 {}",
-                            v.name,
-                            dropped.join("、")
+                        dropped_by_view.push(t!(
+                            "old_tags.view",
+                            view = v.name,
+                            tags = join(&dropped)
                         ));
                     }
                     self.settings_dirty = Some(Instant::now());
@@ -425,19 +423,18 @@ impl App {
             }
             // 合成一則：錯誤列只留最近幾則，檢視多時分開提示會互相擠掉。
             if !dropped_by_view.is_empty() {
-                self.push_error(format!(
-                    "檢視的標籤篩選有舊標籤找不到，已移除：{}",
-                    dropped_by_view.join("；")
-                ));
+                // Each part can contain a list of its own.
+                let views = dropped_by_view.join(&t!("list.group_separator"));
+                self.push_error(t!("old_tags.removed_from_views", views = views));
             }
         }
         if !self.settings.filter.legacy_tags.is_empty() && !en.is_empty() {
             let dropped = migrate_legacy_tags(&mut self.settings.filter, en);
             if !dropped.is_empty() {
-                self.push_error(format!(
-                    "標籤篩選有 {} 個舊標籤找不到，已移除：{}",
-                    dropped.len(),
-                    dropped.join("、")
+                self.push_error(t!(
+                    "old_tags.removed",
+                    count = dropped.len(),
+                    tags = join(&dropped)
                 ));
             }
             self.mark_dirty();
@@ -471,10 +468,10 @@ impl App {
     fn try_save(&mut self) -> Result<(), String> {
         if self.settings_need_backup {
             let bak = back_up(&self.paths.settings)
-                .map_err(|e| format!("原設定檔備份失敗，先不存檔以免覆寫它，稍後會重試：{e}"))?;
+                .map_err(|e| t!("settings.backup_before_save_failed", error = e))?;
             self.settings_need_backup = false;
             if let Some(bak) = bak {
-                self.push_error(format!("原設定檔已備份為 {}", bak.display()));
+                self.push_error(t!("settings.backed_up_before_save", path = bak.display()));
                 match &mut self.settings_loss {
                     Some(SettingsLoss::Unread(original)) => *original = Some(bak),
                     Some(SettingsLoss::Corrupt(original)) => *original = bak,
@@ -483,7 +480,7 @@ impl App {
             }
         }
         save_settings(&self.paths.settings, &self.settings)
-            .map_err(|e| format!("設定存檔失敗，稍後會重試：{e}"))
+            .map_err(|e| t!("settings.save_failed", error = e))
     }
 
     /// 距離下次存檔還有多久；沒有要存的就是 None。
@@ -523,7 +520,7 @@ impl App {
         if let Some(jobs) = &self.jobs
             && jobs.send(job).is_err()
         {
-            self.push_error("背景抓取已停止".to_string());
+            self.push_error(t!("fetch.stopped"));
         }
     }
 
@@ -661,7 +658,7 @@ impl App {
                         }
                         FriendResult::Private => Ok(FriendLibrary::Private),
                         FriendResult::Failed(msg) => {
-                            self.push_error(format!("抓取好友的遊戲庫失敗：{msg}"));
+                            self.push_error(t!("friends.fetch_failed", error = msg));
                             Err(msg)
                         }
                     };
@@ -1683,5 +1680,175 @@ mod tests {
         assert!(!accept_owned(Some(7), 7, false), "key 已刪除");
         assert!(!accept_owned(Some(8), 7, true), "別的帳號");
         assert!(!accept_owned(None, 7, true));
+    }
+
+    /// Nothing can be created, because the app's folder is a file.
+    #[test]
+    fn problems_at_the_start_in_both_languages() {
+        for (lang, want) in [
+            (
+                Lang::En,
+                [
+                    "Could not create the folder <data>: ",
+                    "Could not open the cache, so a temporary one is used (it is cleared when the \
+                     app closes): ",
+                    "Could not read the API key: broken",
+                ],
+            ),
+            (
+                Lang::ZhTw,
+                [
+                    "無法建立資料夾 <data>：",
+                    "快取開啟失敗，改用暫時快取（關閉程式後清空）：",
+                    "讀取 API key 失敗：broken",
+                ],
+            ),
+        ] {
+            with_lang(lang, || {
+                let name = format!("bnh-start-{lang:?}-{}", std::process::id());
+                let root = std::env::temp_dir().join(name);
+                std::fs::write(&root, "a file").unwrap();
+                let env = AppEnv {
+                    root: root.clone(),
+                    steam_root: None,
+                    key_store: Box::new(BrokenKey),
+                    access: Access::Offline,
+                };
+                let data = env.data_dir();
+                let mut errors = Vec::new();
+                data_paths(&data, &mut errors);
+                let mut app = App::new(env, std::sync::Arc::new(|| {}));
+                errors.extend(app.errors.lines());
+                app.close();
+                std::fs::remove_file(root).unwrap();
+                for want in want {
+                    let want = want.replace("<data>", &data.display().to_string());
+                    assert!(errors.iter().any(|e| e.starts_with(&want)), "{errors:#?}");
+                }
+            });
+        }
+    }
+
+    struct BrokenKey;
+
+    impl KeyStore for BrokenKey {
+        fn get(&self) -> Result<Option<String>, String> {
+            Err("broken".into())
+        }
+        fn set(&self, _: &str) -> Result<(), String> {
+            Err("broken".into())
+        }
+        fn delete(&self) -> Result<(), String> {
+            Err("broken".into())
+        }
+    }
+
+    #[test]
+    fn background_problems_in_both_languages() {
+        for (lang, want) in [
+            (
+                Lang::En,
+                [
+                    "Could not fetch the library of a friend: x",
+                    "Fetching in the background has stopped",
+                ],
+            ),
+            (Lang::ZhTw, ["抓取好友的遊戲庫失敗：x", "背景抓取已停止"]),
+        ] {
+            with_lang(lang, || {
+                let (mut app, jobs, ev_tx) = app();
+                let failed = Event::FriendGames {
+                    accountid: 111,
+                    result: FriendResult::Failed("x".into()),
+                };
+                deliver(&mut app, &ev_tx, vec![failed]);
+                drop(jobs);
+                app.send(Job::TagNames);
+                assert_eq!(app.errors.lines(), want);
+            });
+        }
+    }
+
+    #[test]
+    fn removed_old_tags_in_both_languages() {
+        for (lang, want) in [
+            (
+                Lang::En,
+                [
+                    "Old tags in the tag filters of views were not found and were removed: \
+                     the view “A” lost Gone, Lost; the view “B” lost Old",
+                    "1 old tag in the tag filter was not found and was removed: X",
+                    "2 old tags in the tag filter were not found and were removed: X, Y",
+                ],
+            ),
+            (
+                Lang::ZhTw,
+                [
+                    "檢視的標籤篩選有舊標籤找不到，已移除：檢視「A」少了 Gone、Lost；檢視「B」少了 Old",
+                    "標籤篩選有 1 個舊標籤找不到，已移除：X",
+                    "標籤篩選有 2 個舊標籤找不到，已移除：X、Y",
+                ],
+            ),
+        ] {
+            with_lang(lang, || {
+                let (mut app, _jobs, _ev_tx) = app();
+                let strings =
+                    |tags: &[&str]| -> Vec<String> { tags.iter().map(|t| t.to_string()).collect() };
+                let view = |name: &str, tags: &[&str]| {
+                    let mut v = app.settings.snapshot(name);
+                    v.filter.legacy_tags = strings(tags);
+                    v
+                };
+                app.settings.views = vec![view("A", &["Gone", "Lost"]), view("B", &["Old"])];
+                for tags in [&["X"][..], &["X", "Y"]] {
+                    app.settings.filter.legacy_tags = strings(tags);
+                    app.tag_names_loaded(&[], &[(19, "Action".into())]);
+                }
+                assert_eq!(app.errors.lines(), want);
+            });
+        }
+    }
+
+    #[test]
+    fn saving_problems_in_both_languages() {
+        for (lang, want) in [
+            (
+                Lang::En,
+                [
+                    "Could not back up the original settings file. To avoid overwriting it, \
+                     nothing was saved; this will be tried again later: ",
+                    "The original settings file was backed up as <bak>",
+                    "Could not save the settings; this will be tried again later: ",
+                ],
+            ),
+            (
+                Lang::ZhTw,
+                [
+                    "原設定檔備份失敗，先不存檔以免覆寫它，稍後會重試：",
+                    "原設定檔已備份為 <bak>",
+                    "設定存檔失敗，稍後會重試：",
+                ],
+            ),
+        ] {
+            with_lang(lang, || {
+                let (mut app, dir) = app_with_settings_file(&format!("texts-{lang:?}"), "{}");
+                let path = app.paths.settings.clone();
+                app.settings_need_backup = true;
+                let lock = hold_for_test(&path, 0);
+                app.save_now();
+                drop(lock);
+                // Can be read and so backed up, but not replaced.
+                let lock = hold_for_test(&path, 1);
+                app.save_now();
+                drop(lock);
+                let bak = backup_path(&path).display().to_string();
+                let shown = app.errors.lines();
+                assert_eq!(shown.len(), want.len(), "{shown:?}");
+                for (text, want) in shown.iter().zip(want) {
+                    assert!(text.starts_with(&want.replace("<bak>", &bak)), "{text}");
+                }
+                std::fs::remove_dir_all(dir).unwrap();
+            });
+        }
     }
 }
