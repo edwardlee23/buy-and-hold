@@ -1595,8 +1595,8 @@ mod tests {
         assert_eq!(
             all.map(MissingData::label),
             [
-                "needs the appinfo data of Steam",
-                "needs the install data of Steam",
+                "needs Steam’s appinfo data",
+                "needs Steam’s install data",
                 "the library of a friend is not public",
                 "could not fetch the library of a friend",
                 "waiting for the libraries of friends…",

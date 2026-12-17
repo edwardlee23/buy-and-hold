@@ -198,9 +198,14 @@ pub fn spawn(
             let http = match Http::new() {
                 Ok(h) => h,
                 Err(e) => {
-                    let reason = t!("fetch.no_http", error = e);
-                    send(Event::Error(reason.clone()));
-                    Http::offline(&reason)
+                    // Only the one-off event is worded; the offline transport keeps the plain
+                    // cause, so later errors are worded in the language current when shown.
+                    send(Event::Error(t!("fetch.no_http", error = e)));
+                    let cause = match e {
+                        FetchError::Network(cause) => cause,
+                        other => other.to_string(),
+                    };
+                    Http::offline(&cause)
                 }
             };
             let cache = match open_worker_cache(&cache) {

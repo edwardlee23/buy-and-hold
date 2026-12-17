@@ -596,7 +596,7 @@ mod tests {
                 texts(&app),
                 [
                     "Ansicht: (nicht gespeichert)",
-                    "Alle Sammlungen",
+                    "Alle Kollektionen",
                     "Wunschliste (nicht verfügbar)",
                     "Die Wunschliste ist leer oder die „Spieldetails“ im Steam-Profil sind \
                      nicht öffentlich",

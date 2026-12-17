@@ -307,7 +307,7 @@
     "fetch.source.achievements": "実績",
     "fetch.source.friend_library": "フレンドのライブラリ",
     "fetch.batch_no_data": {
-        "other": "今回のうち {count} 本のデータがありませんでした。1 日間は再試行しません"
+        "other": "今回取得したうち {count} 本のデータがありませんでした。1 日間は再試行しません"
     },
     "fetch.private_profile": "Steam プロフィールの「ゲームの詳細」が公開されていないか、API キーがこのアカウントのものではありません",
     "fetch.api_limited": "現在、API へのリクエストが制限されています。後でもう一度お試しください",
@@ -341,7 +341,7 @@
     "achievements.locked": "未アンロック",
     "achievements.not_here": "このコンピューターにはこのゲームの実績データがありません（ここでプレイするか、API キーを設定して取得すると表示されます）",
     "achievements.none": "このゲームには実績がありません",
-    "achievements.private_profile": "Steam からプロフィールが非公開という応答があり、実績を取得できません。Steam のプライバシー設定で「ゲームの詳細」を公開にしてください",
+    "achievements.private_profile": "Steam からプロフィールが非公開という応答があり、実績を取得できません。Steam の公開設定で「ゲームの詳細」を公開にしてください",
     "errors.repeated": "{message}（×{times}）",
     "errors.dropped": {
         "other": "ほかに {count} 件の古いエラーを省略しました"
