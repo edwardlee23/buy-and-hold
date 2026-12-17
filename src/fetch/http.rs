@@ -411,12 +411,15 @@ impl Http {
     }
 }
 
-/// reqwest 錯誤轉 Network；去掉網址，接上 source() 鏈的原因（逾時、拒絕連線、DNS 等），
-/// 整段再遮住 key。
+/// Without the URL, and with every key in the text hidden.
 fn network(e: reqwest::Error) -> FetchError {
-    let e = e.without_url();
+    FetchError::Network(redact_key(&with_causes(&e.without_url())))
+}
+
+/// The text of the error and of its source() chain (timeout, refused connection, DNS, ...).
+fn with_causes(e: &dyn std::error::Error) -> String {
     let mut msg = e.to_string();
-    let mut source = std::error::Error::source(&e);
+    let mut source = e.source();
     while let Some(cause) = source {
         let text = cause.to_string();
         // 有些錯誤的文字已含下一層的原因，重複的就不再接。
@@ -425,7 +428,7 @@ fn network(e: reqwest::Error) -> FetchError {
         }
         source = cause.source();
     }
-    FetchError::Network(redact_key(&msg))
+    msg
 }
 
 /// 測試用的假傳輸層與假時鐘，不打真實網路。
@@ -691,14 +694,34 @@ mod tests {
         assert!(!msg.contains("SECRET"), "{msg}");
         assert!(msg.to_lowercase().contains("connect"), "{msg}");
         assert_ne!(msg, "error sending request", "{msg}");
-        assert!(msg.starts_with("error sending request: "), "{msg}");
-        let chinese = with_lang(Lang::ZhTw, || t.get("http://127.0.0.1:1/?key=SECRET"));
-        assert!(
-            matches!(&chinese, Err(FetchError::Network(msg))
-                if msg.starts_with("error sending request：")),
-            "{:?}",
-            chinese.err()
-        );
+    }
+
+    /// An error with a source.
+    #[derive(Debug)]
+    struct Nested(&'static str, Option<Box<Nested>>);
+
+    impl std::fmt::Display for Nested {
+        fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+
+    impl std::error::Error for Nested {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.1.as_deref().map(|e| e as _)
+        }
+    }
+
+    #[test]
+    fn causes_are_added_once_in_both_languages() {
+        let chain = ["refused", "", "connect"]
+            .into_iter()
+            .fold(None, |source, text| Some(Box::new(Nested(text, source))));
+        let e = Nested("could not connect", chain);
+        assert_eq!(with_causes(&e), "could not connect: refused");
+        with_lang(Lang::ZhTw, || {
+            assert_eq!(with_causes(&e), "could not connect：refused");
+        });
     }
 
     /// 本機的一次性假伺服器：收一個請求，把請求全文送進通道，再回 response。

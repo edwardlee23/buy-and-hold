@@ -1126,7 +1126,20 @@ pub(crate) mod tests {
                 "字串表位移 -1 超出檔案範圍"
             ]
         );
+        assert_eq!(
+            with(8, &i64::MAX.to_le_bytes()),
+            [
+                "the string table offset 9223372036854775807 is outside the file",
+                "字串表位移 9223372036854775807 超出檔案範圍"
+            ]
+        );
         let table = i64::from_le_bytes(bytes[8..16].try_into().unwrap()) as usize;
+        // One more than the bytes after the number.
+        let too_many = u32::try_from(bytes.len() - table - 4 + 1).unwrap();
+        assert_eq!(
+            with(table, &too_many.to_le_bytes())[0],
+            format!("{too_many} strings in the string table do not fit in the file")
+        );
         assert_eq!(
             with(table, &u32::MAX.to_le_bytes()),
             [
@@ -1162,5 +1175,21 @@ pub(crate) mod tests {
         );
         assert!(en.ends_with(" is negative"), "{en}");
         assert!(zh.ends_with(" 位元組的寬字串長度為負"), "{zh}");
+    }
+
+    #[test]
+    fn nesting_is_allowed_up_to_the_limit() {
+        let nested = |levels| {
+            let deep = (0..levels).fold(Vec::new(), |inner, _| vec![Kv::Obj("a", inner)]);
+            build(0x27, &[(5, deep)])
+        };
+        assert!(parse_appinfo(&nested(MAX_DEPTH)).is_ok());
+        assert_eq!(
+            reasons(&nested(MAX_DEPTH + 1)),
+            [
+                "app 5: KeyValues are nested more than 64 levels deep",
+                "app 5：KeyValues 巢狀超過 64 層"
+            ]
+        );
     }
 }
