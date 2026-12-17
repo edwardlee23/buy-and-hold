@@ -8,6 +8,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::i18n::LangChoice;
 use crate::model::{Filter, SortField, SortKey};
 use crate::score::{PRESETS, ScoreSettings};
 
@@ -49,6 +50,9 @@ pub struct Settings {
     pub views: Vec<View>,
     /// 目前選的檢視名稱；None（或名稱已不存在）表示目前狀態不屬於任何檢視。
     pub active_view: Option<String>,
+    /// The language of the app; not part of a view. Keep it last: it accepts any value, so as
+    /// the first field it would let serde read a broken file such as `[1]` as settings.
+    pub language: LangChoice,
 }
 
 /// 具名的檢視：收藏、排序、篩選與分數設定的組合。
@@ -542,6 +546,7 @@ pub(crate) fn hold_for_test(path: &Path, share: u32) -> std::fs::File {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Lang;
 
     /// 測試用暫存資料夾；離開作用域（含 panic）時清除。
     struct TempDir(PathBuf);
@@ -674,6 +679,47 @@ mod tests {
         assert_eq!(s.filter.min_rating, None, "壞掉的欄位改用預設值");
         assert_eq!(msgs.len(), 1);
         assert!(msgs[0].contains("filter.min_rating"), "{}", msgs[0]);
+    }
+
+    #[test]
+    fn language_is_kept_and_an_unknown_one_means_system() {
+        let dir = TempDir::new("language");
+        let path = dir.0.join("settings.json");
+        let language = LangChoice::Fixed(Lang::ZhTw);
+        let s = Settings {
+            language,
+            ..Settings::default()
+        };
+        save_settings(&path, &s).unwrap();
+        let json = std::fs::read_to_string(&path).unwrap();
+        assert!(json.contains(r#""language": "zh-TW""#), "{json}");
+        assert_eq!(load_settings(&path).language, language);
+
+        for field in [
+            "",
+            r#""language": "system","#,
+            r#""language": "fr","#,
+            r#""language": null,"#,
+            r#""language": 3,"#,
+            r#""language": ["en"],"#,
+        ] {
+            let json = format!(r#"{{{field} "account_id": 7, "views": []}}"#);
+            std::fs::write(&path, json).unwrap();
+            let (s, msgs, need_backup, loss) = load_settings_report(&path);
+            assert_eq!(s.language, LangChoice::System, "{field}");
+            assert_eq!(s.account_id, Some(7), "{field}");
+            assert!(msgs.is_empty() && !need_backup && loss.is_none(), "{field}");
+        }
+    }
+
+    #[test]
+    fn language_does_not_belong_to_a_view() {
+        let mut s = with_default_views(Settings::default());
+        s.language = LangChoice::Fixed(Lang::Ja);
+        assert!(!s.view_modified());
+        let name = s.views[1].name.clone();
+        s.view_action(ViewAction::Switch(name)).unwrap();
+        assert_eq!(s.language, LangChoice::Fixed(Lang::Ja));
     }
 
     #[test]

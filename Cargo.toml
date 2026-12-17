@@ -18,7 +18,7 @@ serde_json = "1"
 tauri = { version = "2.13", features = [] }
 tauri-plugin-single-instance = "2.5.5"
 thiserror = "2"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Diagnostics_ToolHelp"] }
 winreg = "0.56"
 
 [build-dependencies]

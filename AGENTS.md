@@ -71,8 +71,10 @@ src/main.rs                執行檔進入點
 src/shell/mod.rs           Tauri 外殼：只開一份、視窗、通知前端的執行緒、關閉時存檔
 src/shell/commands.rs      前端可呼叫的 command
 src/shell/thumb.rs         縮圖協定
+locales/                   介面文字，每種語言一個 JSON（en、zh-TW、ja、de、ko），編譯時嵌入，前端共用
 src/lib.rs                 模組宣告（程式庫不依賴 Tauri；除了外殼的啟動測試，單元測試都在這裡）
 src/env.rs                 AppEnv：程式的名稱、資料位置、Steam 目錄、key 存放處與權限（Access）
+src/i18n.rs                介面語言（Lang、系統語言、目前語言）與取文字的 t!
 src/model.rs               GameRow、排序、篩選
 src/filter.rs              自訂篩選的額外條件（已安裝、功能、語言、數值門檻）
 src/score.rs               「下一款玩什麼」分數（自訂權重的加權平均）
@@ -131,6 +133,7 @@ src/app/errors.rs          錯誤列（去重計數、省略提示）
 src/app/test_app.rs        單元測試用的 App（不碰 Steam、視窗與認證管理員）與資料來源狀態的回歸測試、效能量測
 tests/fixtures/            樣本檔
 tests/icon.rs              整合測試：.ico 尺寸
+tests/locales.rs           整合測試：各語言檔的鍵與參數一致、沒有漏翻，程式用到的鍵都存在且沒有多餘的鍵
 assets/make_icon.py        產生程式圖示（uv run assets/make_icon.py）
 assets/icon.ico            多尺寸圖示（16、32、48、256），exe、視窗與安裝檔用
 assets/icon-256.png        256px 圖示；icon-16.png 為 16px 手繪版

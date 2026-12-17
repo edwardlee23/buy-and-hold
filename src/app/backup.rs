@@ -22,6 +22,7 @@ use super::data::now_secs;
 use super::format::format_date;
 use super::notes::{default_path, export_file, free_path, in_steam, write_new};
 use crate::backup::Backup;
+use crate::i18n;
 use crate::settings::{Settings, SettingsLoss};
 use crate::worker::Job;
 
@@ -206,6 +207,7 @@ impl App {
     fn replace_settings(&mut self, settings: Settings) {
         let current = self.settings.account_id;
         self.settings = settings;
+        i18n::apply(self.settings.language);
         self.settings_loss = None;
         self.restored_choice = Some(self.settings.collection.clone());
         let listed = !self.accounts.is_empty();
@@ -249,6 +251,7 @@ mod tests {
     use crate::cache::Source as CacheSource;
     use crate::fetch::parse::WishlistItem;
     use crate::history::{History, PlaySource, Total};
+    use crate::i18n::{Lang, LangChoice};
     use crate::model::Price;
     use crate::notes::{Note, NoteStatus, NotesStore};
     use crate::settings::{
@@ -435,6 +438,20 @@ mod tests {
         let name = path.file_name().unwrap().to_str().unwrap();
         assert!(name.starts_with("buy-and-hold-backup-"), "{name}");
         assert!(name.ends_with(".json"), "{name}");
+    }
+
+    #[test]
+    fn the_language_is_restored_and_applied() {
+        let mut old = Pc::new("language-old");
+        let mut new = Pc::new("language-new");
+        let german = LangChoice::Fixed(Lang::De);
+        old.app.settings.language = german;
+        let file = old.back_up("backup.json");
+        assert_eq!(i18n::lang(), Lang::En);
+        new.restore(&file).unwrap();
+        assert_eq!(i18n::lang(), Lang::De);
+        assert_eq!(new.app.settings.language, german);
+        assert_eq!(load_settings(&new.app.paths.settings).language, german);
     }
 
     #[test]
