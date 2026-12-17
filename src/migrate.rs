@@ -28,6 +28,7 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 use crate::env::AppEnv;
 use crate::secrets::{KeyStore, WindowsKeyStore};
 use crate::settings::backup_path;
+use crate::t;
 use crate::userdb::{corrupt_backup_path, is_corrupt, with_suffix};
 
 /// The app's earlier name: its folder, its Credential Manager service and its exe.
@@ -98,14 +99,15 @@ pub struct Report {
 }
 
 impl Item {
-    fn label(self) -> &'static str {
+    /// That it was not moved, and what becomes of it.
+    fn problem(self) -> String {
         match self {
-            Self::Notes => "註記",
-            Self::History => "遊玩與價格紀錄",
-            Self::Settings => "設定",
-            Self::Cache => "快取",
-            Self::Thumbs => "縮圖",
-            Self::Key => "API key",
+            Self::Notes => t!("migrate.damaged.notes"),
+            Self::History => t!("migrate.damaged.history"),
+            Self::Settings => t!("migrate.damaged.settings"),
+            Self::Cache => t!("migrate.damaged.cache"),
+            Self::Thumbs => t!("migrate.damaged.thumbs"),
+            Self::Key => t!("migrate.key_not_moved"),
         }
     }
 }
@@ -114,27 +116,21 @@ impl Report {
     /// What the user has to know, for the app's error list: the migration window shows the
     /// report only once.
     pub fn problems(&self) -> Vec<String> {
-        let mut problems = Vec::new();
-        for item in &self.damaged {
-            let result = match item {
-                Item::Cache | Item::Thumbs => "會重新下載",
-                _ => "從空白開始，原檔在新的資料夾另存為 .bak",
-            };
-            problems.push(format!("舊的{}已經損壞，沒有搬移：{result}", item.label()));
-        }
-        if self.key_failed {
-            problems.push("API key 沒有搬移成功，請重新輸入".to_string());
-        }
-        problems
+        let key = self.key_failed.then_some(&Item::Key);
+        self.damaged
+            .iter()
+            .chain(key)
+            .map(|item| item.problem())
+            .collect()
     }
 }
 
 /// Why nothing was moved. The text is for the user and contains no content of the files.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum MigrateError {
-    #[error("舊版程式還在執行（或無法確認它已經關閉）。請先關閉舊版程式，再按「重試」。")]
+    #[error("{}", t!("migrate.old_app_running"))]
     OldAppRunning,
-    #[error("複製失敗，舊資料沒有變動：{0}")]
+    #[error("{}", t!("migrate.copy_failed", error = .0))]
     Copy(String),
 }
 
@@ -157,7 +153,7 @@ pub fn find_legacy(env: &AppEnv, local_app_data: &Path) -> Option<Legacy> {
 pub fn skip(env: &AppEnv) -> std::io::Result<()> {
     let _lock = lock_root(&env.root)?;
     if may_exist(&env.data_dir()) {
-        return Err(std::io::Error::other(ALREADY_THERE));
+        return Err(std::io::Error::other(already_there()));
     }
     std::fs::create_dir(env.data_dir())?;
     // Left by an interrupted run; it only wastes space.
@@ -180,7 +176,7 @@ pub fn migrate(
     let _lock = lock_root(&env.root).map_err(|e| failed(LOCK_FILE, e))?;
     let data = env.data_dir();
     if may_exist(&data) {
-        return Err(already_there());
+        return Err(MigrateError::Copy(already_there()));
     }
     let temp = env.root.join(TEMP_DIR);
     let remove_temp = || retry(|| remove_if_there(&temp), pause);
@@ -193,7 +189,7 @@ pub fn migrate(
         }
         report.key_failed = copy_key(old_key, env.key_store.as_ref()).is_err();
         if may_exist(&data) {
-            return Err(already_there());
+            return Err(MigrateError::Copy(already_there()));
         }
         retry(|| std::fs::rename(&temp, &data), pause).map_err(|e| failed(TEMP_DIR, e))?;
         Ok(report)
@@ -268,9 +264,7 @@ fn lock_root(root: &Path) -> std::io::Result<File> {
         .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
         .open(root.join(LOCK_FILE))
         .map_err(|e| match e.raw_os_error() {
-            Some(ERROR_SHARING_VIOLATION) => {
-                std::io::Error::other("另一個視窗正在處理舊資料，請等它完成")
-            }
+            Some(ERROR_SHARING_VIOLATION) => std::io::Error::other(t!("migrate.other_window")),
             _ => e,
         })
 }
@@ -280,15 +274,13 @@ fn may_exist(path: &Path) -> bool {
     path.try_exists().unwrap_or(true)
 }
 
-const ALREADY_THERE: &str = "新的資料夾已經存在，沒有動它。請重新開啟程式";
-
-fn already_there() -> MigrateError {
-    MigrateError::Copy(ALREADY_THERE.to_string())
+fn already_there() -> String {
+    t!("migrate.already_there")
 }
 
 /// name is a file or folder name, without the user's path.
 fn failed(name: &str, e: impl std::fmt::Display) -> MigrateError {
-    MigrateError::Copy(format!("{name}：{e}"))
+    MigrateError::Copy(t!("migrate.file_error", name = name, error = e))
 }
 
 /// The last part of a path, for messages.
@@ -418,7 +410,7 @@ fn copy_database(
 fn verify(copy: &Path, tables: Tables, rows: &[usize]) -> Result<(), String> {
     match check(copy, tables) {
         Ok(copied) if copied == rows => Ok(()),
-        Ok(_) => Err("複製後的筆數不同".to_string()),
+        Ok(_) => Err(t!("migrate.count_differs")),
         Err(e) => Err(without_path(&e)),
     }
 }
@@ -441,7 +433,7 @@ fn copy_parts(source: &Path, target: &Path, copied: impl FnOnce()) -> Result<u64
     // from the same moment.
     for (from, to) in &parts {
         if !same_content(from, to).map_err(|e| failed(&file_name(from), e))? {
-            return Err(failed(&file_name(from), "檔案在複製途中有變動"));
+            return Err(failed(&file_name(from), t!("migrate.file_changed")));
         }
     }
     Ok(main_size.unwrap_or(0))
@@ -633,6 +625,7 @@ mod tests {
     use super::*;
     use crate::cache::{Cache, Source};
     use crate::env::Access;
+    use crate::i18n::{Lang, with_lang};
     use crate::notes::{Note, NoteStatus, NotesStore};
     use crate::settings::load_settings_report;
 
@@ -1162,40 +1155,44 @@ mod tests {
 
     #[test]
     fn locked_file_aborts_cleanly() {
-        for name in [
-            "settings.json",
-            "notes.sqlite",
-            "history.sqlite",
-            "cache.sqlite",
-            "thumbs/620.jpg",
-        ] {
-            let pc = Pc::new();
-            let before = contents(&pc.old(""));
-            let locked = lock(&pc.old(name));
-            let result = pc.run();
-            let Err(MigrateError::Copy(reason)) = result else {
-                panic!("{name}: {result:?}");
-            };
-            let file = name.split('/').next_back().unwrap();
-            assert!(reason.starts_with(&format!("{file}：")), "{reason}");
-            assert!(!reason.contains(pc.base.to_str().unwrap()), "{reason}");
-            pc.assert_nothing_left();
-            drop(locked);
-            assert_eq!(pc.run().unwrap().damaged, [], "{name}");
-            assert!(contents(&pc.old("")) == before);
-        }
+        with_lang(Lang::ZhTw, || {
+            for name in [
+                "settings.json",
+                "notes.sqlite",
+                "history.sqlite",
+                "cache.sqlite",
+                "thumbs/620.jpg",
+            ] {
+                let pc = Pc::new();
+                let before = contents(&pc.old(""));
+                let locked = lock(&pc.old(name));
+                let result = pc.run();
+                let Err(MigrateError::Copy(reason)) = result else {
+                    panic!("{name}: {result:?}");
+                };
+                let file = name.split('/').next_back().unwrap();
+                assert!(reason.starts_with(&format!("{file}：")), "{reason}");
+                assert!(!reason.contains(pc.base.to_str().unwrap()), "{reason}");
+                pc.assert_nothing_left();
+                drop(locked);
+                assert_eq!(pc.run().unwrap().damaged, [], "{name}");
+                assert!(contents(&pc.old("")) == before);
+            }
+        });
     }
 
     #[test]
     fn locked_wal_is_named() {
-        let pc = Pc::new();
-        std::fs::write(pc.old("notes.sqlite-wal"), b"").unwrap();
-        let _locked = lock(&pc.old("notes.sqlite-wal"));
-        let result = pc.run();
-        let Err(MigrateError::Copy(reason)) = result else {
-            panic!("{result:?}");
-        };
-        assert!(reason.starts_with("notes.sqlite-wal："), "{reason}");
+        with_lang(Lang::ZhTw, || {
+            let pc = Pc::new();
+            std::fs::write(pc.old("notes.sqlite-wal"), b"").unwrap();
+            let _locked = lock(&pc.old("notes.sqlite-wal"));
+            let result = pc.run();
+            let Err(MigrateError::Copy(reason)) = result else {
+                panic!("{result:?}");
+            };
+            assert!(reason.starts_with("notes.sqlite-wal："), "{reason}");
+        });
     }
 
     #[test]
@@ -1210,23 +1207,25 @@ mod tests {
     /// As another process of this app does it.
     #[test]
     fn only_one_process_migrates_or_skips() {
-        let pc = Pc::new();
-        let held = lock_root(&pc.env().root).unwrap();
-        std::fs::create_dir(pc.temp()).unwrap();
-        std::fs::write(pc.temp().join("notes.sqlite"), b"of the other").unwrap();
+        with_lang(Lang::ZhTw, || {
+            let pc = Pc::new();
+            let held = lock_root(&pc.env().root).unwrap();
+            std::fs::create_dir(pc.temp()).unwrap();
+            std::fs::write(pc.temp().join("notes.sqlite"), b"of the other").unwrap();
 
-        let Err(MigrateError::Copy(reason)) = pc.run() else {
-            panic!("migrated without the lock");
-        };
-        assert!(reason.contains("另一個視窗"), "{reason}");
-        let error = skip(&pc.env()).unwrap_err().to_string();
-        assert!(error.contains("另一個視窗"), "{error}");
-        assert!(!pc.env().data_dir().exists());
-        assert_eq!(names(&pc.temp()), ["notes.sqlite"], "not touched");
+            let Err(MigrateError::Copy(reason)) = pc.run() else {
+                panic!("migrated without the lock");
+            };
+            assert!(reason.contains("另一個視窗"), "{reason}");
+            let error = skip(&pc.env()).unwrap_err().to_string();
+            assert!(error.contains("另一個視窗"), "{error}");
+            assert!(!pc.env().data_dir().exists());
+            assert_eq!(names(&pc.temp()), ["notes.sqlite"], "not touched");
 
-        drop(held);
-        assert_eq!(names(&pc.env().root), ["data.migrating\\notes.sqlite"]);
-        assert_eq!(pc.run().unwrap().notes, 2, "can be tried again");
+            drop(held);
+            assert_eq!(names(&pc.env().root), ["data.migrating\\notes.sqlite"]);
+            assert_eq!(pc.run().unwrap().notes, 2, "can be tried again");
+        });
     }
 
     #[test]
@@ -1332,21 +1331,23 @@ mod tests {
 
     #[test]
     fn problems_name_what_was_not_moved() {
-        assert!(Report::default().problems().is_empty());
-        let report = Report {
-            damaged: vec![Item::Notes, Item::Thumbs],
-            key_failed: true,
-            ..Report::default()
-        };
-        let [notes, thumbs, key] = &report.problems()[..] else {
-            panic!("{:?}", report.problems());
-        };
-        assert!(notes.contains("註記") && notes.contains(".bak"), "{notes}");
-        assert!(
-            thumbs.contains("縮圖") && !thumbs.contains(".bak"),
-            "{thumbs}"
-        );
-        assert!(key.contains("重新輸入"), "{key}");
+        with_lang(Lang::ZhTw, || {
+            assert!(Report::default().problems().is_empty());
+            let report = Report {
+                damaged: vec![Item::Notes, Item::Thumbs],
+                key_failed: true,
+                ..Report::default()
+            };
+            let [notes, thumbs, key] = &report.problems()[..] else {
+                panic!("{:?}", report.problems());
+            };
+            assert!(notes.contains("註記") && notes.contains(".bak"), "{notes}");
+            assert!(
+                thumbs.contains("縮圖") && !thumbs.contains(".bak"),
+                "{thumbs}"
+            );
+            assert!(key.contains("重新輸入"), "{key}");
+        });
     }
 
     #[test]
@@ -1484,16 +1485,18 @@ mod tests {
 
     #[test]
     fn change_during_the_copy_cancels_it() {
-        for changed in ["notes.sqlite", "notes.sqlite-wal"] {
-            let pc = Pc::new();
-            let result = copy_parts(&pc.old("notes.sqlite"), &pc.base.join("copy"), || {
-                std::fs::write(pc.old(changed), b"new content").unwrap();
-            });
-            let Err(MigrateError::Copy(reason)) = result else {
-                panic!("{changed}: {result:?}");
-            };
-            assert!(reason.starts_with(&format!("{changed}：")), "{reason}");
-        }
+        with_lang(Lang::ZhTw, || {
+            for changed in ["notes.sqlite", "notes.sqlite-wal"] {
+                let pc = Pc::new();
+                let result = copy_parts(&pc.old("notes.sqlite"), &pc.base.join("copy"), || {
+                    std::fs::write(pc.old(changed), b"new content").unwrap();
+                });
+                let Err(MigrateError::Copy(reason)) = result else {
+                    panic!("{changed}: {result:?}");
+                };
+                assert!(reason.starts_with(&format!("{changed}：")), "{reason}");
+            }
+        });
     }
 
     /// The index has the right number of entries with other values. The old app opens such a file,
@@ -1521,30 +1524,34 @@ mod tests {
 
     #[test]
     fn bad_copy_is_found() {
-        let pc = Pc::new();
-        let copy = pc.old("notes.sqlite");
-        assert_eq!(verify(&copy, NOTES, &[2]), Ok(()));
-        let err = verify(&copy, NOTES, &[3]).unwrap_err();
-        assert!(err.contains("筆數不同"), "{err}");
-        corrupt(&copy);
-        let err = verify(&copy, NOTES, &[2]).unwrap_err();
-        assert!(!err.contains("筆數不同"), "{err}");
-        let err = verify(&pc.old("missing.sqlite"), NOTES, &[0]).unwrap_err();
-        assert!(!err.contains("bah-migrate"), "{err}");
+        with_lang(Lang::ZhTw, || {
+            let pc = Pc::new();
+            let copy = pc.old("notes.sqlite");
+            assert_eq!(verify(&copy, NOTES, &[2]), Ok(()));
+            let err = verify(&copy, NOTES, &[3]).unwrap_err();
+            assert!(err.contains("筆數不同"), "{err}");
+            corrupt(&copy);
+            let err = verify(&copy, NOTES, &[2]).unwrap_err();
+            assert!(!err.contains("筆數不同"), "{err}");
+            let err = verify(&pc.old("missing.sqlite"), NOTES, &[0]).unwrap_err();
+            assert!(!err.contains("bah-migrate"), "{err}");
+        });
     }
 
     #[test]
     fn sqlite_error_does_not_show_the_path() {
-        let pc = Pc::new();
-        std::fs::create_dir_all(pc.temp().join(RAW_DIR)).unwrap();
-        std::fs::create_dir(pc.temp().join("notes.sqlite")).unwrap();
-        let result = copy_database(&pc.old(""), "notes.sqlite", NOTES, &pc.temp(), back_up);
-        let Err(MigrateError::Copy(reason)) = result else {
-            panic!("{result:?}");
-        };
-        assert!(reason.starts_with("notes.sqlite："), "{reason}");
-        assert!(reason.contains("open"), "still says why: {reason}");
-        assert!(!reason.contains("bah-migrate"), "{reason}");
+        with_lang(Lang::ZhTw, || {
+            let pc = Pc::new();
+            std::fs::create_dir_all(pc.temp().join(RAW_DIR)).unwrap();
+            std::fs::create_dir(pc.temp().join("notes.sqlite")).unwrap();
+            let result = copy_database(&pc.old(""), "notes.sqlite", NOTES, &pc.temp(), back_up);
+            let Err(MigrateError::Copy(reason)) = result else {
+                panic!("{result:?}");
+            };
+            assert!(reason.starts_with("notes.sqlite："), "{reason}");
+            assert!(reason.contains("open"), "still says why: {reason}");
+            assert!(!reason.contains("bah-migrate"), "{reason}");
+        });
     }
 
     #[test]
@@ -1638,5 +1645,106 @@ mod tests {
             old_key_store().target(),
             ("steam-collection-sorter", "steam-web-api-key")
         );
+    }
+
+    #[test]
+    fn report_in_both_languages() {
+        let report = Report {
+            damaged: vec![
+                Item::Notes,
+                Item::History,
+                Item::Settings,
+                Item::Cache,
+                Item::Thumbs,
+            ],
+            key_failed: true,
+            ..Report::default()
+        };
+        for (lang, want) in [
+            (
+                Lang::En,
+                [
+                    "The old notes are damaged and were not moved. They start out empty; \
+                     the original file is kept as .bak in the new folder",
+                    "The old playtime and price records are damaged and were not moved. They start \
+                     out empty; the original file is kept as .bak in the new folder",
+                    "The old settings are damaged and were not moved. The defaults are used; \
+                     the original file is kept as .bak in the new folder",
+                    "The old cache is damaged and was not moved. It will be downloaded again",
+                    "The old images are damaged and were not moved. They will be downloaded again",
+                    "The API key could not be moved. Enter it again",
+                ],
+            ),
+            (
+                Lang::ZhTw,
+                [
+                    "舊的註記已經損壞，沒有搬移：從空白開始，原檔在新的資料夾另存為 .bak",
+                    "舊的遊玩與價格紀錄已經損壞，沒有搬移：從空白開始，原檔在新的資料夾另存為 .bak",
+                    "舊的設定已經損壞，沒有搬移：從空白開始，原檔在新的資料夾另存為 .bak",
+                    "舊的快取已經損壞，沒有搬移：會重新下載",
+                    "舊的縮圖已經損壞，沒有搬移：會重新下載",
+                    "API key 沒有搬移成功，請重新輸入",
+                ],
+            ),
+        ] {
+            assert_eq!(with_lang(lang, || report.problems()), want);
+        }
+    }
+
+    #[test]
+    fn failures_in_both_languages() {
+        for (lang, want) in [
+            (
+                Lang::En,
+                [
+                    "The old app is still running (or it is not certain that it is closed). \
+                     Close the old app, then click “Retry”.",
+                    "The copy failed; the old data is unchanged: migrate.lock: Another window is \
+                     working on the old data. Wait until it is done",
+                    "The copy failed; the old data is unchanged: The new folder already exists and \
+                     was left as it is. Open the app again",
+                    "The new folder already exists and was left as it is. Open the app again",
+                    "The copy failed; the old data is unchanged: notes.sqlite: the file changed \
+                     while it was copied",
+                    "the copy has a different number of records",
+                ],
+            ),
+            (
+                Lang::ZhTw,
+                [
+                    "舊版程式還在執行（或無法確認它已經關閉）。請先關閉舊版程式，再按「重試」。",
+                    "複製失敗，舊資料沒有變動：migrate.lock：另一個視窗正在處理舊資料，請等它完成",
+                    "複製失敗，舊資料沒有變動：新的資料夾已經存在，沒有動它。請重新開啟程式",
+                    "新的資料夾已經存在，沒有動它。請重新開啟程式",
+                    "複製失敗，舊資料沒有變動：notes.sqlite：檔案在複製途中有變動",
+                    "複製後的筆數不同",
+                ],
+            ),
+        ] {
+            let shown = with_lang(lang, || {
+                let pc = Pc::new();
+                let env = pc.env();
+                let run = |running| {
+                    let legacy = Legacy { data: pc.old("") };
+                    let result = migrate(&legacy, &env, &pc.old_keys, || running);
+                    result.unwrap_err().to_string()
+                };
+                let running = run(true);
+                let held = lock_root(&env.root).unwrap();
+                let other_window = run(false);
+                drop(held);
+                std::fs::create_dir(env.data_dir()).unwrap();
+                let there = run(false);
+                let there_too = skip(&env).unwrap_err().to_string();
+                let notes = pc.old("notes.sqlite");
+                let differs = verify(&notes, NOTES, &[3]).unwrap_err();
+                let changed = copy_parts(&notes, &pc.base.join("copy"), || {
+                    std::fs::write(&notes, b"new content").unwrap();
+                });
+                let changed = changed.unwrap_err().to_string();
+                [running, other_window, there, there_too, changed, differs]
+            });
+            assert_eq!(shown, want);
+        }
     }
 }

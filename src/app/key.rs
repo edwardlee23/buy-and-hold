@@ -5,16 +5,15 @@ use std::sync::atomic::Ordering;
 use super::App;
 use crate::secrets::validate_key_format;
 use crate::state::{Reason, Source};
+use crate::t;
 use crate::worker::Job;
-
-const FORMAT_ERROR: &str = "格式不對：應為 32 個 16 進位字元";
 
 impl App {
     /// 存新的 key（去頭尾空白）並重抓擁有清單與好友的遊戲庫；格式不對或認證管理員失敗時
     /// 回傳訊息（固定文字，不含 key），原本的 key 不變。
     pub fn set_key(&mut self, input: &str) -> Result<(), String> {
         if !validate_key_format(input) {
-            return Err(FORMAT_ERROR.to_string());
+            return Err(t!("key.bad_format"));
         }
         let key = input.trim().to_string();
         self.key_store.set(&key)?;
@@ -55,6 +54,7 @@ mod tests {
     use super::super::test_app::{FakeKeyStore, add_collection, app, friend_col, refreshed};
     use super::*;
     use crate::fetch::parse::{OwnedGame, WishlistItem};
+    use crate::i18n::{Lang, with_lang};
     use crate::settings::CollectionChoice;
     use crate::steam::collections::FriendLibrary;
 
@@ -62,12 +62,22 @@ mod tests {
 
     #[test]
     fn bad_format_is_rejected_and_keeps_old_key() {
-        let (mut app, jobs, _ev) = app();
-        let store = FakeKeyStore::install(&mut app);
-        assert_eq!(app.set_key("abc"), Err(FORMAT_ERROR.to_string()));
-        assert_eq!(app.key, Source::Ready("test-key".into()));
-        assert_eq!(store.saved(), None);
-        assert!(jobs.try_iter().next().is_none());
+        with_lang(Lang::ZhTw, || {
+            let (mut app, jobs, _ev) = app();
+            let store = FakeKeyStore::install(&mut app);
+            assert_eq!(
+                app.set_key("abc"),
+                Err("格式不對：應為 32 個 16 進位字元".to_string())
+            );
+            let english = with_lang(Lang::En, || app.set_key("abc"));
+            assert_eq!(
+                english,
+                Err("Wrong format: it must be 32 hexadecimal characters".to_string())
+            );
+            assert_eq!(app.key, Source::Ready("test-key".into()));
+            assert_eq!(store.saved(), None);
+            assert!(jobs.try_iter().next().is_none());
+        });
     }
 
     #[test]

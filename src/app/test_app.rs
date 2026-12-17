@@ -178,6 +178,7 @@ mod regressions {
 
     use super::{add_collection, app, col, friend_col, refreshed};
     use crate::fetch::parse::OwnedGame;
+    use crate::i18n::{Lang, with_lang};
     use crate::settings::CollectionChoice;
     use crate::state::Source;
     use crate::steam::SteamError;
@@ -271,54 +272,58 @@ mod regressions {
     /// 好友的遊戲庫重抓一次失敗，沿用上次的結果，不丟掉好資料，但仍提示。
     #[test]
     fn friend_failure_keeps_last_library() {
-        let (mut app, _jobs, ev_tx) = app();
-        add_collection(&mut app, friend_col("uc-f"));
-        app.settings.collection = CollectionChoice::One("uc-f".into());
-        app.owned = Source::Ready(owned(&[5, 6]));
-        let send = |r| {
-            ev_tx
-                .send(Event::FriendGames {
-                    accountid: 111,
-                    result: r,
-                })
-                .unwrap();
-        };
-        send(FriendResult::Owned(vec![6]));
-        app.handle_events();
-        assert_eq!(shown(&app), [6]);
-        send(FriendResult::Failed("HTTP 錯誤：500".into()));
-        app.handle_events();
-        assert_eq!(shown(&app), [6], "沿用上次的結果");
-        assert_eq!(
-            app.friends[&111].value(),
-            Some(&FriendLibrary::Owned(HashSet::from([6])))
-        );
-        assert_eq!(app.friends[&111].error(), Some("HTTP 錯誤：500"));
-        assert!(
-            app.errors
-                .lines()
-                .iter()
-                .any(|l| l.contains("抓取好友的遊戲庫失敗"))
-        );
+        with_lang(Lang::ZhTw, || {
+            let (mut app, _jobs, ev_tx) = app();
+            add_collection(&mut app, friend_col("uc-f"));
+            app.settings.collection = CollectionChoice::One("uc-f".into());
+            app.owned = Source::Ready(owned(&[5, 6]));
+            let send = |r| {
+                ev_tx
+                    .send(Event::FriendGames {
+                        accountid: 111,
+                        result: r,
+                    })
+                    .unwrap();
+            };
+            send(FriendResult::Owned(vec![6]));
+            app.handle_events();
+            assert_eq!(shown(&app), [6]);
+            send(FriendResult::Failed("HTTP 錯誤：500".into()));
+            app.handle_events();
+            assert_eq!(shown(&app), [6], "沿用上次的結果");
+            assert_eq!(
+                app.friends[&111].value(),
+                Some(&FriendLibrary::Owned(HashSet::from([6])))
+            );
+            assert_eq!(app.friends[&111].error(), Some("HTTP 錯誤：500"));
+            assert!(
+                app.errors
+                    .lines()
+                    .iter()
+                    .any(|l| l.contains("抓取好友的遊戲庫失敗"))
+            );
+        });
     }
 
     /// Steam 檔案一直讀不到時，重讀失敗沿用上次的資料，不重建、不重送抓取，錯誤只留一則。
     #[test]
     fn repeated_reload_failure_keeps_data_quietly() {
-        let (mut app, jobs, _ev_tx) = app();
-        let g = app.load_gen;
-        app.rebuild_all(false);
-        for _ in 0..3 {
-            let mut l = load(g, LoadKind::Reload, Err(io_err()));
-            l.local = Err(io_err());
-            app.apply_load(l);
-        }
-        assert_eq!(shown(&app), [1, 2], "沿用上次的收藏");
-        assert!(app.collections.error().is_some() && app.collections.value().is_some());
-        assert!(refreshed(&jobs).is_empty(), "資料沒變不重抓");
-        let lines = app.errors.lines();
-        assert_eq!(lines.len(), 1, "{lines:?}");
-        assert!(lines[0].contains("沿用上次的資料"));
+        with_lang(Lang::ZhTw, || {
+            let (mut app, jobs, _ev_tx) = app();
+            let g = app.load_gen;
+            app.rebuild_all(false);
+            for _ in 0..3 {
+                let mut l = load(g, LoadKind::Reload, Err(io_err()));
+                l.local = Err(io_err());
+                app.apply_load(l);
+            }
+            assert_eq!(shown(&app), [1, 2], "沿用上次的收藏");
+            assert!(app.collections.error().is_some() && app.collections.value().is_some());
+            assert!(refreshed(&jobs).is_empty(), "資料沒變不重抓");
+            let lines = app.errors.lines();
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert!(lines[0].contains("沿用上次的資料"));
+        });
     }
 
     /// 算不出成員的動態收藏（擁有清單失敗、含不支援的條件），手動加入的遊戲仍要顯示。

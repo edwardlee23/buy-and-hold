@@ -21,6 +21,7 @@ use crate::steam::collections::{
     Collection, GameFacts, Known, MissingData, remove_hidden, union_apps,
 };
 use crate::steam::loader::{LoadKind, LocalLoad};
+use crate::t;
 use crate::tag_names::TagNames;
 use crate::worker::{Job, newest_play, row_from_cache};
 
@@ -141,7 +142,7 @@ fn take_result<T: PartialEq>(
         }
         Err(e) => {
             let msg = match slot.value() {
-                Some(_) => format!("{e}（沿用上次的資料）"),
+                Some(_) => t!("steam_files.kept_previous", error = e),
                 None => e.to_string(),
             };
             slot.apply(Err(e));
@@ -270,10 +271,7 @@ impl App {
                 if let Ok(l) = &r
                     && l.skipped > 0
                 {
-                    self.push_error(format!(
-                        "appinfo.vdf 有 {} 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料",
-                        l.skipped
-                    ));
+                    self.push_error(t!("steam_files.appinfo_skipped", count = l.skipped));
                 }
                 take_global(&mut self.app_meta, r.map(|l| l.map))
             }
@@ -355,15 +353,12 @@ impl App {
         if repeated {
             return map;
         }
-        let note = if kept {
-            "（沿用上次的資料）"
+        let count = unreadable.len();
+        self.push_error(if kept {
+            t!("achievements.unreadable_kept", count = count)
         } else {
-            ""
-        };
-        self.push_error(format!(
-            "有 {} 款遊戲的成就統計檔讀不到{note}，可按「重新抓取」再試",
-            unreadable.len()
-        ));
+            t!("achievements.unreadable", count = count)
+        });
         map
     }
 
@@ -649,6 +644,7 @@ impl App {
 mod tests {
     use super::super::test_app::{add_collection, app, col as test_col, friend_col, refreshed};
     use super::*;
+    use crate::i18n::{Lang, with_lang};
     use crate::steam::SteamError;
     use crate::steam::appinfo::AppMeta;
 
@@ -769,22 +765,24 @@ mod tests {
 
     #[test]
     fn reload_failure_keeps_previous_data_and_says_so() {
-        let mut cols = Source::Ready(vec![col("uc-a", &[1])]);
-        let (changed, msg) = take_result(&mut cols, Err(io_err()));
-        assert!(!changed);
-        assert_eq!(
-            cols.value(),
-            Some(&vec![col("uc-a", &[1])]),
-            "沿用上次的資料"
-        );
-        assert!(cols.error().is_some(), "仍記下失敗");
-        assert!(msg.unwrap().ends_with("（沿用上次的資料）"));
+        with_lang(Lang::ZhTw, || {
+            let mut cols = Source::Ready(vec![col("uc-a", &[1])]);
+            let (changed, msg) = take_result(&mut cols, Err(io_err()));
+            assert!(!changed);
+            assert_eq!(
+                cols.value(),
+                Some(&vec![col("uc-a", &[1])]),
+                "沿用上次的資料"
+            );
+            assert!(cols.error().is_some(), "仍記下失敗");
+            assert!(msg.unwrap().ends_with("（沿用上次的資料）"));
 
-        // 切換帳號後還沒讀到過：讀不到就沒有資料。
-        let mut fresh = Source::<Vec<Collection>>::Loading { last: None };
-        let (changed, msg) = take_result(&mut fresh, Err(io_err()));
-        assert!(!changed && fresh.value().is_none());
-        assert!(!msg.unwrap().contains("沿用"));
+            // 切換帳號後還沒讀到過：讀不到就沒有資料。
+            let mut fresh = Source::<Vec<Collection>>::Loading { last: None };
+            let (changed, msg) = take_result(&mut fresh, Err(io_err()));
+            assert!(!changed && fresh.value().is_none());
+            assert!(!msg.unwrap().contains("沿用"));
+        });
     }
 
     #[test]
@@ -1107,27 +1105,29 @@ mod tests {
 
     #[test]
     fn global_data_keeps_previous_on_failure() {
-        let mut slot: Source<HashSet<u32>> = Source::Loading { last: None };
-        let missing = || {
-            crate::steam::SteamError::Io(
-                "x".into(),
-                std::io::Error::from(std::io::ErrorKind::NotFound),
-            )
-        };
-        assert_eq!(
-            take_global(&mut slot, Err(missing())),
-            (false, None),
-            "檔案不存在不提示"
-        );
-        assert_eq!(slot, Source::Unavailable(Reason::NotFound));
-        let (changed, _) = take_global(&mut slot, Ok(HashSet::from([1])));
-        assert!(changed);
-        let (changed, msg) = take_global(&mut slot, Err(io_err()));
-        assert!(!changed && msg.unwrap().ends_with("（沿用上次的資料）"));
-        assert_eq!(slot.value(), Some(&HashSet::from([1])));
-        // 讀到過之後檔案不見：沿用，不提示。
-        assert_eq!(take_global(&mut slot, Err(missing())), (false, None));
-        assert_eq!(slot.value(), Some(&HashSet::from([1])));
+        with_lang(Lang::ZhTw, || {
+            let mut slot: Source<HashSet<u32>> = Source::Loading { last: None };
+            let missing = || {
+                crate::steam::SteamError::Io(
+                    "x".into(),
+                    std::io::Error::from(std::io::ErrorKind::NotFound),
+                )
+            };
+            assert_eq!(
+                take_global(&mut slot, Err(missing())),
+                (false, None),
+                "檔案不存在不提示"
+            );
+            assert_eq!(slot, Source::Unavailable(Reason::NotFound));
+            let (changed, _) = take_global(&mut slot, Ok(HashSet::from([1])));
+            assert!(changed);
+            let (changed, msg) = take_global(&mut slot, Err(io_err()));
+            assert!(!changed && msg.unwrap().ends_with("（沿用上次的資料）"));
+            assert_eq!(slot.value(), Some(&HashSet::from([1])));
+            // 讀到過之後檔案不見：沿用，不提示。
+            assert_eq!(take_global(&mut slot, Err(missing())), (false, None));
+            assert_eq!(slot.value(), Some(&HashSet::from([1])));
+        });
     }
 
     #[test]
@@ -1360,63 +1360,67 @@ mod tests {
     /// appinfo 有幾款看不懂時照用其他款，並提示款數。
     #[test]
     fn skipped_appinfo_entries_are_reported() {
-        use crate::steam::appinfo::AppMetaLoad;
-        let (mut app, _jobs, _events) = app();
-        let mut send = |skipped| {
-            let mut l = load(app.load_gen, LoadKind::Reload, Ok(app.cols().to_vec()));
-            l.app_meta = Some(Ok(AppMetaLoad {
-                map: HashMap::from([(1, AppMeta::default())]),
-                skipped,
-            }));
-            app.apply_load(l);
-            assert_eq!(app.app_meta.value().unwrap().len(), 1);
-            app.errors.lines()
-        };
-        assert!(send(0).is_empty());
-        let errors = send(3);
-        assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].contains("3 款"), "{errors:?}");
+        with_lang(Lang::ZhTw, || {
+            use crate::steam::appinfo::AppMetaLoad;
+            let (mut app, _jobs, _events) = app();
+            let mut send = |skipped| {
+                let mut l = load(app.load_gen, LoadKind::Reload, Ok(app.cols().to_vec()));
+                l.app_meta = Some(Ok(AppMetaLoad {
+                    map: HashMap::from([(1, AppMeta::default())]),
+                    skipped,
+                }));
+                app.apply_load(l);
+                assert_eq!(app.app_meta.value().unwrap().len(), 1);
+                app.errors.lines()
+            };
+            assert!(send(0).is_empty());
+            let errors = send(3);
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert!(errors[0].contains("3 款"), "{errors:?}");
+        });
     }
 
     /// 統計檔讀不到的遊戲沿用舊值並提示；其他遊戲照用新結果。
     #[test]
     fn unreadable_achievements_keep_old_values() {
-        use crate::model::Achievements;
-        let (mut app, _jobs, _events) = app();
-        let g = app.load_gen;
-        let cols = app.cols().to_vec();
-        let a = |unlocked| Achievements { unlocked, total: 4 };
-        let mut send = |map: &[(u32, Achievements)], unreadable: &[u32]| {
-            let mut l = load(g, LoadKind::Reload, Ok(cols.clone()));
-            l.achievements = Some(Ok(AchievementLoad {
-                map: map.iter().copied().collect(),
-                unreadable: unreadable.to_vec(),
-                repeated: false,
-            }));
-            app.apply_load(l);
-            let cell = |id| {
-                let row = app.rows.iter().find(|r| r.appid == id).unwrap();
-                row.achievements
+        with_lang(Lang::ZhTw, || {
+            use crate::model::Achievements;
+            let (mut app, _jobs, _events) = app();
+            let g = app.load_gen;
+            let cols = app.cols().to_vec();
+            let a = |unlocked| Achievements { unlocked, total: 4 };
+            let mut send = |map: &[(u32, Achievements)], unreadable: &[u32]| {
+                let mut l = load(g, LoadKind::Reload, Ok(cols.clone()));
+                l.achievements = Some(Ok(AchievementLoad {
+                    map: map.iter().copied().collect(),
+                    unreadable: unreadable.to_vec(),
+                    repeated: false,
+                }));
+                app.apply_load(l);
+                let cell = |id| {
+                    let row = app.rows.iter().find(|r| r.appid == id).unwrap();
+                    row.achievements
+                };
+                (cell(1), cell(2), app.errors.lines())
             };
-            (cell(1), cell(2), app.errors.lines())
-        };
-        send(&[(1, a(1)), (2, a(1))], &[]);
-        // 1 讀不到：沿用舊值並提示；2 用新值。
-        let (one, two, errors) = send(&[(2, a(3))], &[1]);
-        assert_eq!((one, two), (Some(a(1)), Some(a(3))));
-        assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].contains("1 款") && errors[0].contains("沿用上次的資料"));
-        // 檔案真的不在了（沒有列為讀不到）：變成無資料。
-        let (one, _, _) = send(&[(2, a(3))], &[]);
-        assert_eq!(one, None);
-        // 沒有舊值可沿用：無資料，但仍要提示。
-        let (one, _, errors) = send(&[(2, a(3))], &[1]);
-        assert_eq!(one, None);
-        let last = errors.last().unwrap();
-        assert!(
-            last.contains("重新抓取") && !last.contains("沿用"),
-            "{last}"
-        );
+            send(&[(1, a(1)), (2, a(1))], &[]);
+            // 1 讀不到：沿用舊值並提示；2 用新值。
+            let (one, two, errors) = send(&[(2, a(3))], &[1]);
+            assert_eq!((one, two), (Some(a(1)), Some(a(3))));
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert!(errors[0].contains("1 款") && errors[0].contains("沿用上次的資料"));
+            // 檔案真的不在了（沒有列為讀不到）：變成無資料。
+            let (one, _, _) = send(&[(2, a(3))], &[]);
+            assert_eq!(one, None);
+            // 沒有舊值可沿用：無資料，但仍要提示。
+            let (one, _, errors) = send(&[(2, a(3))], &[1]);
+            assert_eq!(one, None);
+            let last = errors.last().unwrap();
+            assert!(
+                last.contains("重新抓取") && !last.contains("沿用"),
+                "{last}"
+            );
+        });
     }
 
     /// 關掉的提示不因別款的統計檔有變而再次出現，但仍沿用舊值。
@@ -1468,5 +1472,81 @@ mod tests {
         app.key = Source::Unavailable(crate::state::Reason::NoKey);
         assert!(app.fix_choice());
         assert_eq!(app.settings.collection, CollectionChoice::AllCollections);
+    }
+
+    #[test]
+    fn unreadable_steam_files_in_both_languages() {
+        use crate::model::Achievements;
+        use crate::steam::appinfo::AppMetaLoad;
+        let achievements = Achievements {
+            unlocked: 1,
+            total: 4,
+        };
+        for (lang, want) in [
+            (
+                Lang::En,
+                [
+                    "The entry of 1 game in appinfo.vdf could not be understood and was skipped; \
+                     this game has no tags, last update, features or languages",
+                    "The entries of 2 games in appinfo.vdf could not be understood and were \
+                     skipped; these games have no tags, last update, features or languages",
+                    "The achievement file of 1 game could not be read. \
+                     Click “Refresh” to try again",
+                    "The achievement files of 2 games could not be read. \
+                     Click “Refresh” to try again",
+                    "The achievement file of 1 game could not be read (still using the earlier \
+                     data). Click “Refresh” to try again",
+                    "The achievement files of 2 games could not be read (still using the earlier \
+                     data). Click “Refresh” to try again",
+                    "<error> (still using the earlier data)",
+                ],
+            ),
+            (
+                Lang::ZhTw,
+                [
+                    "appinfo.vdf 有 1 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料",
+                    "appinfo.vdf 有 2 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料",
+                    "有 1 款遊戲的成就統計檔讀不到，可按「重新抓取」再試",
+                    "有 2 款遊戲的成就統計檔讀不到，可按「重新抓取」再試",
+                    "有 1 款遊戲的成就統計檔讀不到（沿用上次的資料），可按「重新抓取」再試",
+                    "有 2 款遊戲的成就統計檔讀不到（沿用上次的資料），可按「重新抓取」再試",
+                    "<error>（沿用上次的資料）",
+                ],
+            ),
+        ] {
+            with_lang(lang, || {
+                let (mut app, _jobs, _events) = app();
+                let mut shown = Vec::new();
+                let mut send = |app: &mut App, change: &dyn Fn(&mut LocalLoad)| {
+                    let mut l = load(app.load_gen, LoadKind::Reload, Ok(app.cols().to_vec()));
+                    change(&mut l);
+                    app.apply_load(l);
+                    shown.extend(app.errors.lines().pop());
+                };
+                for skipped in [1, 2] {
+                    send(&mut app, &|l| {
+                        let map = HashMap::new();
+                        l.app_meta = Some(Ok(AppMetaLoad { map, skipped }));
+                    });
+                }
+                for old in [false, true] {
+                    for unreadable in [vec![1], vec![1, 2]] {
+                        app.achievements = Source::Ready(match old {
+                            true => [(1, achievements)].into(),
+                            false => AchievementMap::new(),
+                        });
+                        send(&mut app, &|l| {
+                            l.achievements = Some(Ok(AchievementLoad {
+                                unreadable: unreadable.clone(),
+                                ..AchievementLoad::default()
+                            }));
+                        });
+                    }
+                }
+                send(&mut app, &|l| l.collections = Err(io_err()));
+                let want = want.map(|text| text.replace("<error>", &io_err().to_string()));
+                assert_eq!(shown, want);
+            });
+        }
     }
 }

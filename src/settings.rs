@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 use crate::i18n::{self, LangChoice};
 use crate::model::{Filter, SortField, SortKey};
 use crate::score::{PRESETS, ScoreSettings};
+use crate::t;
 
 /// 目前檢視的遊戲集合。
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
@@ -65,9 +66,6 @@ pub struct View {
     pub score: ScoreSettings,
 }
 
-/// 舊版設定（沒有 views）升級時，目前狀態存成的檢視名稱。
-pub const UNNAMED_VIEW: &str = "未命名";
-
 /// 工具列「檢視」選單的動作。
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub enum ViewAction {
@@ -85,7 +83,8 @@ pub enum ViewAction {
     Revert,
 }
 
-/// 內建檢視：對應分數的預設組，依分數遞減排序。可刪除。
+/// The views that come with a new install: score presets, sorted by score, best first. They are
+/// named in the current language once; after that they are views like any other.
 pub fn builtin_views() -> Vec<View> {
     let by_score = vec![SortKey {
         field: SortField::Score,
@@ -103,13 +102,13 @@ pub fn builtin_views() -> Vec<View> {
     };
     vec![
         View {
-            name: "口碑優先".into(),
+            name: t!("view.acclaimed"),
             sort: by_score.clone(),
             score: preset("acclaimed"),
             ..View::default()
         },
         View {
-            name: "清庫存".into(),
+            name: t!("view.backlog"),
             sort: by_score,
             filter: Filter {
                 unplayed_only: true,
@@ -121,11 +120,13 @@ pub fn builtin_views() -> Vec<View> {
     ]
 }
 
-/// 設定檔沒有 views（舊版或第一次啟動）：目前狀態存成「未命名」檢視並選它，再附上內建檢視。
+/// For a settings file without views (an old one, or none yet): saves the current state as an
+/// unnamed view, selects it and adds the built-in views. The names stay in the language of now.
 fn with_default_views(mut s: Settings) -> Settings {
-    s.views = vec![s.snapshot(UNNAMED_VIEW)];
+    let name = t!("view.unnamed");
+    s.views = vec![s.snapshot(&name)];
     s.views.extend(builtin_views());
-    s.active_view = Some(UNNAMED_VIEW.to_string());
+    s.active_view = Some(name);
     s
 }
 
@@ -133,7 +134,7 @@ fn with_default_views(mut s: Settings) -> Settings {
 fn view_name(name: &str) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() {
-        Err("檢視名稱不能空白".to_string())
+        Err(t!("view.name_empty"))
     } else {
         Ok(name.to_string())
     }
@@ -166,12 +167,12 @@ impl Settings {
         self.views
             .iter()
             .position(|v| Some(v.name.as_str()) == name)
-            .ok_or_else(|| "目前沒有選定的檢視，請先選一個或另存新檢視".to_string())
+            .ok_or_else(|| t!("view.none_selected"))
     }
 
     fn ensure_unused(&self, name: &str) -> Result<(), String> {
         if self.views.iter().any(|v| v.name == name) {
-            Err(format!("已有名為「{name}」的檢視"))
+            Err(t!("view.name_taken", name = name))
         } else {
             Ok(())
         }
@@ -213,7 +214,7 @@ impl Settings {
                     .iter()
                     .find(|v| v.name == name)
                     .cloned()
-                    .ok_or_else(|| format!("找不到檢視「{name}」"))?;
+                    .ok_or_else(|| t!("view.not_found", name = name))?;
                 self.active_view = Some(name);
                 Ok(self.load_view(v))
             }
@@ -314,9 +315,7 @@ fn load_report(
         Err(e) => {
             return (
                 with_default_views(Settings::default()),
-                vec![format!(
-                    "讀取設定檔失敗，本次改用預設設定；存檔前會先備份原檔：{e}"
-                )],
+                vec![t!("settings.unreadable", error = e)],
                 true,
                 Some(SettingsLoss::Unread(None)),
             );
@@ -339,21 +338,22 @@ fn load_report(
     let mut original = path.to_path_buf();
     let (note, need_backup) = match back_up(path) {
         Ok(Some(bak)) => {
-            let note = format!("原檔已備份為 {}", bak.display());
+            let note = t!("settings.original_saved", path = bak.display());
             original = bak;
             (note, false)
         }
-        Ok(None) => ("原檔已不存在，沒有備份".to_string(), false),
-        Err(e) => (
-            format!("原檔備份失敗（{e}），備份成功前不會存檔覆寫它"),
-            true,
-        ),
+        Ok(None) => (t!("settings.original_gone"), false),
+        Err(e) => (t!("settings.original_not_saved", error = e), true),
     };
     let loss = match usable {
         true => SettingsLoss::Partial,
         false => SettingsLoss::Corrupt(original),
     };
-    let problems = vec![format!("{problem}；{note}")];
+    let problems = vec![t!(
+        "settings.problem_and_backup",
+        problem = problem,
+        backup = note
+    )];
     (settings, problems, need_backup, Some(loss))
 }
 
@@ -412,7 +412,7 @@ fn parse_lenient(bytes: &[u8]) -> (Settings, Option<String>) {
         Err(e) => {
             return (
                 Settings::default(),
-                Some(format!("設定檔無法解析，已改用預設設定：{e}")),
+                Some(t!("settings.not_json", error = e)),
             );
         }
     };
@@ -420,10 +420,7 @@ fn parse_lenient(bytes: &[u8]) -> (Settings, Option<String>) {
         return (s, None);
     }
     if !input.is_object() {
-        return (
-            Settings::default(),
-            Some("設定檔格式不對，已改用預設設定".to_string()),
-        );
+        return (Settings::default(), Some(t!("settings.bad_format")));
     }
     let mut bad = Vec::new();
     let fits = |v| serde_json::from_value::<Settings>(v).is_ok();
@@ -436,10 +433,7 @@ fn parse_lenient(bytes: &[u8]) -> (Settings, Option<String>) {
     }
     (
         settings,
-        Some(format!(
-            "設定檔有內容無法讀取，已略過或改用預設值：{}",
-            bad.join("、")
-        )),
+        Some(t!("settings.partly_unreadable", places = i18n::join(&bad))),
     )
 }
 
@@ -482,11 +476,16 @@ fn salvage(
                     with.push(v);
                     fits(Value::Array(with))
                 };
-                let mut item_place = format!("{place} 第 {} 項", i + 1);
-                // 檢視有名稱，一併指出是哪一個。
-                if let Some(name) = v.get("name").and_then(Value::as_str) {
-                    item_place.push_str(&format!("「{name}」"));
-                }
+                // Views have a name: say which one it is.
+                let item_place = match v.get("name").and_then(Value::as_str) {
+                    Some(name) => t!(
+                        "settings.named_item",
+                        place = place,
+                        number = i + 1,
+                        name = name
+                    ),
+                    None => t!("settings.item", place = place, number = i + 1),
+                };
                 if let Some(v) = salvage(v, item_place, &item_fits, bad) {
                     kept.push(v);
                 }
@@ -557,7 +556,7 @@ pub(crate) fn hold_for_test(path: &Path, share: u32) -> std::fs::File {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::Lang;
+    use crate::i18n::{Lang, with_lang};
 
     /// 測試用暫存資料夾；離開作用域（含 panic）時清除。
     struct TempDir(PathBuf);
@@ -852,14 +851,16 @@ mod tests {
 
     #[test]
     fn corrupt_settings_need_backup_before_saving_when_backup_failed() {
-        let dir = TempDir::new("nobak");
-        let path = dir.0.join("settings.json");
-        std::fs::write(&path, "{").unwrap();
-        // 備份位置被同名資料夾占住，備份一定失敗。
-        std::fs::create_dir(backup_path(&path)).unwrap();
-        let (_, msgs, need_backup, _) = load_settings_report(&path);
-        assert!(msgs[0].contains("備份失敗"), "{}", msgs[0]);
-        assert!(need_backup);
+        with_lang(Lang::ZhTw, || {
+            let dir = TempDir::new("nobak");
+            let path = dir.0.join("settings.json");
+            std::fs::write(&path, "{").unwrap();
+            // 備份位置被同名資料夾占住，備份一定失敗。
+            std::fs::create_dir(backup_path(&path)).unwrap();
+            let (_, msgs, need_backup, _) = load_settings_report(&path);
+            assert!(msgs[0].contains("備份失敗"), "{}", msgs[0]);
+            assert!(need_backup);
+        });
     }
 
     #[test]
@@ -888,9 +889,10 @@ mod tests {
 
     #[test]
     fn bad_array_element_only_drops_that_element() {
-        let dir = TempDir::new("badelement");
-        let path = dir.0.join("settings.json");
-        let original = r#"{"account_id": 7,
+        with_lang(Lang::ZhTw, || {
+            let dir = TempDir::new("badelement");
+            let path = dir.0.join("settings.json");
+            let original = r#"{"account_id": 7,
             "sort": [{"field": "Rating", "descending": true}, {"field": "Future", "descending": true}],
             "score": {"tag_prefs": [[19, 2], [21, 999]]},
             "views": [
@@ -900,37 +902,38 @@ mod tests {
                  "filter": {"min_rating": 300, "tag_ids": [19, "x"]}},
                 5
             ], "active_view": "乙"}"#;
-        std::fs::write(&path, original).unwrap();
-        let (s, msgs, need_backup, _) = load_settings_report(&path);
-        let rating = SortKey {
-            field: SortField::Rating,
-            descending: true,
-        };
-        assert_eq!(s.account_id, Some(7));
-        assert_eq!(s.sort, [rating]);
-        assert_eq!(s.score.tag_prefs, [(19, 2)]);
-        let names: Vec<&str> = s.views.iter().map(|v| v.name.as_str()).collect();
-        assert_eq!(names, ["甲", "乙"]);
-        assert!(s.views[0].filter.unplayed_only && s.views[0].sort.len() == 1);
-        assert_eq!(s.views[1].collection, CollectionChoice::Library);
-        assert_eq!(s.views[1].sort, [rating], "只丟讀不懂的排序鍵");
-        assert_eq!(s.views[1].filter.tag_ids, [19]);
-        assert_eq!(s.views[1].filter.min_rating, None);
-        assert_eq!(s.active_view.as_deref(), Some("乙"));
-        assert_eq!(msgs.len(), 1);
-        for place in [
-            "sort 第 2 項",
-            "score.tag_prefs 第 2 項",
-            "views 第 2 項「乙」.sort 第 1 項",
-            "views 第 2 項「乙」.filter.min_rating",
-            "views 第 2 項「乙」.filter.tag_ids 第 2 項",
-            "views 第 3 項",
-        ] {
-            assert!(msgs[0].contains(place), "{place}：{}", msgs[0]);
-        }
-        assert!(!need_backup, "讀取時已經備份");
-        let bak = std::fs::read_to_string(backup_path(&path)).unwrap();
-        assert_eq!(bak, original);
+            std::fs::write(&path, original).unwrap();
+            let (s, msgs, need_backup, _) = load_settings_report(&path);
+            let rating = SortKey {
+                field: SortField::Rating,
+                descending: true,
+            };
+            assert_eq!(s.account_id, Some(7));
+            assert_eq!(s.sort, [rating]);
+            assert_eq!(s.score.tag_prefs, [(19, 2)]);
+            let names: Vec<&str> = s.views.iter().map(|v| v.name.as_str()).collect();
+            assert_eq!(names, ["甲", "乙"]);
+            assert!(s.views[0].filter.unplayed_only && s.views[0].sort.len() == 1);
+            assert_eq!(s.views[1].collection, CollectionChoice::Library);
+            assert_eq!(s.views[1].sort, [rating], "只丟讀不懂的排序鍵");
+            assert_eq!(s.views[1].filter.tag_ids, [19]);
+            assert_eq!(s.views[1].filter.min_rating, None);
+            assert_eq!(s.active_view.as_deref(), Some("乙"));
+            assert_eq!(msgs.len(), 1);
+            for place in [
+                "sort 第 2 項",
+                "score.tag_prefs 第 2 項",
+                "views 第 2 項「乙」.sort 第 1 項",
+                "views 第 2 項「乙」.filter.min_rating",
+                "views 第 2 項「乙」.filter.tag_ids 第 2 項",
+                "views 第 3 項",
+            ] {
+                assert!(msgs[0].contains(place), "{place}：{}", msgs[0]);
+            }
+            assert!(!need_backup, "讀取時已經備份");
+            let bak = std::fs::read_to_string(backup_path(&path)).unwrap();
+            assert_eq!(bak, original);
+        });
     }
 
     fn sample_state() -> Settings {
@@ -1027,71 +1030,77 @@ mod tests {
 
     #[test]
     fn old_settings_upgrade_to_unnamed_view() {
-        let dir = TempDir::new("upgrade");
-        let path = dir.0.join("settings.json");
-        std::fs::write(
-            &path,
-            r#"{"account_id": 7, "collection": {"One": "uc-x"},
+        with_lang(Lang::ZhTw, || {
+            let dir = TempDir::new("upgrade");
+            let path = dir.0.join("settings.json");
+            std::fs::write(
+                &path,
+                r#"{"account_id": 7, "collection": {"One": "uc-x"},
             "sort": [{"field": "Rating", "descending": true}],
             "filter": {"unplayed_only": true, "tag_ids": [19]},
             "score": {"weights": {"rating": 5}}}"#,
-        )
-        .unwrap();
-        let (s, msgs, _, _) = load_settings_report(&path);
-        assert!(msgs.is_empty(), "{msgs:?}");
-        // 目前狀態和升級前相同。
-        assert_eq!(s.collection, CollectionChoice::One("uc-x".into()));
-        assert_eq!(s.sort.len(), 1);
-        assert!(s.filter.unplayed_only && s.filter.tag_ids == [19]);
-        assert!(s.filter.name_query.is_empty());
-        assert_eq!(s.score.weights.rating, 5);
-        // 目前狀態成為「未命名」檢視，並附上內建檢視。
-        assert_eq!(s.active_view.as_deref(), Some(UNNAMED_VIEW));
-        assert_eq!(s.views[0], s.snapshot(UNNAMED_VIEW));
-        assert!(!s.view_modified());
-        let names: Vec<&str> = s.views.iter().map(|v| v.name.as_str()).collect();
-        assert_eq!(names, [UNNAMED_VIEW, "口碑優先", "清庫存"]);
-        assert!(!backup_path(&path).exists());
+            )
+            .unwrap();
+            let (s, msgs, _, _) = load_settings_report(&path);
+            assert!(msgs.is_empty(), "{msgs:?}");
+            // 目前狀態和升級前相同。
+            assert_eq!(s.collection, CollectionChoice::One("uc-x".into()));
+            assert_eq!(s.sort.len(), 1);
+            assert!(s.filter.unplayed_only && s.filter.tag_ids == [19]);
+            assert!(s.filter.name_query.is_empty());
+            assert_eq!(s.score.weights.rating, 5);
+            // 目前狀態成為「未命名」檢視，並附上內建檢視。
+            assert_eq!(s.active_view.as_deref(), Some("未命名"));
+            assert_eq!(s.views[0], s.snapshot("未命名"));
+            assert!(!s.view_modified());
+            let names: Vec<&str> = s.views.iter().map(|v| v.name.as_str()).collect();
+            assert_eq!(names, ["未命名", "口碑優先", "清庫存"]);
+            assert!(!backup_path(&path).exists());
+        });
     }
 
     #[test]
     fn new_install_gets_builtin_views_and_deleted_views_stay_deleted() {
-        let dir = TempDir::new("fresh");
-        let path = dir.0.join("settings.json");
-        let (s, _, _, _) = load_settings_report(&path);
-        assert_eq!(s.views.len(), 3);
-        assert_eq!(s.active_view.as_deref(), Some(UNNAMED_VIEW));
-        // 使用者把檢視全刪了：存檔後重開不會再補回內建檢視。
-        let mut s = s;
-        s.views.clear();
-        s.active_view = None;
-        save_settings(&path, &s).unwrap();
-        let back = load_settings(&path);
-        assert!(back.views.is_empty());
-        assert_eq!(back.active_view, None);
+        with_lang(Lang::ZhTw, || {
+            let dir = TempDir::new("fresh");
+            let path = dir.0.join("settings.json");
+            let (s, _, _, _) = load_settings_report(&path);
+            assert_eq!(s.views.len(), 3);
+            assert_eq!(s.active_view.as_deref(), Some("未命名"));
+            // 使用者把檢視全刪了：存檔後重開不會再補回內建檢視。
+            let mut s = s;
+            s.views.clear();
+            s.active_view = None;
+            save_settings(&path, &s).unwrap();
+            let back = load_settings(&path);
+            assert!(back.views.is_empty());
+            assert_eq!(back.active_view, None);
+        });
     }
 
     #[test]
     fn builtin_views_match_score_presets() {
-        let views = builtin_views();
-        let names: Vec<&str> = views.iter().map(|v| v.name.as_str()).collect();
-        assert_eq!(names, ["口碑優先", "清庫存"]);
-        for (v, id) in views.iter().zip(["acclaimed", "backlog"]) {
-            let preset = PRESETS.iter().find(|(p, _)| *p == id).unwrap();
-            assert_eq!(v.score.weights, preset.1, "{id}");
-            assert_eq!(
-                v.sort,
-                [SortKey {
-                    field: SortField::Score,
-                    descending: true
-                }]
+        with_lang(Lang::ZhTw, || {
+            let views = builtin_views();
+            let names: Vec<&str> = views.iter().map(|v| v.name.as_str()).collect();
+            assert_eq!(names, ["口碑優先", "清庫存"]);
+            for (v, id) in views.iter().zip(["acclaimed", "backlog"]) {
+                let preset = PRESETS.iter().find(|(p, _)| *p == id).unwrap();
+                assert_eq!(v.score.weights, preset.1, "{id}");
+                assert_eq!(
+                    v.sort,
+                    [SortKey {
+                        field: SortField::Score,
+                        descending: true
+                    }]
+                );
+            }
+            assert!(
+                views
+                    .iter()
+                    .any(|v| v.name == "清庫存" && v.filter.unplayed_only)
             );
-        }
-        assert!(
-            views
-                .iter()
-                .any(|v| v.name == "清庫存" && v.filter.unplayed_only)
-        );
+        });
     }
 
     #[test]
@@ -1127,78 +1136,80 @@ mod tests {
 
     #[test]
     fn switching_views_changes_whole_state_and_results() {
-        use crate::filter::FilterContext;
-        use crate::model::{GameRow, filter_rows, sort_rows};
-        let row = |appid, name: &str, playtime_min| GameRow {
-            appid,
-            name: name.into(),
-            kind: Some("game".into()),
-            tags: Vec::new(),
-            review: None,
-            last_update: None,
-            release_date: None,
-            release_ts: None,
-            playtime_min,
-            last_played: None,
-            achievements: None,
-            note: Default::default(),
-            price_wanted: false,
-            price: None,
-            wishlist_added: None,
-            recent_min: None,
-            recent_earlier: false,
-            price_trend: None,
-            score: None,
-        };
-        let rows = vec![
-            row(1, "Alpha 魔法", 0),
-            row(2, "Beta", 30),
-            row(3, "gamma 魔王", 60),
-        ];
-        let mut s = Settings {
-            sort: vec![SortKey {
-                field: SortField::Name,
-                descending: true,
-            }],
-            filter: Filter {
-                name_query: "魔".into(),
+        with_lang(Lang::ZhTw, || {
+            use crate::filter::FilterContext;
+            use crate::model::{GameRow, filter_rows, sort_rows};
+            let row = |appid, name: &str, playtime_min| GameRow {
+                appid,
+                name: name.into(),
+                kind: Some("game".into()),
+                tags: Vec::new(),
+                review: None,
+                last_update: None,
+                release_date: None,
+                release_ts: None,
+                playtime_min,
+                last_played: None,
+                achievements: None,
+                note: Default::default(),
+                price_wanted: false,
+                price: None,
+                wishlist_added: None,
+                recent_min: None,
+                recent_earlier: false,
+                price_trend: None,
+                score: None,
+            };
+            let rows = vec![
+                row(1, "Alpha 魔法", 0),
+                row(2, "Beta", 30),
+                row(3, "gamma 魔王", 60),
+            ];
+            let mut s = Settings {
+                sort: vec![SortKey {
+                    field: SortField::Name,
+                    descending: true,
+                }],
+                filter: Filter {
+                    name_query: "魔".into(),
+                    ..Filter::default()
+                },
+                ..Settings::default()
+            };
+            s.view_action(ViewAction::SaveAs("甲".into())).unwrap();
+            s.collection = CollectionChoice::Library;
+            s.sort = vec![SortKey {
+                field: SortField::Playtime,
+                descending: false,
+            }];
+            s.filter = Filter {
+                unplayed_only: true,
                 ..Filter::default()
-            },
-            ..Settings::default()
-        };
-        s.view_action(ViewAction::SaveAs("甲".into())).unwrap();
-        s.collection = CollectionChoice::Library;
-        s.sort = vec![SortKey {
-            field: SortField::Playtime,
-            descending: false,
-        }];
-        s.filter = Filter {
-            unplayed_only: true,
-            ..Filter::default()
-        };
-        s.score.weights = PRESETS[3].1;
-        s.view_action(ViewAction::SaveAs("乙".into())).unwrap();
-        let result = |s: &Settings| {
-            let mut rows = rows.clone();
-            sort_rows(&mut rows, &s.sort);
-            filter_rows(&rows, &s.filter, &FilterContext::default())
-                .iter()
-                .map(|r| r.appid)
-                .collect::<Vec<u32>>()
-        };
-        assert_eq!(result(&s), [1]);
-        assert_eq!(s.view_action(ViewAction::Switch("甲".into())), Ok(true));
-        assert_eq!(s.collection, CollectionChoice::AllCollections);
-        assert_eq!(s.score.weights, PRESETS[0].1);
-        assert_eq!(result(&s), [3, 1]);
-        assert_eq!(s.view_action(ViewAction::Switch("乙".into())), Ok(true));
-        assert_eq!(s.collection, CollectionChoice::Library);
-        assert_eq!(s.score.weights, PRESETS[3].1);
-        assert_eq!(result(&s), [1]);
-        assert_eq!(
-            s.view_action(ViewAction::Switch("丙".into())),
-            Err("找不到檢視「丙」".to_string())
-        );
+            };
+            s.score.weights = PRESETS[3].1;
+            s.view_action(ViewAction::SaveAs("乙".into())).unwrap();
+            let result = |s: &Settings| {
+                let mut rows = rows.clone();
+                sort_rows(&mut rows, &s.sort);
+                filter_rows(&rows, &s.filter, &FilterContext::default())
+                    .iter()
+                    .map(|r| r.appid)
+                    .collect::<Vec<u32>>()
+            };
+            assert_eq!(result(&s), [1]);
+            assert_eq!(s.view_action(ViewAction::Switch("甲".into())), Ok(true));
+            assert_eq!(s.collection, CollectionChoice::AllCollections);
+            assert_eq!(s.score.weights, PRESETS[0].1);
+            assert_eq!(result(&s), [3, 1]);
+            assert_eq!(s.view_action(ViewAction::Switch("乙".into())), Ok(true));
+            assert_eq!(s.collection, CollectionChoice::Library);
+            assert_eq!(s.score.weights, PRESETS[3].1);
+            assert_eq!(result(&s), [1]);
+            assert_eq!(
+                s.view_action(ViewAction::Switch("丙".into())),
+                Err("找不到檢視「丙」".to_string())
+            );
+        });
     }
 
     #[test]
@@ -1291,5 +1302,149 @@ mod tests {
         assert!(s.sort.is_empty());
         let missing = load_settings(&dir.0.join("nope.json"));
         assert_eq!(missing.account_id, None);
+    }
+
+    #[test]
+    fn new_views_are_named_in_the_current_language_and_keep_their_names() {
+        let dir = TempDir::new("names");
+        let path = dir.0.join("settings.json");
+        let names =
+            |s: &Settings| -> Vec<String> { s.views.iter().map(|v| v.name.clone()).collect() };
+        for (lang, want) in [
+            (Lang::En, ["Unnamed", "Acclaimed", "Backlog"]),
+            (Lang::ZhTw, ["未命名", "口碑優先", "清庫存"]),
+            (Lang::De, ["Unbenannt", "Hochgelobt", "Ungespieltes"]),
+        ] {
+            let _ = std::fs::remove_file(&path);
+            with_lang(lang, || {
+                let s = load_settings(&path);
+                assert_eq!(names(&s), want);
+                assert_eq!(s.active_view.as_deref(), Some(want[0]));
+                save_settings(&path, &s).unwrap();
+            });
+            let later = with_lang(Lang::Ja, || load_settings(&path));
+            assert_eq!(names(&later), want, "{lang:?}");
+            assert_eq!(later.active().unwrap().name, want[0]);
+        }
+        for lang in Lang::ALL {
+            let s = with_lang(lang, || with_default_views(Settings::default()));
+            let different: std::collections::HashSet<String> = names(&s).into_iter().collect();
+            assert_eq!(different.len(), 3, "{lang:?}");
+        }
+    }
+
+    #[test]
+    fn refused_view_actions_say_why_in_both_languages() {
+        let mut s = Settings::default();
+        s.views = vec![s.snapshot("A")];
+        for (lang, want) in [
+            (
+                Lang::En,
+                [
+                    "The view name cannot be empty",
+                    "There is already a view named “A”",
+                    "The view “B” was not found",
+                    "No view is selected. Select one or save a new view first",
+                ],
+            ),
+            (
+                Lang::ZhTw,
+                [
+                    "檢視名稱不能空白",
+                    "已有名為「A」的檢視",
+                    "找不到檢視「B」",
+                    "目前沒有選定的檢視，請先選一個或另存新檢視",
+                ],
+            ),
+        ] {
+            let got = with_lang(lang, || {
+                [
+                    ViewAction::SaveAs(" ".into()),
+                    ViewAction::SaveAs("A".into()),
+                    ViewAction::Switch("B".into()),
+                    ViewAction::Save,
+                ]
+                .map(|action| s.view_action(action).unwrap_err())
+            });
+            assert_eq!(got, want);
+        }
+    }
+
+    /// The texts up to the part that comes from the JSON parser or from Windows.
+    #[test]
+    fn problems_with_the_file_in_both_languages() {
+        let dir = TempDir::new("languages");
+        let path = dir.0.join("settings.json");
+        let bak = backup_path(&path);
+        let partly = r#"{"account_id": "x", "views": [{"name": "A", "sort": [5]}, 5]}"#;
+        let messages = || {
+            let _ = std::fs::remove_dir(&bak);
+            let mut shown = Vec::new();
+            for content in ["{", "5", partly] {
+                let _ = std::fs::remove_file(&bak);
+                std::fs::write(&path, content).unwrap();
+                shown.extend(load_settings_report(&path).1);
+            }
+            let _ = std::fs::remove_file(&bak);
+            std::fs::create_dir(&bak).unwrap();
+            shown.extend(load_settings_report(&path).1);
+            let _lock = hold_for_test(&path, 0);
+            shown.extend(load_settings_report(&path).1);
+            shown
+        };
+        for (lang, want) in [
+            (
+                Lang::En,
+                [
+                    (
+                        "The settings file is damaged, so the default settings are used: ",
+                        ". The original file was backed up as <bak>",
+                    ),
+                    (
+                        "The settings file has the wrong format, so the default settings are used",
+                        ". The original file was backed up as <bak>",
+                    ),
+                    (
+                        "Parts of the settings file could not be read and were skipped or set to their \
+                      defaults: account_id, views #1 “A”.sort #1, views #2",
+                        ". The original file was backed up as <bak>",
+                    ),
+                    (
+                        "Parts of the settings file could not be read and were skipped or set to their \
+                      defaults: account_id, views #1 “A”.sort #1, views #2. The original file could \
+                      not be backed up (",
+                        "); it will not be overwritten until that works",
+                    ),
+                    (
+                        "Could not read the settings file. The default settings are used for now; the \
+                      original file will be backed up before anything is saved: ",
+                        "",
+                    ),
+                ],
+            ),
+            (
+                Lang::ZhTw,
+                [
+                    ("設定檔無法解析，已改用預設設定：", "；原檔已備份為 <bak>"),
+                    ("設定檔格式不對，已改用預設設定", "；原檔已備份為 <bak>"),
+                    (
+                        "設定檔有內容無法讀取，已略過或改用預設值：account_id、views 第 1 項「A」.sort 第 1 項、views 第 2 項",
+                        "；原檔已備份為 <bak>",
+                    ),
+                    (
+                        "設定檔有內容無法讀取，已略過或改用預設值：account_id、views 第 1 項「A」.sort 第 1 項、views 第 2 項；原檔備份失敗（",
+                        "），備份成功前不會存檔覆寫它",
+                    ),
+                    ("讀取設定檔失敗，本次改用預設設定；存檔前會先備份原檔：", ""),
+                ],
+            ),
+        ] {
+            let shown = with_lang(lang, messages);
+            assert_eq!(shown.len(), want.len(), "{shown:#?}");
+            for (text, (start, end)) in shown.iter().zip(want) {
+                let end = end.replace("<bak>", &bak.display().to_string());
+                assert!(text.starts_with(start) && text.ends_with(&end), "{text}");
+            }
+        }
     }
 }

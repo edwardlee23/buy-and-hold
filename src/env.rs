@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use crate::secrets::{KeyStore, WindowsKeyStore};
 use crate::steam::paths::steam_root;
+use crate::t;
 
 /// Machine-readable name: the data folder, the Credential Manager service, the User-Agent and
 /// the names of exported files.
@@ -87,7 +88,7 @@ fn local_app_data(
 /// The app's folder inside `base`, or inside the temporary folder when there is no `base`.
 fn root_in(base: Option<PathBuf>, problems: &mut Vec<String>) -> PathBuf {
     base.unwrap_or_else(|| {
-        problems.push("找不到使用者資料夾，改用暫存資料夾".to_string());
+        problems.push(t!("env.no_user_folder"));
         std::env::temp_dir()
     })
     .join(APP_ID)
@@ -96,6 +97,7 @@ fn root_in(base: Option<PathBuf>, problems: &mut Vec<String>) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
 
     #[test]
     fn data_and_webview_are_separate_folders_in_the_root() {
@@ -136,7 +138,13 @@ mod tests {
             root_in(None, &mut problems),
             std::env::temp_dir().join("buy-and-hold")
         );
-        assert_eq!(problems.len(), 1);
+        assert_eq!(
+            problems,
+            ["The user folder was not found, so the temporary folder is used"]
+        );
+        problems.clear();
+        with_lang(Lang::ZhTw, || root_in(None, &mut problems));
+        assert_eq!(problems, ["找不到使用者資料夾，改用暫存資料夾"]);
     }
 
     #[test]
