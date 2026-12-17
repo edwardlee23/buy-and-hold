@@ -213,7 +213,7 @@
     "settings.save_failed": "Could not save the settings; this will be tried again later: {error}",
     "backup.bad_note": "Note {number} is not valid: {error}",
     "backup.bad_play_record": "Playtime record {number} is not valid: {error}",
-    "backup.bad_read_day": "Reading date {number} is not valid: {error}",
+    "backup.bad_read_day": "Entry {number} of the reading dates is not valid: {error}",
     "backup.bad_price_record": "Price record {number} is not valid: {error}",
     "backup.repeated": "it repeats an earlier one",
     "backup.rating_out_of_range": "the rating is not between 1 and {max}",
@@ -245,8 +245,8 @@
     "restore.summary.play_records": "Playtime records: {number}",
     "restore.summary.price_records": "Price records: {number}",
     "restore.summary.settings": {
-        "one": "Settings: replace all current ones, with {count} view",
-        "other": "Settings: replace all current ones, with {count} views"
+        "one": "Settings: all current ones are replaced (includes {count} view)",
+        "other": "Settings: all current ones are replaced (includes {count} views)"
     },
     "restore.check_first": "Check the backup file to restore first",
     "restore.current_not_saved": "Could not save a copy of the current data, so nothing was restored: {error}",

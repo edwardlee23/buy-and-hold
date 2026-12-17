@@ -228,9 +228,9 @@
     "backup.version_mismatch": "Dies ist keine gültige Sicherungsdatei: Formatname und Version passen nicht zusammen",
     "backup.not_ours": "Dies ist keine Sicherungsdatei dieser App",
     "backup.bad_format": "Die Sicherungsdatei hat das falsche Format: {error}",
-    "backup.settings_unread": "Die Einstellungsdatei konnte beim Start nicht gelesen werden. Die aktuellen Einstellungen sind nicht die eigenen, daher wurde nichts gesichert. Bitte die App schließen, erneut öffnen und dann sichern",
-    "backup.settings_unread_saved": "Die Einstellungsdatei konnte beim Start nicht gelesen werden. Die aktuellen Einstellungen sind nicht die eigenen, daher wurde nichts gesichert. Bitte die App schließen, settings.json durch {path} ersetzen, dann die App öffnen und sichern",
-    "backup.settings_corrupt": "Die Einstellungsdatei war beim Start beschädigt. Die aktuellen Einstellungen sind nicht die eigenen, daher wurde nichts gesichert. Die Originaldatei ist {path}. Bitte eine frühere Sicherung wiederherstellen oder die App schließen, die Originaldatei reparieren, als settings.json zurücklegen, dann die App öffnen und sichern",
+    "backup.settings_unread": "Die Einstellungsdatei konnte beim Start nicht gelesen werden. Derzeit gelten nicht die gespeicherten Einstellungen, daher wurde nichts gesichert. Bitte die App schließen, erneut öffnen und dann sichern",
+    "backup.settings_unread_saved": "Die Einstellungsdatei konnte beim Start nicht gelesen werden. Derzeit gelten nicht die gespeicherten Einstellungen, daher wurde nichts gesichert. Bitte die App schließen, settings.json durch {path} ersetzen, dann die App öffnen und sichern",
+    "backup.settings_corrupt": "Die Einstellungsdatei war beim Start beschädigt. Derzeit gelten nicht die gespeicherten Einstellungen, daher wurde nichts gesichert. Die Originaldatei ist {path}. Bitte eine frühere Sicherung wiederherstellen oder die App schließen, die Originaldatei reparieren, als settings.json zurücklegen, dann die App öffnen und sichern",
     "backup.done": "In {path} gesichert",
     "backup.done_partly": "In {path} gesichert. Teile der Einstellungen waren nicht lesbar und sind nicht in der Sicherung",
     "restore.file_not_found": "Die Sicherungsdatei wurde nicht gefunden: {error}",
@@ -245,8 +245,8 @@
     "restore.summary.play_records": "Spielzeit-Einträge: {number}",
     "restore.summary.price_records": "Preiseinträge: {number}",
     "restore.summary.settings": {
-        "one": "Einstellungen: ersetzen alle aktuellen, mit {count} Ansicht",
-        "other": "Einstellungen: ersetzen alle aktuellen, mit {count} Ansichten"
+        "one": "Einstellungen: alle aktuellen werden ersetzt (enthält {count} Ansicht)",
+        "other": "Einstellungen: alle aktuellen werden ersetzt (enthält {count} Ansichten)"
     },
     "restore.check_first": "Bitte zuerst die Sicherungsdatei prüfen",
     "restore.current_not_saved": "Die aktuellen Daten konnten nicht gesichert werden, daher wurde nichts wiederhergestellt: {error}",

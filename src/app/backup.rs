@@ -1135,7 +1135,7 @@ mod tests {
                 "Notes: 0 games (0 new, 0 overwritten)",
                 "Playtime records: 0",
                 "Price records: 0",
-                "Settings: replace all current ones, with 0 views",
+                "Settings: all current ones are replaced (includes 0 views)",
             ],
         );
         new.note(1, 1, "x", 1);
@@ -1158,7 +1158,7 @@ mod tests {
                     &format!("Notes: {notes}"),
                     &format!("Playtime records: {n}"),
                     &format!("Price records: {n}"),
-                    &format!("Settings: replace all current ones, with {views}"),
+                    &format!("Settings: all current ones are replaced (includes {views})"),
                 ],
             );
         }
