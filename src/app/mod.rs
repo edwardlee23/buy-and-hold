@@ -185,6 +185,7 @@ impl App {
     pub fn new(env: AppEnv, notify: Notify) -> Self {
         let mut errors = Vec::new();
         let paths = data_paths(&env.data_dir(), &mut errors);
+        // Also sets the language, before any other thread starts: they use it too.
         let (settings, settings_problems, settings_need_backup, settings_loss) =
             load_settings_report(&paths.settings);
         errors.extend(settings_problems);
@@ -733,6 +734,7 @@ mod tests {
     use super::test_app::{FakeKeyStore, add_collection, app, col, friend_col, refreshed};
     use super::*;
     use crate::env::Access;
+    use crate::i18n;
     use crate::settings::{backup_path, hold_for_test};
 
     #[test]
@@ -1541,16 +1543,42 @@ mod tests {
             std::env::temp_dir().join(format!("bnh-app-{access:?}-{}", std::process::id())),
         );
         let _ = std::fs::remove_dir_all(&root.0);
+        let app = start_without_steam(&root.0, access);
+        (root, app)
+    }
+
+    fn start_without_steam(root: &Path, access: Access) -> App {
         let key_store = FakeKeyStore::default();
         key_store.set("test-key").unwrap();
         let env = AppEnv {
-            root: root.0.clone(),
+            root: root.to_path_buf(),
             steam_root: None,
             key_store: Box::new(key_store),
             access,
         };
-        let app = App::new(env, std::sync::Arc::new(|| {}));
-        (root, app)
+        App::new(env, std::sync::Arc::new(|| {}))
+    }
+
+    #[test]
+    fn the_saved_language_applies_from_the_start() {
+        let root = TempRoot(std::env::temp_dir().join(format!("bnh-lang-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&root.0);
+        std::fs::create_dir_all(root.0.join("data")).unwrap();
+        let file = root.0.join("data/settings.json");
+        std::fs::write(file, r#"{"language": "ja"}"#).unwrap();
+        let mut app = start_without_steam(&root.0, Access::Offline);
+        assert_eq!(i18n::lang(), i18n::Lang::Ja);
+        app.close();
+    }
+
+    #[test]
+    fn without_a_saved_language_a_test_keeps_its_own() {
+        let zh = i18n::Lang::ZhTw;
+        i18n::with_lang(zh, || {
+            let (_root, mut app) = app_without_network(Access::Offline);
+            assert_eq!(i18n::lang(), zh);
+            app.close();
+        });
     }
 
     #[test]

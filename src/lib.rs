@@ -7,6 +7,7 @@ pub mod env;
 pub mod fetch;
 pub mod filter;
 pub mod history;
+pub mod i18n;
 pub mod migrate;
 pub mod model;
 pub mod notes;

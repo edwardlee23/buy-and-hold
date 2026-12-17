@@ -369,6 +369,14 @@ mod tests {
         let mut v = sample();
         v["data"]["settings"]["views"][0]["future"] = json!(true);
         assert!(parse(&v).err().unwrap().contains("future"));
+        // An older backup has no language; one that is not known is not replaced silently.
+        for (language, ok) in [("ja", true), ("system", true), ("fr", false)] {
+            let mut v = sample();
+            v["data"]["settings"]["language"] = json!(language);
+            let result = parse(&v);
+            assert_eq!(result.is_ok(), ok, "{language}");
+            assert!(result.err().is_none_or(|e| e.contains("設定不對")));
+        }
         // 設定只有缺少的欄位用預設值。
         let mut v = sample();
         v["data"]["settings"] = json!({});
