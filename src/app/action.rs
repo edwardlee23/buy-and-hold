@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 
 use super::App;
 use super::columns::{COLUMNS, default_key, header_click};
+use crate::i18n::{self, LangChoice};
 use crate::model::{Filter, NoteStatus, SortField};
 use crate::notes::NoteChange;
 use crate::score::{FACTORS, PRESETS, TAG_PREF_MAX, WEIGHT_MAX};
@@ -38,9 +39,12 @@ pub enum Action {
     Layout {
         layout: Layout,
     },
-    /// 全部欄的寬度，順序同 Ui 的 columns。
+    Language {
+        choice: LangChoice,
+    },
+    /// The widths that the user chose, in the order of Ui's columns; None has the default width.
     ColumnWidths {
-        widths: Vec<u16>,
+        widths: Vec<Option<u16>>,
     },
     /// 篩選條件裡要改的欄位，其餘不變。
     Filter {
@@ -186,9 +190,17 @@ impl App {
                 self.mark_dirty();
                 self.touch(false);
             }
+            Action::Language { choice } => {
+                self.settings.language = choice;
+                self.mark_dirty();
+                // Also for the same choice: the system may have another language by now.
+                i18n::apply(choice);
+                self.rebuild_all(false);
+            }
             Action::ColumnWidths { widths } => {
-                let ids = COLUMNS.iter().map(|c| c.id.to_string());
-                self.settings.column_widths = ids.zip(widths).collect();
+                self.settings.column_widths = (COLUMNS.iter().zip(widths))
+                    .filter_map(|(c, width)| Some((c.id.to_string(), width?)))
+                    .collect();
                 self.mark_dirty();
             }
             Action::Filter { filter } => match merged(&self.settings.filter, filter) {
@@ -349,6 +361,8 @@ mod tests {
     use super::*;
     use crate::i18n::{Lang, with_lang};
     use crate::model::SortKey;
+    use crate::state::Source;
+    use crate::steam::appinfo::AppMeta;
 
     /// 前端送來的 JSON。
     fn send(app: &mut App, json: serde_json::Value) {
@@ -609,6 +623,13 @@ mod tests {
         for (i, width) in widths.into_iter().enumerate() {
             assert_eq!(columns(&app)[i]["width"], width);
         }
+        let mut only_name = vec![None; COLUMNS.len()];
+        only_name[1] = Some(300);
+        send(
+            &mut app,
+            serde_json::json!({"type": "column_widths", "widths": only_name}),
+        );
+        assert_eq!(app.settings.column_widths, [("name".into(), 300)].into());
     }
 
     #[test]
@@ -713,6 +734,51 @@ mod tests {
         send(&mut app, serde_json::json!({"type": "dismiss_dropped"}));
         assert_eq!(app.errors.lines().len(), 4);
         assert!(app.errors.dropped_note().is_none());
+    }
+
+    #[test]
+    fn a_chosen_language_is_saved_and_shown_in_the_same_state() {
+        let (mut app, jobs, _ev) = app();
+        let tagged = AppMeta {
+            store_tags: vec![7],
+            ..AppMeta::EMPTY
+        };
+        app.app_meta = Source::Ready([(1, tagged)].into());
+        app.rebuild_all(false);
+        app.push_error("an old message".into());
+        refreshed(&jobs);
+        for (choice, saved, lang, tag, count) in [
+            (
+                "de",
+                LangChoice::Fixed(Lang::De),
+                "de",
+                "Tag Nr. 7",
+                "2 Spiele",
+            ),
+            ("en", LangChoice::Fixed(Lang::En), "en", "Tag #7", "2 games"),
+            // In tests the system has the language that the thread has.
+            ("system", LangChoice::System, "en", "Tag #7", "2 games"),
+        ] {
+            app.settings_dirty = None;
+            app.take_changes();
+            send(
+                &mut app,
+                serde_json::json!({"type": "language", "choice": choice}),
+            );
+            assert_eq!(app.settings.language, saved);
+            assert!(app.settings_dirty.is_some());
+            assert_eq!(app.take_changes(), Some(true), "the rows are new too");
+            let ui = serde_json::to_value(app.ui()).unwrap();
+            assert_eq!(ui["lang"], lang);
+            assert_eq!(ui["settings"]["language"], choice);
+            assert_eq!(ui["count"], count);
+            assert_eq!(ui["tag_options"][0]["name"], tag, "the menus are rebuilt");
+            assert_eq!(app.rows[0].tags[0].name, tag, "the rows are rebuilt");
+            assert_eq!(ui["errors"], serde_json::json!(["an old message"]));
+            assert!(refreshed(&jobs).is_empty(), "nothing is fetched for it");
+        }
+        let unknown = serde_json::json!({"type": "language", "choice": "fr"});
+        assert!(serde_json::from_value::<Action>(unknown).is_err());
     }
 
     /// Nothing is opened: tests have no program for it (see OPENER).

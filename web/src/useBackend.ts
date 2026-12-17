@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getRows, getUi, onChanged } from "./api";
+import { setLang } from "./i18n";
 import type { Row, Ui } from "./types";
 
 /**
@@ -32,6 +33,7 @@ export function useBackend(): { ui: Ui | null; rows: Row[]; failure: string | nu
                         includeRows ? getRows() : null,
                     ]);
                     if (stopped) return;
+                    setLang(nextUi.lang);
                     setUi(nextUi);
                     if (nextRows) setRows(nextRows);
                     setFailure(null);

@@ -7,6 +7,7 @@ import {
     useState,
 } from "react";
 import { explain } from "./api";
+import { t, useLang } from "./i18n";
 import {
     modifiedDown,
     ROW_HEIGHT,
@@ -23,11 +24,23 @@ import { useDraft } from "./useDraft";
 /** 標題列的高度，同 style.css 的 .head。 */
 const HEAD_HEIGHT = 28;
 const MIN_WIDTH = 50;
-/** 縮圖與 14 個文字欄的預設寬度，順序同 ui.columns。 */
+/** Default widths of the image and the 14 text columns, in the order of ui.columns. */
 const WIDTHS = [96, 260, 60, 240, 220, 95, 120, 90, 150, 95, 120, 90, 90, 190, 70];
+/** Estimates for a title in bold: one character, and the padding with the sort mark. */
+const WIDE_CHAR = 14;
+const NARROW_CHAR = 8;
+const TITLE_REST = 32;
 const SCORE_CELL = 1;
 const STATUS_CELL = 10;
 const PRICE_CELL = 12;
+
+/** The default width of a column, with room for its title in any language. */
+export function defaultWidth(index: number, title: string) {
+    // Chinese, Japanese and Korean characters are all after this one.
+    const chars = [...title].map((c) => (c.charCodeAt(0) > 0x2000 ? WIDE_CHAR : NARROW_CHAR));
+    const needed = chars.reduce((sum, c) => sum + c, TITLE_REST);
+    return Math.max(WIDTHS[index] ?? MIN_WIDTH, needed);
+}
 
 export type Menu = { id: number; x: number; y: number };
 
@@ -48,11 +61,14 @@ export function Table({
 }) {
     const box = useRef<HTMLDivElement>(null);
     const view = useViewport(box);
-    const [widths, setWidths] = useDraft(
-        ui.columns.map((c, i) => c.width ?? WIDTHS[i] ?? MIN_WIDTH),
+    // Earlier versions saved the widths of all columns after one was dragged, so a saved width
+    // equal to the default was most likely not chosen. It would cut off a longer title.
+    const [chosen, setChosen] = useDraft(
+        ui.columns.map((c, i) => (c.width === WIDTHS[i] ? null : c.width)),
         ui.version,
         (widths) => run({ type: "column_widths", widths }),
     );
+    const widths = ui.columns.map((c, i) => chosen[i] ?? defaultWidth(i, c.title));
     const [menu, setMenu] = useState<Menu | null>(null);
     const keys = useSelection(box, rows, selection, setMenu, { top: HEAD_HEIGHT });
 
@@ -67,7 +83,7 @@ export function Table({
             <div
                 className="table"
                 role="grid"
-                aria-label="遊戲清單"
+                aria-label={t("games.list")}
                 aria-multiselectable={true}
                 aria-rowcount={rows.length + 1}
                 aria-activedescendant={selection.id === null ? undefined : `game-${selection.id}`}
@@ -86,8 +102,8 @@ export function Table({
                             sort={ui.sort}
                             run={run}
                             resize={(delta, from) =>
-                                setWidths(
-                                    widths.map((w, j) =>
+                                setChosen(
+                                    chosen.map((w, j) =>
                                         i === j ? Math.max(MIN_WIDTH, Math.round(from + delta)) : w,
                                     ),
                                 )
@@ -195,6 +211,7 @@ const GameRow = memo(function GameRow({
     editNote: (id: number) => void;
     openMenu: (m: Menu) => void;
 }) {
+    useLang();
     const context = (e: MouseEvent) => {
         e.preventDefault();
         openMenu({ id: row.id, x: e.clientX, y: e.clientY });

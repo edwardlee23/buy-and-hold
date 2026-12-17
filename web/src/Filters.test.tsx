@@ -1,5 +1,6 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { LANGS } from "./i18n";
 import { sampleUi } from "./test/backend";
 import { start } from "./test/start";
 import type { Action } from "./types";
@@ -102,4 +103,55 @@ test("標籤面板只用鍵盤也能操作", async () => {
     expect(backend.state.ui.filter).toMatchObject({ tag_ids: [], tags_all: true });
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("checkbox", { name: "動作" })).toBeNull();
+});
+
+test("the number filters read as one sentence in each language", async () => {
+    const all = {
+        min_rating: 80,
+        min_reviews: 100,
+        year_from: 2020,
+        year_to: 2026,
+        hours_min: 1,
+        hours_max: 10,
+        achievements_min: 50,
+        achievements_max: 99,
+        price_max: 300,
+    };
+    const ui = sampleUi({ lang: "en" });
+    Object.assign(ui.filter, all);
+    const { backend, user } = await start(ui);
+    await user.click(screen.getByRole("button", { name: "More filters…" }));
+    const names = () => screen.getAllByRole("spinbutton").map((i) => i.getAttribute("aria-label"));
+    expect(names().slice(0, 3)).toEqual([
+        "Positive reviews: at least (%)",
+        "Reviews: at least",
+        "Released from",
+    ]);
+    const whole = () =>
+        screen.getByRole("spinbutton", { name: /price|Preis/i }).closest(".inline")?.textContent;
+    expect(whole()).toBe("Price: at most NT$");
+    for (const lang of LANGS) {
+        backend.state.ui.lang = lang;
+        await act(() => backend.changed(false));
+        await waitFor(() => expect(document.documentElement.lang).toBe(lang));
+        expect(new Set(names()).size, lang).toBe(9);
+        for (const name of names()) expect(name, lang).toMatch(/^[^\s({（]/);
+        const checks = screen
+            .getAllByRole("checkbox")
+            .map((box) => box.closest("label")?.textContent?.trim());
+        expect(new Set(checks).size, "each check box has its own label").toBe(checks.length);
+        if (lang === "de") {
+            expect(names().slice(2, 5)).toEqual([
+                "Erschienen ab",
+                "Erschienen bis",
+                "Spielzeit: mind. (Std.)",
+            ]);
+            expect(whole()).toBe("Preis: max. NT$");
+        }
+    }
+});
+
+test("the number of active filters is on the button in English", async () => {
+    await start(sampleUi({ lang: "en", extra_count: 3 }));
+    expect(screen.getByRole("button", { name: "More filters (3)…" })).toBeTruthy();
 });

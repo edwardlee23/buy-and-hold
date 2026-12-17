@@ -106,7 +106,8 @@ pub enum Period {
 }
 
 /// 一根長條合併多長的日子。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Unit {
     Day,
     /// 週一開始。

@@ -11,6 +11,7 @@ const LANGS: [&str; 5] = ["en", "zh-TW", "ja", "de", "ko"];
 /// Texts that are rightly the same as in English, as (language, key). Anything else that is
 /// the same was not translated. Remove an entry when its text is no longer the same.
 const SAME_AS_ENGLISH: &[(&str, &str)] = &[
+    ("de", "chart.bar"),
     ("de", "column.name"),
     ("de", "column.status"),
     ("de", "column.tags"),
@@ -19,25 +20,34 @@ const SAME_AS_ENGLISH: &[(&str, &str)] = &[
     ("de", "date.month"),
     ("de", "date.month_short"),
     ("de", "date.range"),
+    ("de", "details.title"),
     ("de", "error.cause"),
     ("de", "feature.cloud"),
     ("de", "errors.repeated"),
     ("de", "feature.workshop"),
+    ("de", "filter.label_with_unit"),
+    ("de", "filter.status"),
     ("de", "language.thai"),
     ("de", "list.group_separator"),
+    ("de", "list.sentences"),
     ("de", "list.separator"),
     ("de", "migrate.file_error"),
+    ("de", "note.status_label"),
+    ("de", "note.text_label"),
     ("de", "note.text_mark"),
     ("de", "restore.summary.accounts"),
     ("de", "settings.problem_and_backup"),
     ("de", "tag_filter.any"),
+    ("de", "toolbar.account"),
     ("ja", "condition.vr"),
     ("ja", "date.day_short"),
+    ("ko", "chart.bar"),
     ("ko", "condition.vr"),
     ("ko", "date.day_short"),
     ("ko", "error.cause"),
     ("ko", "feature.cloud"),
     ("ko", "list.group_separator"),
+    ("ko", "list.sentences"),
     ("ko", "list.separator"),
     ("ko", "migrate.file_error"),
     ("ko", "note.text_mark"),
@@ -197,6 +207,69 @@ fn texts_equal_to_english_are_listed() {
     }
     let listed = SAME_AS_ENGLISH.iter().map(|(l, k)| (*l, k.to_string()));
     assert_eq!(same, listed.collect(), "left: found, right: listed");
+}
+
+/// Messages tell the user which button or filter to use, in quotes. The name in them has to be
+/// the one on the screen.
+#[test]
+fn messages_quote_the_names_on_the_screen() {
+    for lang in LANGS {
+        let texts = table(lang);
+        let (open, close) = match lang {
+            "zh-TW" | "ja" => ('「', '」'),
+            "de" => ('„', '“'),
+            _ => ('“', '”'),
+        };
+        for (name, messages) in [
+            (
+                "toolbar.refresh",
+                &[
+                    "wishlist.not_fetched",
+                    "achievements.unreadable",
+                    "achievements.unreadable_kept",
+                    "missing.friends_failed.reason",
+                ][..],
+            ),
+            ("migrate.retry", &["migrate.old_app_running"]),
+            ("migrate.skip", &["migrate.about_skipping"]),
+            (
+                "filter.installed",
+                &[
+                    "filter.no_install_data",
+                    "filter.no_appinfo_or_install_data",
+                    "missing.installed.reason",
+                ],
+            ),
+        ] {
+            let quoted = format!("{open}{}{close}", texts[name].other());
+            for message in messages {
+                for text in texts[*message].forms() {
+                    assert!(
+                        text.contains(&quoted),
+                        "{lang} {message}: {text} has no {quoted}"
+                    );
+                }
+            }
+        }
+        // The notes below the charts explain the mark that the times carry.
+        let mark = texts["recent.with_earlier"].other();
+        let mark = mark.replace("{time}", "");
+        let mark = mark.trim_matches([' ', '(', ')', '（', '）']);
+        for note in [
+            "header.recent_earlier",
+            "stats.earlier.days30",
+            "stats.earlier.days90",
+            "stats.earlier.year",
+            "stats.earlier.all",
+            "game_history.earlier",
+        ] {
+            let quoted = format!("{open}{mark}{close}");
+            assert!(
+                texts[note].other().contains(&quoted),
+                "{lang} {note}: {quoted}"
+            );
+        }
+    }
 }
 
 /// A call of the translation function.

@@ -1,10 +1,11 @@
+import { t } from "./i18n";
 import { Popover } from "./Popover";
 import type { Action, Ui } from "./types";
 
 export function SortBar({ ui, run }: { ui: Ui; run: (a: Action) => void }) {
     return (
         <div className="bar">
-            <span>排序：</span>
+            <span>{t("sort.title")}</span>
             {ui.sort.map((k, i) => (
                 // biome-ignore lint/a11y/useSemanticElements: 一層排序的幾個按鈕，不是表單欄位
                 <span key={k.field} className="sort-key" role="group" aria-label={k.label}>
@@ -12,7 +13,7 @@ export function SortBar({ ui, run }: { ui: Ui; run: (a: Action) => void }) {
                         <button
                             type="button"
                             className="small"
-                            title="往前移"
+                            title={t("sort.earlier")}
                             onClick={() =>
                                 run({ type: "move_sort", field: k.field, forward: true })
                             }
@@ -25,7 +26,7 @@ export function SortBar({ ui, run }: { ui: Ui; run: (a: Action) => void }) {
                         <button
                             type="button"
                             className="small"
-                            title="往後移"
+                            title={t("sort.later")}
                             onClick={() =>
                                 run({ type: "move_sort", field: k.field, forward: false })
                             }
@@ -36,7 +37,7 @@ export function SortBar({ ui, run }: { ui: Ui; run: (a: Action) => void }) {
                     <button
                         type="button"
                         className="small"
-                        title="切換方向"
+                        title={t("sort.flip")}
                         onClick={() => run({ type: "flip_sort", field: k.field })}
                     >
                         {k.descending ? "↓" : "↑"}
@@ -44,7 +45,7 @@ export function SortBar({ ui, run }: { ui: Ui; run: (a: Action) => void }) {
                     <button
                         type="button"
                         className="small"
-                        title="移除這一層"
+                        title={t("sort.remove")}
                         onClick={() => run({ type: "remove_sort", field: k.field })}
                     >
                         ✕
@@ -52,7 +53,7 @@ export function SortBar({ ui, run }: { ui: Ui; run: (a: Action) => void }) {
                 </span>
             ))}
             {ui.sort_addable.length > 0 && (
-                <Popover label="+ 加一層">
+                <Popover label={t("sort.add")}>
                     {(close) =>
                         ui.sort_addable.map((f) => (
                             <button

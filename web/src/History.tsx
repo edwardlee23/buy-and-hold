@@ -1,17 +1,18 @@
 import { useState } from "react";
-import { BarChart } from "./BarChart";
-import type { GameHistory, PriceItem } from "./types";
+import { BarChart, Total } from "./BarChart";
+import { t } from "./i18n";
+import type { GameHistory, PriceItem, Unit } from "./types";
 
 /** 詳細面板的「歷史」區：近一年的時數與全部的價格變化。 */
 export function History({ history }: { history: GameHistory }) {
     const { play, price } = history;
     return (
-        <section className="history" aria-label="歷史">
-            <h3>近一年遊玩時數</h3>
-            {play ? <Play play={play} /> : <p>還沒有這款遊戲的遊玩紀錄。</p>}
+        <section className="history" aria-label={t("game_history.title")}>
+            <h3>{t("game_history.play")}</h3>
+            {play ? <Play play={play} /> : <p>{t("game_history.no_play")}</p>}
             {price && (
                 <>
-                    <h3>價格</h3>
+                    <h3>{t("game_history.price")}</h3>
                     <Prices price={price} />
                 </>
             )}
@@ -19,22 +20,29 @@ export function History({ history }: { history: GameHistory }) {
     );
 }
 
+function chartTitle(unit: Unit): string {
+    switch (unit) {
+        case "day":
+            return t("game_history.play_per.day");
+        case "week":
+            return t("game_history.play_per.week");
+        case "month":
+            return t("game_history.play_per.month");
+    }
+}
+
 function Play({ play }: { play: NonNullable<GameHistory["play"]> }) {
+    const since = t("game_history.since", { date: play.since });
     return (
         <>
-            {play.minutes > 0 ? (
-                <p>
-                    合計 <strong>{play.total}</strong>
-                </p>
-            ) : (
-                <p>近一年沒有增加時數。</p>
-            )}
+            {play.minutes > 0 ? <Total time={play.total} /> : <p>{t("game_history.no_gain")}</p>}
             <p className="hint">
-                從 {play.since} 開始記錄，之前的時數不知道是哪天玩的。
-                {play.earlier && "標示「含更早」的時數隔了很久才讀取，其中可能有一年以前玩的。"}
+                {play.earlier
+                    ? t("list.sentences", { first: since, second: t("game_history.earlier") })
+                    : since}
             </p>
             {play.minutes > 0 && (
-                <BarChart title={`${play.unit}遊玩時數`} unit={play.unit} bars={play.bars} />
+                <BarChart title={chartTitle(play.unit)} unit={play.unit} bars={play.bars} />
             )}
         </>
     );
@@ -49,23 +57,19 @@ function Prices({ price }: { price: NonNullable<GameHistory["price"]> }) {
                 <PriceChart price={price} />
             ) : (
                 only && (
-                    <p>
-                        只有一種價格：{only.price}（{only.date} 起）。價格變了才會有圖。
-                    </p>
+                    <p>{t("game_history.only_price", { price: only.price, date: only.date })}</p>
                 )
             )}
             {points.length > 1 && (
                 <details>
-                    <summary>價格表</summary>
+                    <summary>{t("game_history.price_table")}</summary>
                     <PriceTable items={points} />
                 </details>
             )}
             {future.length > 0 && (
                 <details>
-                    <summary>日期不準的價格</summary>
-                    <p className="hint">
-                        電腦時鐘曾經調快，這幾筆的日期比今天晚，所以不畫在圖上；最低價仍包含它們。
-                    </p>
+                    <summary>{t("game_history.wrong_dates")}</summary>
+                    <p className="hint">{t("game_history.wrong_dates_hint")}</p>
                     <PriceTable items={future} />
                 </details>
             )}
@@ -79,9 +83,9 @@ function PriceTable({ items }: { items: PriceItem[] }) {
         <table>
             <thead>
                 <tr>
-                    <th>日期</th>
-                    <th>售價</th>
-                    <th>折扣</th>
+                    <th>{t("table.date")}</th>
+                    <th>{t("table.price")}</th>
+                    <th>{t("table.discount")}</th>
                 </tr>
             </thead>
             <tbody>
@@ -90,7 +94,7 @@ function PriceTable({ items }: { items: PriceItem[] }) {
                         <td>{p.date}</td>
                         <td>
                             {p.price}
-                            {p.low && <span className="low">最低</span>}
+                            {p.low && <span className="low">{t("game_history.lowest_mark")}</span>}
                         </td>
                         <td>{p.discount}</td>
                     </tr>
@@ -129,9 +133,15 @@ function PriceChart({ price }: { price: NonNullable<GameHistory["price"]> }) {
     return (
         <div>
             <p className="readout">
-                {pointed ? `${pointed.date} 起：${pointed.price}` : `記錄以來最低：${low}`}
+                {pointed
+                    ? t("game_history.price_from", { date: pointed.date, price: pointed.price })
+                    : t("game_history.lowest", { price: low })}
             </p>
-            <div className="prices" role="img" aria-label={`價格階梯圖，記錄以來最低 ${low}`}>
+            <div
+                className="prices"
+                role="img"
+                aria-label={t("game_history.price_chart", { price: low })}
+            >
                 {/* 短的排在後面，疊在上面：指向範圍有最小寬度，才不會被下一段蓋住。 */}
                 {steps
                     .toSorted((a, b) => b.width - a.width)

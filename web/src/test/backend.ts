@@ -23,6 +23,8 @@ const COLUMNS: [string, string, string | null][] = [
 /** 自編的畫面狀態。 */
 export function sampleUi(patch: Partial<Ui> = {}): Ui {
     return {
+        lang: "zh-TW",
+        settings: { language: "system" },
         loading: false,
         layout: "Table",
         accounts: [
@@ -119,7 +121,7 @@ export function sampleStats(): Stats {
         since: "2026-12-01",
         total: "3.5 小時",
         earlier: false,
-        unit: "每日",
+        unit: "day",
         bars: [
             { label: "2026-12-14", short: "12/14", minutes: 60, text: "1.0 小時" },
             { label: "2026-12-15", short: "12/15", minutes: 0, text: "沒玩" },
@@ -140,7 +142,7 @@ export function sampleHistory(): GameHistory {
             total: "3.0 小時",
             minutes: 180,
             earlier: false,
-            unit: "每週",
+            unit: "week",
             bars: [
                 {
                     label: "2026-12-07～2026-12-13",
@@ -273,6 +275,10 @@ function apply(ui: Ui, action: Action) {
         }
         case "clear_extra":
             Object.assign(filter, { installed_only: false, min_rating: null });
+            break;
+        case "language":
+            ui.settings.language = action.choice;
+            if (action.choice !== "system") ui.lang = action.choice;
             break;
         case "column_widths":
             ui.columns = ui.columns.map((c, i) => ({ ...c, width: action.widths[i] ?? null }));

@@ -1,4 +1,5 @@
 import { type MouseEvent, memo, useRef, useState } from "react";
+import { t, useLang } from "./i18n";
 import { modifiedDown, type Selection, useSelection, useViewport, visibleRange } from "./list";
 import { RowMenu } from "./RowMenu";
 import type { Menu } from "./Table";
@@ -59,7 +60,7 @@ export function Cards({
             <div
                 className="cards"
                 role="listbox"
-                aria-label="遊戲清單"
+                aria-label={t("games.list")}
                 aria-multiselectable={true}
                 aria-activedescendant={selection.id === null ? undefined : `game-${selection.id}`}
                 tabIndex={0}
@@ -125,7 +126,11 @@ const Card = memo(function Card({
     click: Selection["click"];
     openMenu: (m: Menu) => void;
 }) {
+    useLang();
     const { c } = row;
+    const reviews = t("card.reviews", { reviews: c[RATING] ?? "" });
+    const score = c[SCORE] ?? "";
+    const status = c[STATUS];
     const context = (e: MouseEvent) => {
         e.preventDefault();
         openMenu({ id: row.id, x: e.clientX, y: e.clientY });
@@ -150,10 +155,11 @@ const Card = memo(function Card({
                 <Picture image={row} />
             </div>
             <strong>{c[NAME]}</strong>
-            <span>評價：{c[RATING]}</span>
+            <span title={reviews}>{reviews}</span>
             <span>
-                分數：{c[SCORE]}
-                {c[STATUS] && ` · ${c[STATUS]}`}
+                {status
+                    ? t("card.score_and_status", { score, status })
+                    : t("card.score", { score })}
             </span>
             {priced && (
                 <span>

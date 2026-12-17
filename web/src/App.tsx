@@ -5,11 +5,13 @@ import { BulkBar, BulkDialog } from "./Bulk";
 import { Cards } from "./Cards";
 import { DetailsPanel } from "./DetailsPanel";
 import { ErrorBar } from "./ErrorBar";
+import { LangContext, t } from "./i18n";
 import { KeyDialog } from "./KeyDialog";
 import { focusList, useSelected } from "./list";
 import { MigrateDialog } from "./MigrateDialog";
 import { NoteDialog } from "./NoteDialog";
 import { ScoreDialog } from "./ScoreDialog";
+import { SettingsDialog } from "./SettingsDialog";
 import { SortBar } from "./SortBar";
 import { StatsDialog } from "./StatsDialog";
 import { Table } from "./Table";
@@ -32,7 +34,11 @@ export function App() {
 }
 
 function Waiting({ failure }: { failure: string | null }) {
-    return <p className="center">{failure ? `無法連上程式後端：${failure}` : "載入中…"}</p>;
+    return (
+        <p className="center">
+            {failure ? t("app.no_backend", { error: failure }) : t("app.loading")}
+        </p>
+    );
 }
 
 function Main() {
@@ -128,106 +134,119 @@ function Main() {
     const problem = actFailure ?? failure;
     const List = ui.layout === "Cards" ? Cards : Table;
     return (
-        <div className="app">
-            <header>
-                <Toolbar ui={ui} run={run} open={setDialog} />
-                <SortBar ui={ui} run={run} />
-                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: 訊息多時要能用鍵盤捲動 */}
-                <section className="errors" aria-label="訊息" tabIndex={0}>
-                    <ErrorBar ui={ui} run={run} />
-                    {problem && (
-                        <p className="error" role="alert">
-                            操作失敗：{problem}
-                        </p>
-                    )}
-                    {job.result && dialog !== "backup" && (
-                        <p role="alert">
-                            備份與還原：{job.result.message}
-                            <button
-                                type="button"
-                                className="small"
-                                title="關閉"
-                                aria-label="關閉這則訊息"
-                                onClick={job.clear}
-                            >
-                                ✕
-                            </button>
-                        </p>
-                    )}
-                </section>
-            </header>
-            {ui.loading ? (
-                <p className="center">載入中…</p>
-            ) : (
-                <main>
-                    <p className="count">
-                        {ui.count}
-                        {ui.note && <span className="warn">{ui.note}</span>}
-                        <BulkBar
-                            count={selected.ids.size}
-                            edit={editMany}
-                            clear={selected.collapse}
-                        />
-                    </p>
-                    <div className="split">
-                        <List
-                            ui={ui}
-                            rows={rows}
-                            selection={selection}
-                            run={run}
-                            editNote={editNote}
-                            editMany={editMany}
-                        />
-                        {showDetails && selected.id !== null && (
-                            <DetailsPanel
-                                id={selected.id}
-                                rows={rows}
-                                ui={ui}
-                                run={run}
-                                close={closeDetails}
-                            />
+        <LangContext value={ui.lang}>
+            <div className="app">
+                <header>
+                    <Toolbar ui={ui} run={run} open={setDialog} />
+                    <SortBar ui={ui} run={run} />
+                    {/* biome-ignore lint/a11y/noNoninteractiveTabindex: 訊息多時要能用鍵盤捲動 */}
+                    <section className="errors" aria-label={t("app.messages")} tabIndex={0}>
+                        <ErrorBar ui={ui} run={run} />
+                        {problem && (
+                            <p className="error" role="alert">
+                                {t("app.action_failed", { error: problem })}
+                            </p>
                         )}
-                    </div>
-                </main>
-            )}
-            {dialog === "key" && <KeyDialog hasKey={ui.has_key} close={() => setDialog(null)} />}
-            {dialog === "score" && (
-                <ScoreDialog
-                    score={ui.score}
-                    version={ui.version}
-                    run={run}
-                    close={() => setDialog(null)}
-                />
-            )}
-            {dialog === "backup" && (
-                <BackupDialog
-                    job={job}
-                    close={() => {
-                        job.clear();
-                        setDialog(null);
-                    }}
-                />
-            )}
-            {dialog === "stats" && <StatsDialog key={ui.account} close={() => setDialog(null)} />}
-            {bulk && many && account != null && (
-                <BulkDialog
-                    count={selected.ids.size}
-                    statuses={ui.statuses}
-                    apply={(change) =>
-                        run({ type: "bulk_note", account, ids: [...selected.ids], change })
-                    }
-                    close={() => setBulk(false)}
-                />
-            )}
-            {note && note.account === account && (
-                <NoteDialog
-                    key={note.id}
-                    edit={note}
-                    statuses={ui.statuses}
-                    run={run}
-                    close={() => setNote(null)}
-                />
-            )}
-        </div>
+                        {job.result && dialog !== "backup" && (
+                            <p role="alert">
+                                {t("app.file_job", { message: job.result.message })}
+                                <button
+                                    type="button"
+                                    className="small"
+                                    title={t("button.close")}
+                                    aria-label={t("app.close_message")}
+                                    onClick={job.clear}
+                                >
+                                    ✕
+                                </button>
+                            </p>
+                        )}
+                    </section>
+                </header>
+                {ui.loading ? (
+                    <p className="center">{t("app.loading")}</p>
+                ) : (
+                    <main>
+                        <p className="count">
+                            {ui.count}
+                            {ui.note && <span className="warn">{ui.note}</span>}
+                            <BulkBar
+                                count={selected.ids.size}
+                                edit={editMany}
+                                clear={selected.collapse}
+                            />
+                        </p>
+                        <div className="split">
+                            <List
+                                ui={ui}
+                                rows={rows}
+                                selection={selection}
+                                run={run}
+                                editNote={editNote}
+                                editMany={editMany}
+                            />
+                            {showDetails && selected.id !== null && (
+                                <DetailsPanel
+                                    id={selected.id}
+                                    rows={rows}
+                                    ui={ui}
+                                    run={run}
+                                    close={closeDetails}
+                                />
+                            )}
+                        </div>
+                    </main>
+                )}
+                {dialog === "key" && (
+                    <KeyDialog hasKey={ui.has_key} close={() => setDialog(null)} />
+                )}
+                {dialog === "score" && (
+                    <ScoreDialog
+                        score={ui.score}
+                        version={ui.version}
+                        run={run}
+                        close={() => setDialog(null)}
+                    />
+                )}
+                {dialog === "backup" && (
+                    <BackupDialog
+                        job={job}
+                        close={() => {
+                            job.clear();
+                            setDialog(null);
+                        }}
+                    />
+                )}
+                {dialog === "settings" && (
+                    <SettingsDialog
+                        settings={ui.settings}
+                        run={run}
+                        close={() => setDialog(null)}
+                    />
+                )}
+                {dialog === "stats" && (
+                    <StatsDialog key={ui.account} close={() => setDialog(null)} />
+                )}
+                {bulk && many && account != null && (
+                    <BulkDialog
+                        count={selected.ids.size}
+                        statuses={ui.statuses}
+                        apply={(change) =>
+                            run({ type: "bulk_note", account, ids: [...selected.ids], change })
+                        }
+                        close={() => setBulk(false)}
+                    />
+                )}
+                {note && note.account === account && (
+                    <NoteDialog
+                        key={note.id}
+                        edit={note}
+                        statuses={ui.statuses}
+                        run={run}
+                        close={() => setNote(null)}
+                    />
+                )}
+            </div>
+        </LangContext>
     );
 }

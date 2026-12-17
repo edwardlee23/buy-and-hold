@@ -1,8 +1,32 @@
 import { useState } from "react";
-import type { Bar } from "./types";
+import { around, SLOT, t } from "./i18n";
+import type { Bar, Unit } from "./types";
 
-/** 時數長條圖，下面是可展開的同一份表格。title 例如「每週總時數」。 */
-export function BarChart({ title, unit, bars }: { title: string; unit: string; bars: Bar[] }) {
+/** The total of a period, with the time in bold. */
+export function Total({ time }: { time: string }) {
+    const [before, after] = around(t("stats.total", { time: SLOT }));
+    return (
+        <p>
+            {before}
+            <strong>{time}</strong>
+            {after}
+        </p>
+    );
+}
+
+function tableTitle(unit: Unit): string {
+    switch (unit) {
+        case "day":
+            return t("chart.table.day");
+        case "week":
+            return t("chart.table.week");
+        case "month":
+            return t("chart.table.month");
+    }
+}
+
+/** A bar chart of playtime, and below it the same as a table that can be opened. */
+export function BarChart({ title, unit, bars }: { title: string; unit: Unit; bars: Bar[] }) {
     const [shown, setShown] = useState<number | null>(null);
     const top = bars.reduce<Bar | null>(
         (best, b) => (b.minutes > (best?.minutes ?? 0) ? b : best),
@@ -17,13 +41,13 @@ export function BarChart({ title, unit, bars }: { title: string; unit: string; b
                     {/* 沒有指著長條時顯示最高的一段，讀圖時就有比例。 */}
                     <p className="readout">
                         {pointed
-                            ? `${pointed.short}：${pointed.text}`
-                            : `最多：${top.short}，${top.text}`}
+                            ? t("chart.bar", { date: pointed.short, time: pointed.text })
+                            : t("chart.highest", { date: top.short, time: top.text })}
                     </p>
                     <div
                         className="bars"
                         role="img"
-                        aria-label={`${title}長條圖，最多的是 ${top.label}，${top.text}`}
+                        aria-label={t("chart.label", { title, date: top.label, time: top.text })}
                     >
                         {bars.map((b, i) => (
                             <div
@@ -43,12 +67,12 @@ export function BarChart({ title, unit, bars }: { title: string; unit: string; b
                 </div>
             )}
             <details>
-                <summary>{unit}時數表</summary>
+                <summary>{tableTitle(unit)}</summary>
                 <table>
                     <thead>
                         <tr>
-                            <th>日期</th>
-                            <th>時數</th>
+                            <th>{t("table.date")}</th>
+                            <th>{t("table.playtime")}</th>
                         </tr>
                     </thead>
                     <tbody>

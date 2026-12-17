@@ -13,7 +13,7 @@ Not affiliated with Valve. Steam is a trademark of Valve Corporation.
 
 ## Status
 
-Work in progress: there is no release yet, the interface is still in Traditional Chinese, and the CLI is not written yet.
+Work in progress: there is no release yet and the CLI is not written yet. The interface is in English, Traditional Chinese, Japanese, German and Korean.
 
 ## Development
 

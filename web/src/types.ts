@@ -1,5 +1,11 @@
 // Rust 端 src/app/snapshot.rs 與 src/app/action.rs 的對應型別；兩邊要一起改。
 
+/** A language the app is translated into. */
+export type Lang = "en" | "zh-TW" | "ja" | "de" | "ko";
+
+/** The language setting; "system" is the language of Windows. */
+export type LangChoice = "system" | Lang;
+
 export type Choice = "AllCollections" | "Library" | "Wishlist" | { One: string };
 
 export type Option = { id: number; name: string };
@@ -42,6 +48,10 @@ export type FilterItem =
 export type Layout = "Table" | "Cards";
 
 export type Ui = {
+    /** The language of all texts in here. */
+    lang: Lang;
+    /** What the settings window shows. */
+    settings: { language: LangChoice };
     loading: boolean;
     layout: Layout;
     accounts: Option[];
@@ -157,6 +167,9 @@ export type Bar = {
 /** 統計的期間；all 是開始記錄以來。 */
 export type Period = "days30" | "days90" | "year" | "all";
 
+/** How long one bar of a chart is. */
+export type Unit = "day" | "week" | "month";
+
 /** 一段期間的遊玩統計。 */
 export type Stats = {
     /** 從哪天開始記錄；還沒有紀錄時為 null。 */
@@ -164,8 +177,7 @@ export type Stats = {
     total: string;
     /** 有時數可能含這段期間以前的。 */
     earlier: boolean;
-    /** 一根長條多長：「每日」、「每週」或「每月」。 */
-    unit: string;
+    unit: Unit;
     bars: Bar[];
     games: { id: number; name: string; minutes: number; text: string }[];
 };
@@ -189,7 +201,7 @@ export type GameHistory = {
         total: string;
         minutes: number;
         earlier: boolean;
-        unit: string;
+        unit: Unit;
         bars: Bar[];
     } | null;
     /** 沒有價格紀錄時為 null。 */
@@ -214,8 +226,9 @@ export type Action =
     | { type: "view"; action: ViewAction }
     | { type: "refresh" }
     | { type: "layout"; layout: Layout }
-    /** 全部欄的寬度，順序同 Ui.columns。 */
-    | { type: "column_widths"; widths: number[] }
+    | { type: "language"; choice: LangChoice }
+    /** The widths that the user chose, in the order of Ui.columns; null has the default width. */
+    | { type: "column_widths"; widths: (number | null)[] }
     /** 只帶要改的欄位，其餘不變。 */
     | { type: "filter"; filter: Partial<Filter> }
     | { type: "filter_item"; item: FilterItem; on: boolean }
@@ -244,7 +257,8 @@ export type MigrationReport = {
     notes: number;
     play_records: number;
     price_records: number;
-    damaged: ("notes" | "history" | "settings" | "cache" | "thumbs" | "key")[];
+    /** A key that was not moved is not in here but in key_failed. */
+    damaged: ("notes" | "history" | "settings" | "cache" | "thumbs")[];
     key_failed: boolean;
 };
 

@@ -11,6 +11,7 @@ use super::menus::{
 };
 use super::score_options::{addable_tags, preset_id, preset_label};
 use crate::filter::{FEATURE_OPTIONS, FilterContext, LANGUAGE_OPTIONS, Label, unavailable_note};
+use crate::i18n::{self, Lang, LangChoice};
 use crate::model::{Filter, GameRow, NoteStatus, SortField, Tag, filter_rows};
 use crate::score::{FACTORS, PRESETS, TAG_PREF_MAX, WEIGHT_MAX, explain};
 use crate::settings::{CollectionChoice, Layout};
@@ -117,9 +118,18 @@ struct Score {
     addable: Vec<Item>,
 }
 
+/// What the settings window shows.
+#[derive(Serialize)]
+struct Choices {
+    language: LangChoice,
+}
+
 /// 表格以外的全部畫面狀態。不含 API key，只有「有沒有設定」。
 #[derive(Serialize)]
 pub struct Ui<'a> {
+    /// The language of all texts in here; the front end uses the same one.
+    lang: Lang,
+    settings: Choices,
     loading: bool,
     /// 表格或卡片。
     layout: Layout,
@@ -244,6 +254,10 @@ impl App {
         let since = self.play_log().and_then(|log| log.since());
         let shown = shown_choice(&s.collection, &menu);
         Ui {
+            lang: i18n::lang(),
+            settings: Choices {
+                language: s.language,
+            },
             loading: self.loading,
             accounts: self
                 .accounts
