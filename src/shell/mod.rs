@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use buy_and_hold::app::{App, ThumbDirs};
-use buy_and_hold::env::{APP_NAME, AppEnv};
+use buy_and_hold::env::{APP_NAME, AppEnv, EnvProblem};
 use buy_and_hold::migrate::{self, Legacy, Report, find_legacy};
 use buy_and_hold::secrets::KeyStore;
 use buy_and_hold::t;
@@ -32,7 +32,7 @@ const CLOSE_WAIT: Duration = Duration::from_secs(1);
 struct Pending {
     legacy: Legacy,
     env: AppEnv,
-    problems: Vec<String>,
+    problems: Vec<EnvProblem>,
 }
 
 struct Shell {
@@ -52,7 +52,7 @@ struct Started {
 
 impl Shell {
     /// Starts the App, or with old data only waits for the decision about it.
-    fn new(env: AppEnv, problems: Vec<String>, notify: Notify, wake: SyncSender<()>) -> Self {
+    fn new(env: AppEnv, problems: Vec<EnvProblem>, notify: Notify, wake: SyncSender<()>) -> Self {
         let shell = Self {
             app: OnceLock::new(),
             pending: Mutex::new(None),
@@ -67,14 +67,19 @@ impl Shell {
                     problems,
                 });
             }
-            None => shell.start(env, problems),
+            None => shell.start(env, &problems, Vec::new()),
         }
         shell
     }
 
-    fn start(&self, env: AppEnv, problems: Vec<String>) {
+    /// not_moved is what the migration reported.
+    fn start(&self, env: AppEnv, problems: &[EnvProblem], not_moved: Vec<String>) {
         let mut app = App::new(env, self.notify.clone());
+        // Only now: the App has set the language that the user chose.
         for problem in problems {
+            app.push_error(problem.to_string());
+        }
+        for problem in not_moved {
             app.push_error(problem);
         }
         let thumbs = app.thumb_dirs();
@@ -120,13 +125,9 @@ impl Shell {
         let waiting = pending
             .as_ref()
             .ok_or_else(|| t!("migrate.nothing_to_move"))?;
-        let (out, new_problems) = f(&waiting.legacy, &waiting.env)?;
-        if let Some(Pending {
-            env, mut problems, ..
-        }) = pending.take()
-        {
-            problems.extend(new_problems);
-            self.start(env, problems);
+        let (out, not_moved) = f(&waiting.legacy, &waiting.env)?;
+        if let Some(Pending { env, problems, .. }) = pending.take() {
+            self.start(env, &problems, not_moved);
         }
         Ok(out)
     }
@@ -356,13 +357,17 @@ mod tests {
         }
 
         fn shell(&self) -> Shell {
+            self.shell_with(Vec::new())
+        }
+
+        fn shell_with(&self, problems: Vec<EnvProblem>) -> Shell {
             let env = AppEnv {
                 root: self.root(),
                 steam_root: None,
                 key_store: Box::new(NoKey),
                 access: Access::Offline,
             };
-            Shell::new(env, Vec::new(), Arc::new(|| {}), sync_channel(1).0)
+            Shell::new(env, problems, Arc::new(|| {}), sync_channel(1).0)
         }
     }
 
@@ -452,6 +457,23 @@ mod tests {
             assert!(failed.is_err_and(|e| e.starts_with(want)));
         }
         assert!(shell.pending().is_some());
+    }
+
+    /// The environment is looked up before the settings with the language are read.
+    #[test]
+    fn startup_problems_are_in_the_saved_language() {
+        let base = Base::new("env-problems");
+        let data = base.root().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("settings.json"), r#"{"language": "zh-TW"}"#).unwrap();
+        set_lang(Lang::En);
+        let shell = base.shell_with(vec![EnvProblem::NoUserFolder]);
+        let ui = serde_json::to_value(shell.lock().unwrap().ui()).unwrap();
+        let errors = ui["errors"].to_string();
+        assert!(
+            errors.contains("找不到使用者資料夾，改用暫存資料夾"),
+            "{errors}"
+        );
     }
 
     #[test]

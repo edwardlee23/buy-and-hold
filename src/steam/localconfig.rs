@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use keyvalues_parser::{Obj, Value};
 
-use super::SteamError;
 use super::paths::read_text_with_retry;
+use super::{ParseProblem, SteamError};
 
 const FILE_NAME: &str = "localconfig.vdf";
 
@@ -34,15 +34,15 @@ fn field<'a>(obj: &'a Obj<'a>, name: &str) -> Option<&'a str> {
 /// 解析檔案文字；只認 UserLocalConfigStore > Software > Valve > Steam > apps。
 /// 此函式不知道路徑，錯誤只帶檔名，由 load_localconfig 補上完整路徑。
 pub fn parse_localconfig(text: &str) -> Result<HashMap<u32, LocalPlay>, SteamError> {
-    let fail = |msg: String| SteamError::Parse(PathBuf::from(FILE_NAME), msg);
-    let vdf = keyvalues_parser::parse(text).map_err(|e| fail(e.to_string()))?;
+    let fail = |problem| SteamError::Parse(PathBuf::from(FILE_NAME), problem);
+    let vdf = keyvalues_parser::parse(text).map_err(|e| fail(ParseProblem::Text(e.to_string())))?;
     if !vdf.key.eq_ignore_ascii_case("UserLocalConfigStore") {
-        return Err(fail("最上層不是 UserLocalConfigStore".to_string()));
+        return Err(fail(ParseProblem::WrongRoot("UserLocalConfigStore")));
     }
     let root = vdf
         .value
         .get_obj()
-        .ok_or_else(|| fail("最上層不是區塊".to_string()))?;
+        .ok_or_else(|| fail(ParseProblem::NotABlock))?;
     let apps = ["Software", "Valve", "Steam", "apps"]
         .iter()
         .try_fold(root, |obj, name| child(obj, name));

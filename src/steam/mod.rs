@@ -8,4 +8,4 @@ pub mod loader;
 pub mod localconfig;
 pub mod paths;
 
-pub use paths::SteamError;
+pub use paths::{ParseProblem, SteamError};

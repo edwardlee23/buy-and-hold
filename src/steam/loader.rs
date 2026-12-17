@@ -85,7 +85,7 @@ struct Watched {
     generation: u64,
     account_id: u32,
     stamps: Stamps,
-    /// 上次讀這幾個檔案的錯誤；讀到的為 None。
+    /// The errors of the last reading of these files (SteamError::identity); None when read.
     errors: [Option<String>; 3],
 }
 
@@ -296,9 +296,9 @@ impl Loader {
                             explicit,
                         );
                         let errors = [
-                            load.collections.as_ref().err().map(SteamError::to_string),
-                            load.local.as_ref().err().map(SteamError::to_string),
-                            load.installed.as_ref().err().map(SteamError::to_string),
+                            load.collections.as_ref().err().map(SteamError::identity),
+                            load.local.as_ref().err().map(SteamError::identity),
+                            load.installed.as_ref().err().map(SteamError::identity),
                         ];
                         if let Some(last) = current.as_ref().filter(|_| !explicit) {
                             load.repeated = std::array::from_fn(|i| {

@@ -9,8 +9,8 @@ use std::time::SystemTime;
 
 use keyvalues_parser::{Obj, Value};
 
-use super::SteamError;
 use super::paths::read_text_with_retry;
+use super::{ParseProblem, SteamError};
 
 /// 各收藏庫的 appmanifest 與修改時間；有增減或修改就會不同。
 pub type ManifestStamp = Vec<(PathBuf, Option<SystemTime>)>;
@@ -29,15 +29,15 @@ fn field<'a>(obj: &'a Obj<'a>, name: &str) -> Option<&'a str> {
 /// 解析 libraryfolders.vdf，回傳各收藏庫資料夾。
 /// 此函式不知道路徑，錯誤只帶檔名，由 library_folders 補上完整路徑。
 pub fn parse_library_folders(text: &str) -> Result<Vec<PathBuf>, SteamError> {
-    let fail = |msg: String| SteamError::Parse(PathBuf::from(LIBRARY_FILE), msg);
-    let vdf = keyvalues_parser::parse(text).map_err(|e| fail(e.to_string()))?;
+    let fail = |problem| SteamError::Parse(PathBuf::from(LIBRARY_FILE), problem);
+    let vdf = keyvalues_parser::parse(text).map_err(|e| fail(ParseProblem::Text(e.to_string())))?;
     if !vdf.key.eq_ignore_ascii_case("libraryfolders") {
-        return Err(fail("最上層不是 libraryfolders".to_string()));
+        return Err(fail(ParseProblem::WrongRoot("libraryfolders")));
     }
     let root = vdf
         .value
         .get_obj()
-        .ok_or_else(|| fail("最上層不是區塊".to_string()))?;
+        .ok_or_else(|| fail(ParseProblem::NotABlock))?;
     let mut out: Vec<PathBuf> = Vec::new();
     for (key, values) in root.iter() {
         if key.parse::<u32>().is_err() {

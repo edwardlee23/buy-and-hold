@@ -777,7 +777,7 @@ mod tests {
             }],
         );
         assert_eq!(shown(&app), [5], "沿用上次的清單");
-        assert_eq!(app.owned.error(), Some("HTTP 錯誤：500"));
+        assert_eq!(app.owned.error().as_deref(), Some("HTTP 錯誤：500"));
         assert!(has_error(&app, "HTTP 錯誤：500"), "仍提示使用者");
         assert!(refreshed(&jobs).is_empty(), "顯示的列沒變，不重送");
         assert_eq!(app.settings.collection, CollectionChoice::Library);
@@ -1448,19 +1448,21 @@ mod tests {
 
     #[test]
     fn history_write_failure_is_shown() {
-        let (_root, mut app) = app_with_history_file("history-fail");
-        rusqlite::Connection::open(&app.paths.history)
-            .unwrap()
-            .execute_batch("DROP TABLE playtime")
-            .unwrap();
-        app.record_play(PlaySource::Owned);
-        let start = Instant::now();
-        while !has_error(&app, "歷史紀錄存檔失敗") {
-            assert!(start.elapsed() < Duration::from_secs(10), "等寫入失敗逾時");
-            app.tick();
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        app.close();
+        with_lang(Lang::ZhTw, || {
+            let (_root, mut app) = app_with_history_file("history-fail");
+            rusqlite::Connection::open(&app.paths.history)
+                .unwrap()
+                .execute_batch("DROP TABLE playtime")
+                .unwrap();
+            app.record_play(PlaySource::Owned);
+            let start = Instant::now();
+            while !has_error(&app, "歷史紀錄存檔失敗") {
+                assert!(start.elapsed() < Duration::from_secs(10), "等寫入失敗逾時");
+                app.tick();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            app.close();
+        });
     }
 
     #[test]

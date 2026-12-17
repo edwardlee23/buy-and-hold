@@ -2,20 +2,54 @@
 
 use crate::model::{Price, Review};
 use crate::steam::achievements::Achievement;
+use crate::t;
 use chrono::TimeZone;
 use serde_json::Value;
+use std::fmt;
 
-/// 取得外部資料時的錯誤。
-#[derive(thiserror::Error, Debug)]
+/// Why external data was not fetched. Worded when shown, in the language of that moment.
+#[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub enum FetchError {
-    #[error("HTTP 錯誤：{0}")]
     Http(u16),
-    #[error("請求過於頻繁（429）")]
     RateLimited,
-    #[error("網路錯誤：{0}")]
     Network(String),
-    #[error("解析失敗：{0}")]
-    Parse(String),
+    Parse(BadReply),
+}
+
+impl fmt::Display for FetchError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&match self {
+            Self::Http(status) => t!("fetch.http_error", status = status),
+            Self::RateLimited => t!("fetch.rate_limited"),
+            Self::Network(e) => t!("fetch.network_error", error = e),
+            Self::Parse(e) => t!("fetch.not_parsed", error = e),
+        })
+    }
+}
+
+/// What is wrong with a reply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BadReply {
+    /// Not JSON; with what the parser reported.
+    NotJson(String),
+    Missing(&'static str),
+    /// The EResult of an item that Steam could not look up for now.
+    Success(u64),
+    /// An error text of Steam that the app does not know.
+    Unknown(String),
+    NotAnImage,
+}
+
+impl fmt::Display for BadReply {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&match self {
+            Self::NotJson(e) => e.clone(),
+            Self::Missing(field) => t!("fetch.missing_field", field = field),
+            Self::Success(code) => t!("fetch.bad_success", code = code),
+            Self::Unknown(reply) => t!("fetch.unknown_reply", reply = reply),
+            Self::NotAnImage => t!("fetch.not_an_image"),
+        })
+    }
 }
 
 /// appdetails 的精簡結果。
@@ -96,7 +130,7 @@ fn store_item_found(item: &Value) -> Result<bool, FetchError> {
     match item.get("success").and_then(Value::as_u64) {
         Some(1) => Ok(true),
         Some(8 | 9 | 15) => Ok(false),
-        Some(code) => Err(FetchError::Parse(format!("success 是 {code}"))),
+        Some(code) => Err(FetchError::Parse(BadReply::Success(code))),
         None => Err(missing("success")),
     }
 }
@@ -294,11 +328,11 @@ pub fn parse_price(json: &str) -> Result<Option<Price>, FetchError> {
 }
 
 fn parse_json(json: &str) -> Result<Value, FetchError> {
-    serde_json::from_str(json).map_err(|e| FetchError::Parse(e.to_string()))
+    serde_json::from_str(json).map_err(|e| FetchError::Parse(BadReply::NotJson(e.to_string())))
 }
 
-fn missing(what: &str) -> FetchError {
-    FetchError::Parse(format!("缺少欄位：{what}"))
+fn missing(field: &'static str) -> FetchError {
+    FetchError::Parse(BadReply::Missing(field))
 }
 
 /// success:false（下架或查不到）回傳 `Ok(None)`。
@@ -414,7 +448,7 @@ pub fn parse_player_achievements(json: &str) -> Result<Option<Vec<Achievement>>,
     match stats.get("error").and_then(Value::as_str) {
         Some("Requested app has no stats") => Ok(Some(Vec::new())),
         Some("Profile is not public") => Ok(None),
-        Some(other) => Err(FetchError::Parse(format!("不認得的回應：{other}"))),
+        Some(other) => Err(FetchError::Parse(BadReply::Unknown(other.to_string()))),
         None => Err(missing("achievements")),
     }
 }
@@ -500,6 +534,7 @@ pub fn parse_release_ts(s: &str, tz: &impl TimeZone) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
 
     macro_rules! fx {
         ($n:literal) => {
@@ -924,5 +959,52 @@ mod tests {
         assert_eq!(parse_release_ts(""), None);
         assert_eq!(parse_release_ts("Q4 2020"), None);
         assert_eq!(parse_release_ts("31 Feb, 2020"), None);
+    }
+
+    #[test]
+    fn errors_in_both_languages() {
+        let parse = FetchError::Parse;
+        let cases = [
+            (FetchError::Http(500), "HTTP error: 500", "HTTP 錯誤：500"),
+            (
+                FetchError::RateLimited,
+                "Too many requests (429)",
+                "請求過於頻繁（429）",
+            ),
+            (
+                FetchError::Network("x".into()),
+                "Network error: x",
+                "網路錯誤：x",
+            ),
+            (
+                parse(BadReply::NotJson("x".into())),
+                "Could not understand the reply: x",
+                "解析失敗：x",
+            ),
+            (
+                parse(BadReply::Missing("response")),
+                "Could not understand the reply: missing field: response",
+                "解析失敗：缺少欄位：response",
+            ),
+            (
+                parse(BadReply::Success(2)),
+                "Could not understand the reply: success is 2",
+                "解析失敗：success 是 2",
+            ),
+            (
+                parse(BadReply::Unknown("x".into())),
+                "Could not understand the reply: unknown reply: x",
+                "解析失敗：不認得的回應：x",
+            ),
+            (
+                parse(BadReply::NotAnImage),
+                "Could not understand the reply: the downloaded file is not an image",
+                "解析失敗：縮圖的內容不是圖片",
+            ),
+        ];
+        for (error, en, zh) in cases {
+            assert_eq!(error.to_string(), en);
+            with_lang(Lang::ZhTw, || assert_eq!(error.to_string(), zh));
+        }
     }
 }

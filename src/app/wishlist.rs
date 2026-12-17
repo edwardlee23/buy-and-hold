@@ -9,7 +9,7 @@ use crate::model::{GameRow, Price};
 use crate::settings::CollectionChoice;
 use crate::state::{Reason, Source};
 use crate::t;
-use crate::worker::Job;
+use crate::worker::{Job, ListError};
 
 impl App {
     /// 請 worker 取得目前帳號的願望清單（快取 1 天內不重抓）；取得期間留著上次的清單。
@@ -30,7 +30,7 @@ impl App {
     pub(super) fn wishlist_loaded(
         &mut self,
         steamid64: u64,
-        result: Result<Option<Vec<WishlistItem>>, String>,
+        result: Result<Option<Vec<WishlistItem>>, ListError>,
     ) {
         if self.current_account().map(|a| a.steamid64) != Some(steamid64) {
             return;
@@ -39,9 +39,9 @@ impl App {
         match result {
             Ok(Some(items)) => self.wishlist.apply(Ok::<_, String>(items)),
             Ok(None) => self.wishlist = Source::Unavailable(Reason::EmptyOrPrivate),
-            Err(msg) => {
-                self.push_error(t!("wishlist.fetch_failed", error = msg));
-                self.wishlist.apply(Err(msg));
+            Err(e) => {
+                self.push_error(t!("wishlist.fetch_failed", error = e));
+                self.wishlist.apply(Err(e));
             }
         }
         if self.settings.collection == CollectionChoice::Wishlist {
@@ -59,7 +59,7 @@ impl App {
             return Some(Ok(()));
         }
         Some(Err(match &self.wishlist {
-            Source::Failed { error, .. } => error.clone(),
+            Source::Failed { error, .. } => error.to_string(),
             Source::Unavailable(Reason::EmptyOrPrivate) => t!("wishlist.empty_or_private"),
             // Without a worker, refreshing cannot help.
             _ if self.jobs.is_none() => t!("wishlist.no_network"),
@@ -152,6 +152,7 @@ mod tests {
     use super::*;
     use crate::app::action::Action;
     use crate::cache::Source as CacheSource;
+    use crate::fetch::FetchError;
     use crate::fetch::parse::OwnedGame;
     use crate::i18n::{Lang, with_lang};
     use crate::model::{SortField, SortKey};
@@ -405,18 +406,20 @@ mod tests {
 
     #[test]
     fn failure_keeps_previous_wishlist_and_other_accounts_are_dropped() {
-        let (mut app, _jobs, _ev) = app();
-        app.settings.collection = CollectionChoice::Wishlist;
-        app.wishlist_loaded(1, Err("HTTP 錯誤：500".into()));
-        assert_eq!(app.wishlist_menu(), Some(Err("HTTP 錯誤：500".into())));
-        assert_eq!(shown(&app), [1, 2]);
-        app.wishlist_loaded(1, Ok(Some(vec![item(5, None)])));
-        app.wishlist_loaded(1, Err("逾時".into()));
-        assert_eq!(shown(&app), [5], "沿用上次的清單");
-        assert_eq!(app.wishlist_menu(), Some(Ok(())));
-        app.wishlist_loaded(99, Ok(Some(vec![item(6, None)])));
-        assert_eq!(shown(&app), [5], "別的帳號的結果丟掉");
-        assert_eq!(app.settings.collection, CollectionChoice::Wishlist);
+        with_lang(Lang::ZhTw, || {
+            let (mut app, _jobs, _ev) = app();
+            app.settings.collection = CollectionChoice::Wishlist;
+            app.wishlist_loaded(1, Err(ListError::Fetch(FetchError::Http(500))));
+            assert_eq!(app.wishlist_menu(), Some(Err("HTTP 錯誤：500".into())));
+            assert_eq!(shown(&app), [1, 2]);
+            app.wishlist_loaded(1, Ok(Some(vec![item(5, None)])));
+            app.wishlist_loaded(1, Err(ListError::RateLimited));
+            assert_eq!(shown(&app), [5], "沿用上次的清單");
+            assert_eq!(app.wishlist_menu(), Some(Ok(())));
+            app.wishlist_loaded(99, Ok(Some(vec![item(6, None)])));
+            assert_eq!(shown(&app), [5], "別的帳號的結果丟掉");
+            assert_eq!(app.settings.collection, CollectionChoice::Wishlist);
+        });
     }
 
     #[test]
@@ -467,14 +470,39 @@ mod tests {
     #[test]
     fn failure_in_both_languages() {
         for (lang, want) in [
-            (Lang::En, "Could not fetch the wishlist: x"),
-            (Lang::ZhTw, "取得願望清單失敗：x"),
+            (Lang::En, "Could not fetch the wishlist: Network error: x"),
+            (Lang::ZhTw, "取得願望清單失敗：網路錯誤：x"),
         ] {
             with_lang(lang, || {
                 let (mut app, _jobs, _ev) = app();
-                app.wishlist_loaded(1, Err("x".into()));
+                app.wishlist_loaded(1, Err(ListError::Fetch(FetchError::Network("x".into()))));
                 assert_eq!(app.errors.lines(), [want]);
             });
         }
+    }
+
+    /// The reason in the menu follows the language; the message in the error list stays.
+    #[test]
+    fn failed_reason_follows_the_language() {
+        let (mut app, _jobs, _ev) = app();
+        app.wishlist_loaded(1, Err(ListError::WishlistFailedRecently));
+        let lines = [
+            "Could not fetch the wishlist: The wishlist could not be fetched before; \
+             the next try is a day after that",
+        ];
+        assert_eq!(app.errors.lines(), lines);
+        with_lang(Lang::ZhTw, || {
+            assert_eq!(
+                app.wishlist_menu(),
+                Some(Err("願望清單先前抓取失敗，1 天內不重試".into()))
+            );
+            assert_eq!(app.errors.lines(), lines);
+        });
+        assert_eq!(
+            app.wishlist_menu(),
+            Some(Err(
+                "The wishlist could not be fetched before; the next try is a day after that".into()
+            ))
+        );
     }
 }

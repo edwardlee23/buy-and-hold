@@ -3,6 +3,7 @@
 
 use super::parse::FetchError;
 use crate::env::APP_ID;
+use crate::t;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -420,8 +421,7 @@ fn network(e: reqwest::Error) -> FetchError {
         let text = cause.to_string();
         // 有些錯誤的文字已含下一層的原因，重複的就不再接。
         if !text.is_empty() && !msg.contains(&text) {
-            msg.push('：');
-            msg.push_str(&text);
+            msg = t!("error.cause", error = msg, cause = text);
         }
         source = cause.source();
     }
@@ -542,6 +542,7 @@ pub mod testing {
 mod tests {
     use super::testing::FakeClock;
     use super::*;
+    use crate::i18n::{Lang, with_lang};
 
     #[test]
     fn price_and_wishlist_urls() {
@@ -690,6 +691,14 @@ mod tests {
         assert!(!msg.contains("SECRET"), "{msg}");
         assert!(msg.to_lowercase().contains("connect"), "{msg}");
         assert_ne!(msg, "error sending request", "{msg}");
+        assert!(msg.starts_with("error sending request: "), "{msg}");
+        let chinese = with_lang(Lang::ZhTw, || t.get("http://127.0.0.1:1/?key=SECRET"));
+        assert!(
+            matches!(&chinese, Err(FetchError::Network(msg))
+                if msg.starts_with("error sending request：")),
+            "{:?}",
+            chinese.err()
+        );
     }
 
     /// 本機的一次性假伺服器：收一個請求，把請求全文送進通道，再回 response。

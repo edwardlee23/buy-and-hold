@@ -3,6 +3,7 @@
 use keyring::Entry;
 
 use crate::env::APP_ID;
+use crate::t;
 
 const SERVICE: &str = APP_ID;
 const DEFAULT_USER: &str = "steam-web-api-key";
@@ -54,19 +55,18 @@ impl WindowsKeyStore {
     }
 }
 
-/// 把 keyring 錯誤轉成固定訊息；不使用 Display，避免帶出秘密內容。
+/// A fixed message for a keyring error. Does not use its Display, which could contain the key.
 fn describe_error(e: &keyring::Error) -> String {
     use keyring::Error::*;
-    let msg = match e {
-        NoEntry => "認證管理員中沒有這個項目",
-        NoStorageAccess(_) => "無法存取認證管理員",
-        PlatformFailure(_) => "認證管理員發生錯誤",
-        NoDefaultStore => "認證管理員無法初始化",
-        BadEncoding(_) | BadDataFormat(..) | BadStoreFormat(_) => "認證管理員中的資料格式不正確",
-        TooLong(..) | Invalid(..) => "認證管理員拒絕了這個項目",
-        _ => "認證管理員操作失敗",
-    };
-    msg.to_string()
+    match e {
+        NoEntry => t!("key_store.no_entry"),
+        NoStorageAccess(_) => t!("key_store.no_access"),
+        PlatformFailure(_) => t!("key_store.failure"),
+        NoDefaultStore => t!("key_store.not_ready"),
+        BadEncoding(_) | BadDataFormat(..) | BadStoreFormat(_) => t!("key_store.bad_data"),
+        TooLong(..) | Invalid(..) => t!("key_store.rejected"),
+        _ => t!("key_store.other"),
+    }
 }
 
 /// 把讀取結果分成「沒有 key」與「讀取失敗」。
@@ -107,6 +107,7 @@ pub fn validate_key_format(k: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
 
     #[test]
     fn validate_accepts_32_hex() {
@@ -143,51 +144,55 @@ mod tests {
     /// 每個變體都帶著秘密內容，輸出仍必須正好是固定訊息（不經 Display 或 Debug）。
     #[test]
     fn error_messages_never_contain_secret() {
-        use keyring::Error::*;
-        let secret = "0123456789ABCDEF0123456789ABCDEF";
-        let platform = || -> Box<dyn std::error::Error + Send + Sync> { secret.into() };
-        let cases: Vec<(keyring::Error, &str)> = vec![
-            (NoEntry, "認證管理員中沒有這個項目"),
-            (NoStorageAccess(platform()), "無法存取認證管理員"),
-            (PlatformFailure(platform()), "認證管理員發生錯誤"),
-            (NoDefaultStore, "認證管理員無法初始化"),
-            (
-                BadEncoding(secret.as_bytes().to_vec()),
-                "認證管理員中的資料格式不正確",
-            ),
-            (
-                BadDataFormat(secret.as_bytes().to_vec(), platform()),
-                "認證管理員中的資料格式不正確",
-            ),
-            (
-                BadStoreFormat(secret.into()),
-                "認證管理員中的資料格式不正確",
-            ),
-            (TooLong(secret.into(), 32), "認證管理員拒絕了這個項目"),
-            (
-                Invalid(secret.into(), secret.into()),
-                "認證管理員拒絕了這個項目",
-            ),
-            (Ambiguous(Vec::new()), "認證管理員操作失敗"),
-            (NotSupportedByStore(secret.into()), "認證管理員操作失敗"),
-        ];
-        for (e, want) in cases {
-            let got = describe_error(&e);
-            assert_eq!(got, want, "{e:?}");
-            assert!(!got.contains(secret), "{got}");
-        }
+        with_lang(Lang::ZhTw, || {
+            use keyring::Error::*;
+            let secret = "0123456789ABCDEF0123456789ABCDEF";
+            let platform = || -> Box<dyn std::error::Error + Send + Sync> { secret.into() };
+            let cases: Vec<(keyring::Error, &str)> = vec![
+                (NoEntry, "認證管理員中沒有這個項目"),
+                (NoStorageAccess(platform()), "無法存取認證管理員"),
+                (PlatformFailure(platform()), "認證管理員發生錯誤"),
+                (NoDefaultStore, "認證管理員無法初始化"),
+                (
+                    BadEncoding(secret.as_bytes().to_vec()),
+                    "認證管理員中的資料格式不正確",
+                ),
+                (
+                    BadDataFormat(secret.as_bytes().to_vec(), platform()),
+                    "認證管理員中的資料格式不正確",
+                ),
+                (
+                    BadStoreFormat(secret.into()),
+                    "認證管理員中的資料格式不正確",
+                ),
+                (TooLong(secret.into(), 32), "認證管理員拒絕了這個項目"),
+                (
+                    Invalid(secret.into(), secret.into()),
+                    "認證管理員拒絕了這個項目",
+                ),
+                (Ambiguous(Vec::new()), "認證管理員操作失敗"),
+                (NotSupportedByStore(secret.into()), "認證管理員操作失敗"),
+            ];
+            for (e, want) in cases {
+                let got = describe_error(&e);
+                assert_eq!(got, want, "{e:?}");
+                assert!(!got.contains(secret), "{got}");
+            }
+        });
     }
 
     #[test]
     fn get_result_separates_missing_from_errors() {
-        assert_eq!(interpret_get(Err(keyring::Error::NoEntry)), Ok(None));
-        assert_eq!(interpret_get(Ok("  ".to_string())), Ok(None));
-        assert_eq!(
-            interpret_get(Ok("abc".to_string())),
-            Ok(Some("abc".to_string()))
-        );
-        let e = keyring::Error::PlatformFailure("壞了".into());
-        assert_eq!(interpret_get(Err(e)), Err("認證管理員發生錯誤".to_string()));
+        with_lang(Lang::ZhTw, || {
+            assert_eq!(interpret_get(Err(keyring::Error::NoEntry)), Ok(None));
+            assert_eq!(interpret_get(Ok("  ".to_string())), Ok(None));
+            assert_eq!(
+                interpret_get(Ok("abc".to_string())),
+                Ok(Some("abc".to_string()))
+            );
+            let e = keyring::Error::PlatformFailure("壞了".into());
+            assert_eq!(interpret_get(Err(e)), Err("認證管理員發生錯誤".to_string()));
+        });
     }
 
     /// 測試結束（含斷言失敗）時一律刪除測試項目。
@@ -208,5 +213,40 @@ mod tests {
         assert_eq!(store.get(), Ok(Some(dummy.to_string())));
         store.delete().unwrap();
         assert_eq!(store.get(), Ok(None));
+    }
+
+    #[test]
+    fn errors_in_english() {
+        use keyring::Error::*;
+        let cases = [
+            (NoEntry, "The entry is not in Credential Manager"),
+            (
+                NoStorageAccess("x".into()),
+                "Credential Manager could not be accessed",
+            ),
+            (
+                PlatformFailure("x".into()),
+                "An error occurred in Credential Manager",
+            ),
+            (
+                NoDefaultStore,
+                "Credential Manager could not be initialized",
+            ),
+            (
+                BadStoreFormat("x".into()),
+                "The data in Credential Manager has the wrong format",
+            ),
+            (
+                TooLong("x".into(), 32),
+                "Credential Manager did not accept the entry",
+            ),
+            (
+                Ambiguous(Vec::new()),
+                "The operation in Credential Manager failed",
+            ),
+        ];
+        for (e, want) in cases {
+            assert_eq!(describe_error(&e), want);
+        }
     }
 }

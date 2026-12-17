@@ -13,7 +13,8 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::model::Price;
-use crate::userdb;
+use crate::t;
+use crate::userdb::{self, UserData};
 use crate::worker::Notify;
 
 /// 「近 30 天」的天數，含今天。
@@ -544,6 +545,7 @@ pub struct HistoryRows {
 
 /// 日期存成 YYYY-MM-DD。資料庫依文字排序，所以只收這一種寫法。
 mod day_text {
+    use crate::t;
     use chrono::NaiveDate;
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
 
@@ -556,7 +558,7 @@ mod day_text {
         text.parse()
             .ok()
             .filter(|day: &NaiveDate| text.len() == 10 && day.to_string() == text)
-            .ok_or_else(|| D::Error::custom(format!("日期不對：{text}")))
+            .ok_or_else(|| D::Error::custom(t!("backup.bad_date", date = text)))
     }
 }
 
@@ -700,8 +702,24 @@ fn insert_prices(
 /// 交給寫入執行緒的工作，依序處理。
 enum Job {
     Write(Write),
-    Export(Sender<Result<HistoryRows, String>>),
-    Merge(HistoryRows, Sender<Result<Loaded, String>>),
+    Export(Sender<Result<HistoryRows, JobError>>),
+    Merge(HistoryRows, Sender<Result<Loaded, JobError>>),
+}
+
+/// Why the writer thread could not do a job. The thread that asked words it.
+enum JobError {
+    /// Earlier records are still waiting to be written.
+    Unwritten(rusqlite::Error),
+    Database(rusqlite::Error),
+}
+
+impl JobError {
+    fn text(&self) -> String {
+        match self {
+            Self::Unwritten(e) => t!("history.unwritten", error = e),
+            Self::Database(e) => e.to_string(),
+        }
+    }
 }
 
 /// 要寫入資料庫的一批變更。
@@ -802,7 +820,7 @@ impl Queue {
 /// 寫入執行緒。
 struct Writer {
     tx: Sender<Job>,
-    errors: Receiver<String>,
+    errors: Receiver<rusqlite::Error>,
     thread: JoinHandle<()>,
 }
 
@@ -873,7 +891,7 @@ impl History {
     /// 開啟紀錄檔並讀出全部紀錄；壞檔先備份再建新檔（見 userdb）。訊息給錯誤列顯示。
     /// notify 在寫入失敗時呼叫，收到後用 take_errors 取出訊息。
     pub fn open(path: &Path, now: i64, notify: Notify) -> (Self, Vec<String>) {
-        let (conn, mut problems) = userdb::open_or_recover(path, now, SCHEMA, "歷史紀錄");
+        let (conn, mut problems) = userdb::open_or_recover(path, now, SCHEMA, UserData::History);
         let Some(conn) = conn else {
             return (Self::default(), problems);
         };
@@ -881,14 +899,14 @@ impl History {
             Ok(v) => v,
             Err(e) => {
                 // 沒讀到舊紀錄就不寫，免得把基準記錯。
-                problems.push(format!("歷史紀錄讀取失敗，本次不記錄：{e}"));
+                problems.push(t!("history.not_read", error = e));
                 return (Self::default(), problems);
             }
         };
         let writer = match spawn_writer(conn, notify) {
             Ok(w) => Some(w),
             Err(e) => {
-                problems.push(format!("無法建立歷史紀錄的寫入執行緒，本次不存檔：{e}"));
+                problems.push(t!("history.no_writer", error = e));
                 None
             }
         };
@@ -966,14 +984,17 @@ impl History {
     }
 
     /// 請寫入執行緒做 job 並等結果；前面排的寫入會先完成，寫不進去就回傳錯誤。
-    fn ask<T>(&self, job: impl FnOnce(Sender<Result<T, String>>) -> Job) -> Result<T, String> {
-        let writer = self.writer.as_ref().ok_or("歷史紀錄檔無法使用")?;
+    fn ask<T>(&self, job: impl FnOnce(Sender<Result<T, JobError>>) -> Job) -> Result<T, String> {
+        let writer = self
+            .writer
+            .as_ref()
+            .ok_or_else(|| t!("history.unavailable"))?;
         let (tx, rx) = channel();
         // 執行緒已停止時 send 與 recv 都會失敗，由 recv 回報。
         let _ = writer.tx.send(job(tx));
         rx.recv()
-            .map_err(|_| "歷史紀錄的寫入執行緒已停止".to_string())?
-            .map_err(|e| format!("歷史紀錄：{e}"))
+            .map_err(|_| t!("history.stopped"))?
+            .map_err(|e| t!("history.error", error = e.text()))
     }
 
     /// 備份用的全部紀錄。
@@ -991,7 +1012,10 @@ impl History {
     pub fn take_errors(&self) -> Vec<String> {
         self.writer
             .as_ref()
-            .map(|w| w.errors.try_iter().collect())
+            .map(|w| {
+                let errors = w.errors.try_iter();
+                errors.map(|e| t!("history.not_saved", error = e)).collect()
+            })
             .unwrap_or_default()
     }
 
@@ -1011,28 +1035,29 @@ fn spawn_writer(mut conn: Connection, notify: Notify) -> std::io::Result<Writer>
         .name("history-writer".into())
         .spawn(move || {
             let mut queue = Queue::default();
-            let unwritten = |e| format!("有紀錄還沒寫入（{e}），請稍後再試");
             for job in rx {
                 match job {
                     Job::Write(w) => {
                         queue.push(w);
                         if let Err(e) = queue.flush(&mut conn) {
-                            let _ = err_tx.send(format!("歷史紀錄存檔失敗，稍後會重試：{e}"));
+                            let _ = err_tx.send(e);
                             notify();
                         }
                     }
                     Job::Export(reply) => {
                         let rows = queue
                             .flush(&mut conn)
-                            .map_err(unwritten)
-                            .and_then(|()| export_rows(&conn).map_err(|e| e.to_string()));
+                            .map_err(JobError::Unwritten)
+                            .and_then(|()| export_rows(&conn).map_err(JobError::Database));
                         let _ = reply.send(rows);
                     }
                     Job::Merge(rows, reply) => {
                         let loaded = queue
                             .flush(&mut conn)
-                            .map_err(unwritten)
-                            .and_then(|()| merge_rows(&mut conn, &rows).map_err(|e| e.to_string()));
+                            .map_err(JobError::Unwritten)
+                            .and_then(|()| {
+                                merge_rows(&mut conn, &rows).map_err(JobError::Database)
+                            });
                         let _ = reply.send(loaded);
                     }
                 }
@@ -1046,6 +1071,7 @@ fn spawn_writer(mut conn: Connection, notify: Notify) -> std::io::Result<Writer>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
     use std::path::PathBuf;
     use std::sync::Arc;
 
@@ -1833,37 +1859,41 @@ mod tests {
 
     #[test]
     fn corrupt_file_is_backed_up_and_recording_continues() {
-        let dir = TempDir::new("corrupt");
-        let path = dir.0.join("history.sqlite");
-        std::fs::write(&path, b"not a database, just text that is long enough").unwrap();
-        let (mut h, problems) = open(&path);
-        assert_eq!(problems.len(), 1);
-        assert!(problems[0].contains("歷史紀錄檔損毀"), "{problems:?}");
-        let bak = std::fs::read(dir.0.join("history.sqlite.5.bak")).unwrap();
-        assert!(bak.starts_with(b"not a database"));
-        h.record_play(7, PlaySource::Local, totals([(1, 10)]), day(TODAY));
-        h.close();
-        assert!(open(&path).0.play(7).is_some());
+        with_lang(Lang::ZhTw, || {
+            let dir = TempDir::new("corrupt");
+            let path = dir.0.join("history.sqlite");
+            std::fs::write(&path, b"not a database, just text that is long enough").unwrap();
+            let (mut h, problems) = open(&path);
+            assert_eq!(problems.len(), 1);
+            assert!(problems[0].contains("歷史紀錄檔損毀"), "{problems:?}");
+            let bak = std::fs::read(dir.0.join("history.sqlite.5.bak")).unwrap();
+            assert!(bak.starts_with(b"not a database"));
+            h.record_play(7, PlaySource::Local, totals([(1, 10)]), day(TODAY));
+            h.close();
+            assert!(open(&path).0.play(7).is_some());
+        });
     }
 
     #[test]
     fn write_failure_is_reported_and_recording_continues_in_memory() {
-        let dir = TempDir::new("fail");
-        let path = dir.0.join("history.sqlite");
-        let (mut h, _) = open(&path);
-        Connection::open(&path)
-            .unwrap()
-            .execute_batch("DROP TABLE playtime")
-            .unwrap();
-        h.record_play(7, PlaySource::Local, totals([(1, 10)]), day(TODAY));
-        let start = std::time::Instant::now();
-        let mut errors = h.take_errors();
-        while errors.is_empty() && start.elapsed().as_secs() < 10 {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            errors = h.take_errors();
-        }
-        assert!(errors[0].contains("歷史紀錄存檔失敗"), "{errors:?}");
-        assert!(h.play(7).is_some());
+        with_lang(Lang::ZhTw, || {
+            let dir = TempDir::new("fail");
+            let path = dir.0.join("history.sqlite");
+            let (mut h, _) = open(&path);
+            Connection::open(&path)
+                .unwrap()
+                .execute_batch("DROP TABLE playtime")
+                .unwrap();
+            h.record_play(7, PlaySource::Local, totals([(1, 10)]), day(TODAY));
+            let start = std::time::Instant::now();
+            let mut errors = h.take_errors();
+            while errors.is_empty() && start.elapsed().as_secs() < 10 {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                errors = h.take_errors();
+            }
+            assert!(errors[0].contains("歷史紀錄存檔失敗"), "{errors:?}");
+            assert!(h.play(7).is_some());
+        });
     }
 
     /// 讓 table 寫不進去，直到回傳的連線執行 DROP TRIGGER no。
@@ -1976,5 +2006,87 @@ mod tests {
         drop(other);
         h.close();
         assert!(open(&path).0.play(7).is_some());
+    }
+
+    /// The history file with a table that cannot be read or written any more.
+    fn without_table(name: &str) -> (TempDir, History) {
+        let dir = TempDir::new(name);
+        let path = dir.0.join("history.sqlite");
+        let (mut h, problems) = open(&path);
+        assert!(problems.is_empty(), "{problems:?}");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch("DROP TABLE playtime")
+            .unwrap();
+        h.record_play(7, PlaySource::Local, totals([(1, 10)]), day(TODAY));
+        (dir, h)
+    }
+
+    #[test]
+    fn write_errors_are_worded_by_the_caller() {
+        for (lang, unwritten, not_saved) in [
+            (
+                Lang::En,
+                "Playtime and price records: some records are not saved yet \
+                 (no such table: playtime). Try again later",
+                "Could not save the playtime and price records; this will be tried again later: \
+                 no such table: playtime",
+            ),
+            (
+                Lang::ZhTw,
+                "歷史紀錄：有紀錄還沒寫入（no such table: playtime），請稍後再試",
+                "歷史紀錄存檔失敗，稍後會重試：no such table: playtime",
+            ),
+        ] {
+            with_lang(lang, || {
+                let (_dir, mut h) = without_table(&format!("worded-{lang:?}"));
+                // The export waits for the write before it.
+                assert_eq!(h.export().unwrap_err(), unwritten);
+                assert_eq!(h.take_errors(), [not_saved]);
+                h.close();
+            });
+        }
+    }
+
+    #[test]
+    fn missing_writer_in_both_languages() {
+        let mut h = History::default();
+        let mut errors = || {
+            let (tx, _) = channel();
+            let (_, rx) = channel();
+            h.writer = None;
+            let unavailable = h.export().unwrap_err();
+            h.writer = Some(Writer {
+                tx,
+                errors: rx,
+                thread: std::thread::spawn(|| {}),
+            });
+            [unavailable, h.export().unwrap_err()]
+        };
+        assert_eq!(
+            errors(),
+            [
+                "The file with the playtime and price records cannot be used",
+                "Saving the playtime and price records has stopped",
+            ]
+        );
+        assert_eq!(
+            with_lang(Lang::ZhTw, errors),
+            ["歷史紀錄檔無法使用", "歷史紀錄的寫入執行緒已停止"]
+        );
+    }
+
+    #[test]
+    fn bad_date_in_both_languages() {
+        let error = || {
+            let row = serde_json::json!({
+                "account": 1, "source": "local", "day": "2026-1-1", "appid": 1, "minutes": 1
+            });
+            serde_json::from_value::<PlayRow>(row)
+                .unwrap_err()
+                .to_string()
+        };
+        assert_eq!(error(), "the date is not valid: 2026-1-1");
+        assert_eq!(with_lang(Lang::ZhTw, error), "日期不對：2026-1-1");
     }
 }

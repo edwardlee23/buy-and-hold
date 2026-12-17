@@ -1,10 +1,12 @@
 //! 錯誤回報的節流、去 key，以及網路恢復後重試。
 
+use std::fmt::Display;
 use std::time::{Duration, Instant};
 
 use super::{Event, Worker};
 use crate::fetch::FetchError;
 use crate::fetch::http::{host_of, redact_key};
+use crate::t;
 
 /// 同一類錯誤的 Event::Error 最短間隔，避免洗版。
 const ERROR_COOLDOWN: Duration = Duration::from_secs(30);
@@ -15,6 +17,8 @@ pub(super) enum ErrorKind {
     Network,
     /// HTTP 錯誤狀態碼（限流除外）、回應解析失敗或缺少某些款；帶著來源，各來源分開計算。
     Fetch(FetchKind),
+    /// A new image for a game that has an old one.
+    Thumbnail,
     CacheRead,
     CacheWrite,
 }
@@ -29,8 +33,32 @@ pub(super) enum FetchKind {
     Price,
     Wishlist,
     Achievements,
-    Thumbnail,
     FriendLibrary,
+}
+
+impl FetchKind {
+    /// What the user reads, inside fetch.failed and fetch.failed_kept.
+    fn label(self) -> String {
+        match self {
+            Self::StoreData => t!("fetch.source.store_data"),
+            Self::Reviews => t!("fetch.source.reviews"),
+            Self::TagList => t!("fetch.source.tag_list"),
+            Self::Price => t!("fetch.source.prices"),
+            Self::Wishlist => t!("fetch.source.wishlist"),
+            Self::Achievements => t!("fetch.source.achievements"),
+            Self::FriendLibrary => t!("fetch.source.friend_library"),
+        }
+    }
+
+    /// The message that fetching it failed.
+    pub(super) fn failed(self, error: impl Display) -> String {
+        t!("fetch.failed", source = self.label(), error = error)
+    }
+
+    /// As failed, when the data from before is used.
+    pub(super) fn failed_kept(self, error: impl Display) -> String {
+        t!("fetch.failed_kept", source = self.label(), error = error)
+    }
 }
 
 /// 錯誤訊息去 key：key= 參數與 key 本身都換掉。
@@ -56,6 +84,21 @@ impl Worker {
         }
         self.last_error.insert(kind, now);
         self.send(Event::Error(redact_key(msg)));
+    }
+
+    pub(super) fn report_fetch(&mut self, kind: FetchKind, error: impl Display) {
+        self.report(ErrorKind::Fetch(kind), &kind.failed(error));
+    }
+
+    pub(super) fn report_cache_read(&mut self, error: &rusqlite::Error) {
+        self.report(ErrorKind::CacheRead, &t!("cache.not_read", error = error));
+    }
+
+    pub(super) fn report_cache_write(&mut self, error: &rusqlite::Error) {
+        self.report(
+            ErrorKind::CacheWrite,
+            &t!("cache.not_written", error = error),
+        );
     }
 
     /// 主機有回應（不是網路錯誤）就代表它通了：把先前卡在這台主機的 appid 重新排隊。
@@ -125,6 +168,8 @@ mod tests {
     use super::*;
     use crate::cache::Source;
     use crate::fetch::http::testing::Reply;
+    use crate::i18n::{Lang, with_lang};
+    use crate::worker::source::source_kind;
 
     #[test]
     fn scrub_key_hides_key_everywhere() {
@@ -162,7 +207,7 @@ mod tests {
     fn each_fetch_kind_has_its_own_cooldown() {
         let mut r = Rig::new();
         r.w.report(ErrorKind::Fetch(FetchKind::Price), "一");
-        r.w.report(ErrorKind::Fetch(FetchKind::Thumbnail), "二");
+        r.w.report(ErrorKind::Thumbnail, "二");
         r.w.report(ErrorKind::Fetch(FetchKind::Price), "三");
         assert_eq!(
             r.events(),
@@ -172,12 +217,14 @@ mod tests {
 
     #[test]
     fn cache_read_errors_are_rate_limited() {
-        let mut r = Rig::new();
-        r.serve_all_ok();
-        r.w.cache.fail_reads_for_test();
-        r.w.process(1);
-        r.w.process(2);
-        assert_eq!(Rig::errors_containing(&r.events(), "讀取快取失敗"), 1);
+        with_lang(Lang::ZhTw, || {
+            let mut r = Rig::new();
+            r.serve_all_ok();
+            r.w.cache.fail_reads_for_test();
+            r.w.process(1);
+            r.w.process(2);
+            assert_eq!(Rig::errors_containing(&r.events(), "讀取快取失敗"), 1);
+        });
     }
 
     #[test]
@@ -317,5 +364,103 @@ mod tests {
     /// GetItems 網址裡代表某個 appid 的片段（URL 編碼後的 `{"appid":N}`）。
     fn id_part(appid: u32) -> String {
         format!("%7B%22appid%22%3A{appid}%7D")
+    }
+
+    /// Two sources of the same data share one cooldown: the user would read the same twice.
+    #[test]
+    fn sources_of_the_same_data_share_one_cooldown() {
+        for (first, second, want) in [
+            (
+                Source::StoreItems,
+                Source::AppDetails,
+                "Could not fetch the store data: x",
+            ),
+            (
+                Source::TagListZh,
+                Source::TagListEn,
+                "Could not fetch the list of tags: x",
+            ),
+        ] {
+            let mut r = Rig::new();
+            r.w.report_fetch(source_kind(first), "x");
+            r.w.report_fetch(source_kind(second), "y");
+            r.w.report_fetch(FetchKind::Price, "z");
+            assert_eq!(
+                r.events(),
+                [
+                    Event::Error(want.into()),
+                    Event::Error("Could not fetch the prices: z".into())
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn fetch_errors_in_both_languages() {
+        let kinds = [
+            FetchKind::StoreData,
+            FetchKind::Reviews,
+            FetchKind::TagList,
+            FetchKind::Price,
+            FetchKind::Wishlist,
+            FetchKind::Achievements,
+            FetchKind::FriendLibrary,
+        ];
+        assert_eq!(
+            kinds.map(|k| k.failed("x")),
+            [
+                "Could not fetch the store data: x",
+                "Could not fetch the reviews: x",
+                "Could not fetch the list of tags: x",
+                "Could not fetch the prices: x",
+                "Could not fetch the wishlist: x",
+                "Could not fetch the achievements: x",
+                "Could not fetch the library of a friend: x",
+            ]
+        );
+        assert_eq!(
+            FetchKind::Wishlist.failed_kept("x"),
+            "Could not fetch the wishlist: x (still using the earlier data)"
+        );
+        with_lang(Lang::ZhTw, || {
+            assert_eq!(
+                kinds.map(|k| k.failed("x")),
+                [
+                    "抓取商店資料失敗：x",
+                    "抓取評論失敗：x",
+                    "抓取標籤清單失敗：x",
+                    "抓取價格失敗：x",
+                    "抓取願望清單失敗：x",
+                    "抓取成就失敗：x",
+                    "抓取好友遊戲庫失敗：x",
+                ]
+            );
+            assert_eq!(
+                FetchKind::Wishlist.failed_kept("x"),
+                "抓取願望清單失敗：x（沿用上次的資料）"
+            );
+        });
+    }
+
+    #[test]
+    fn cache_errors_in_both_languages() {
+        for (lang, want) in [
+            (
+                Lang::En,
+                [
+                    "Could not read the cache: ",
+                    "Could not write to the cache: ",
+                ],
+            ),
+            (Lang::ZhTw, ["讀取快取失敗：", "寫入快取失敗："]),
+        ] {
+            with_lang(lang, || {
+                let mut r = Rig::new();
+                let e = rusqlite::Error::InvalidQuery;
+                r.w.report_cache_read(&e);
+                r.w.report_cache_write(&e);
+                assert_eq!(r.events(), want.map(|w| Event::Error(format!("{w}{e}"))));
+            });
+        }
     }
 }

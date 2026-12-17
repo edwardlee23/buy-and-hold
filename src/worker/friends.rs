@@ -1,7 +1,7 @@
 //! 好友的遊戲庫。
 
 use super::report::{ErrorKind, FetchKind, scrub_key};
-use super::{Event, FRIEND_FAILED_RECENTLY_MSG, FriendResult, INVALID_KEY_MSG, Worker, now_secs};
+use super::{Event, FriendResult, ListError, Worker, now_secs};
 use crate::cache::Cached;
 use crate::fetch::FetchError;
 use crate::fetch::http;
@@ -25,14 +25,12 @@ impl Worker {
     pub(super) fn cached_friend(&mut self, accountid: u32) -> Option<FriendResult> {
         match self.cache.get_friend(accountid, now_secs()) {
             Ok(Cached::Fresh(body)) => friend_result(&body).ok(),
-            Ok(Cached::FailedRecently) => {
-                Some(self.stale_friend(accountid).unwrap_or_else(|| {
-                    FriendResult::Failed(FRIEND_FAILED_RECENTLY_MSG.to_string())
-                }))
-            }
+            Ok(Cached::FailedRecently) => Some(self.stale_friend(accountid).unwrap_or_else(|| {
+                FriendResult::Failed(ListError::FriendFailedRecently.to_string())
+            })),
             Ok(Cached::Stale(_) | Cached::Missing) => None,
             Err(e) => {
-                self.report(ErrorKind::CacheRead, &format!("讀取快取失敗：{e}"));
+                self.report_cache_read(&e);
                 None
             }
         }
@@ -66,16 +64,13 @@ impl Worker {
         self.note_response(&url, &fetched);
         let fail = |w: &mut Self, e: &FetchError| {
             if let Err(err) = w.cache.put_friend_failed(accountid, now_secs()) {
-                w.report(ErrorKind::CacheWrite, &format!("寫入快取失敗：{err}"));
+                w.report_cache_write(&err);
             }
             let msg = scrub_key(&w.friend_key, &e.to_string());
             match w.stale_friend(accountid) {
                 // 有舊資料就用舊的，錯誤改放錯誤列提示。
                 Some(stale) => {
-                    w.report(
-                        ErrorKind::Fetch(FetchKind::FriendLibrary),
-                        &format!("抓取好友遊戲庫失敗：{msg}"),
-                    );
+                    w.report_fetch(FetchKind::FriendLibrary, msg);
                     stale
                 }
                 None => FriendResult::Failed(msg),
@@ -85,7 +80,7 @@ impl Worker {
             match fetched.and_then(|body| friend_result(&body).map(|r| (body, r))) {
                 Ok((body, result)) => {
                     if let Err(e) = self.cache.put_friend_ok(accountid, &body, now_secs()) {
-                        self.report(ErrorKind::CacheWrite, &format!("寫入快取失敗：{e}"));
+                        self.report_cache_write(&e);
                     }
                     result
                 }
@@ -93,11 +88,10 @@ impl Worker {
                 // key 的問題：不記失敗，換了 key 就能重試。
                 Err(FetchError::Http(401 | 403)) => match self.stale_friend(accountid) {
                     Some(stale) => {
-                        let msg = format!("抓取好友遊戲庫失敗：{INVALID_KEY_MSG}");
-                        self.report(ErrorKind::Fetch(FetchKind::FriendLibrary), &msg);
+                        self.report_fetch(FetchKind::FriendLibrary, ListError::InvalidKey);
                         stale
                     }
-                    None => FriendResult::Failed(INVALID_KEY_MSG.to_string()),
+                    None => FriendResult::Failed(ListError::InvalidKey.to_string()),
                 },
                 Err(e @ FetchError::Network(_)) => {
                     let msg = scrub_key(&self.friend_key, &e.to_string());
@@ -238,7 +232,7 @@ mod tests {
             friend_events(&r.events()),
             [(
                 FRIEND,
-                FriendResult::Failed(FRIEND_FAILED_RECENTLY_MSG.to_string())
+                FriendResult::Failed(ListError::FriendFailedRecently.to_string())
             )]
         );
         assert_eq!(r.net.calls_to("GetOwnedGames"), 1);
@@ -310,7 +304,10 @@ mod tests {
                 friend_events(&evs),
                 [(FRIEND, FriendResult::Owned(vec![40, 60]))]
             );
-            assert_eq!(Rig::errors_containing(&evs, INVALID_KEY_MSG), 1);
+            assert_eq!(
+                Rig::errors_containing(&evs, &ListError::InvalidKey.to_string()),
+                1
+            );
             // 不記失敗：換了 key 馬上能再抓。
             ask_friend(&mut r);
             assert_eq!(r.w.friends, [FRIEND]);
@@ -337,7 +334,10 @@ mod tests {
         r.w.next_friend();
         assert_eq!(
             friend_events(&r.events()),
-            [(FRIEND, FriendResult::Failed(INVALID_KEY_MSG.to_string()))]
+            [(
+                FRIEND,
+                FriendResult::Failed(ListError::InvalidKey.to_string())
+            )]
         );
     }
 

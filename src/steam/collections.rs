@@ -5,10 +5,12 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Deserializer};
 
-use super::SteamError;
 use super::appinfo::{AppMeta, ControllerSupport};
 use super::paths::read_text_with_retry;
+use super::{ParseProblem, SteamError};
+use crate::i18n::join;
 use crate::state::Source;
+use crate::t;
 
 const FILE_NAME: &str = "cloud-storage-namespace-1.json";
 const KEY_PREFIX: &str = "user-collections.";
@@ -129,35 +131,70 @@ pub enum MissingData {
 }
 
 impl MissingData {
-    /// 下拉選單上的簡短說明。
-    pub fn label(self) -> &'static str {
+    /// What the collection menu shows behind the name, inside collection.dynamic_missing.
+    pub fn label(self) -> String {
         match self {
-            MissingData::AppInfo => "需要 Steam 的 appinfo 資料",
-            MissingData::Installed => "需要 Steam 的安裝資料",
-            MissingData::FriendsPrivate => "好友的遊戲庫未公開",
-            MissingData::FriendsFailed => "好友的遊戲庫抓取失敗",
-            MissingData::FriendsLoading => "等待好友的遊戲庫…",
+            MissingData::AppInfo => t!("missing.appinfo"),
+            MissingData::Installed => t!("missing.installed"),
+            MissingData::FriendsPrivate => t!("missing.friends_private"),
+            MissingData::FriendsFailed => t!("missing.friends_failed"),
+            MissingData::FriendsLoading => t!("missing.friends_loading"),
         }
     }
 
-    /// 滑鼠提示的完整原因。
-    pub fn reason(self) -> &'static str {
+    /// The whole reason, for the tooltip.
+    pub fn reason(self) -> String {
         match self {
-            MissingData::AppInfo => {
-                "功能與硬體、商店標籤、語言、輔助功能條件要讀取 Steam 的 appcache\\appinfo.vdf 才能計算：目前讀不到這個檔案，或看不懂它的格式"
-            }
-            MissingData::Installed => {
-                "「已安裝」條件要讀取 Steam 的 steamapps\\libraryfolders.vdf 與 appmanifest 才能計算：目前讀不到"
-            }
-            MissingData::FriendsPrivate => {
-                "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲資料不是公開的，抓不到，所以不計算這個收藏的成員"
-            }
-            MissingData::FriendsFailed => {
-                "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲庫抓取失敗（網路、伺服器或 API key 的問題），所以不計算這個收藏的成員。網路或 API key 的問題排除後，按「重新抓取」會再試；其他失敗（例如伺服器錯誤）1 天後才重試"
-            }
-            MissingData::FriendsLoading => {
-                "「好友」條件要用 API key 抓每位所選好友的遊戲庫：還在抓取中"
-            }
+            MissingData::AppInfo => t!("missing.appinfo.reason"),
+            MissingData::Installed => t!("missing.installed.reason"),
+            MissingData::FriendsPrivate => t!("missing.friends_private.reason"),
+            MissingData::FriendsFailed => t!("missing.friends_failed.reason"),
+            MissingData::FriendsLoading => t!("missing.friends_loading.reason"),
+        }
+    }
+}
+
+/// A part of a filterSpec that this app cannot work out. Kept as it is and worded when shown:
+/// the collections are not read again when the language changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unsupported {
+    /// The format version.
+    Version(u64),
+    NoVersion,
+    NoGroups,
+    /// A group (its position) whose options cannot be read.
+    Unreadable(usize),
+    /// The subscription services. The app has no data about them, so the options do not matter.
+    Subscriptions,
+    /// An option of another group.
+    Option {
+        group: usize,
+        option: u64,
+    },
+}
+
+impl Unsupported {
+    /// What the user reads, as an item in a list.
+    fn label(self) -> String {
+        match self {
+            Self::Version(version) => t!("condition.bad_version", version = version),
+            Self::NoVersion => t!("condition.no_version"),
+            Self::NoGroups => t!("condition.no_groups"),
+            Self::Unreadable(group) => t!("condition.unreadable", group = group_name(group)),
+            Self::Subscriptions => group_name(SUBSCRIPTION_GROUP),
+            Self::Option {
+                group: PLAY_STATE_GROUP,
+                option,
+            } => t!("condition.play_state", state = play_state_name(option)),
+            Self::Option {
+                group: FEATURE_GROUP,
+                option,
+            } => t!("condition.feature", feature = feature_name(option)),
+            Self::Option { group, option } => t!(
+                "condition.group_option",
+                group = group_name(group),
+                option = option
+            ),
         }
     }
 }
@@ -257,26 +294,23 @@ fn feature_matches(option: u32, m: &AppMeta) -> bool {
     }
 }
 
-/// 功能與硬體組的選項名稱（給不支援時的說明）。
+/// The name of an unsupported option of the features and hardware group.
 fn feature_name(option: u64) -> String {
     match option {
-        3 => "VR".to_string(),
-        26 => "非 VR 遊戲".to_string(),
-        o => format!("選項 {o}"),
+        3 => t!("condition.vr"),
+        26 => t!("condition.non_vr"),
+        o => t!("condition.option", option = o),
     }
 }
 
-/// 遊玩狀態組的選項名稱。
+/// The name of an unsupported option of the play state group.
 fn play_state_name(option: u64) -> String {
     match option {
-        1 => "已安裝".to_string(),
-        2 => "可立即遊玩".to_string(),
-        3 => "玩過".to_string(),
-        4 => "沒玩過".to_string(),
-        5 => "可在此平台執行".to_string(),
-        6 => "私人".to_string(),
-        7 => "可串流".to_string(),
-        o => format!("選項 {o}"),
+        2 => t!("condition.ready_to_play"),
+        5 => t!("condition.runs_here"),
+        6 => t!("condition.private"),
+        7 => t!("condition.streamable"),
+        o => t!("condition.option", option = o),
     }
 }
 
@@ -287,23 +321,14 @@ pub struct CondGroup {
     pub conds: Vec<Cond>,
 }
 
-/// filterGroups 的位置：Steam 依位置區分各組條件（格式第 2 版共 9 組）。
-const GROUP_NAMES: [&str; 9] = [
-    "類型",
-    "遊玩狀態",
-    "功能與硬體",
-    "遊戲類型",
-    "商店標籤",
-    "訂閱服務",
-    "好友",
-    "語言",
-    "輔助功能",
-];
+/// The groups are told apart by their position in filterGroups; version 2 of the format has 9.
+const GROUPS: usize = 9;
 const TYPE_GROUP: usize = 0;
 const PLAY_STATE_GROUP: usize = 1;
 const FEATURE_GROUP: usize = 2;
 const GENRE_GROUP: usize = 3;
 const STORE_TAG_GROUP: usize = 4;
+const SUBSCRIPTION_GROUP: usize = 5;
 const FRIEND_GROUP: usize = 6;
 const LANGUAGE_GROUP: usize = 7;
 const ACCESSIBILITY_GROUP: usize = 8;
@@ -325,13 +350,19 @@ pub struct DynamicFilter {
     pub groups: Vec<CondGroup>,
     /// 有搜尋字串或任何一組有選項（含 Steam 不比對的組）；全空時 Steam 只列手動加入的遊戲。
     pub nonempty: bool,
-    /// 本程式算不出來的條件（給使用者看的說明）；非空時不計算成員。
-    pub unsupported: Vec<String>,
+    /// What this app cannot work out; unless it is empty, the members are not worked out.
+    pub unsupported: Vec<Unsupported>,
 }
 
 impl DynamicFilter {
     pub fn is_supported(&self) -> bool {
         self.unsupported.is_empty()
+    }
+
+    /// The unsupported conditions as a list in the current language.
+    pub fn unsupported_text(&self) -> String {
+        let labels: Vec<String> = self.unsupported.iter().map(|u| u.label()).collect();
+        join(&labels)
     }
 
     fn conds(&self) -> impl Iterator<Item = Cond> + '_ {
@@ -444,10 +475,19 @@ impl DynamicFilter {
     }
 }
 
+/// The name of the group at a position below GROUPS.
 fn group_name(i: usize) -> String {
-    GROUP_NAMES
-        .get(i)
-        .map_or_else(|| format!("第 {} 組條件", i + 1), |n| (*n).to_string())
+    match i {
+        TYPE_GROUP => t!("condition.group.type"),
+        PLAY_STATE_GROUP => t!("condition.group.play_state"),
+        FEATURE_GROUP => t!("condition.group.features"),
+        GENRE_GROUP => t!("condition.group.genre"),
+        STORE_TAG_GROUP => t!("condition.group.store_tags"),
+        SUBSCRIPTION_GROUP => t!("condition.group.subscriptions"),
+        FRIEND_GROUP => t!("condition.group.friends"),
+        LANGUAGE_GROUP => t!("condition.group.language"),
+        _ => t!("condition.group.accessibility"),
+    }
 }
 
 /// 解析 filterSpec；看不懂的部分記在 unsupported，不當成「沒有條件」。
@@ -457,17 +497,16 @@ pub fn parse_filter_spec(spec: &serde_json::Value) -> DynamicFilter {
     match spec.get("nFormatVersion").and_then(J::as_u64) {
         Some(2) => {}
         Some(v) => {
-            f.unsupported.push(format!("filterSpec 格式第 {v} 版"));
+            f.unsupported.push(Unsupported::Version(v));
             return f;
         }
         None => {
-            f.unsupported.push("filterSpec 沒有格式版本".to_string());
+            f.unsupported.push(Unsupported::NoVersion);
             return f;
         }
     }
     let Some(groups) = spec.get("filterGroups").and_then(J::as_array) else {
-        f.unsupported
-            .push("filterSpec 沒有 filterGroups".to_string());
+        f.unsupported.push(Unsupported::NoGroups);
         return f;
     };
     f.search = spec
@@ -477,14 +516,14 @@ pub fn parse_filter_spec(spec: &serde_json::Value) -> DynamicFilter {
         .to_string();
     f.nonempty = !f.search.is_empty();
     // Steam 只讀前 9 組。
-    for (i, g) in groups.iter().enumerate().take(GROUP_NAMES.len()) {
+    for (i, g) in groups.iter().enumerate().take(GROUPS) {
         let options: Option<Vec<u64>> = match g.get("rgOptions") {
             None | Some(J::Null) => Some(Vec::new()),
             Some(J::Array(a)) => a.iter().map(J::as_u64).collect(),
             Some(_) => None,
         };
         let Some(mut options) = options else {
-            f.unsupported.push(format!("{}（無法解析）", group_name(i)));
+            f.unsupported.push(Unsupported::Unreadable(i));
             continue;
         };
         if i == FEATURE_GROUP {
@@ -499,7 +538,6 @@ pub fn parse_filter_spec(spec: &serde_json::Value) -> DynamicFilter {
             .and_then(J::as_bool)
             .unwrap_or(i == TYPE_GROUP);
         let mut conds = Vec::new();
-        let mut unsupported = |what: String| f.unsupported.push(what);
         let as_u32 = |o: u64| u32::try_from(o).ok();
         for o in options {
             let cond = match i {
@@ -527,12 +565,12 @@ pub fn parse_filter_spec(spec: &serde_json::Value) -> DynamicFilter {
             match cond {
                 Some(c) if !conds.contains(&c) => conds.push(c),
                 Some(_) => {}
-                None => unsupported(match i {
-                    PLAY_STATE_GROUP => format!("遊玩狀態：{}", play_state_name(o)),
-                    FEATURE_GROUP => format!("功能與硬體：{}", feature_name(o)),
-                    // 訂閱服務：本程式沒有這個資料，整組不支援，不逐一列出選項。
-                    5 => group_name(i),
-                    _ => format!("{}（選項 {o}）", group_name(i)),
+                None => f.unsupported.push(match i {
+                    SUBSCRIPTION_GROUP => Unsupported::Subscriptions,
+                    _ => Unsupported::Option {
+                        group: i,
+                        option: o,
+                    },
                 }),
             }
         }
@@ -578,9 +616,9 @@ const BUILTIN_IDS: [&str; 2] = ["favorite", "hidden"];
 /// 解析檔案文字；此函式不知道路徑，錯誤只帶檔名，由 load_collections 補上完整路徑。
 /// 整個檔案的外層壞掉才回 Err；單一收藏格式不對只略過那一個，非收藏的項目不檢查格式。
 pub fn parse_collections(json: &str) -> Result<Vec<Collection>, SteamError> {
-    let fail = |msg: String| SteamError::Parse(PathBuf::from(FILE_NAME), msg);
-    let pairs: Vec<(String, serde_json::Value)> =
-        serde_json::from_str(json).map_err(|e| fail(e.to_string()))?;
+    let pairs: Vec<(String, serde_json::Value)> = serde_json::from_str(json).map_err(|e| {
+        SteamError::Parse(PathBuf::from(FILE_NAME), ParseProblem::Text(e.to_string()))
+    })?;
     let mut out = Vec::new();
     for (key, raw_entry) in pairs {
         let Some(suffix) = key.strip_prefix(KEY_PREFIX) else {
@@ -674,6 +712,7 @@ pub fn union_apps(cols: &[Collection], games: Option<&[GameFacts]>, known: Known
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
 
     const SAMPLE: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -985,47 +1024,54 @@ mod tests {
         assert_eq!(c.dynamic_members(&owned(), Known::ALL), Some(vec![50]));
     }
 
+    fn labels(f: &DynamicFilter) -> Vec<String> {
+        f.unsupported.iter().map(|u| u.label()).collect()
+    }
+
     #[test]
     fn unsupported_conditions_are_listed() {
-        let f = parse_filter_spec(&spec(
-            "",
-            &[(1, &[1, 3], true), (2, &[7], false), (4, &[19], true)],
-        ));
-        assert!(f.is_supported(), "{:?}", f.unsupported);
-        let f = parse_filter_spec(&spec(
-            "",
-            &[
-                (1, &[2, 5, 6, 7], true),
-                (2, &[3, 26, 35], false),
-                (4, &[u64::MAX], true),
-                (5, &[4000], true),
-                (7, &[40], true),
-            ],
-        ));
-        assert_eq!(
-            f.unsupported,
-            [
-                "遊玩狀態：可立即遊玩".to_string(),
-                "遊玩狀態：可在此平台執行".to_string(),
-                "遊玩狀態：私人".to_string(),
-                "遊玩狀態：可串流".to_string(),
-                "功能與硬體：VR".to_string(),
-                "功能與硬體：非 VR 遊戲".to_string(),
-                "功能與硬體：選項 35".to_string(),
-                format!("商店標籤（選項 {}）", u64::MAX),
-                "訂閱服務".to_string(),
-                "語言（選項 40）".to_string(),
-            ]
-        );
-        let v1 = parse_filter_spec(&serde_json::json!({"nFormatVersion": 1, "filterGroups": []}));
-        assert!(!v1.is_supported());
-        let no_groups = parse_filter_spec(&serde_json::json!({"nFormatVersion": 2}));
-        assert!(!no_groups.is_supported());
-        let bad = parse_filter_spec(&serde_json::json!({
-            "nFormatVersion": 2,
-            "filterGroups": [{"rgOptions": ["x"], "bAcceptUnion": true}]
-        }));
-        assert!(!bad.is_supported());
+        with_lang(Lang::ZhTw, || {
+            let f = parse_filter_spec(&spec(
+                "",
+                &[(1, &[1, 3], true), (2, &[7], false), (4, &[19], true)],
+            ));
+            assert!(f.is_supported(), "{:?}", f.unsupported);
+            let f = parse_filter_spec(&spec(
+                "",
+                &[
+                    (1, &[2, 5, 6, 7], true),
+                    (2, &[3, 26, 35], false),
+                    (4, &[u64::MAX], true),
+                    (5, &[4000], true),
+                    (7, &[40], true),
+                ],
+            ));
+            assert_eq!(
+                labels(&f),
+                [
+                    "遊玩狀態：可立即遊玩".to_string(),
+                    "遊玩狀態：可在此平台執行".to_string(),
+                    "遊玩狀態：私人".to_string(),
+                    "遊玩狀態：可串流".to_string(),
+                    "功能與硬體：VR".to_string(),
+                    "功能與硬體：非 VR 遊戲".to_string(),
+                    "功能與硬體：選項 35".to_string(),
+                    format!("商店標籤（選項 {}）", u64::MAX),
+                    "訂閱服務".to_string(),
+                    "語言（選項 40）".to_string(),
+                ]
+            );
+            let v1 =
+                parse_filter_spec(&serde_json::json!({"nFormatVersion": 1, "filterGroups": []}));
+            assert!(!v1.is_supported());
+            let no_groups = parse_filter_spec(&serde_json::json!({"nFormatVersion": 2}));
+            assert!(!no_groups.is_supported());
+            let bad = parse_filter_spec(&serde_json::json!({
+                "nFormatVersion": 2,
+                "filterGroups": [{"rgOptions": ["x"], "bAcceptUnion": true}]
+            }));
+            assert!(!bad.is_supported());
+        });
     }
 
     #[test]
@@ -1312,20 +1358,22 @@ mod tests {
 
     #[test]
     fn friend_group_is_supported_and_lists_friends() {
-        let f = parse_filter_spec(&spec(
-            "",
-            &[(
-                6,
-                &[FRIEND_B.into(), FRIEND_A.into(), FRIEND_B.into()],
-                true,
-            )],
-        ));
-        assert!(f.is_supported(), "{:?}", f.unsupported);
-        assert!(f.has_conditions());
-        assert_eq!(f.friend_ids(), vec![FRIEND_A, FRIEND_B]);
-        // 選項超出 accountid 範圍：看不懂，不能當成沒有條件。
-        let odd = parse_filter_spec(&spec("", &[(6, &[u64::MAX], true)]));
-        assert_eq!(odd.unsupported, [format!("好友（選項 {}）", u64::MAX)]);
+        with_lang(Lang::ZhTw, || {
+            let f = parse_filter_spec(&spec(
+                "",
+                &[(
+                    6,
+                    &[FRIEND_B.into(), FRIEND_A.into(), FRIEND_B.into()],
+                    true,
+                )],
+            ));
+            assert!(f.is_supported(), "{:?}", f.unsupported);
+            assert!(f.has_conditions());
+            assert_eq!(f.friend_ids(), vec![FRIEND_A, FRIEND_B]);
+            // 選項超出 accountid 範圍：看不懂，不能當成沒有條件。
+            let odd = parse_filter_spec(&spec("", &[(6, &[u64::MAX], true)]));
+            assert_eq!(labels(&odd), [format!("好友（選項 {}）", u64::MAX)]);
+        });
     }
 
     #[test]
@@ -1435,14 +1483,16 @@ mod tests {
 
     #[test]
     fn missing_friend_data_reasons_are_specific() {
-        assert_eq!(MissingData::FriendsPrivate.label(), "好友的遊戲庫未公開");
-        assert!(MissingData::FriendsLoading.label().contains("等待"));
-        assert!(MissingData::FriendsFailed.label().contains("失敗"));
-        assert!(
-            MissingData::FriendsFailed.reason().contains("1 天後"),
-            "要說明伺服器錯誤不會馬上重試"
-        );
-        assert_eq!(MissingData::AppInfo.label(), "需要 Steam 的 appinfo 資料");
+        with_lang(Lang::ZhTw, || {
+            assert_eq!(MissingData::FriendsPrivate.label(), "好友的遊戲庫未公開");
+            assert!(MissingData::FriendsLoading.label().contains("等待"));
+            assert!(MissingData::FriendsFailed.label().contains("失敗"));
+            assert!(
+                MissingData::FriendsFailed.reason().contains("1 天後"),
+                "要說明伺服器錯誤不會馬上重試"
+            );
+            assert_eq!(MissingData::AppInfo.label(), "需要 Steam 的 appinfo 資料");
+        });
     }
 
     #[test]
@@ -1457,5 +1507,142 @@ mod tests {
             SteamError::Parse(p, _) => assert!(p.starts_with(&root) && p.ends_with(FILE_NAME)),
             other => panic!("unexpected: {other:?}"),
         }
+    }
+
+    #[test]
+    fn unsupported_conditions_in_both_languages() {
+        use Unsupported::*;
+        let option = |group, option| Option { group, option };
+        let mut f = DynamicFilter {
+            unsupported: vec![
+                Version(3),
+                NoVersion,
+                NoGroups,
+                Unreadable(0),
+                option(1, 2),
+                option(2, 26),
+                option(2, 35),
+                option(8, 1),
+                Subscriptions,
+            ],
+            ..DynamicFilter::default()
+        };
+        assert_eq!(
+            f.unsupported_text(),
+            "filterSpec format version 3, filterSpec without a format version, \
+             filterSpec without filterGroups, Type: unreadable, Play state: Ready to play, \
+             Features and hardware: Non-VR games, Features and hardware: option 35, \
+             Accessibility: option 1, Subscription services"
+        );
+        with_lang(Lang::ZhTw, || {
+            assert_eq!(
+                f.unsupported_text(),
+                "filterSpec 格式第 3 版、filterSpec 沒有格式版本、filterSpec 沒有 filterGroups、\
+                 類型（無法解析）、遊玩狀態：可立即遊玩、功能與硬體：非 VR 遊戲、\
+                 功能與硬體：選項 35、輔助功能（選項 1）、訂閱服務"
+            );
+        });
+        f.unsupported = (0..GROUPS).map(Unreadable).collect();
+        with_lang(Lang::ZhTw, || {
+            let groups = [
+                "類型",
+                "遊玩狀態",
+                "功能與硬體",
+                "遊戲類型",
+                "商店標籤",
+                "訂閱服務",
+                "好友",
+                "語言",
+                "輔助功能",
+            ];
+            assert_eq!(labels(&f), groups.map(|name| format!("{name}（無法解析）")));
+        });
+    }
+
+    #[test]
+    fn parsed_problems_keep_their_kind() {
+        let unsupported = |spec| parse_filter_spec(&spec).unsupported;
+        assert_eq!(
+            unsupported(serde_json::json!({"nFormatVersion": 1, "filterGroups": []})),
+            [Unsupported::Version(1)]
+        );
+        assert_eq!(
+            unsupported(serde_json::json!({"filterGroups": []})),
+            [Unsupported::NoVersion]
+        );
+        assert_eq!(
+            unsupported(serde_json::json!({"nFormatVersion": 2})),
+            [Unsupported::NoGroups]
+        );
+        assert_eq!(
+            unsupported(serde_json::json!({
+                "nFormatVersion": 2,
+                "filterGroups": [{"rgOptions": []}, {"rgOptions": ["x"]}]
+            })),
+            [Unsupported::Unreadable(1)]
+        );
+    }
+
+    #[test]
+    fn missing_data_in_both_languages() {
+        let all = [
+            MissingData::AppInfo,
+            MissingData::Installed,
+            MissingData::FriendsPrivate,
+            MissingData::FriendsFailed,
+            MissingData::FriendsLoading,
+        ];
+        assert_eq!(
+            all.map(MissingData::label),
+            [
+                "needs the appinfo data of Steam",
+                "needs the install data of Steam",
+                "the library of a friend is not public",
+                "could not fetch the library of a friend",
+                "waiting for the libraries of friends…",
+            ]
+        );
+        assert_eq!(
+            all.map(MissingData::reason),
+            [
+                "Conditions on features, hardware, store tags, languages and accessibility are \
+                 worked out from appcache\\appinfo.vdf of Steam: this file cannot be read now, or \
+                 its format is not understood",
+                "The “Installed” condition is worked out from steamapps\\libraryfolders.vdf and \
+                 the appmanifest files of Steam: they cannot be read now",
+                "For the “Friends” condition, the library of each chosen friend is fetched with \
+                 the API key: the game details of at least one friend are not public, so the games \
+                 in this collection are not worked out",
+                "For the “Friends” condition, the library of each chosen friend is fetched with \
+                 the API key: this failed for at least one friend (a problem with the network, the \
+                 server or the API key), so the games in this collection are not worked out. Once a \
+                 problem with the network or the API key is solved, “Refresh” tries again; after \
+                 other failures (such as a server error) it is only tried again a day later",
+                "For the “Friends” condition, the library of each chosen friend is fetched with \
+                 the API key: this is still in progress",
+            ]
+        );
+        with_lang(Lang::ZhTw, || {
+            assert_eq!(
+                all.map(MissingData::label),
+                [
+                    "需要 Steam 的 appinfo 資料",
+                    "需要 Steam 的安裝資料",
+                    "好友的遊戲庫未公開",
+                    "好友的遊戲庫抓取失敗",
+                    "等待好友的遊戲庫…",
+                ]
+            );
+            assert_eq!(
+                all.map(MissingData::reason),
+                [
+                    "功能與硬體、商店標籤、語言、輔助功能條件要讀取 Steam 的 appcache\\appinfo.vdf 才能計算：目前讀不到這個檔案，或看不懂它的格式",
+                    "「已安裝」條件要讀取 Steam 的 steamapps\\libraryfolders.vdf 與 appmanifest 才能計算：目前讀不到",
+                    "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲資料不是公開的，抓不到，所以不計算這個收藏的成員",
+                    "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲庫抓取失敗（網路、伺服器或 API key 的問題），所以不計算這個收藏的成員。網路或 API key 的問題排除後，按「重新抓取」會再試；其他失敗（例如伺服器錯誤）1 天後才重試",
+                    "「好友」條件要用 API key 抓每位所選好友的遊戲庫：還在抓取中",
+                ]
+            );
+        });
     }
 }

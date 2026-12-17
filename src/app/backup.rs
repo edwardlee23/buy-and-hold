@@ -271,6 +271,7 @@ mod tests {
     };
     use crate::state::{Reason, Source};
     use crate::steam::appinfo::AppMeta;
+    use crate::steam::collections::Unsupported;
     use crate::steam::loader::Loader;
     use crate::steam::paths::Account;
 
@@ -1297,8 +1298,8 @@ mod tests {
                      needs an API key, which is not set yet. Showing all collections instead. \
                      The data from before is saved in <saved>",
                     "Restored. The collection selected in the backup has unsupported conditions \
-                     (x, y). Showing all collections instead. The data from before is saved in \
-                     <saved>",
+                     (filterSpec without a format version, filterSpec without filterGroups). \
+                     Showing all collections instead. The data from before is saved in <saved>",
                 ],
             ),
             (
@@ -1308,7 +1309,7 @@ mod tests {
                     "已還原。備份裡選的收藏已不存在；改顯示所有收藏。還原前的資料另存在 <saved>",
                     "註記與紀錄已還原；設定已套用，但存檔失敗，稍後會重試。還原前的資料另存在 <saved>",
                     "註記與紀錄已還原；設定已套用，但存檔失敗，稍後會重試。備份裡選的收藏需要 API key，請先設定；改顯示所有收藏。還原前的資料另存在 <saved>",
-                    "已還原。備份裡選的收藏含不支援的條件（x、y）；改顯示所有收藏。還原前的資料另存在 <saved>",
+                    "已還原。備份裡選的收藏含不支援的條件（filterSpec 沒有格式版本、filterSpec 沒有 filterGroups）；改顯示所有收藏。還原前的資料另存在 <saved>",
                 ],
             ),
         ] {
@@ -1327,7 +1328,7 @@ mod tests {
                     let mut pc = Pc::new(&format!("result-{lang:?}-{i}"));
                     let mut unsupported = col("uc-v", &[], false);
                     unsupported.filter = Some(crate::steam::collections::DynamicFilter {
-                        unsupported: vec!["x".into(), "y".into()],
+                        unsupported: vec![Unsupported::NoVersion, Unsupported::NoGroups],
                         ..Default::default()
                     });
                     add_collection(&mut pc.app, unsupported);

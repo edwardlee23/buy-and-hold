@@ -1,9 +1,7 @@
 //! 逐款處理：商店資料、評價與價格（GetItems 批次）。
 
-use super::report::ErrorKind;
 use super::source::{
-    Step, is_details, source_kind, source_label, source_step, source_url, store_item_missing,
-    validate,
+    Step, is_details, source_kind, source_step, source_url, store_item_missing, validate,
 };
 use super::thumbs::ThumbStep;
 use super::{Event, Worker, now_secs};
@@ -11,6 +9,7 @@ use crate::cache::{Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http::{self, host_of};
 use crate::fetch::parse::split_store_items;
+use crate::t;
 
 /// GetItems 一次最多查幾款。
 const STORE_BATCH: usize = 50;
@@ -72,7 +71,7 @@ impl Worker {
             let cached = match self.cache.get(appid, src, now_secs()) {
                 Ok(c) => c,
                 Err(e) => {
-                    self.report(ErrorKind::CacheRead, &format!("讀取快取失敗：{e}"));
+                    self.report_cache_read(&e);
                     continue;
                 }
             };
@@ -119,8 +118,7 @@ impl Worker {
                     return Outcome::Finished;
                 }
                 Err(e) => {
-                    let msg = format!("抓取{}失敗：{e}", source_label(src));
-                    self.report(ErrorKind::Fetch(source_kind(src)), &msg);
+                    self.report_fetch(source_kind(src), e);
                     self.cache.put_failed(appid, src, now_secs())
                 }
             };
@@ -129,7 +127,7 @@ impl Worker {
                     progressed = true;
                     self.send(Event::AppUpdated(appid));
                 }
-                Err(e) => self.report(ErrorKind::CacheWrite, &format!("寫入快取失敗：{e}")),
+                Err(e) => self.report_cache_write(&e),
             }
         }
         if self.price_ids.contains(&appid) {
@@ -194,7 +192,7 @@ impl Worker {
         let cached = match self.cache.get(appid, Source::Price, now_secs()) {
             Ok(c) => c,
             Err(e) => {
-                self.report(ErrorKind::CacheRead, &format!("讀取快取失敗：{e}"));
+                self.report_cache_read(&e);
                 return BatchStep::Done { progressed: false };
             }
         };
@@ -249,8 +247,7 @@ impl Worker {
                 return BatchStep::NetworkFailed;
             }
             Err(e) => {
-                let msg = format!("抓取{}失敗：{e}", source_label(src));
-                self.report(ErrorKind::Fetch(source_kind(src)), &msg);
+                self.report_fetch(source_kind(src), e);
                 Vec::new()
             }
         };
@@ -283,14 +280,12 @@ impl Worker {
                     progressed = true;
                     self.send(Event::AppUpdated(id));
                 }
-                Err(e) => self.report(ErrorKind::CacheWrite, &format!("寫入快取失敗：{e}")),
+                Err(e) => self.report_cache_write(&e),
             }
         }
         if no_data > 0 {
             // 整批失敗時上面剛報過原因，同來源的冷卻會擋下這一則。
-            let label = source_label(src);
-            let msg = format!("抓取{label}失敗：這一批有 {no_data} 款沒有拿到資料，1 天內不重試");
-            self.report(ErrorKind::Fetch(source_kind(src)), &msg);
+            self.report_fetch(source_kind(src), t!("fetch.batch_no_data", count = no_data));
         }
         BatchStep::Done { progressed }
     }
@@ -306,33 +301,36 @@ mod tests {
     use super::super::thumbs::save_thumb;
     use super::*;
     use crate::fetch::http::testing::Reply;
+    use crate::i18n::{Lang, with_lang};
 
     #[test]
     fn failed_cache_write_is_not_progress() {
-        let mut r = Rig::new();
-        r.serve_all_ok();
-        // 過期的「查無此款」：GetItems 要重抓，appdetails 也要補抓。
-        put(
-            &r.w.cache,
-            620,
-            Source::StoreItems,
-            r#"{"id":620,"success":0}"#,
-            0,
-        );
-        // 評論被限流，這一款才會延後，progressed 才看得到。
-        r.net.route("GetAppReviews", Reply::status(429));
-        r.w.cache.fail_writes_for_test();
-        assert_eq!(r.w.process(620), Outcome::Deferred { progressed: false });
-        // 兩個寫入點都真的試過寫入（GetItems 批次與 appdetails）。
-        assert_eq!(r.net.calls_to("GetItems"), 1);
-        assert_eq!(r.net.calls_to("api/appdetails"), 1);
-        let evs = r.events();
-        assert_eq!(
-            Rig::errors_containing(&evs, "寫入快取失敗"),
-            1,
-            "同類錯誤只報一次"
-        );
-        assert!(!evs.contains(&Event::AppUpdated(620)), "沒寫進去就不算更新");
+        with_lang(Lang::ZhTw, || {
+            let mut r = Rig::new();
+            r.serve_all_ok();
+            // 過期的「查無此款」：GetItems 要重抓，appdetails 也要補抓。
+            put(
+                &r.w.cache,
+                620,
+                Source::StoreItems,
+                r#"{"id":620,"success":0}"#,
+                0,
+            );
+            // 評論被限流，這一款才會延後，progressed 才看得到。
+            r.net.route("GetAppReviews", Reply::status(429));
+            r.w.cache.fail_writes_for_test();
+            assert_eq!(r.w.process(620), Outcome::Deferred { progressed: false });
+            // 兩個寫入點都真的試過寫入（GetItems 批次與 appdetails）。
+            assert_eq!(r.net.calls_to("GetItems"), 1);
+            assert_eq!(r.net.calls_to("api/appdetails"), 1);
+            let evs = r.events();
+            assert_eq!(
+                Rig::errors_containing(&evs, "寫入快取失敗"),
+                1,
+                "同類錯誤只報一次"
+            );
+            assert!(!evs.contains(&Event::AppUpdated(620)), "沒寫進去就不算更新");
+        });
     }
 
     #[test]
@@ -367,24 +365,28 @@ mod tests {
 
     #[test]
     fn fallback_source_4xx_is_reported() {
-        let mut r = Rig::new();
-        r.serve_all_ok();
-        // 樣本裡 12345 是查無的款，會改抓 appdetails。
-        r.net.route("api/appdetails", Reply::status(404));
-        r.w.process(12345);
-        assert_eq!(
-            Rig::errors_containing(&r.events(), "抓取商店資料失敗：HTTP 錯誤：404"),
-            1
-        );
+        with_lang(Lang::ZhTw, || {
+            let mut r = Rig::new();
+            r.serve_all_ok();
+            // 樣本裡 12345 是查無的款，會改抓 appdetails。
+            r.net.route("api/appdetails", Reply::status(404));
+            r.w.process(12345);
+            assert_eq!(
+                Rig::errors_containing(&r.events(), "抓取商店資料失敗：HTTP 錯誤：404"),
+                1
+            );
+        });
     }
 
     #[test]
     fn parse_errors_are_reported() {
-        let mut r = Rig::new();
-        r.serve_all_ok();
-        r.net.route("GetItems", Reply::ok("{壞掉"));
-        r.w.process(620);
-        assert_eq!(Rig::errors_containing(&r.events(), "解析失敗"), 1);
+        with_lang(Lang::ZhTw, || {
+            let mut r = Rig::new();
+            r.serve_all_ok();
+            r.net.route("GetItems", Reply::ok("{壞掉"));
+            r.w.process(620);
+            assert_eq!(Rig::errors_containing(&r.events(), "解析失敗"), 1);
+        });
     }
 
     /// 快取裡有 620 的完整資料（還新鮮）與舊縮圖，送出強制更新並取出這一款。
@@ -449,18 +451,27 @@ mod tests {
 
     #[test]
     fn force_update_thumb_failure_keeps_old_thumb() {
+        with_lang(Lang::ZhTw, || {
+            let mut r = Rig::new();
+            r.serve_all_ok();
+            r.net.route("steamstatic", Reply::status(500));
+            let thumb = force_one_with_old_data(&mut r);
+            assert_eq!(r.w.process(620), Outcome::Finished);
+            assert_eq!(r.net.calls_to("steamstatic"), 1, "有舊縮圖也要重新下載");
+            let evs = r.events();
+            assert!(evs.contains(&Event::ThumbFailed(620)));
+            assert_eq!(Rig::errors_containing(&evs, "縮圖"), 1);
+            assert_old_data_kept(&r, &thumb);
+            r.w.process(620);
+            assert_eq!(r.net.calls_to("steamstatic"), 1, "失敗後不一直重試");
+        });
         let mut r = Rig::new();
         r.serve_all_ok();
         r.net.route("steamstatic", Reply::status(500));
-        let thumb = force_one_with_old_data(&mut r);
-        assert_eq!(r.w.process(620), Outcome::Finished);
-        assert_eq!(r.net.calls_to("steamstatic"), 1, "有舊縮圖也要重新下載");
-        let evs = r.events();
-        assert!(evs.contains(&Event::ThumbFailed(620)));
-        assert_eq!(Rig::errors_containing(&evs, "縮圖"), 1);
-        assert_old_data_kept(&r, &thumb);
+        force_one_with_old_data(&mut r);
         r.w.process(620);
-        assert_eq!(r.net.calls_to("steamstatic"), 1, "失敗後不一直重試");
+        let want = "Could not update an image: HTTP error: 500 (still using the old one)";
+        assert!(r.events().contains(&Event::Error(want.into())));
     }
 
     #[test]
@@ -737,21 +748,23 @@ mod tests {
     /// 回應少了某些款時說出款數；整批失敗已經回報過原因，不再多報一則。
     #[test]
     fn batch_reports_how_many_apps_got_no_data() {
-        let mut r = Rig::new();
-        r.net
-            .route("GetItems", Reply::ok(r#"{"response":{"store_items":[]}}"#));
-        r.w.handle(Job::Refresh((1..=50).collect()));
-        drain_queue(&mut r);
-        let evs = r.events();
-        assert_eq!(Rig::errors_containing(&evs, "商店資料失敗"), 1);
-        assert_eq!(Rig::errors_containing(&evs, "50 款"), 1);
+        with_lang(Lang::ZhTw, || {
+            let mut r = Rig::new();
+            r.net
+                .route("GetItems", Reply::ok(r#"{"response":{"store_items":[]}}"#));
+            r.w.handle(Job::Refresh((1..=50).collect()));
+            drain_queue(&mut r);
+            let evs = r.events();
+            assert_eq!(Rig::errors_containing(&evs, "商店資料失敗"), 1);
+            assert_eq!(Rig::errors_containing(&evs, "50 款"), 1);
 
-        let mut r = Rig::new();
-        r.net.route("GetItems", Reply::status(500));
-        r.w.process(1);
-        let evs = r.events();
-        assert_eq!(Rig::errors_containing(&evs, "商店資料失敗"), 1);
-        assert_eq!(Rig::errors_containing(&evs, "500"), 1);
+            let mut r = Rig::new();
+            r.net.route("GetItems", Reply::status(500));
+            r.w.process(1);
+            let evs = r.events();
+            assert_eq!(Rig::errors_containing(&evs, "商店資料失敗"), 1);
+            assert_eq!(Rig::errors_containing(&evs, "500"), 1);
+        });
     }
 
     /// GetItems 對一款回 success 為 code、沒有其他內容的回應。
@@ -925,5 +938,48 @@ mod tests {
         r.w.process(2);
         assert_eq!(r.net.calls_to("GetItems"), 1);
         assert_eq!(r.net.calls_to("api/appdetails"), 0);
+    }
+
+    #[test]
+    fn games_without_data_are_counted_in_both_languages() {
+        for (lang, count, want) in [
+            (
+                Lang::En,
+                1,
+                "Could not fetch the store data: there was no data for 1 game in this batch; \
+                 the next try is in a day",
+            ),
+            (
+                Lang::En,
+                2,
+                "Could not fetch the store data: there was no data for 2 games in this batch; \
+                 the next try is in a day",
+            ),
+            (
+                Lang::ZhTw,
+                1,
+                "抓取商店資料失敗：這一批有 1 款沒有拿到資料，1 天內不重試",
+            ),
+            (
+                Lang::ZhTw,
+                2,
+                "抓取商店資料失敗：這一批有 2 款沒有拿到資料，1 天內不重試",
+            ),
+        ] {
+            with_lang(lang, || {
+                let mut r = Rig::new();
+                r.net
+                    .route("GetItems", Reply::ok(r#"{"response":{"store_items":[]}}"#));
+                r.w.handle(Job::Refresh((1..=count).collect()));
+                drain_queue(&mut r);
+                assert_eq!(Rig::errors_containing(&r.events(), want), 1);
+            });
+        }
+        // Nothing is reported for 0 games.
+        let mut r = Rig::new();
+        r.serve_all_ok();
+        r.w.handle(Job::Refresh(vec![620]));
+        drain_queue(&mut r);
+        assert_eq!(Rig::errors_containing(&r.events(), ""), 0);
     }
 }

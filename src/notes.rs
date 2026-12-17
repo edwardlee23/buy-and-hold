@@ -9,7 +9,8 @@ use std::path::Path;
 use rusqlite::{Connection, Transaction};
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::{t, userdb};
+use crate::t;
+use crate::userdb::{self, UserData};
 
 /// 狀態：固定四個。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -207,7 +208,7 @@ impl NotesStore {
 
     /// 開啟註記檔；壞檔先備份再建新檔（見 userdb）。None 表示本次不能用註記。
     pub fn open_or_recover(path: &Path, now: i64) -> (Option<NotesStore>, Vec<String>) {
-        let (conn, errors) = userdb::open_or_recover(path, now, SCHEMA, "註記");
+        let (conn, errors) = userdb::open_or_recover(path, now, SCHEMA, UserData::Notes);
         (conn.map(|conn| NotesStore { conn }), errors)
     }
 
@@ -561,28 +562,30 @@ mod tests {
     /// 唯讀只是暫時寫不進去，不是壞檔：不能改名換成空白的新檔。
     #[test]
     fn read_only_file_is_left_alone() {
-        let dir = temp_dir("readonly");
-        let path = dir.join("notes.sqlite");
-        {
-            let mut s = NotesStore::open(&path).unwrap();
-            s.set(1, 10, &note(None, Some(4), "留著"), 1).unwrap();
-            // 不是 WAL 模式的唯讀檔，開檔時切換模式會失敗。
-            s.conn
-                .pragma_update(None, "journal_mode", "DELETE")
-                .unwrap();
-        }
-        let writable = std::fs::metadata(&path).unwrap().permissions();
-        let mut readonly = writable.clone();
-        readonly.set_readonly(true);
-        std::fs::set_permissions(&path, readonly).unwrap();
-        let (store, errors) = NotesStore::open_or_recover(&path, 5);
-        std::fs::set_permissions(&path, writable).unwrap();
-        assert!(store.is_none());
-        assert!(errors[0].contains("開啟失敗"), "{errors:?}");
-        assert!(!dir.join("notes.sqlite.5.bak").exists());
-        let notes = NotesStore::open(&path).unwrap().load(1).unwrap();
-        assert_eq!(notes[&10], note(None, Some(4), "留著"));
-        let _ = std::fs::remove_dir_all(&dir);
+        with_lang(Lang::ZhTw, || {
+            let dir = temp_dir("readonly");
+            let path = dir.join("notes.sqlite");
+            {
+                let mut s = NotesStore::open(&path).unwrap();
+                s.set(1, 10, &note(None, Some(4), "留著"), 1).unwrap();
+                // 不是 WAL 模式的唯讀檔，開檔時切換模式會失敗。
+                s.conn
+                    .pragma_update(None, "journal_mode", "DELETE")
+                    .unwrap();
+            }
+            let writable = std::fs::metadata(&path).unwrap().permissions();
+            let mut readonly = writable.clone();
+            readonly.set_readonly(true);
+            std::fs::set_permissions(&path, readonly).unwrap();
+            let (store, errors) = NotesStore::open_or_recover(&path, 5);
+            std::fs::set_permissions(&path, writable).unwrap();
+            assert!(store.is_none());
+            assert!(errors[0].contains("開啟失敗"), "{errors:?}");
+            assert!(!dir.join("notes.sqlite.5.bak").exists());
+            let notes = NotesStore::open(&path).unwrap().load(1).unwrap();
+            assert_eq!(notes[&10], note(None, Some(4), "留著"));
+            let _ = std::fs::remove_dir_all(&dir);
+        });
     }
 
     #[test]

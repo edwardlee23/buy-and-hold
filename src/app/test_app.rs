@@ -295,7 +295,7 @@ mod regressions {
                 app.friends[&111].value(),
                 Some(&FriendLibrary::Owned(HashSet::from([6])))
             );
-            assert_eq!(app.friends[&111].error(), Some("HTTP 錯誤：500"));
+            assert_eq!(app.friends[&111].error().as_deref(), Some("HTTP 錯誤：500"));
             assert!(
                 app.errors
                     .lines()

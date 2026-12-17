@@ -2,10 +2,7 @@
 
 use super::report::{ErrorKind, FetchKind, scrub_key};
 use super::source::{source_kind, source_url};
-use super::{
-    INVALID_KEY_MSG, PRIVATE_PROFILE_MSG, RATE_LIMITED_MSG, WISHLIST_FAILED_RECENTLY_MSG, Worker,
-    now_secs,
-};
+use super::{ListError, Worker, now_secs};
 use crate::cache::{Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http;
@@ -22,15 +19,15 @@ impl Worker {
         let url = http::owned_games_url(key, steamid64);
         // 暫停中就不送：否則會在 wait_turn 裡睡到暫停結束，期間其他主機也停擺。
         if self.http.is_paused(&url) {
-            return Err(RATE_LIMITED_MSG.to_string());
+            return Err(ListError::RateLimited.to_string());
         }
         let fetched = self.http.get_text(&url);
         self.note_response(&url, &fetched);
         match fetched.and_then(|b| parse_owned_games(&b)) {
             Ok(Some(games)) => Ok(games),
-            Ok(None) => Err(PRIVATE_PROFILE_MSG.to_string()),
-            Err(FetchError::Http(401 | 403)) => Err(INVALID_KEY_MSG.to_string()),
-            Err(FetchError::RateLimited) => Err(RATE_LIMITED_MSG.to_string()),
+            Ok(None) => Err(ListError::PrivateProfile.to_string()),
+            Err(FetchError::Http(401 | 403)) => Err(ListError::InvalidKey.to_string()),
+            Err(FetchError::RateLimited) => Err(ListError::RateLimited.to_string()),
             Err(e) => Err(scrub_key(key, &e.to_string())),
         }
     }
@@ -52,7 +49,7 @@ impl Worker {
             Ok(Cached::Fresh(b)) => return parse_tag_list(&b).unwrap_or_default(),
             Ok(Cached::FailedRecently) => return stale(self),
             Ok(Cached::Stale(_) | Cached::Missing) => {}
-            Err(e) => self.report(ErrorKind::CacheRead, &format!("讀取快取失敗：{e}")),
+            Err(e) => self.report_cache_read(&e),
         }
         if self.http.is_paused(&url) {
             return stale(self);
@@ -62,7 +59,7 @@ impl Worker {
         match fetched.and_then(|b| parse_tag_list(&b).map(|t| (b, t))) {
             Ok((body, tags)) => {
                 if let Err(e) = self.cache.put_ok(0, src, &body, now) {
-                    self.report(ErrorKind::CacheWrite, &format!("寫入快取失敗：{e}"));
+                    self.report_cache_write(&e);
                 }
                 tags
             }
@@ -72,12 +69,9 @@ impl Worker {
                 stale(self)
             }
             Err(e) => {
-                self.report(
-                    ErrorKind::Fetch(source_kind(src)),
-                    &format!("抓取標籤清單失敗：{e}"),
-                );
+                self.report_fetch(source_kind(src), e);
                 if let Err(e) = self.cache.put_failed(0, src, now) {
-                    self.report(ErrorKind::CacheWrite, &format!("寫入快取失敗：{e}"));
+                    self.report_cache_write(&e);
                 }
                 stale(self)
             }
@@ -89,9 +83,9 @@ impl Worker {
     pub(super) fn fetch_wishlist(
         &mut self,
         steamid64: u64,
-    ) -> Result<Option<Vec<WishlistItem>>, String> {
+    ) -> Result<Option<Vec<WishlistItem>>, ListError> {
         let Ok(accountid) = u32::try_from(steamid64 & 0xFFFF_FFFF) else {
-            return Err("SteamID 無效".to_string());
+            return Err(ListError::InvalidSteamId);
         };
         let stale = |w: &Self| {
             w.cache
@@ -109,10 +103,10 @@ impl Worker {
             Ok(Cached::FailedRecently) => {
                 return stale(self)
                     .map(Some)
-                    .ok_or_else(|| WISHLIST_FAILED_RECENTLY_MSG.to_string());
+                    .ok_or(ListError::WishlistFailedRecently);
             }
             Ok(Cached::Stale(_) | Cached::Missing) => {}
-            Err(e) => self.report(ErrorKind::CacheRead, &format!("讀取快取失敗：{e}")),
+            Err(e) => self.report_cache_read(&e),
         }
         let url = http::wishlist_url(steamid64);
         let fetched = if self.http.is_paused(&url) {
@@ -122,43 +116,41 @@ impl Worker {
             self.note_response(&url, &f);
             f
         };
-        let msg = match fetched.and_then(|b| parse_wishlist(&b).map(|w| (b, w))) {
+        let error = match fetched.and_then(|b| parse_wishlist(&b).map(|w| (b, w))) {
             Ok((body, Some(items))) => {
                 if let Err(e) = self
                     .cache
                     .put_ok(accountid, Source::Wishlist, &body, now_secs())
                 {
-                    self.report(ErrorKind::CacheWrite, &format!("寫入快取失敗：{e}"));
+                    self.report_cache_write(&e);
                 }
                 return Ok(Some(items));
             }
             Ok((_, None)) => {
                 if let Err(e) = self.cache.remove(accountid, Source::Wishlist) {
-                    self.report(ErrorKind::CacheWrite, &format!("寫入快取失敗：{e}"));
+                    self.report_cache_write(&e);
                 }
                 return Ok(None);
             }
-            Err(FetchError::RateLimited) => RATE_LIMITED_MSG.to_string(),
-            Err(e @ FetchError::Network(_)) => e.to_string(),
+            Err(FetchError::RateLimited) => ListError::RateLimited,
+            Err(e @ FetchError::Network(_)) => ListError::Fetch(e),
             Err(e) => {
                 if let Err(err) = self
                     .cache
                     .put_failed(accountid, Source::Wishlist, now_secs())
                 {
-                    self.report(ErrorKind::CacheWrite, &format!("寫入快取失敗：{err}"));
+                    self.report_cache_write(&err);
                 }
-                e.to_string()
+                ListError::Fetch(e)
             }
         };
         match stale(self) {
             Some(items) => {
-                self.report(
-                    ErrorKind::Fetch(FetchKind::Wishlist),
-                    &format!("抓取願望清單失敗：{msg}（沿用上次的資料）"),
-                );
+                let kind = FetchKind::Wishlist;
+                self.report(ErrorKind::Fetch(kind), &kind.failed_kept(error));
                 Ok(Some(items))
             }
-            None => Err(msg),
+            None => Err(error),
         }
     }
 }
@@ -169,25 +161,28 @@ mod tests {
     use super::super::{Event, Job};
     use super::*;
     use crate::fetch::http::testing::Reply;
+    use crate::i18n::{Lang, with_lang};
 
     #[test]
     fn owned_games_skips_request_while_api_paused() {
-        let mut r = Rig::new();
-        r.net.route("GetOwnedGames", Reply::status(429));
-        let first = r.w.fetch_owned("K", 1);
-        assert_eq!(first, Err("API 暫時限流，稍後再試".to_string()));
-        let second = r.w.fetch_owned("K", 1);
-        assert_eq!(second, Err("API 暫時限流，稍後再試".to_string()));
-        assert_eq!(r.net.calls_to("GetOwnedGames"), 1, "暫停中不該再送請求");
-        assert!(r.clock.sleeps.borrow().is_empty(), "暫停中不該睡著等");
+        with_lang(Lang::ZhTw, || {
+            let mut r = Rig::new();
+            r.net.route("GetOwnedGames", Reply::status(429));
+            let first = r.w.fetch_owned("K", 1);
+            assert_eq!(first, Err("API 暫時限流，稍後再試".to_string()));
+            let second = r.w.fetch_owned("K", 1);
+            assert_eq!(second, Err("API 暫時限流，稍後再試".to_string()));
+            assert_eq!(r.net.calls_to("GetOwnedGames"), 1, "暫停中不該再送請求");
+            assert!(r.clock.sleeps.borrow().is_empty(), "暫停中不該睡著等");
+        });
     }
 
     #[test]
     fn owned_games_failures_are_not_an_empty_library() {
         for (reply, want) in [
-            (Reply::ok(r#"{"response":{}}"#), PRIVATE_PROFILE_MSG),
-            (Reply::status(401), INVALID_KEY_MSG),
-            (Reply::status(403), INVALID_KEY_MSG),
+            (Reply::ok(r#"{"response":{}}"#), ListError::PrivateProfile),
+            (Reply::status(401), ListError::InvalidKey),
+            (Reply::status(403), ListError::InvalidKey),
         ] {
             let mut r = Rig::new();
             r.net.route("GetOwnedGames", reply);
@@ -225,7 +220,10 @@ mod tests {
             .filter_map(|e| match e {
                 Event::Wishlist { steamid64, result } => {
                     assert_eq!(steamid64, ME);
-                    Some(result.map(|o| o.map(|v| v.into_iter().map(|i| i.appid).collect())))
+                    Some(match result {
+                        Ok(list) => Ok(list.map(|v| v.into_iter().map(|i| i.appid).collect())),
+                        Err(e) => Err(e.to_string()),
+                    })
                 }
                 _ => None,
             })
@@ -281,28 +279,30 @@ mod tests {
 
     #[test]
     fn wishlist_failure_keeps_stale_list_or_reports() {
-        let mut r = Rig::new();
-        r.net.route("GetWishlist", Reply::status(500));
-        r.w.handle(Job::Wishlist { steamid64: ME });
-        let first = wishlist_event(&r);
-        assert!(
-            matches!(&first[..], [Err(m)] if m.contains("500")),
-            "{first:?}"
-        );
-        // 有過期的舊資料：沿用，錯誤放錯誤列。
-        let old = now_secs() - 2 * 86_400;
-        put(
-            &r.w.cache,
-            1,
-            Source::Wishlist,
-            fx!("wishlist_ok.json"),
-            old,
-        );
-        r.w.handle(Job::Wishlist { steamid64: ME });
-        let evs = r.events();
-        assert_eq!(Rig::errors_containing(&evs, "願望清單"), 1);
-        assert!(evs.iter().any(|e| matches!(e,
+        with_lang(Lang::ZhTw, || {
+            let mut r = Rig::new();
+            r.net.route("GetWishlist", Reply::status(500));
+            r.w.handle(Job::Wishlist { steamid64: ME });
+            let first = wishlist_event(&r);
+            assert!(
+                matches!(&first[..], [Err(m)] if m.contains("500")),
+                "{first:?}"
+            );
+            // 有過期的舊資料：沿用，錯誤放錯誤列。
+            let old = now_secs() - 2 * 86_400;
+            put(
+                &r.w.cache,
+                1,
+                Source::Wishlist,
+                fx!("wishlist_ok.json"),
+                old,
+            );
+            r.w.handle(Job::Wishlist { steamid64: ME });
+            let evs = r.events();
+            assert_eq!(Rig::errors_containing(&evs, "願望清單"), 1);
+            assert!(evs.iter().any(|e| matches!(e,
             Event::Wishlist { result: Ok(Some(items)), .. } if items.len() == 3)));
+        });
     }
 
     #[test]
@@ -314,7 +314,7 @@ mod tests {
         r.w.handle(Job::Wishlist { steamid64: ME });
         assert_eq!(
             wishlist_event(&r),
-            [Err(WISHLIST_FAILED_RECENTLY_MSG.to_string())]
+            [Err(ListError::WishlistFailedRecently.to_string())]
         );
         assert_eq!(r.net.calls_to("GetWishlist"), 1);
     }
@@ -322,17 +322,19 @@ mod tests {
     /// 啟動時標籤清單先失敗，不能吞掉願望清單沿用舊資料的提示。
     #[test]
     fn each_source_has_its_own_error_cooldown() {
-        let mut r = Rig::new();
-        let old = now_secs() - 2 * 86_400;
-        let list = fx!("wishlist_ok.json");
-        put(&r.w.cache, 1, Source::Wishlist, list, old);
-        r.net.route("GetTagList", Reply::status(500));
-        r.net.route("GetWishlist", Reply::status(500));
-        r.w.handle(Job::TagNames);
-        r.w.handle(Job::Wishlist { steamid64: ME });
-        let evs = r.events();
-        assert_eq!(Rig::errors_containing(&evs, "標籤清單"), 1);
-        assert_eq!(Rig::errors_containing(&evs, "願望清單"), 1);
+        with_lang(Lang::ZhTw, || {
+            let mut r = Rig::new();
+            let old = now_secs() - 2 * 86_400;
+            let list = fx!("wishlist_ok.json");
+            put(&r.w.cache, 1, Source::Wishlist, list, old);
+            r.net.route("GetTagList", Reply::status(500));
+            r.net.route("GetWishlist", Reply::status(500));
+            r.w.handle(Job::TagNames);
+            r.w.handle(Job::Wishlist { steamid64: ME });
+            let evs = r.events();
+            assert_eq!(Rig::errors_containing(&evs, "標籤清單"), 1);
+            assert_eq!(Rig::errors_containing(&evs, "願望清單"), 1);
+        });
     }
 
     #[test]
@@ -359,24 +361,26 @@ mod tests {
 
     #[test]
     fn tag_list_failure_uses_old_list_and_waits_a_day() {
-        let mut r = Rig::new();
-        let old = r#"{"response":{"tags":[{"tagid":19,"name":"動作"}]}}"#;
-        put(
-            &r.w.cache,
-            0,
-            Source::TagListZh,
-            old,
-            now_secs() - 31 * 86_400,
-        );
-        r.net.route("GetTagList", Reply::status(500));
-        r.w.handle(Job::TagNames);
-        let evs = r.events();
-        assert!(evs.contains(&Event::TagNames {
-            zh: vec![(19, "動作".into())],
-            en: vec![],
-        }));
-        assert_eq!(Rig::errors_containing(&evs, "標籤清單"), 1);
-        r.w.handle(Job::TagNames);
-        assert_eq!(r.net.calls_to("GetTagList"), 2, "失敗後一天內不重抓");
+        with_lang(Lang::ZhTw, || {
+            let mut r = Rig::new();
+            let old = r#"{"response":{"tags":[{"tagid":19,"name":"動作"}]}}"#;
+            put(
+                &r.w.cache,
+                0,
+                Source::TagListZh,
+                old,
+                now_secs() - 31 * 86_400,
+            );
+            r.net.route("GetTagList", Reply::status(500));
+            r.w.handle(Job::TagNames);
+            let evs = r.events();
+            assert!(evs.contains(&Event::TagNames {
+                zh: vec![(19, "動作".into())],
+                en: vec![],
+            }));
+            assert_eq!(Rig::errors_containing(&evs, "標籤清單"), 1);
+            r.w.handle(Job::TagNames);
+            assert_eq!(r.net.calls_to("GetTagList"), 2, "失敗後一天內不重抓");
+        });
     }
 }

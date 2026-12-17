@@ -2,11 +2,13 @@
 
 use std::path::{Path, PathBuf};
 
-use super::report::{ErrorKind, FetchKind};
+use super::report::ErrorKind;
 use super::source::thumb_download_url;
 use super::{Event, Worker, now_secs};
 use crate::fetch::FetchError;
 use crate::fetch::http::host_of;
+use crate::fetch::parse::BadReply;
+use crate::t;
 use crate::thumbs::{ThumbSource, resolve_thumb};
 
 /// 寫入 `dir/<appid>.jpg`：先寫 `.tmp` 再改名，避免半個檔案。
@@ -55,7 +57,7 @@ impl Worker {
                 return ThumbStep::Done;
             }
             Ok(false) => {}
-            Err(e) => self.report(ErrorKind::CacheRead, &format!("讀取快取失敗：{e}")),
+            Err(e) => self.report_cache_read(&e),
         }
         if let Some(host) = details_wait {
             return ThumbStep::Deferred(host);
@@ -73,7 +75,7 @@ impl Worker {
             if is_image(&bytes) {
                 Ok(bytes)
             } else {
-                Err(FetchError::Parse("縮圖的內容不是圖片".to_string()))
+                Err(FetchError::Parse(BadReply::NotAnImage))
             }
         });
         match image {
@@ -82,7 +84,7 @@ impl Worker {
                 Err(e) => {
                     self.thumb_failed.insert(appid);
                     self.send(Event::ThumbFailed(appid));
-                    self.send(Event::Error(format!("縮圖寫入失敗：{e}")));
+                    self.send(Event::Error(t!("thumbs.not_saved", error = e)));
                 }
             },
             Err(FetchError::RateLimited) => return ThumbStep::Deferred(host_of(&url)),
@@ -93,11 +95,10 @@ impl Worker {
             Err(e) => {
                 self.thumb_failed.insert(appid);
                 if has_old {
-                    let msg = format!("更新縮圖失敗：{e}（沿用舊圖）");
-                    self.report(ErrorKind::Fetch(FetchKind::Thumbnail), &msg);
+                    self.report(ErrorKind::Thumbnail, &t!("thumbs.not_updated", error = e));
                 }
                 if let Err(e) = self.cache.put_thumb_failed(appid, now_secs()) {
-                    self.report(ErrorKind::CacheWrite, &format!("寫入快取失敗：{e}"));
+                    self.report_cache_write(&e);
                 }
                 self.send(Event::ThumbFailed(appid));
             }
