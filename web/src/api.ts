@@ -5,6 +5,7 @@ import type {
     Acted,
     Action,
     Details,
+    MigrationReport,
     NoteEdit,
     Period,
     Row,
@@ -34,6 +35,11 @@ export const exportBackup = (path: string) => invoke<string>("export_backup", { 
 /** 回傳內容的摘要；restoreBackup 還原的就是這一份。 */
 export const checkBackup = (path: string) => invoke<string[]>("check_backup", { path });
 export const restoreBackup = () => invoke<string>("restore_backup");
+
+/** While this is "pending", only the two commands below and finishClose work. */
+export const getMigration = () => invoke<"none" | "pending">("get_migration");
+export const runMigration = () => invoke<MigrationReport>("run_migration");
+export const skipMigration = () => invoke<void>("skip_migration");
 
 /** 後端狀態有變；payload 為 true 表示表格的列也變了。 */
 export const onChanged = (f: (rows: boolean) => void) =>

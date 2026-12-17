@@ -25,6 +25,9 @@
         "allow-backup-path",
         "allow-export-backup",
         "allow-check-backup",
-        "allow-restore-backup"
+        "allow-restore-backup",
+        "allow-get-migration",
+        "allow-run-migration",
+        "allow-skip-migration"
     ]
 }

@@ -1,5 +1,5 @@
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { act, finishClose, getNote, onClosing } from "./api";
+import { act, finishClose, getMigration, getNote, onClosing } from "./api";
 import { BackupDialog } from "./BackupDialog";
 import { BulkBar, BulkDialog } from "./Bulk";
 import { Cards } from "./Cards";
@@ -7,6 +7,7 @@ import { DetailsPanel } from "./DetailsPanel";
 import { ErrorBar } from "./ErrorBar";
 import { KeyDialog } from "./KeyDialog";
 import { focusList, useSelected } from "./list";
+import { MigrateDialog } from "./MigrateDialog";
 import { NoteDialog } from "./NoteDialog";
 import { ScoreDialog } from "./ScoreDialog";
 import { SortBar } from "./SortBar";
@@ -18,7 +19,23 @@ import { useBackend } from "./useBackend";
 import { flushDrafts } from "./useDraft";
 import { useFileJob } from "./useFileJob";
 
+/** The normal screen, or first the question what to do with data from the earlier name. */
 export function App() {
+    const [migration, setMigration] = useState<"none" | "pending" | null>(null);
+    const [failure, setFailure] = useState<string | null>(null);
+    useEffect(() => {
+        getMigration().then(setMigration, (e) => setFailure(String(e)));
+    }, []);
+    if (migration === "none") return <Main />;
+    if (migration === "pending") return <MigrateDialog done={() => setMigration("none")} />;
+    return <Waiting failure={failure} />;
+}
+
+function Waiting({ failure }: { failure: string | null }) {
+    return <p className="center">{failure ? `無法連上程式後端：${failure}` : "載入中…"}</p>;
+}
+
+function Main() {
     const { ui, rows, failure } = useBackend();
     const [dialog, setDialog] = useState<DialogName | null>(null);
     const job = useFileJob();
@@ -106,7 +123,7 @@ export function App() {
     }, []);
 
     if (!ui) {
-        return <p className="center">{failure ? `無法連上程式後端：${failure}` : "載入中…"}</p>;
+        return <Waiting failure={failure} />;
     }
     const problem = actFailure ?? failure;
     const List = ui.layout === "Cards" ? Cards : Table;

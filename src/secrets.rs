@@ -17,6 +17,7 @@ pub trait KeyStore {
 
 /// Windows 認證管理員實作。
 pub struct WindowsKeyStore {
+    service: String,
     user: String,
 }
 
@@ -29,12 +30,27 @@ impl Default for WindowsKeyStore {
 impl WindowsKeyStore {
     pub fn for_user(user: &str) -> Self {
         Self {
+            service: SERVICE.to_string(),
             user: user.to_string(),
         }
     }
 
+    /// The entry that another service name has for the same key.
+    pub(crate) fn for_service(service: &str) -> Self {
+        Self {
+            service: service.to_string(),
+            user: DEFAULT_USER.to_string(),
+        }
+    }
+
+    /// (service, user).
+    #[cfg(test)]
+    pub(crate) fn target(&self) -> (&str, &str) {
+        (&self.service, &self.user)
+    }
+
     fn entry(&self) -> Result<Entry, String> {
-        Entry::new(SERVICE, &self.user).map_err(|e| describe_error(&e))
+        Entry::new(&self.service, &self.user).map_err(|e| describe_error(&e))
     }
 }
 
@@ -118,8 +134,10 @@ mod tests {
 
     #[test]
     fn default_store_uses_the_app_service_and_standard_user() {
-        assert_eq!(SERVICE, "buy-and-hold");
-        assert_eq!(WindowsKeyStore::default().user, "steam-web-api-key");
+        assert_eq!(
+            WindowsKeyStore::default().target(),
+            ("buy-and-hold", "steam-web-api-key")
+        );
     }
 
     /// 每個變體都帶著秘密內容，輸出仍必須正好是固定訊息（不經 Display 或 Debug）。

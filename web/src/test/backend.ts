@@ -306,6 +306,7 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
         get_details: ({ id }) => ({ ...sampleDetails(Number(id)), version: version() }),
         get_achievements: () => sampleAchievements(),
         finish_close: () => undefined,
+        get_migration: () => "none",
         notes_path: () => "C:\\文件\\註記.json",
     };
     mockIPC(

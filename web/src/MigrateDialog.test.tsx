@@ -1,0 +1,112 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test } from "vitest";
+import { App } from "./App";
+import { fakeBackend, sampleRows, sampleUi } from "./test/backend";
+import type { MigrationReport } from "./types";
+
+const REPORT: MigrationReport = {
+    notes: 12,
+    play_records: 345,
+    price_records: 67,
+    damaged: [],
+    key_failed: false,
+};
+
+/** Opens the app while old data waits for a decision. */
+async function pending(report: Partial<MigrationReport> = {}) {
+    const backend = fakeBackend(sampleUi(), sampleRows(2));
+    Object.assign(backend.replies, {
+        get_migration: () => "pending",
+        run_migration: () => ({ ...REPORT, ...report }),
+        skip_migration: () => null,
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole("button", { name: "搬移" });
+    return { backend, user };
+}
+
+const click = (user: ReturnType<typeof userEvent.setup>, name: string) =>
+    user.click(screen.getByRole("button", { name }));
+
+test("only the migration is shown until the user decides", async () => {
+    const { backend } = await pending();
+    expect(screen.getByRole("region", { name: "搬移舊資料" })).toBeTruthy();
+    expect(screen.getByText(/舊資料會留在原處.*之後不會再詢問/)).toBeTruthy();
+    expect(screen.queryByRole("grid")).toBeNull();
+    expect(backend.count("get_ui")).toBe(0);
+    expect(backend.count("run_migration")).toBe(0);
+});
+
+test("after the migration the counts are shown, then the normal screen", async () => {
+    const { backend, user } = await pending();
+    const release = backend.hold("run_migration");
+    await click(user, "搬移");
+    expect(screen.getByRole("status").textContent).toContain("搬移中");
+    for (const name of ["搬移", "略過"]) {
+        expect(screen.getByRole<HTMLButtonElement>("button", { name }).disabled).toBe(true);
+    }
+    await act(async () => release());
+    const done = await screen.findByText(/12 筆註記/);
+    expect(done.textContent).toContain("345 筆遊玩紀錄");
+    expect(done.textContent).toContain("67 筆價格紀錄");
+    expect(screen.queryByText(/API key/)).toBeNull();
+    expect(screen.queryByText(/損壞/)).toBeNull();
+    await click(user, "開始使用");
+    expect(await screen.findByRole("grid")).toBeTruthy();
+    expect(backend.count("run_migration")).toBe(1);
+});
+
+test("damaged items and a missing key are named", async () => {
+    const { user } = await pending({ damaged: ["history", "cache"], key_failed: true });
+    await click(user, "搬移");
+    const history = await screen.findByText(/遊玩與價格紀錄：/);
+    expect(history.textContent).toContain(".bak");
+    expect(screen.getByText(/快取：/).textContent).not.toContain(".bak");
+    expect(screen.getByText(/重新輸入/).textContent).toContain("API key");
+});
+
+test("a failure shows the reason and can be retried", async () => {
+    const { backend, user } = await pending();
+    const works = backend.replies.run_migration;
+    backend.replies.run_migration = () => Promise.reject("舊版程式還在執行");
+    await click(user, "搬移");
+    expect((await screen.findByRole("alert")).textContent).toContain("舊版程式還在執行");
+    if (works) backend.replies.run_migration = works;
+    await click(user, "重試");
+    await screen.findByText(/12 筆註記/);
+    expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("skipping after a failure opens the normal screen", async () => {
+    const { backend, user } = await pending();
+    backend.replies.run_migration = () => Promise.reject("磁碟已滿");
+    await click(user, "搬移");
+    await screen.findByRole("alert");
+    await click(user, "略過");
+    expect(await screen.findByRole("grid")).toBeTruthy();
+    expect(backend.count("skip_migration")).toBe(1);
+});
+
+test("a failed skip shows the reason and stays", async () => {
+    const { backend, user } = await pending();
+    backend.replies.skip_migration = () => Promise.reject("無法建立新的資料夾");
+    await click(user, "略過");
+    expect((await screen.findByRole("alert")).textContent).toContain("無法建立新的資料夾");
+    expect(screen.getByRole("button", { name: "搬移" })).toBeTruthy();
+    expect(screen.queryByRole("grid")).toBeNull();
+});
+
+test("the window can be closed while the migration is pending", async () => {
+    const { backend } = await pending();
+    await act(() => backend.closing());
+    await waitFor(() => expect(backend.count("finish_close")).toBe(1));
+});
+
+test("the reason is shown when the backend does not answer", async () => {
+    const backend = fakeBackend(sampleUi(), sampleRows(2));
+    backend.replies.get_migration = () => Promise.reject("沒有回應");
+    render(<App />);
+    expect(await screen.findByText(/無法連上程式後端：沒有回應/)).toBeTruthy();
+});
