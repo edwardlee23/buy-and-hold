@@ -15,8 +15,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::SteamError;
 use super::paths::read_bytes_with_retry;
+use super::{ParseProblem, SteamError};
 
 /// 一款遊戲的成就完成度。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -302,7 +302,7 @@ pub fn load_achievement_list(
     let user_path = dir.join(format!("{USER_PREFIX}{account_id}_{appid}.bin"));
     let schema = read_bytes_with_retry(&schema_path)?;
     let user = read_bytes_with_retry(&user_path)?;
-    let damaged = |path| SteamError::Parse(path, "檔案損壞或格式不認得".into());
+    let damaged = |path| SteamError::Parse(path, ParseProblem::Damaged);
     let schema = parse_root(&schema).ok_or_else(|| damaged(schema_path))?;
     let user = parse_root(&user).ok_or_else(|| damaged(user_path))?;
     Ok(achievement_list(&schema, &user))

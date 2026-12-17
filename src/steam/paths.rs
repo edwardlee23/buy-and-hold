@@ -1,5 +1,6 @@
 //! Steam 安裝路徑與帳號（全程唯讀）。
 
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -7,17 +8,58 @@ use keyvalues_parser::Value;
 use winreg::RegKey;
 use winreg::enums::HKEY_CURRENT_USER;
 
+use crate::t;
+
 /// SteamID64 與 accountid 的差值。
 const STEAMID64_BASE: u64 = 76561197960265728;
 
+/// Worded when shown, in the language of that moment.
 #[derive(thiserror::Error, Debug)]
 pub enum SteamError {
-    #[error("找不到 Steam 安裝")]
     NotInstalled,
-    #[error("讀取 {0} 失敗：{1}")]
     Io(PathBuf, std::io::Error),
-    #[error("解析 {0} 失敗：{1}")]
-    Parse(PathBuf, String),
+    Parse(PathBuf, ParseProblem),
+}
+
+impl fmt::Display for SteamError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&match self {
+            Self::NotInstalled => t!("steam.not_installed"),
+            Self::Io(path, e) => t!("steam_files.not_read", path = path.display(), error = e),
+            Self::Parse(path, e) => t!("steam_files.not_parsed", path = path.display(), error = e),
+        })
+    }
+}
+
+impl SteamError {
+    /// The same for the same error, whatever the language was when it occurred.
+    pub(crate) fn identity(&self) -> String {
+        format!("{self:?}")
+    }
+}
+
+/// Why a Steam file could not be parsed.
+#[derive(Debug)]
+pub enum ParseProblem {
+    /// What a parser reported.
+    Text(String),
+    /// The top level is a value instead of a block.
+    NotABlock,
+    /// The top level does not have this name.
+    WrongRoot(&'static str),
+    /// Damaged, or in an unknown format.
+    Damaged,
+}
+
+impl fmt::Display for ParseProblem {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&match self {
+            Self::Text(text) => text.clone(),
+            Self::NotABlock => t!("steam_files.not_a_block"),
+            Self::WrongRoot(name) => t!("steam_files.wrong_root", name = name),
+            Self::Damaged => t!("steam_files.damaged"),
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,12 +87,12 @@ pub fn parse_login_users(
     text: &str,
     has_data: impl Fn(u32) -> bool,
 ) -> Result<Vec<Account>, SteamError> {
-    let fail = |msg: String| SteamError::Parse(PathBuf::from("loginusers.vdf"), msg);
-    let vdf = keyvalues_parser::parse(text).map_err(|e| fail(e.to_string()))?;
+    let fail = |problem| SteamError::Parse(PathBuf::from("loginusers.vdf"), problem);
+    let vdf = keyvalues_parser::parse(text).map_err(|e| fail(ParseProblem::Text(e.to_string())))?;
     let users = vdf
         .value
         .get_obj()
-        .ok_or_else(|| fail("最上層不是區塊".to_string()))?;
+        .ok_or_else(|| fail(ParseProblem::NotABlock))?;
     let mut accounts = Vec::new();
     let mut logins = Vec::new();
     for (id, values) in users.iter() {
@@ -145,6 +187,7 @@ pub fn read_bytes_with_retry(path: &Path) -> Result<Vec<u8>, SteamError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
 
     const SAMPLE: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -309,5 +352,61 @@ mod tests {
             parse_login_users("{{{", |_| true),
             Err(SteamError::Parse(..))
         ));
+    }
+
+    #[test]
+    fn errors_in_both_languages() {
+        let file = || PathBuf::from("a.vdf");
+        let parse = |problem| SteamError::Parse(file(), problem);
+        let cases = [
+            (
+                SteamError::NotInstalled,
+                "Steam was not found on this computer",
+                "找不到 Steam 安裝",
+            ),
+            (
+                SteamError::Io(file(), std::io::Error::other("locked")),
+                "Could not read a.vdf: locked",
+                "讀取 a.vdf 失敗：locked",
+            ),
+            (
+                parse(ParseProblem::Text("x".into())),
+                "Could not understand a.vdf: x",
+                "解析 a.vdf 失敗：x",
+            ),
+            (
+                parse(ParseProblem::NotABlock),
+                "Could not understand a.vdf: the top level is not a block",
+                "解析 a.vdf 失敗：最上層不是區塊",
+            ),
+            (
+                parse(ParseProblem::WrongRoot("AppState")),
+                "Could not understand a.vdf: the top level is not AppState",
+                "解析 a.vdf 失敗：最上層不是 AppState",
+            ),
+            (
+                parse(ParseProblem::Damaged),
+                "Could not understand a.vdf: the file is damaged or its format is unknown",
+                "解析 a.vdf 失敗：檔案損壞或格式不認得",
+            ),
+        ];
+        for (error, en, zh) in cases {
+            assert_eq!(error.to_string(), en);
+            let identity = error.identity();
+            with_lang(Lang::ZhTw, || {
+                assert_eq!(error.to_string(), zh);
+                assert_eq!(error.identity(), identity, "the same in every language");
+            });
+        }
+    }
+
+    #[test]
+    fn different_errors_have_different_identities() {
+        let parse = |file: &str, text: &str| {
+            SteamError::Parse(file.into(), ParseProblem::Text(text.into())).identity()
+        };
+        assert_eq!(parse("a", "x"), parse("a", "x"));
+        assert_ne!(parse("a", "x"), parse("b", "x"));
+        assert_ne!(parse("a", "x"), parse("a", "y"));
     }
 }

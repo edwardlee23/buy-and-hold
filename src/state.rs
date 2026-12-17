@@ -4,6 +4,7 @@
 //! 很容易把「這次失敗了，但上次的資料還在」誤當成沒有資料而丟掉。
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Instant;
 
 /// 來源為什麼不可用；不會自己變好，要使用者處理或檔案出現後才會改變。
@@ -21,6 +22,42 @@ pub enum Reason {
     EmptyOrPrivate,
 }
 
+/// An error that is kept as it is and worded when shown, so that it follows the language.
+#[derive(Clone)]
+pub struct Problem(Arc<dyn fmt::Display + Send + Sync>);
+
+impl Problem {
+    fn new(error: impl fmt::Display + Send + Sync + 'static) -> Self {
+        Self(Arc::new(error))
+    }
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl fmt::Debug for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{:?}", self.to_string())
+    }
+}
+
+/// Equal when the user reads the same.
+impl PartialEq for Problem {
+    fn eq(&self, other: &Self) -> bool {
+        self.to_string() == other.to_string()
+    }
+}
+
+#[cfg(test)]
+impl From<&'static str> for Problem {
+    fn from(text: &'static str) -> Self {
+        Self::new(text)
+    }
+}
+
 /// 一個資料來源的狀態。
 #[derive(Debug, Clone, Default)]
 pub enum Source<T> {
@@ -34,7 +71,7 @@ pub enum Source<T> {
     /// 讀取失敗；last 是上次讀到、仍沿用的資料。
     Failed {
         last: Option<T>,
-        error: String,
+        error: Problem,
         at: Instant,
     },
     /// 這個來源本來就不可用（沒 key、找不到 Steam 等），不會自己變好。
@@ -43,10 +80,10 @@ pub enum Source<T> {
 
 impl<T> Source<T> {
     /// 失敗、且沒有舊資料。
-    pub fn failed(error: impl fmt::Display) -> Self {
+    pub fn failed(error: impl fmt::Display + Send + Sync + 'static) -> Self {
         Self::Failed {
             last: None,
-            error: error.to_string(),
+            error: Problem::new(error),
             at: Instant::now(),
         }
     }
@@ -70,10 +107,10 @@ impl<T> Source<T> {
         matches!(self, Self::Loading { last: None })
     }
 
-    /// 失敗訊息；不是失敗狀態時為 None。
-    pub fn error(&self) -> Option<&str> {
+    /// The error in the current language; None unless the state is a failure.
+    pub fn error(&self) -> Option<String> {
         match self {
-            Self::Failed { error, .. } => Some(error),
+            Self::Failed { error, .. } => Some(error.to_string()),
             _ => None,
         }
     }
@@ -93,12 +130,12 @@ impl<T> Source<T> {
     }
 
     /// 套用一次讀取結果：成功就換成新資料；失敗時保留可用的舊資料並記下錯誤。
-    pub fn apply<E: fmt::Display>(&mut self, result: Result<T, E>) {
+    pub fn apply<E: fmt::Display + Send + Sync + 'static>(&mut self, result: Result<T, E>) {
         *self = match result {
             Ok(v) => Self::Ready(v),
             Err(e) => Self::Failed {
                 last: self.take_value(),
-                error: e.to_string(),
+                error: Problem::new(e),
                 at: Instant::now(),
             },
         };
@@ -153,6 +190,8 @@ impl<T: Eq> Eq for Source<T> {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
+    use crate::steam::SteamError;
 
     #[test]
     fn value_keeps_last_data_while_loading_or_failed() {
@@ -189,13 +228,13 @@ mod tests {
         let mut s = Source::Ready(vec![1, 2]);
         s.apply(Err("逾時"));
         assert_eq!(s.value(), Some(&vec![1, 2]), "沿用上次的資料");
-        assert_eq!(s.error(), Some("逾時"));
+        assert_eq!(s.error().as_deref(), Some("逾時"));
         assert!(s.failed_at().is_some());
         // 再失敗一次仍留著。
         s.start_loading();
         s.apply(Err("又逾時"));
         assert_eq!(s.value(), Some(&vec![1, 2]));
-        assert_eq!(s.error(), Some("又逾時"));
+        assert_eq!(s.error().as_deref(), Some("又逾時"));
         // 成功後清掉錯誤。
         s.apply(Ok::<_, &str>(vec![3]));
         assert_eq!(s, Source::Ready(vec![3]));
@@ -209,7 +248,7 @@ mod tests {
         s.start_loading();
         s.apply(Err("壞了"));
         assert_eq!(s.value(), None);
-        assert_eq!(s.error(), Some("壞了"));
+        assert_eq!(s.error().as_deref(), Some("壞了"));
         assert!(!s.is_loading());
         let mut u = Source::<u32>::Unavailable(Reason::NoKey);
         u.apply(Err("x"));
@@ -232,5 +271,26 @@ mod tests {
         };
         assert!(!kept.same_data(&Source::Ready(1)), "狀態不同");
         assert!(Source::Ready(1).same_data(&Source::Ready(1)));
+    }
+
+    #[test]
+    fn error_follows_the_language() {
+        let mut s = Source::<u32>::NotLoaded;
+        s.apply(Err(SteamError::NotInstalled));
+        assert_eq!(
+            s.error().as_deref(),
+            Some("Steam was not found on this computer")
+        );
+        with_lang(Lang::ZhTw, || {
+            assert_eq!(s.error().as_deref(), Some("找不到 Steam 安裝"));
+        });
+    }
+
+    #[test]
+    fn problems_are_compared_by_what_the_user_reads() {
+        let problem = Problem::from;
+        assert_eq!(problem("x"), problem("x"));
+        assert_ne!(problem("x"), problem("y"));
+        assert_eq!(format!("{:?}", problem("x")), "\"x\"");
     }
 }

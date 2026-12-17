@@ -1,7 +1,6 @@
 //! 檢視的切換與管理：把「檢視」選單的動作套用到 App。
 
 use super::App;
-use crate::i18n::join;
 use crate::settings::{CollectionChoice, ViewAction};
 use crate::t;
 
@@ -62,7 +61,7 @@ impl App {
             .find(|c| matches!(choice, CollectionChoice::One(id) if &c.id == id))
             .and_then(|c| c.filter.as_ref());
         match filter {
-            Some(f) => Unusable::Unsupported(join(&f.unsupported)),
+            Some(f) => Unusable::Unsupported(f.unsupported_text()),
             None => Unusable::Gone,
         }
     }
@@ -75,7 +74,7 @@ mod tests {
     use crate::i18n::{Lang, with_lang};
     use crate::settings::{CollectionChoice, View, ViewAction};
     use crate::state::{Reason, Source};
-    use crate::steam::collections::parse_filter_spec;
+    use crate::steam::collections::{Unsupported, parse_filter_spec};
 
     fn view(name: &str, collection: &str) -> View {
         View {
@@ -172,7 +171,7 @@ mod tests {
             });
             let mut vr = col("uc-v", &[], false);
             vr.filter = Some(parse_filter_spec(&spec));
-            let what = vr.filter.as_ref().unwrap().unsupported.join("、");
+            let what = vr.filter.as_ref().unwrap().unsupported_text();
             add_collection(&mut app, vr);
             app.settings.views = vec![view("甲", "uc-v")];
             app.act(Action::View {
@@ -237,7 +236,7 @@ mod tests {
     fn unusable_collections_are_explained_in_both_languages() {
         let mut unsupported = col("uc-v", &[], false);
         unsupported.filter = Some(crate::steam::collections::DynamicFilter {
-            unsupported: vec!["x".into(), "y".into()],
+            unsupported: vec![Unsupported::NoVersion, Unsupported::NoGroups],
             ..Default::default()
         });
         for (lang, want) in [
@@ -246,7 +245,8 @@ mod tests {
                 [
                     "The collection in the view “A” needs an API key, which is not set yet. \
                      Showing all collections instead (the view itself is unchanged)",
-                    "The collection in the view “A” has unsupported conditions (x, y). \
+                    "The collection in the view “A” has unsupported conditions \
+                     (filterSpec without a format version, filterSpec without filterGroups). \
                      Showing all collections instead (the view itself is unchanged)",
                     "The collection in the view “A” no longer exists. \
                      Showing all collections instead (the view itself is unchanged)",
@@ -256,7 +256,7 @@ mod tests {
                 Lang::ZhTw,
                 [
                     "檢視「A」選的收藏需要 API key，請先設定；改顯示所有收藏（檢視本身不變）",
-                    "檢視「A」選的收藏含不支援的條件（x、y）；改顯示所有收藏（檢視本身不變）",
+                    "檢視「A」選的收藏含不支援的條件（filterSpec 沒有格式版本、filterSpec 沒有 filterGroups）；改顯示所有收藏（檢視本身不變）",
                     "檢視「A」選的收藏已不存在；改顯示所有收藏（檢視本身不變）",
                 ],
             ),

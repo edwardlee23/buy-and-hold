@@ -168,20 +168,16 @@ pub fn dynamic_entry(
     library_available: bool,
     known: Known,
 ) -> (String, Option<String>) {
-    let unsupported = c
-        .filter
-        .as_ref()
-        .map(|f| f.unsupported.as_slice())
-        .unwrap_or_default();
+    let unsupported = c.filter.as_ref().filter(|f| !f.is_supported());
     let missing = c.filter.as_ref().and_then(|f| f.missing_data(known));
     // 好友的遊戲庫要有擁有清單（有 key）才會去抓：沒有擁有清單時先說明缺擁有清單。
     let loading = missing == Some(MissingData::FriendsLoading);
-    if !unsupported.is_empty() {
+    if let Some(f) = unsupported {
         (
             t!("collection.dynamic_unsupported", name = c.name),
             Some(t!(
                 "collection.unsupported_conditions",
-                conditions = join(unsupported)
+                conditions = f.unsupported_text()
             )),
         )
     } else if let Some(m) = missing.filter(|_| library_available || !loading) {
@@ -191,7 +187,7 @@ pub fn dynamic_entry(
                 name = c.name,
                 missing = m.label()
             ),
-            Some(m.reason().to_string()),
+            Some(m.reason()),
         )
     } else if !library_available {
         (

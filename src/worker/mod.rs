@@ -15,6 +15,7 @@ mod test_rig;
 mod thumbs;
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -22,9 +23,11 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::cache::{Cache, CacheLocation, Source};
+use crate::fetch::FetchError;
 use crate::fetch::http::Http;
 use crate::fetch::parse::{OwnedGame, WishlistItem};
 use crate::steam::achievements::Achievements;
+use crate::t;
 use achievements::AchievementQueue;
 use batch::Outcome;
 use report::ErrorKind;
@@ -32,16 +35,37 @@ use report::ErrorKind;
 pub use queue::JobQueue;
 pub use row::{newest_play, row_from_cache};
 
-/// 個人檔案私人（或 key 不屬於此帳號）時 Owned 的錯誤訊息。
-pub const PRIVATE_PROFILE_MSG: &str = "個人檔案的遊戲資料不是公開的，或 key 不屬於此帳號";
-/// HTTP 401/403 時 Owned 的錯誤訊息。
-pub const INVALID_KEY_MSG: &str = "API key 無效";
-/// api.steampowered.com 因限流暫停時 Owned 的錯誤訊息。
-pub const RATE_LIMITED_MSG: &str = "API 暫時限流，稍後再試";
-/// 願望清單 1 天內抓取失敗過、還不重試時的訊息。
-pub const WISHLIST_FAILED_RECENTLY_MSG: &str = "願望清單先前抓取失敗，1 天內不重試";
-/// 好友遊戲庫 1 天內抓取失敗過、還不重試時的訊息。
-pub const FRIEND_FAILED_RECENTLY_MSG: &str = "先前抓取失敗，1 天內不重試";
+/// Why a list was not fetched. Worded when shown, in the language of that moment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListError {
+    /// The games in the profile are not public, or the key belongs to another account.
+    PrivateProfile,
+    /// HTTP 401 or 403.
+    InvalidKey,
+    /// api.steampowered.com is paused.
+    RateLimited,
+    /// It failed within the last day, so it is not tried again yet.
+    WishlistFailedRecently,
+    /// As above, for the library of a friend.
+    FriendFailedRecently,
+    InvalidSteamId,
+    Fetch(FetchError),
+}
+
+impl fmt::Display for ListError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&match self {
+            Self::PrivateProfile => t!("fetch.private_profile"),
+            Self::InvalidKey => t!("key.invalid"),
+            Self::RateLimited => t!("fetch.api_limited"),
+            Self::WishlistFailedRecently => t!("wishlist.failed_recently"),
+            Self::FriendFailedRecently => t!("friends.failed_recently"),
+            Self::InvalidSteamId => t!("steam.bad_id"),
+            Self::Fetch(e) => e.to_string(),
+        })
+    }
+}
+
 /// 所有剩餘工作都卡在暫停主機時，每次閒置等待的時間。
 const IDLE_WAIT: Duration = Duration::from_secs(1);
 /// 有 appid 因網路錯誤略過、又沒有其他工作時，多久試一次網路是否恢復。
@@ -123,7 +147,7 @@ pub enum Event {
     /// 願望清單。Ok(None) 表示空的或不公開（分不出來）；Err 是失敗原因（沒有舊資料可沿用時）。
     Wishlist {
         steamid64: u64,
-        result: Result<Option<Vec<WishlistItem>>, String>,
+        result: Result<Option<Vec<WishlistItem>>, ListError>,
     },
     /// 用 API 查到的成就完成度；沒有成就的遊戲 done 為 None。
     Achievements {
@@ -174,9 +198,14 @@ pub fn spawn(
             let http = match Http::new() {
                 Ok(h) => h,
                 Err(e) => {
-                    let reason = format!("HTTP 客戶端建立失敗，改為無網路模式：{e}");
-                    send(Event::Error(reason.clone()));
-                    Http::offline(&reason)
+                    // Only the one-off event is worded; the offline transport keeps the plain
+                    // cause, so later errors are worded in the language current when shown.
+                    send(Event::Error(t!("fetch.no_http", error = e)));
+                    let cause = match e {
+                        FetchError::Network(cause) => cause,
+                        other => other.to_string(),
+                    };
+                    Http::offline(&cause)
                 }
             };
             let cache = match open_worker_cache(&cache) {
@@ -209,12 +238,12 @@ pub fn spawn(
 fn open_worker_cache(location: &CacheLocation) -> Result<Cache, Event> {
     location
         .open()
-        .map_err(|e| Event::Error(format!("背景抓取無法開啟快取，本次不抓取網路資料：{e}")))
+        .map_err(|e| Event::Error(t!("fetch.no_cache", error = e)))
 }
 
 /// 背景執行緒建立失敗時給 UI 的錯誤事件。
 fn spawn_failed_event(e: &std::io::Error) -> Event {
-    Event::Error(format!("無法建立背景抓取執行緒，本次不抓取網路資料：{e}"))
+    Event::Error(t!("fetch.no_thread", error = e))
 }
 
 struct Worker {
@@ -370,7 +399,7 @@ impl Worker {
             }
             Job::ForceOne(appid) => {
                 if let Err(e) = self.cache.expire_app(appid) {
-                    self.send(Event::Error(format!("無法把快取標為必須重抓：{e}")));
+                    self.send(Event::Error(t!("cache.not_expired", error = e)));
                 }
                 self.thumb_failed.remove(&appid);
                 self.thumb_forced.insert(appid);
@@ -453,14 +482,26 @@ mod tests {
     use crate::fetch::FetchError;
     use crate::fetch::http;
     use crate::fetch::http::testing::{FakeTransport, Reply};
+    use crate::i18n::{Lang, with_lang};
 
     #[test]
     fn spawn_failure_becomes_error_event() {
-        let e = std::io::Error::other("資源不足");
-        match spawn_failed_event(&e) {
-            Event::Error(m) => assert!(m.contains("背景抓取") && m.contains("資源不足")),
-            other => panic!("預期錯誤事件，得到 {other:?}"),
-        }
+        with_lang(Lang::ZhTw, || {
+            let e = std::io::Error::other("資源不足");
+            match spawn_failed_event(&e) {
+                Event::Error(m) => assert!(m.contains("背景抓取") && m.contains("資源不足")),
+                other => panic!("預期錯誤事件，得到 {other:?}"),
+            }
+        });
+        let e = std::io::Error::other("x");
+        assert_eq!(
+            spawn_failed_event(&e),
+            Event::Error(
+                "Fetching in the background could not be started, so no online data is fetched \
+                 this time: x"
+                    .into()
+            )
+        );
     }
 
     #[test]
@@ -478,18 +519,26 @@ mod tests {
 
     #[test]
     fn worker_cache_open_failure_stops_fetching() {
-        let dir = std::env::temp_dir().join(format!("scs-worker-blocker-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let _guard = TempDir(dir.clone());
-        // 父目錄的位置被一般檔案佔住，建立資料夾必定失敗。
-        let blocker = dir.join("blocker");
-        std::fs::write(&blocker, b"x").unwrap();
-        let location = CacheLocation::File(blocker.join("sub").join("cache.sqlite"));
-        match open_worker_cache(&location) {
-            Err(Event::Error(m)) => assert!(m.contains("不抓取"), "訊息：{m}"),
-            Err(other) => panic!("預期錯誤事件，得到 {other:?}"),
-            Ok(_) => panic!("預期開啟失敗"),
-        }
+        with_lang(Lang::ZhTw, || {
+            let dir =
+                std::env::temp_dir().join(format!("scs-worker-blocker-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let _guard = TempDir(dir.clone());
+            // 父目錄的位置被一般檔案佔住，建立資料夾必定失敗。
+            let blocker = dir.join("blocker");
+            std::fs::write(&blocker, b"x").unwrap();
+            let location = CacheLocation::File(blocker.join("sub").join("cache.sqlite"));
+            match open_worker_cache(&location) {
+                Err(Event::Error(m)) => assert!(m.contains("不抓取"), "訊息：{m}"),
+                Err(other) => panic!("預期錯誤事件，得到 {other:?}"),
+                Ok(_) => panic!("預期開啟失敗"),
+            }
+            let english = with_lang(Lang::En, || open_worker_cache(&location));
+            assert!(matches!(english, Err(Event::Error(m)) if m.starts_with(
+                "The cache could not be opened for fetching, so no online data is fetched this time: \
+                 Could not create the cache folder "
+            )));
+        });
     }
 
     /// 比真實時間快 100 倍的時鐘：主迴圈等 1 秒，60 秒的限流暫停就過了。
@@ -918,5 +967,46 @@ mod tests {
             assert_eq!(r.net.calls_to(url), 1, "{url}");
             assert!(r.clock.sleeps.borrow().is_empty(), "{url}：不該睡著等");
         }
+    }
+
+    #[test]
+    fn list_errors_in_both_languages() {
+        let all = || {
+            [
+                ListError::PrivateProfile,
+                ListError::InvalidKey,
+                ListError::RateLimited,
+                ListError::WishlistFailedRecently,
+                ListError::FriendFailedRecently,
+                ListError::InvalidSteamId,
+                ListError::Fetch(FetchError::Http(500)),
+            ]
+            .map(|e| e.to_string())
+        };
+        assert_eq!(
+            all(),
+            [
+                "“Game details” in the Steam profile is not public, or the API key belongs to \
+                 another account",
+                "The API key is not valid",
+                "Steam is limiting the API requests for now. Try again later",
+                "The wishlist could not be fetched before; the next try is a day after that",
+                "it failed before; the next try is a day after that",
+                "The SteamID is not valid",
+                "HTTP error: 500",
+            ]
+        );
+        assert_eq!(
+            with_lang(Lang::ZhTw, all),
+            [
+                "個人檔案的遊戲資料不是公開的，或 key 不屬於此帳號",
+                "API key 無效",
+                "API 暫時限流，稍後再試",
+                "願望清單先前抓取失敗，1 天內不重試",
+                "先前抓取失敗，1 天內不重試",
+                "SteamID 無效",
+                "HTTP 錯誤：500",
+            ]
+        );
     }
 }

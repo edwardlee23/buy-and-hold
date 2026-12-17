@@ -2,16 +2,30 @@
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::borrow::Cow;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+
+use crate::t;
 
 /// 開啟快取時的錯誤。
 #[derive(thiserror::Error, Debug)]
 pub enum CacheError {
-    #[error("無法建立快取資料夾 {0}：{1}")]
     CreateDir(PathBuf, std::io::Error),
-    #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
+}
+
+impl fmt::Display for CacheError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::CreateDir(path, e) => f.write_str(&t!(
+                "cache.folder_not_created",
+                path = path.display(),
+                error = e
+            )),
+            Self::Sqlite(e) => e.fmt(f),
+        }
+    }
 }
 
 /// 快取的位置。UI 決定後交給 worker，兩邊才會讀寫同一份資料。
@@ -405,6 +419,7 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
 
     const DAY: i64 = 86_400;
 
@@ -848,17 +863,20 @@ mod tests {
 
     #[test]
     fn open_reports_dir_creation_failure() {
-        let dir = std::env::temp_dir().join(format!("scs-cache-blocker-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        // 父目錄的位置被一般檔案佔住，建立資料夾必定失敗。
-        let blocker = dir.join("blocker");
-        std::fs::write(&blocker, b"x").unwrap();
-        let err = Cache::open(&blocker.join("sub").join("cache.sqlite"))
-            .err()
-            .expect("應該失敗");
-        let msg = err.to_string();
-        std::fs::remove_dir_all(&dir).unwrap();
-        assert!(msg.contains("無法建立快取資料夾"), "訊息：{msg}");
+        with_lang(Lang::ZhTw, || {
+            let dir =
+                std::env::temp_dir().join(format!("scs-cache-blocker-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            // 父目錄的位置被一般檔案佔住，建立資料夾必定失敗。
+            let blocker = dir.join("blocker");
+            std::fs::write(&blocker, b"x").unwrap();
+            let err = Cache::open(&blocker.join("sub").join("cache.sqlite"))
+                .err()
+                .expect("應該失敗");
+            let msg = err.to_string();
+            std::fs::remove_dir_all(&dir).unwrap();
+            assert!(msg.contains("無法建立快取資料夾"), "訊息：{msg}");
+        });
     }
 
     #[test]
@@ -876,5 +894,19 @@ mod tests {
         ));
         drop(c);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn errors_in_both_languages() {
+        let folder = CacheError::CreateDir("a".into(), std::io::Error::other("x"));
+        let sqlite = CacheError::Sqlite(rusqlite::Error::InvalidQuery);
+        assert_eq!(folder.to_string(), "Could not create the cache folder a: x");
+        assert_eq!(
+            sqlite.to_string(),
+            rusqlite::Error::InvalidQuery.to_string()
+        );
+        with_lang(Lang::ZhTw, || {
+            assert_eq!(folder.to_string(), "無法建立快取資料夾 a：x");
+        });
     }
 }

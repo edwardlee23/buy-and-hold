@@ -2,9 +2,11 @@
 //! folder it reads, where the API key is kept, and what it may do.
 
 use std::ffi::OsString;
+use std::fmt;
 use std::path::PathBuf;
 
 use crate::secrets::{KeyStore, WindowsKeyStore};
+use crate::steam::SteamError;
 use crate::steam::paths::steam_root;
 use crate::t;
 
@@ -43,16 +45,35 @@ pub struct AppEnv {
     pub access: Access,
 }
 
+/// What was not found while looking up the environment. The settings with the language are not
+/// read yet then, so word it after the App has started.
+#[derive(Debug)]
+pub enum EnvProblem {
+    NoUserFolder,
+    Steam(SteamError),
+}
+
+impl fmt::Display for EnvProblem {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::NoUserFolder => f.write_str(&t!("env.no_user_folder")),
+            Self::Steam(e) => e.fmt(f),
+        }
+    }
+}
+
 impl AppEnv {
     /// The environment of the installed app, and the problems to show the user. Only looks up
     /// locations: it creates nothing and does not read the API key.
-    pub fn system() -> (Self, Vec<String>) {
+    pub fn system() -> (Self, Vec<EnvProblem>) {
         let mut problems = Vec::new();
         let base = local_app_data(std::env::var_os("LOCALAPPDATA"), || {
             directories::BaseDirs::new().map(|d| d.data_local_dir().to_path_buf())
         });
         let root = root_in(base, &mut problems);
-        let steam_root = steam_root().map_err(|e| problems.push(e.to_string())).ok();
+        let steam_root = steam_root()
+            .map_err(|e| problems.push(EnvProblem::Steam(e)))
+            .ok();
         let env = Self {
             root,
             steam_root,
@@ -86,9 +107,9 @@ fn local_app_data(
 }
 
 /// The app's folder inside `base`, or inside the temporary folder when there is no `base`.
-fn root_in(base: Option<PathBuf>, problems: &mut Vec<String>) -> PathBuf {
+fn root_in(base: Option<PathBuf>, problems: &mut Vec<EnvProblem>) -> PathBuf {
     base.unwrap_or_else(|| {
-        problems.push(t!("env.no_user_folder"));
+        problems.push(EnvProblem::NoUserFolder);
         std::env::temp_dir()
     })
     .join(APP_ID)
@@ -138,13 +159,19 @@ mod tests {
             root_in(None, &mut problems),
             std::env::temp_dir().join("buy-and-hold")
         );
+        assert_eq!(problems.len(), 1);
         assert_eq!(
-            problems,
-            ["The user folder was not found, so the temporary folder is used"]
+            problems[0].to_string(),
+            "The user folder was not found, so the temporary folder is used"
         );
-        problems.clear();
-        with_lang(Lang::ZhTw, || root_in(None, &mut problems));
-        assert_eq!(problems, ["找不到使用者資料夾，改用暫存資料夾"]);
+        with_lang(Lang::ZhTw, || {
+            assert_eq!(
+                problems[0].to_string(),
+                "找不到使用者資料夾，改用暫存資料夾"
+            );
+            let steam = EnvProblem::Steam(SteamError::NotInstalled);
+            assert_eq!(steam.to_string(), "找不到 Steam 安裝");
+        });
     }
 
     #[test]

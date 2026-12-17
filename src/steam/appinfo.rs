@@ -18,8 +18,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use super::SteamError;
 use super::paths::read_bytes_with_retry;
+use super::{ParseProblem, SteamError};
+use crate::t;
 
 const FILE_NAME: &str = "appinfo.vdf";
 /// magic 去掉版本位元組後的固定部分。
@@ -161,7 +162,7 @@ impl<'a> Reader<'a> {
             .pos
             .checked_add(n)
             .filter(|&e| e <= self.buf.len())
-            .ok_or_else(|| format!("資料在第 {} 位元組意外結束", self.pos))?;
+            .ok_or_else(|| t!("appinfo.ends_early", position = self.pos))?;
         let s = &self.buf[self.pos..end];
         self.pos = end;
         Ok(s)
@@ -196,7 +197,7 @@ impl<'a> Reader<'a> {
         let len = rest
             .iter()
             .position(|&b| b == 0)
-            .ok_or_else(|| format!("第 {} 位元組起的字串沒有結尾", self.pos))?;
+            .ok_or_else(|| t!("appinfo.unended_string", position = self.pos))?;
         let s = &rest[..len];
         self.pos += len + 1;
         Ok(s)
@@ -277,7 +278,7 @@ impl<'a> KvReader<'a, '_> {
                     .ok()
                     .and_then(|i| table.get(i))
                     .copied()
-                    .ok_or_else(|| format!("第 {at} 位元組的字串表索引 {i} 超出範圍"))
+                    .ok_or_else(|| t!("appinfo.bad_string_index", position = at, index = i))
             }
             None => self.r.cstr(),
         }
@@ -286,7 +287,7 @@ impl<'a> KvReader<'a, '_> {
     /// 讀一個區塊的子節點，直到結束標記；keep 為 Skip 時只略過不存。
     fn object(&mut self, depth: usize, keep: Keep) -> Result<Vec<(&'a [u8], Node<'a>)>, String> {
         if depth > MAX_DEPTH {
-            return Err(format!("KeyValues 巢狀超過 {MAX_DEPTH} 層"));
+            return Err(t!("appinfo.too_deep", max = MAX_DEPTH));
         }
         let mut out = Vec::new();
         loop {
@@ -320,8 +321,8 @@ impl<'a> KvReader<'a, '_> {
                 // 寬字串：i32 字元數（含結尾），每字元 2 位元組。
                 0x05 => {
                     let n = usize::try_from(self.r.i32()?)
-                        .map_err(|_| format!("第 {at} 位元組的寬字串長度為負"))?;
-                    self.r.take(n.checked_mul(2).ok_or("寬字串長度溢位")?)?;
+                        .map_err(|_| t!("appinfo.negative_length", position = at))?;
+                    self.r.take(n.saturating_mul(2))?;
                     Node::Other
                 }
                 0x07 => {
@@ -334,7 +335,13 @@ impl<'a> KvReader<'a, '_> {
                     Node::Other
                 }
                 0x0A => Node::Int(self.r.i64()?),
-                other => return Err(format!("第 {at} 位元組有未知的節點型別 {other:#04x}")),
+                other => {
+                    return Err(t!(
+                        "appinfo.unknown_type",
+                        position = at,
+                        kind = format!("{other:#04x}")
+                    ));
+                }
             };
             if keep != Keep::Skip {
                 out.push((key, value));
@@ -476,7 +483,8 @@ fn extract(root: &Node) -> AppMeta {
 
 /// 解析 appinfo.vdf 的位元組。此函式不知道路徑，錯誤只帶檔名，由 load_app_meta 補上完整路徑。
 pub fn parse_appinfo(bytes: &[u8]) -> Result<AppMetaLoad, SteamError> {
-    parse_inner(bytes).map_err(|msg| SteamError::Parse(PathBuf::from(FILE_NAME), msg))
+    parse_inner(bytes)
+        .map_err(|msg| SteamError::Parse(PathBuf::from(FILE_NAME), ParseProblem::Text(msg)))
 }
 
 fn parse_inner(bytes: &[u8]) -> Result<AppMetaLoad, String> {
@@ -484,10 +492,13 @@ fn parse_inner(bytes: &[u8]) -> Result<AppMetaLoad, String> {
     let magic = head.u32()?;
     let version = magic & 0xFF;
     if magic & !0xFF != MAGIC_BASE {
-        return Err("開頭標記不符，不是 appinfo.vdf".to_string());
+        return Err(t!("appinfo.wrong_start"));
     }
     if !(OLDEST_VERSION..=STRING_TABLE_VERSION).contains(&version) {
-        return Err(format!("不支援的格式版本 {version:#04x}"));
+        return Err(t!(
+            "appinfo.bad_version",
+            version = format!("{version:#04x}")
+        ));
     }
     head.u32()?; // universe
     let mut table = Vec::new();
@@ -497,13 +508,13 @@ fn parse_inner(bytes: &[u8]) -> Result<AppMetaLoad, String> {
         let offset = usize::try_from(offset)
             .ok()
             .filter(|&o| o >= head.pos && o <= bytes.len())
-            .ok_or_else(|| format!("字串表位移 {offset} 超出檔案範圍"))?;
+            .ok_or_else(|| t!("appinfo.bad_table_offset", offset = offset))?;
         let mut t = Reader::new(bytes);
         t.pos = offset;
         let count = t.u32()?;
         // 每個字串至少 1 位元組，個數不可能超過剩下的位元組數。
         if count as usize > bytes.len() - t.pos {
-            return Err(format!("字串表個數 {count} 超出檔案範圍"));
+            return Err(t!("appinfo.bad_table_size", number = count));
         }
         table.reserve(count as usize);
         for _ in 0..count {
@@ -528,7 +539,7 @@ fn parse_inner(bytes: &[u8]) -> Result<AppMetaLoad, String> {
         let size = r.u32()? as usize;
         let body = r
             .take(size)
-            .map_err(|_| format!("app {appid} 的資料長度 {size} 超出檔案範圍"))?;
+            .map_err(|_| t!("appinfo.bad_app_size", appid = appid, size = size))?;
         let mut kv = KvReader {
             r: Reader::new(body),
             strings,
@@ -538,14 +549,16 @@ fn parse_inner(bytes: &[u8]) -> Result<AppMetaLoad, String> {
         if version >= BINARY_SHA_VERSION {
             skip += 20;
         }
-        kv.r.take(skip).map_err(|e| format!("app {appid}：{e}"))?;
+        kv.r.take(skip)
+            .map_err(|e| t!("appinfo.app_error", appid = appid, error = e))?;
         match kv.object(0, Keep::Root) {
             Ok(parsed) => {
                 out.map.insert(appid, extract(&Node::Object(parsed)));
             }
             Err(e) => {
                 out.skipped += 1;
-                first_error.get_or_insert_with(|| format!("app {appid}：{e}"));
+                first_error
+                    .get_or_insert_with(|| t!("appinfo.app_error", appid = appid, error = e));
             }
         }
     }
@@ -569,6 +582,7 @@ pub fn load_app_meta(root: &Path) -> Result<AppMetaLoad, SteamError> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
 
     /// 自編的 KeyValues 節點，用來組出測試用的二進位資料。
     enum Kv {
@@ -1067,5 +1081,115 @@ pub(crate) mod tests {
             Err(SteamError::Parse(p, _)) => assert!(p.starts_with(&root) && p.ends_with(FILE_NAME)),
             other => panic!("預期解析錯誤，得到 {other:?}"),
         }
+    }
+
+    /// The reason that parse_appinfo gives, in English and in Chinese.
+    fn reasons(bytes: &[u8]) -> [String; 2] {
+        [Lang::En, Lang::ZhTw].map(|lang| {
+            with_lang(lang, || match parse_appinfo(bytes) {
+                Err(SteamError::Parse(_, problem)) => problem.to_string(),
+                other => panic!("unexpected: {other:?}"),
+            })
+        })
+    }
+
+    #[test]
+    fn errors_in_both_languages() {
+        assert_eq!(
+            reasons(&[]),
+            [
+                "the data ends unexpectedly at byte 0",
+                "資料在第 0 位元組意外結束"
+            ]
+        );
+        let bytes = build(0x29, &sample_apps());
+        let with = |at: usize, new: &[u8]| {
+            let mut changed = bytes.clone();
+            changed[at..at + new.len()].copy_from_slice(new);
+            reasons(&changed)
+        };
+        assert_eq!(
+            with(3, &[0x08]),
+            [
+                "the file does not start like appinfo.vdf",
+                "開頭標記不符，不是 appinfo.vdf"
+            ]
+        );
+        assert_eq!(
+            with(0, &[0x2A]),
+            ["unsupported format version 0x2a", "不支援的格式版本 0x2a"]
+        );
+        assert_eq!(
+            with(8, &(-1i64).to_le_bytes()),
+            [
+                "the string table offset -1 is outside the file",
+                "字串表位移 -1 超出檔案範圍"
+            ]
+        );
+        assert_eq!(
+            with(8, &i64::MAX.to_le_bytes()),
+            [
+                "the string table offset 9223372036854775807 is outside the file",
+                "字串表位移 9223372036854775807 超出檔案範圍"
+            ]
+        );
+        let table = i64::from_le_bytes(bytes[8..16].try_into().unwrap()) as usize;
+        // One more than the bytes after the number.
+        let too_many = u32::try_from(bytes.len() - table - 4 + 1).unwrap();
+        assert_eq!(
+            with(table, &too_many.to_le_bytes())[0],
+            format!("{too_many} strings in the string table do not fit in the file")
+        );
+        assert_eq!(
+            with(table, &u32::MAX.to_le_bytes()),
+            [
+                "4294967295 strings in the string table do not fit in the file",
+                "字串表個數 4294967295 超出檔案範圍"
+            ]
+        );
+        let mut inline = build(0x27, &[(5, Vec::new())]);
+        inline[12..16].copy_from_slice(&999u32.to_le_bytes());
+        assert_eq!(
+            reasons(&inline),
+            [
+                "the data length 999 of app 5 is outside the file",
+                "app 5 的資料長度 999 超出檔案範圍"
+            ]
+        );
+    }
+
+    #[test]
+    fn errors_inside_an_app_in_both_languages() {
+        let app = |ty, value| build(0x27, &[(5, vec![Kv::Raw(ty, "x", value)])]);
+        let [en, zh] = reasons(&app(0x42, &[]));
+        assert!(
+            en.starts_with("app 5: unknown node type 0x42 at byte "),
+            "{en}"
+        );
+        assert!(zh.starts_with("app 5：第 "), "{zh}");
+        assert!(zh.ends_with(" 位元組有未知的節點型別 0x42"), "{zh}");
+        let [en, zh] = reasons(&app(0x05, &[0xFF; 4]));
+        assert!(
+            en.starts_with("app 5: the length of the wide string at byte "),
+            "{en}"
+        );
+        assert!(en.ends_with(" is negative"), "{en}");
+        assert!(zh.ends_with(" 位元組的寬字串長度為負"), "{zh}");
+    }
+
+    #[test]
+    fn nesting_is_allowed_up_to_the_limit() {
+        let nested = |levels| {
+            let deep = (0..levels).fold(Vec::new(), |inner, _| vec![Kv::Obj("a", inner)]);
+            build(0x27, &[(5, deep)])
+        };
+        assert!(parse_appinfo(&nested(MAX_DEPTH)).is_ok());
+        assert_eq!(
+            reasons(&nested(MAX_DEPTH + 1)),
+            [
+                "app 5: KeyValues are nested more than 64 levels deep",
+                "app 5：KeyValues 巢狀超過 64 層"
+            ]
+        );
     }
 }

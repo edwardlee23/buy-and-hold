@@ -4,19 +4,18 @@ use std::collections::VecDeque;
 use std::time::Instant;
 
 use super::report::{ErrorKind, FetchKind, scrub_key};
-use super::{Event, INVALID_KEY_MSG, Worker, now_secs};
+use super::{Event, ListError, Worker, now_secs};
 use crate::cache::{Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http::{self, host_of};
 use crate::fetch::parse::parse_player_achievements;
 use crate::steam::achievements::{Achievement, Achievements};
+use crate::t;
 
 /// 連續幾款都回「不公開」就不再查其餘的。單獨設為私人的遊戲也可能這樣回，所以不只看一款。
 const DENIED_LIMIT: u32 = 3;
 /// 帳號因不公開而停止查詢的紀錄，存在 AchievementsPrivate 的這個 appid（不是真的遊戲）。
 const ACCOUNT_DENIED: u32 = 0;
-const PRIVATE_MSG: &str =
-    "Steam 回應個人檔案不公開，查不到成就；可把 Steam 隱私設定的「遊戲詳細資料」改成公開";
 
 /// 等著查成就的遊戲。刻意不 derive Debug，以免 key 被印出。
 #[derive(Default)]
@@ -58,12 +57,12 @@ impl Worker {
     ) {
         let private = Source::AchievementsPrivate(accountid);
         if retry && let Err(e) = self.cache.clear_failures(private) {
-            self.report(ErrorKind::CacheWrite, &format!("寫入快取失敗：{e}"));
+            self.report_cache_write(&e);
         }
         match self.cache.get(ACCOUNT_DENIED, private, now_secs()) {
             Ok(Cached::FailedRecently) => appids.clear(),
             Ok(_) => {}
-            Err(e) => self.report(ErrorKind::CacheRead, &format!("讀取快取失敗：{e}")),
+            Err(e) => self.report_cache_read(&e),
         }
         self.achievements.replace(key, accountid, appids);
     }
@@ -95,7 +94,7 @@ impl Worker {
             Ok(Cached::Fresh(_) | Cached::FailedRecently) => return,
             Ok(Cached::Stale(_) | Cached::Missing) => {}
             Err(e) => {
-                self.report(ErrorKind::CacheRead, &format!("讀取快取失敗：{e}"));
+                self.report_cache_read(&e);
                 return;
             }
         }
@@ -118,7 +117,7 @@ impl Worker {
                 if self.achievements.denied >= DENIED_LIMIT {
                     self.achievements.pending.clear();
                 }
-                self.tell_once(PRIVATE_MSG);
+                self.tell_once(&t!("achievements.private_profile"));
                 let now = now_secs();
                 let stopped = self.achievements.denied >= DENIED_LIMIT;
                 self.cache.put_failed(appid, private, now).and_then(|()| {
@@ -144,24 +143,24 @@ impl Worker {
             // key 的問題：不記失敗，換了 key 就能重試。
             Err(FetchError::Http(401 | 403)) => {
                 self.achievements.pending.clear();
-                self.tell_once(INVALID_KEY_MSG);
+                self.tell_once(&ListError::InvalidKey.to_string());
                 return;
             }
             Err(e) => {
-                let msg = scrub_key(&self.achievements.key, &format!("抓取成就失敗：{e}"));
-                self.report(ErrorKind::Fetch(FetchKind::Achievements), &msg);
+                let msg = scrub_key(&self.achievements.key, &e.to_string());
+                self.report_fetch(FetchKind::Achievements, msg);
                 self.cache.put_failed(appid, src, now_secs())
             }
         };
         if let Err(e) = stored {
-            self.report(ErrorKind::CacheWrite, &format!("寫入快取失敗：{e}"));
+            self.report_cache_write(&e);
         }
     }
 
     /// 同一個帳號與 key 只提示一次。
     fn tell_once(&mut self, reason: &str) {
         if !std::mem::replace(&mut self.achievements.told, true) {
-            self.send(Event::Error(format!("抓取成就失敗：{reason}")));
+            self.send(Event::Error(FetchKind::Achievements.failed(reason)));
         }
     }
 }
@@ -186,6 +185,7 @@ mod tests {
     use super::*;
     use crate::cache::{CacheLocation, FAILURE_TTL_SECS};
     use crate::fetch::http::testing::Reply;
+    use crate::i18n::{Lang, with_lang};
 
     /// 自編的帳號（不是真實帳號）。
     const ME: u32 = 1;
@@ -263,43 +263,47 @@ mod tests {
 
     #[test]
     fn failure_keeps_old_data_and_waits_a_day() {
-        for (status, body) in [
-            (500, ""),
-            (400, "{}"),
-            (200, "<html>"),
-            (
-                403,
-                r#"{"playerstats":{"error":"Unknown","success":false}}"#,
-            ),
-        ] {
-            let mut r = Rig::new();
-            put(&r.w.cache, 10, Source::Achievements(ME), HALF, 0);
-            r.net.route(API, reply(status, body));
-            ask(&mut r, ME, &[10]);
-            let evs = r.events();
-            assert_eq!(evs.len(), 1, "{status} {body}");
-            assert_eq!(Rig::errors_containing(&evs, "抓取成就失敗"), 1);
-            assert_eq!(cached(&r, ME, 10), Cached::FailedRecently);
-            let old = r.w.cache.body(10, Source::Achievements(ME)).unwrap();
-            assert_eq!(old.as_deref(), Some(HALF));
-            ask(&mut r, ME, &[10]);
-            assert_eq!(r.net.calls_to(API), 1);
-        }
+        with_lang(Lang::ZhTw, || {
+            for (status, body) in [
+                (500, ""),
+                (400, "{}"),
+                (200, "<html>"),
+                (
+                    403,
+                    r#"{"playerstats":{"error":"Unknown","success":false}}"#,
+                ),
+            ] {
+                let mut r = Rig::new();
+                put(&r.w.cache, 10, Source::Achievements(ME), HALF, 0);
+                r.net.route(API, reply(status, body));
+                ask(&mut r, ME, &[10]);
+                let evs = r.events();
+                assert_eq!(evs.len(), 1, "{status} {body}");
+                assert_eq!(Rig::errors_containing(&evs, "抓取成就失敗"), 1);
+                assert_eq!(cached(&r, ME, 10), Cached::FailedRecently);
+                let old = r.w.cache.body(10, Source::Achievements(ME)).unwrap();
+                assert_eq!(old.as_deref(), Some(HALF));
+                ask(&mut r, ME, &[10]);
+                assert_eq!(r.net.calls_to(API), 1);
+            }
+        });
     }
 
     #[test]
     fn private_profile_stops_after_three_and_tells_once() {
-        let mut r = Rig::new();
-        r.net.route(API, reply(403, PRIVATE));
-        ask(&mut r, ME, &[1, 2, 3, 4, 5]);
-        assert_eq!(r.net.calls_to(API), 3);
-        ask(&mut r, ME, &[1, 2, 3, 4, 5]);
-        assert_eq!(r.net.calls_to(API), 3, "1 天內不再問，其餘的款也是");
-        let evs = r.events();
-        assert_eq!(Rig::errors_containing(&evs, "個人檔案不公開"), 1);
-        assert_eq!(evs.len(), 1);
-        ask(&mut r, OTHER, &[1]);
-        assert_eq!(Rig::errors_containing(&r.events(), "個人檔案不公開"), 1);
+        with_lang(Lang::ZhTw, || {
+            let mut r = Rig::new();
+            r.net.route(API, reply(403, PRIVATE));
+            ask(&mut r, ME, &[1, 2, 3, 4, 5]);
+            assert_eq!(r.net.calls_to(API), 3);
+            ask(&mut r, ME, &[1, 2, 3, 4, 5]);
+            assert_eq!(r.net.calls_to(API), 3, "1 天內不再問，其餘的款也是");
+            let evs = r.events();
+            assert_eq!(Rig::errors_containing(&evs, "個人檔案不公開"), 1);
+            assert_eq!(evs.len(), 1);
+            ask(&mut r, OTHER, &[1]);
+            assert_eq!(Rig::errors_containing(&r.events(), "個人檔案不公開"), 1);
+        });
     }
 
     /// 兩個共用同一份快取的 worker，代表程式關掉再開。
@@ -423,7 +427,10 @@ mod tests {
             ask(&mut r, ME, &[1, 2]);
             assert_eq!(r.net.calls_to(API), 2, "每次只問一款就停");
             let evs = r.events();
-            assert_eq!(Rig::errors_containing(&evs, INVALID_KEY_MSG), 1);
+            assert_eq!(
+                Rig::errors_containing(&evs, &ListError::InvalidKey.to_string()),
+                1
+            );
             assert_eq!(evs.len(), 1);
             assert_eq!(cached(&r, ME, 1), Cached::Missing, "換了 key 就能重試");
         }
@@ -436,7 +443,10 @@ mod tests {
         for key in ["KEYA", "KEYA", "KEYB"] {
             ask_key(&mut r, key, ME, &[1], false);
         }
-        assert_eq!(Rig::errors_containing(&r.events(), INVALID_KEY_MSG), 2);
+        assert_eq!(
+            Rig::errors_containing(&r.events(), &ListError::InvalidKey.to_string()),
+            2
+        );
     }
 
     #[test]
@@ -469,27 +479,29 @@ mod tests {
 
     #[test]
     fn network_error_is_retried_and_hides_key() {
-        let mut r = Rig::new();
-        r.net.route(API, Reply::Network);
-        ask(&mut r, ME, &[1, 2]);
-        assert_eq!(r.net.calls_to(API), 1, "連不上就先停");
-        let evs = r.events();
-        assert_eq!(Rig::errors_containing(&evs, "網路錯誤"), 1);
-        assert_eq!(Rig::errors_containing(&evs, "SECRETKEY"), 0);
-        assert_eq!(cached(&r, ME, 1), Cached::Missing);
-        ask(&mut r, ME, &[1, 2]);
-        assert_eq!(r.net.calls_to(API), 1, "新的工作也不重複送");
-        r.w.probe_network();
-        ask(&mut r, ME, &[1, 2]);
-        assert_eq!(r.net.calls_to(API), 2, "每次試探只送一個");
-        r.events();
-        r.net.route(API, reply(200, HALF));
-        r.w.probe_network();
-        while r.w.achievements_ready() {
-            r.w.next_achievement();
-        }
-        assert_eq!(r.events(), [found(ME, 2, 1, 2), found(ME, 1, 1, 2)]);
-        assert_eq!(r.net.calls_to(API), 4);
+        with_lang(Lang::ZhTw, || {
+            let mut r = Rig::new();
+            r.net.route(API, Reply::Network);
+            ask(&mut r, ME, &[1, 2]);
+            assert_eq!(r.net.calls_to(API), 1, "連不上就先停");
+            let evs = r.events();
+            assert_eq!(Rig::errors_containing(&evs, "網路錯誤"), 1);
+            assert_eq!(Rig::errors_containing(&evs, "SECRETKEY"), 0);
+            assert_eq!(cached(&r, ME, 1), Cached::Missing);
+            ask(&mut r, ME, &[1, 2]);
+            assert_eq!(r.net.calls_to(API), 1, "新的工作也不重複送");
+            r.w.probe_network();
+            ask(&mut r, ME, &[1, 2]);
+            assert_eq!(r.net.calls_to(API), 2, "每次試探只送一個");
+            r.events();
+            r.net.route(API, reply(200, HALF));
+            r.w.probe_network();
+            while r.w.achievements_ready() {
+                r.w.next_achievement();
+            }
+            assert_eq!(r.events(), [found(ME, 2, 1, 2), found(ME, 1, 1, 2)]);
+            assert_eq!(r.net.calls_to(API), 4);
+        });
     }
 
     /// 商店資料已經發現 API 主機連不上：成就不送請求，主機有回應後才繼續。

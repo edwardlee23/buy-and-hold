@@ -29,7 +29,7 @@ pub(super) fn source_step(cached: &Cached, host_paused: bool) -> Step {
     }
 }
 
-/// The kind that limits how often this source's errors are reported.
+/// The kind that names this source in errors, and limits how often they are reported.
 pub(super) fn source_kind(src: Source) -> FetchKind {
     match src {
         Source::StoreItems | Source::AppDetails => FetchKind::StoreData,
@@ -38,18 +38,6 @@ pub(super) fn source_kind(src: Source) -> FetchKind {
         Source::Price => FetchKind::Price,
         Source::Wishlist => FetchKind::Wishlist,
         Source::Achievements(_) | Source::AchievementsPrivate(_) => FetchKind::Achievements,
-    }
-}
-
-/// 錯誤訊息中的來源名稱。
-pub(super) fn source_label(src: Source) -> &'static str {
-    match src {
-        Source::StoreItems | Source::AppDetails => "商店資料",
-        Source::Reviews => "評論",
-        Source::TagListZh | Source::TagListEn => "標籤清單",
-        Source::Price => "價格",
-        Source::Wishlist => "願望清單",
-        Source::Achievements(_) | Source::AchievementsPrivate(_) => "成就",
     }
 }
 

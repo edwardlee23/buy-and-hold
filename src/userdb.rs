@@ -5,6 +5,58 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, ErrorCode};
 
+use crate::t;
+
+/// Which of the files it is. The messages are written out for each: the name would not fit into
+/// one sentence in every language.
+#[derive(Clone, Copy, Debug)]
+pub enum UserData {
+    Notes,
+    History,
+}
+
+impl UserData {
+    fn not_opened(self, error: &rusqlite::Error) -> String {
+        match self {
+            Self::Notes => t!("userdb.notes.not_opened", error = error),
+            Self::History => t!("userdb.history.not_opened", error = error),
+        }
+    }
+
+    /// Damaged, and left as it is because it could not be set aside.
+    fn not_set_aside(self, error: &rusqlite::Error, backup_error: &std::io::Error) -> String {
+        match self {
+            Self::Notes => t!(
+                "userdb.notes.not_set_aside",
+                error = error,
+                backup_error = backup_error
+            ),
+            Self::History => t!(
+                "userdb.history.not_set_aside",
+                error = error,
+                backup_error = backup_error
+            ),
+        }
+    }
+
+    fn replaced(self, error: &rusqlite::Error, backup: &Path) -> String {
+        let path = backup.display();
+        match self {
+            Self::Notes => t!("userdb.notes.replaced", error = error, path = path),
+            Self::History => t!("userdb.history.replaced", error = error, path = path),
+        }
+    }
+
+    /// Set aside, but the new file could not be created.
+    fn not_replaced(self, error: &rusqlite::Error, backup: &Path) -> String {
+        let path = backup.display();
+        match self {
+            Self::Notes => t!("userdb.notes.not_replaced", error = error, path = path),
+            Self::History => t!("userdb.history.not_replaced", error = error, path = path),
+        }
+    }
+}
+
 /// 壞檔的備份路徑：`<檔名>.<時間>.bak`。
 pub(crate) fn corrupt_backup_path(path: &Path, now: i64) -> PathBuf {
     with_suffix(path, &format!(".{now}.bak"))
@@ -58,54 +110,36 @@ fn set_aside(path: &Path, bak: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// 開啟檔案；壞檔先改名成 `<檔名>.<now>.bak` 再建新檔。name 是訊息裡的稱呼，例如「註記」。
-/// 回傳 None 表示本次不能用（開不起來，或壞檔改名失敗而不敢動它）；訊息給錯誤列顯示。
+/// Opens the file; a damaged one is renamed to `<name>.<now>.bak` and replaced with a new one.
+/// None: it cannot be used this time (not opened, or damaged and not renamed, so it is left
+/// alone). The messages are for the error list.
 pub fn open_or_recover(
     path: &Path,
     now: i64,
     schema: &str,
-    name: &str,
+    data: UserData,
 ) -> (Option<Connection>, Vec<String>) {
     let err = match open(path, schema) {
         Ok(c) => return (Some(c), Vec::new()),
         Err(e) => e,
     };
     if !is_corrupt(&err) {
-        return (
-            None,
-            vec![format!("{name}檔開啟失敗，本次無法讀取或儲存{name}：{err}")],
-        );
+        return (None, vec![data.not_opened(&err)]);
     }
     let bak = corrupt_backup_path(path, now);
     if let Err(e) = set_aside(path, &bak) {
-        return (
-            None,
-            vec![format!(
-                "{name}檔損毀（{err}），備份失敗（{e}），沒有動它；本次無法讀取或儲存{name}"
-            )],
-        );
+        return (None, vec![data.not_set_aside(&err, &e)]);
     }
     match open(path, schema) {
-        Ok(c) => (
-            Some(c),
-            vec![format!(
-                "{name}檔損毀（{err}），原檔已備份為 {}，改用新的空白{name}",
-                bak.display()
-            )],
-        ),
-        Err(e) => (
-            None,
-            vec![format!(
-                "{name}檔損毀，原檔已備份為 {}；新檔也建不起來（{e}），本次無法儲存{name}",
-                bak.display()
-            )],
-        ),
+        Ok(c) => (Some(c), vec![data.replaced(&err, &bak)]),
+        Err(e) => (None, vec![data.not_replaced(&e, &bak)]),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
 
     #[test]
     fn wal_is_set_aside_with_the_corrupt_file() {
@@ -130,5 +164,64 @@ mod tests {
             ]
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn messages_in_both_languages() {
+        let error = rusqlite::Error::InvalidQuery;
+        let messages = |data: UserData| {
+            [
+                data.not_opened(&error),
+                data.not_set_aside(&error, &std::io::Error::other("locked")),
+                data.replaced(&error, Path::new("a.bak")),
+                data.not_replaced(&error, Path::new("a.bak")),
+            ]
+        };
+        assert_eq!(
+            messages(UserData::Notes),
+            [
+                "Could not open the notes file, so notes cannot be read or saved this time: \
+                 Query is not read-only",
+                "The notes file is damaged (Query is not read-only) and could not be backed up \
+                 (locked), so it was left as it is. Notes cannot be read or saved this time",
+                "The notes file is damaged (Query is not read-only). It was backed up as a.bak, \
+                 and the notes start out empty",
+                "The notes file is damaged and was backed up as a.bak. A new file could not be \
+                 created either (Query is not read-only), so notes cannot be saved this time",
+            ]
+        );
+        assert_eq!(
+            messages(UserData::History),
+            [
+                "Could not open the file with the playtime and price records, so they cannot be \
+                 read or saved this time: Query is not read-only",
+                "The file with the playtime and price records is damaged (Query is not read-only) \
+                 and could not be backed up (locked), so it was left as it is. The records cannot \
+                 be read or saved this time",
+                "The file with the playtime and price records is damaged (Query is not read-only). \
+                 It was backed up as a.bak, and the records start out empty",
+                "The file with the playtime and price records is damaged and was backed up as \
+                 a.bak. A new file could not be created either (Query is not read-only), so the \
+                 records cannot be saved this time",
+            ]
+        );
+        with_lang(Lang::ZhTw, || {
+            for (data, name) in [(UserData::Notes, "註記"), (UserData::History, "歷史紀錄")] {
+                let e = "Query is not read-only";
+                assert_eq!(
+                    messages(data),
+                    [
+                        format!("{name}檔開啟失敗，本次無法讀取或儲存{name}：{e}"),
+                        format!(
+                            "{name}檔損毀（{e}），備份失敗（locked），沒有動它；本次無法讀取或儲存{name}"
+                        ),
+                        format!("{name}檔損毀（{e}），原檔已備份為 a.bak，改用新的空白{name}"),
+                        format!(
+                            "{name}檔損毀，原檔已備份為 a.bak；新檔也建不起來（{e}），本次無法儲存{name}"
+                        ),
+                    ]
+                );
+            }
+        });
     }
 }

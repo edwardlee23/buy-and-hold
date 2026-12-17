@@ -370,6 +370,96 @@ mod tests {
     }
 
     #[test]
+    fn texts_without_other_tests_are_worded_in_each_language() {
+        fn at(lang: Lang, key: &str, a: &[(&'static str, &str)]) -> String {
+            with_lang(lang, || text(key, &args(a)))
+        }
+        let err = [("error", "E")];
+        let pos = [("position", "7")];
+        let index = [("index", "3"), ("position", "7")];
+        type Case<'a> = (&'a str, &'a [(&'static str, &'a str)], [&'a str; 3]);
+        let cases: [Case; 8] = [
+            (
+                "cache.not_expired",
+                &err,
+                [
+                    "Could not mark the cached data for a new download: E",
+                    "Die Daten im Cache konnten nicht für einen neuen Abruf markiert werden: E",
+                    "無法把快取標為必須重抓：E",
+                ],
+            ),
+            (
+                "fetch.no_http",
+                &err,
+                [
+                    "Could not set up the HTTP client, so there is no network access this time: E",
+                    "Der HTTP-Client konnte nicht erstellt werden, daher gibt es diesmal keinen Netzwerkzugriff: E",
+                    "HTTP 客戶端建立失敗，改為無網路模式：E",
+                ],
+            ),
+            (
+                "achievements.private_profile",
+                &[],
+                [
+                    "Steam answered that the profile is not public, so there is no achievement data. Set “Game details” to public in the privacy settings of Steam",
+                    "Laut Steam ist das Profil nicht öffentlich, daher gibt es keine Errungenschaftsdaten. Bitte „Spieldetails“ in den Datenschutzeinstellungen von Steam auf öffentlich stellen",
+                    "Steam 回應個人檔案不公開，查不到成就；可把 Steam 隱私設定的「遊戲詳細資料」改成公開",
+                ],
+            ),
+            (
+                "appinfo.unended_string",
+                &pos,
+                [
+                    "the string that starts at byte 7 has no end",
+                    "die Zeichenfolge ab Byte 7 hat kein Ende",
+                    "第 7 位元組起的字串沒有結尾",
+                ],
+            ),
+            (
+                "appinfo.bad_string_index",
+                &index,
+                [
+                    "the string table index 3 at byte 7 is out of range",
+                    "der Index 3 der Zeichenfolgentabelle bei Byte 7 liegt außerhalb des gültigen Bereichs",
+                    "第 7 位元組的字串表索引 3 超出範圍",
+                ],
+            ),
+            (
+                "thumbs.not_saved",
+                &err,
+                [
+                    "Could not save an image: E",
+                    "Ein Bild konnte nicht gespeichert werden: E",
+                    "縮圖寫入失敗：E",
+                ],
+            ),
+            (
+                "history.not_read",
+                &err,
+                [
+                    "Could not read the playtime and price records, so nothing is recorded this time: E",
+                    "Die Spielzeit- und Preisaufzeichnungen konnten nicht gelesen werden, daher wird diesmal nichts aufgezeichnet: E",
+                    "歷史紀錄讀取失敗，本次不記錄：E",
+                ],
+            ),
+            (
+                "history.no_writer",
+                &err,
+                [
+                    "Saving the playtime and price records could not be started, so they are not saved this time: E",
+                    "Das Speichern der Spielzeit- und Preisaufzeichnungen konnte nicht gestartet werden, daher werden sie diesmal nicht gespeichert: E",
+                    "無法建立歷史紀錄的寫入執行緒，本次不存檔：E",
+                ],
+            ),
+        ];
+        for (key, a, [en, de, zh]) in cases {
+            assert_eq!(at(Lang::En, key, a), en, "{key}");
+            assert_eq!(at(Lang::De, key, a), de, "{key}");
+            assert_eq!(at(Lang::ZhTw, key, a), zh, "{key}");
+        }
+    }
+
+    #[test]
     fn lists_are_joined_for_the_language() {
         let items = ["a", "b", "c"].map(String::from);
         assert_eq!(join(&items), "a, b, c", "tests default to English");
