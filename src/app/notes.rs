@@ -12,6 +12,7 @@ use super::data::now_secs;
 use crate::env::APP_ID;
 use crate::notes::{Note, NoteChange, NoteMap, NotesStore, RATING_MAX};
 use crate::state::{Reason, Source};
+use crate::t;
 
 /// 編輯視窗要的資料：開視窗時的帳號、遊戲與註記。
 #[derive(Debug, PartialEq, Serialize)]
@@ -103,13 +104,13 @@ pub fn is_inside(path: &Path, dir: &Path) -> bool {
 /// 匯出目標實際的位置：上層資料夾（與已存在的目標檔）解析 `..`、相對路徑與連結後的路徑。
 /// 上層資料夾不存在時回傳錯誤，不另外建立。
 fn resolved_target(path: &Path) -> Result<PathBuf, String> {
-    let name = path.file_name().ok_or("請輸入檔名")?;
+    let name = path.file_name().ok_or_else(|| t!("export.no_file_name"))?;
     let parent = match path.parent() {
         Some(p) if !p.as_os_str().is_empty() => p,
         _ => Path::new("."),
     };
     let dir = std::fs::canonicalize(parent)
-        .map_err(|e| format!("找不到資料夾 {}：{e}", parent.display()))?;
+        .map_err(|e| t!("export.no_folder", path = parent.display(), error = e))?;
     let target = dir.join(name);
     // 目標檔已存在而且是連結時，看它實際指向哪裡。
     Ok(std::fs::canonicalize(&target).unwrap_or(target))
@@ -131,14 +132,9 @@ pub(super) fn export_file(
 ) -> Result<(), String> {
     let target = resolved_target(path)?;
     if in_steam(path, &target, steam_roots) {
-        return Err("不能匯出到 Steam 資料夾裡".to_string());
+        return Err(t!("export.into_steam"));
     }
-    let exists = || {
-        format!(
-            "檔案已存在，沒有匯出，以免蓋掉原本的內容。請換一個檔名，例如 {}",
-            free_path(path).display()
-        )
-    };
+    let exists = || t!("export.file_exists", path = free_path(path).display());
     if is_taken(&target) {
         return Err(exists());
     }
@@ -146,7 +142,7 @@ pub(super) fn export_file(
     // 暫存檔和 target 在同一個資料夾，上面已確認不在 Steam 資料夾裡。
     write_new(&target, |f| f.write_all(content.as_bytes())).map_err(|e| match e.kind() {
         std::io::ErrorKind::AlreadyExists => exists(),
-        _ => format!("匯出失敗：{e}"),
+        _ => t!("export.failed", error = e),
     })
 }
 
@@ -180,13 +176,14 @@ impl App {
         };
         let Some(store) = &self.note_store else {
             // 開檔失敗的原因啟動時已經顯示過。
-            self.notes = Source::failed("註記檔無法開啟");
+            // Never shown, so it is not translated.
+            self.notes = Source::failed("no note store");
             return;
         };
         let mut notes = Source::NotLoaded;
         notes.apply(store.load(account));
         if let Some(e) = notes.error() {
-            self.push_error(format!("讀取註記失敗：{e}"));
+            self.push_error(t!("notes.not_read", error = e));
         }
         self.notes = notes;
     }
@@ -194,7 +191,7 @@ impl App {
     /// 編輯視窗要的資料；註記沒讀到時不能編輯。
     pub fn note_edit(&self, appid: u32) -> Result<NoteEdit, String> {
         let (Some(account), Source::Ready(_)) = (self.current_account_id(), &self.notes) else {
-            return Err("註記沒有讀到，無法編輯".to_string());
+            return Err(t!("notes.cannot_edit"));
         };
         let name = self
             .rows
@@ -217,7 +214,7 @@ impl App {
         self.note_store
             .as_mut()
             .filter(|_| usable)
-            .ok_or_else(|| "註記沒有讀到，無法存檔".to_string())
+            .ok_or_else(|| t!("notes.cannot_save"))
     }
 
     /// 改 account 這個帳號一款或多款註記的部分欄位，全部存成功才更新畫面。是目前帳號時再重建
@@ -227,15 +224,15 @@ impl App {
         if let Some(Some(r)) = change.rating
             && !(1..=RATING_MAX).contains(&r)
         {
-            self.push_error(format!("自評不在 1–{RATING_MAX} 之間，沒有存檔"));
+            self.push_error(t!("notes.bad_rating", max = RATING_MAX));
             return false;
         }
         let result = self.store_for(account).and_then(|store| {
             store
                 .change(account, ids, &change, now_secs())
                 .map_err(|e| match ids.len() {
-                    1 => format!("註記存檔失敗：{e}"),
-                    n => format!("註記存檔失敗，{n} 款都沒有改：{e}"),
+                    1 => t!("notes.save_failed", error = e),
+                    n => t!("notes.bulk_save_failed", games = n, error = e),
                 })
         });
         let notes = match result {
@@ -271,23 +268,28 @@ impl App {
         installed_steam: Option<&Path>,
     ) -> Result<String, String> {
         export_file(path, &self.steam_roots(installed_steam), || {
-            let account = self.current_account_id().ok_or("沒有選帳號")?;
-            let store = self.note_store.as_ref().ok_or("註記檔無法開啟")?;
+            let account = self
+                .current_account_id()
+                .ok_or_else(|| t!("notes.no_account"))?;
+            let store = (self.note_store.as_ref()).ok_or_else(|| t!("notes.file_not_open"))?;
             store.export_json(account)
         })?;
         let count = self.notes.value().map_or(0, NoteMap::len);
-        Ok(format!("已匯出 {count} 款到 {}", path.display()))
+        Ok(t!("notes.exported", count = count, path = path.display()))
     }
 
     /// 從檔案匯入到目前帳號，再重讀註記、重建清單。
     pub fn import_notes(&mut self, path: &Path) -> Result<String, String> {
-        let json = std::fs::read_to_string(path).map_err(|e| format!("讀取匯入檔失敗：{e}"))?;
-        let account = self.current_account_id().ok_or("沒有選帳號")?;
-        let store = self.note_store.as_mut().ok_or("註記檔無法開啟")?;
+        let json =
+            std::fs::read_to_string(path).map_err(|e| t!("notes.import.unreadable", error = e))?;
+        let account = self
+            .current_account_id()
+            .ok_or_else(|| t!("notes.no_account"))?;
+        let store = (self.note_store.as_mut()).ok_or_else(|| t!("notes.file_not_open"))?;
         let n = store.import_json(account, &json, now_secs())?;
         self.load_notes();
         self.rebuild_all(false);
-        Ok(format!("已匯入 {n} 款"))
+        Ok(t!("notes.imported", count = n))
     }
 }
 
@@ -296,6 +298,7 @@ mod tests {
     use super::*;
     use crate::app::action::Action;
     use crate::app::test_app::app;
+    use crate::i18n::{Lang, with_lang};
     use crate::model::{NoteStatus, SortField};
     use crate::score::Factor;
     use crate::steam::paths::Account;
@@ -618,66 +621,71 @@ mod tests {
 
     #[test]
     fn notes_unavailable_cannot_be_edited() {
-        let (mut app, _jobs, _ev) = app();
-        app.note_store = None;
-        app.load_notes();
-        assert!(app.notes.error().is_some());
-        assert!(!app.save_note(1, 1, finished()));
-        assert!(app.note_edit(1).is_err());
-        assert!(
-            app.errors.lines().iter().any(|l| l.contains("無法")),
-            "{:?}",
-            app.errors.lines()
-        );
+        with_lang(Lang::ZhTw, || {
+            let (mut app, _jobs, _ev) = app();
+            app.note_store = None;
+            app.load_notes();
+            assert!(app.notes.error().is_some());
+            assert!(!app.save_note(1, 1, finished()));
+            assert!(app.note_edit(1).is_err());
+            assert!(
+                app.errors.lines().iter().any(|l| l.contains("無法")),
+                "{:?}",
+                app.errors.lines()
+            );
+        });
     }
 
     #[test]
     fn export_import_through_files_and_refuses_steam_folder() {
-        let dir = std::env::temp_dir().join(format!("scs-notes-ui-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("notes.json");
-        let (mut app, _jobs, _ev) = app();
-        app.load_notes();
-        app.save_note(1, 1, finished());
-        let steam = dir.join("Steam");
-        assert!(
-            app.export_notes(&steam.join("x.json"), Some(&steam))
-                .is_err()
-        );
-        assert!(!steam.join("x.json").exists());
-        // 繞過字面比對的寫法（`..`）也要擋下。
-        std::fs::create_dir_all(&steam).unwrap();
-        std::fs::create_dir_all(dir.join("other")).unwrap();
-        let sneaky = dir.join("other").join("..").join("Steam").join("y.json");
-        assert_eq!(
-            app.export_notes(&sneaky, Some(&steam)),
-            Err("不能匯出到 Steam 資料夾裡".to_string())
-        );
-        assert!(!steam.join("y.json").exists());
-        // The App's own Steam folder is refused as well, whatever the caller passes.
-        app.thumb_dirs.steam_root = Some(steam.clone());
-        for other in [None, Some(dir.join("other"))] {
-            let refused = app.export_notes(&steam.join("x.json"), other.as_deref());
-            assert_eq!(refused, Err("不能匯出到 Steam 資料夾裡".to_string()));
-        }
-        assert!(
-            app.export_notes(&dir.join("other").join("x.json"), Some(&dir.join("other")))
-                .is_err(),
-            "the caller's folder is refused too"
-        );
-        // 上層資料夾不存在：不匯出。
-        assert!(
-            app.export_notes(&dir.join("nope").join("z.json"), Some(&steam))
-                .is_err()
-        );
-        let msg = app.export_notes(&file, Some(&steam)).unwrap();
-        assert!(msg.contains("1 款"), "{msg}");
-        app.save_note(1, 1, Note::default());
-        let msg = app.import_notes(&file).unwrap();
-        assert!(msg.contains("1 款"), "{msg}");
-        assert_eq!(row_note(&app, 1), finished());
-        let _ = std::fs::remove_dir_all(&dir);
+        with_lang(Lang::ZhTw, || {
+            let dir =
+                std::env::temp_dir().join(format!("scs-notes-ui-test-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = dir.join("notes.json");
+            let (mut app, _jobs, _ev) = app();
+            app.load_notes();
+            app.save_note(1, 1, finished());
+            let steam = dir.join("Steam");
+            assert!(
+                app.export_notes(&steam.join("x.json"), Some(&steam))
+                    .is_err()
+            );
+            assert!(!steam.join("x.json").exists());
+            // 繞過字面比對的寫法（`..`）也要擋下。
+            std::fs::create_dir_all(&steam).unwrap();
+            std::fs::create_dir_all(dir.join("other")).unwrap();
+            let sneaky = dir.join("other").join("..").join("Steam").join("y.json");
+            assert_eq!(
+                app.export_notes(&sneaky, Some(&steam)),
+                Err("不能匯出到 Steam 資料夾裡".to_string())
+            );
+            assert!(!steam.join("y.json").exists());
+            // The App's own Steam folder is refused as well, whatever the caller passes.
+            app.thumb_dirs.steam_root = Some(steam.clone());
+            for other in [None, Some(dir.join("other"))] {
+                let refused = app.export_notes(&steam.join("x.json"), other.as_deref());
+                assert_eq!(refused, Err("不能匯出到 Steam 資料夾裡".to_string()));
+            }
+            assert!(
+                app.export_notes(&dir.join("other").join("x.json"), Some(&dir.join("other")))
+                    .is_err(),
+                "the caller's folder is refused too"
+            );
+            // 上層資料夾不存在：不匯出。
+            assert!(
+                app.export_notes(&dir.join("nope").join("z.json"), Some(&steam))
+                    .is_err()
+            );
+            let msg = app.export_notes(&file, Some(&steam)).unwrap();
+            assert!(msg.contains("1 款"), "{msg}");
+            app.save_note(1, 1, Note::default());
+            let msg = app.import_notes(&file).unwrap();
+            assert!(msg.contains("1 款"), "{msg}");
+            assert_eq!(row_note(&app, 1), finished());
+            let _ = std::fs::remove_dir_all(&dir);
+        });
     }
 
     /// 測試用暫存資料夾；離開作用域（含 panic）時清除。
@@ -708,25 +716,27 @@ mod tests {
 
     #[test]
     fn export_for_second_account_keeps_first_backup() {
-        // 帳號 1 匯出後切到沒有註記的帳號 2，用同一個路徑再匯出。
-        let dir = TempDir::new("two-accounts");
-        let file = dir.0.join("notes.json");
-        let (mut app, _jobs, _ev) = app();
-        app.accounts.push(Account {
-            steamid64: 2,
-            account_id: 2,
-            persona_name: String::new(),
-            most_recent: false,
+        with_lang(Lang::ZhTw, || {
+            // 帳號 1 匯出後切到沒有註記的帳號 2，用同一個路徑再匯出。
+            let dir = TempDir::new("two-accounts");
+            let file = dir.0.join("notes.json");
+            let (mut app, _jobs, _ev) = app();
+            app.accounts.push(Account {
+                steamid64: 2,
+                account_id: 2,
+                persona_name: String::new(),
+                most_recent: false,
+            });
+            app.load_notes();
+            app.save_note(1, 1, finished());
+            app.export_notes(&file, None).unwrap();
+            let first = std::fs::read_to_string(&file).unwrap();
+            app.act(Action::Account { id: 2 });
+            let err = app.export_notes(&file, None).unwrap_err();
+            assert!(err.contains("已存在"), "{err}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), first, "第一份保留");
+            assert_eq!(dir.names(), ["notes.json"], "不留下暫存檔");
         });
-        app.load_notes();
-        app.save_note(1, 1, finished());
-        app.export_notes(&file, None).unwrap();
-        let first = std::fs::read_to_string(&file).unwrap();
-        app.act(Action::Account { id: 2 });
-        let err = app.export_notes(&file, None).unwrap_err();
-        assert!(err.contains("已存在"), "{err}");
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), first, "第一份保留");
-        assert_eq!(dir.names(), ["notes.json"], "不留下暫存檔");
     }
 
     #[test]
@@ -779,5 +789,173 @@ mod tests {
             root
         ));
         assert!(!is_inside(Path::new(r"D:\notes.json"), root));
+    }
+
+    #[test]
+    fn messages_in_both_languages() {
+        let dir = TempDir::new("messages");
+        let (mut app, _jobs, _ev) = app();
+        app.load_notes();
+        let mut round = |lang: Lang, want: [&str; 10]| {
+            with_lang(lang, || {
+                let path = |n: usize| dir.0.join(format!("{lang:?}-{n}.json"));
+                let mut shown = Vec::new();
+                for (n, note) in [(0, Note::default()), (1, finished()), (2, finished())] {
+                    let appid = u32::try_from(n).unwrap().max(1);
+                    app.save_note(1, appid, note);
+                    shown.push(app.export_notes(&path(n), None).unwrap());
+                }
+                for n in 0..3 {
+                    shown.push(app.import_notes(&path(n)).unwrap());
+                }
+                for appid in [1, 2] {
+                    app.save_note(1, appid, Note::default());
+                }
+                shown.push(app.export_notes(&path(0), None).unwrap_err());
+                shown.push(app.export_notes(Path::new(".."), None).unwrap_err());
+                let steam = dir.0.join("Steam");
+                std::fs::create_dir_all(&steam).unwrap();
+                let inside = app.export_notes(&steam.join("a.json"), Some(&steam));
+                shown.push(inside.unwrap_err());
+                app.change_notes(
+                    1,
+                    &[1],
+                    NoteChange {
+                        rating: Some(Some(6)),
+                        ..NoteChange::default()
+                    },
+                );
+                shown.push(app.errors.lines().pop().unwrap());
+                let want = want.map(|text| {
+                    (0..3).fold(text.to_string(), |text, n| {
+                        text.replace(&format!("<{n}>"), &path(n).display().to_string())
+                            .replace("<free>", &free_path(&path(0)).display().to_string())
+                    })
+                });
+                assert_eq!(shown, want);
+            });
+        };
+        round(
+            Lang::En,
+            [
+                "Exported notes for 0 games to <0>",
+                "Exported notes for 1 game to <1>",
+                "Exported notes for 2 games to <2>",
+                "Imported notes for 0 games",
+                "Imported notes for 1 game",
+                "Imported notes for 2 games",
+                "The file already exists. Nothing was exported, so that its content is kept. \
+                 Use another file name, such as <free>",
+                "Enter a file name",
+                "Files cannot be exported into the Steam folder",
+                "The rating is not between 1 and 5, so it was not saved",
+            ],
+        );
+        round(
+            Lang::ZhTw,
+            [
+                "已匯出 0 款到 <0>",
+                "已匯出 1 款到 <1>",
+                "已匯出 2 款到 <2>",
+                "已匯入 0 款",
+                "已匯入 1 款",
+                "已匯入 2 款",
+                "檔案已存在，沒有匯出，以免蓋掉原本的內容。請換一個檔名，例如 <free>",
+                "請輸入檔名",
+                "不能匯出到 Steam 資料夾裡",
+                "自評不在 1–5 之間，沒有存檔",
+            ],
+        );
+    }
+
+    /// Each problem with files and the database, in both languages.
+    #[test]
+    fn problems_in_both_languages() {
+        let dir = TempDir::new("problems");
+        let missing = dir.0.join("missing").join("a.json");
+        let (mut app, _jobs, _ev) = app();
+        let path = dir.0.join("notes.sqlite");
+        app.note_store = Some(NotesStore::open(&path).unwrap());
+        app.load_notes();
+        app.rebuild_all(false);
+        let other = rusqlite::Connection::open(&path).unwrap();
+        other.execute_batch("DROP TABLE notes").unwrap();
+        let mut problems = || {
+            app.errors = Default::default();
+            for ids in [&[1][..], &[1, 2]] {
+                bulk(&mut app, 1, ids, serde_json::json!({"status": "want"}));
+            }
+            app.load_notes();
+            app.save_note(1, 1, finished());
+            let mut shown = app.errors.lines();
+            shown.push(app.note_edit(1).unwrap_err());
+            app.notes = Source::Ready(NoteMap::new());
+            shown.push(app.export_notes(&missing, None).unwrap_err());
+            shown.push(app.import_notes(&missing).unwrap_err());
+            let store = app.note_store.take();
+            let file = dir.0.join("a.json");
+            std::fs::write(&file, "{}").unwrap();
+            shown.push(app.import_notes(&file).unwrap_err());
+            shown.push(app.export_notes(&dir.0.join("b.json"), None).unwrap_err());
+            app.note_store = store;
+            let account = app.settings.account_id.take();
+            shown.push(app.import_notes(&file).unwrap_err());
+            shown.push(app.export_notes(&dir.0.join("b.json"), None).unwrap_err());
+            app.settings.account_id = account;
+            shown
+        };
+        let folder = missing.parent().unwrap().display().to_string();
+        let check = |shown: Vec<String>, want: [&str; 11]| {
+            assert_eq!(shown.len(), want.len(), "{shown:#?}");
+            for (text, want) in shown.iter().zip(want) {
+                let want = want.replace("<folder>", &folder);
+                assert!(text.starts_with(&want), "{text}\n{want}");
+            }
+        };
+        check(
+            problems(),
+            [
+                "Could not save the note: no such table",
+                "Could not save the notes; none of the 2 games was changed: no such table",
+                "Could not read the notes: no such table",
+                "The notes could not be read, so nothing can be saved",
+                "The notes could not be read, so they cannot be edited",
+                "The folder <folder> was not found: ",
+                "Could not read the import file: ",
+                "The notes file could not be opened",
+                "The notes file could not be opened",
+                "No account is selected",
+                "No account is selected",
+            ],
+        );
+        check(
+            with_lang(Lang::ZhTw, problems),
+            [
+                "註記存檔失敗：no such table",
+                "註記存檔失敗，2 款都沒有改：no such table",
+                "讀取註記失敗：no such table",
+                "註記沒有讀到，無法存檔",
+                "註記沒有讀到，無法編輯",
+                "找不到資料夾 <folder>：",
+                "讀取匯入檔失敗：",
+                "註記檔無法開啟",
+                "註記檔無法開啟",
+                "沒有選帳號",
+                "沒有選帳號",
+            ],
+        );
+    }
+
+    #[test]
+    fn export_target_created_meanwhile_is_kept_and_named() {
+        let dir = TempDir::new("meanwhile");
+        let file = dir.0.join("notes.json");
+        let result = export_file(&file, &[], || {
+            std::fs::write(&file, "theirs").unwrap();
+            Ok("ours".into())
+        });
+        let message = result.unwrap_err();
+        assert!(message.starts_with("The file already exists."), "{message}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs");
     }
 }

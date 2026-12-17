@@ -2,6 +2,7 @@
 
 use crate::model::Tag;
 use crate::score::{PRESETS, ScoreSettings, Weights};
+use crate::t;
 
 /// 目前的權重等於哪一個預設組（代碼）；都不是時為 None。
 pub fn preset_id(w: &Weights) -> Option<&'static str> {
@@ -9,13 +10,13 @@ pub fn preset_id(w: &Weights) -> Option<&'static str> {
 }
 
 /// The preset name shown to the user; an unknown id is shown as it is.
-pub fn preset_label(id: &'static str) -> &'static str {
+pub fn preset_label(id: &'static str) -> String {
     match id {
-        "balanced" => "均衡",
-        "acclaimed" => "口碑優先",
-        "newest" => "新作優先",
-        "backlog" => "清庫存",
-        other => other,
+        "balanced" => t!("score.preset.balanced"),
+        "acclaimed" => t!("score.preset.acclaimed"),
+        "newest" => t!("score.preset.newest"),
+        "backlog" => t!("score.preset.backlog"),
+        other => other.to_string(),
     }
 }
 
@@ -58,5 +59,14 @@ mod tests {
         };
         let ids: Vec<u32> = addable_tags(&all, &s).iter().map(|t| t.id).collect();
         assert_eq!(ids, [21]);
+    }
+
+    #[test]
+    fn preset_labels_in_english() {
+        assert_eq!(
+            PRESETS.map(|(id, _)| preset_label(id)),
+            ["Balanced", "Acclaimed", "Newest", "Backlog"]
+        );
+        assert_eq!(preset_label("something_else"), "something_else");
     }
 }

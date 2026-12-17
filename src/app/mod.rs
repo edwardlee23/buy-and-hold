@@ -734,7 +734,7 @@ mod tests {
     use super::test_app::{FakeKeyStore, add_collection, app, col, friend_col, refreshed};
     use super::*;
     use crate::env::Access;
-    use crate::i18n;
+    use crate::i18n::{self, Lang, with_lang};
     use crate::settings::{backup_path, hold_for_test};
 
     #[test]
@@ -1621,47 +1621,50 @@ mod tests {
 
     #[test]
     fn without_network_nothing_is_queued_or_waited_for() {
-        for access in [Access::Offline, Access::ReadOnly] {
-            let (_root, mut app) = app_without_network(access);
-            assert!(app.jobs.is_none(), "{access:?}");
-            assert_eq!(app.key, Source::Ready("test-key".into()));
-            app.accounts = vec![Account {
-                steamid64: 1,
-                account_id: 1,
-                persona_name: String::new(),
-                most_recent: true,
-            }];
-            app.settings.account_id = Some(1);
-            app.collections = Source::Ready(vec![col("uc-a", &[1, 2], false), friend_col("uc-f")]);
-            for choice in [CollectionChoice::Library, CollectionChoice::Wishlist] {
-                app.settings.collection = choice.clone();
-                app.request_owned();
+        with_lang(Lang::ZhTw, || {
+            for access in [Access::Offline, Access::ReadOnly] {
+                let (_root, mut app) = app_without_network(access);
+                assert!(app.jobs.is_none(), "{access:?}");
+                assert_eq!(app.key, Source::Ready("test-key".into()));
+                app.accounts = vec![Account {
+                    steamid64: 1,
+                    account_id: 1,
+                    persona_name: String::new(),
+                    most_recent: true,
+                }];
+                app.settings.account_id = Some(1);
+                app.collections =
+                    Source::Ready(vec![col("uc-a", &[1, 2], false), friend_col("uc-f")]);
+                for choice in [CollectionChoice::Library, CollectionChoice::Wishlist] {
+                    app.settings.collection = choice.clone();
+                    app.request_owned();
+                    app.rebuild_all(true);
+                    app.act(Action::Refresh);
+                    app.tick();
+                    assert!(!app.loading, "no answer will come: {access:?} {choice:?}");
+                    assert_eq!(shown(&app), [1, 2], "{access:?} {choice:?}");
+                    assert_nothing_pending(&app);
+                }
+                let reason = app.wishlist_menu().unwrap().unwrap_err();
+                assert!(reason.contains("沒有網路"), "{reason}");
+                assert!(!reason.contains("重新抓取"), "{reason}");
+                // A wishlist that came with the data: its prices cannot be fetched either.
+                app.wishlist = Source::Ready(vec![WishlistItem {
+                    appid: 7,
+                    priority: None,
+                    date_added: None,
+                }]);
                 app.rebuild_all(true);
-                app.act(Action::Refresh);
-                app.tick();
-                assert!(!app.loading, "no answer will come: {access:?} {choice:?}");
-                assert_eq!(shown(&app), [1, 2], "{access:?} {choice:?}");
+                assert_eq!(shown(&app), [7]);
+                assert!(app.rows[0].price_wanted);
                 assert_nothing_pending(&app);
+                app.update_rows(&HashSet::from([7]));
+                assert_nothing_pending(&app);
+                assert!(app.friends.is_empty(), "{access:?}");
+                assert!(app.errors.lines().is_empty(), "{:?}", app.errors.lines());
+                app.close();
             }
-            let reason = app.wishlist_menu().unwrap().unwrap_err();
-            assert!(reason.contains("沒有網路"), "{reason}");
-            assert!(!reason.contains("重新抓取"), "{reason}");
-            // A wishlist that came with the data: its prices cannot be fetched either.
-            app.wishlist = Source::Ready(vec![WishlistItem {
-                appid: 7,
-                priority: None,
-                date_added: None,
-            }]);
-            app.rebuild_all(true);
-            assert_eq!(shown(&app), [7]);
-            assert!(app.rows[0].price_wanted);
-            assert_nothing_pending(&app);
-            app.update_rows(&HashSet::from([7]));
-            assert_nothing_pending(&app);
-            assert!(app.friends.is_empty(), "{access:?}");
-            assert!(app.errors.lines().is_empty(), "{:?}", app.errors.lines());
-            app.close();
-        }
+        });
     }
 
     #[test]

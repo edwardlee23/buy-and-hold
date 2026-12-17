@@ -10,11 +10,12 @@ use super::menus::{
     shown_choice, tag_filter_text, tag_options, view_title,
 };
 use super::score_options::{addable_tags, preset_id, preset_label};
-use crate::filter::{FEATURE_OPTIONS, FilterContext, LANGUAGE_OPTIONS, unavailable_note};
+use crate::filter::{FEATURE_OPTIONS, FilterContext, LANGUAGE_OPTIONS, Label, unavailable_note};
 use crate::model::{Filter, GameRow, NoteStatus, SortField, Tag, filter_rows};
 use crate::score::{FACTORS, PRESETS, TAG_PREF_MAX, WEIGHT_MAX, explain};
 use crate::settings::{CollectionChoice, Layout};
 use crate::steam::collections::Known;
+use crate::t;
 
 /// 選單的一個選項。
 #[derive(Serialize)]
@@ -31,12 +32,12 @@ impl Item {
         }
     }
 
-    fn all(options: &[(u32, &str)]) -> Vec<Self> {
+    fn all(options: &[(u32, Label)]) -> Vec<Self> {
         options
             .iter()
             .map(|(id, name)| Item {
                 id: *id,
-                name: name.to_string(),
+                name: name(),
             })
             .collect()
     }
@@ -59,20 +60,20 @@ struct Shown {
 #[derive(Serialize)]
 struct SortLayer {
     field: SortField,
-    label: &'static str,
+    label: String,
     descending: bool,
 }
 
 #[derive(Serialize)]
 struct FieldItem {
     field: SortField,
-    label: &'static str,
+    label: String,
 }
 
 #[derive(Serialize)]
 struct Column {
     id: &'static str,
-    title: &'static str,
+    title: String,
     field: Option<SortField>,
     hint: String,
     /// 使用者調整過的欄寬。
@@ -82,12 +83,12 @@ struct Column {
 #[derive(Serialize)]
 struct Status {
     value: NoteStatus,
-    label: &'static str,
+    label: String,
 }
 
 #[derive(Serialize)]
 struct Weight {
-    label: &'static str,
+    label: String,
     value: u8,
 }
 
@@ -101,7 +102,7 @@ struct TagPref {
 #[derive(Serialize)]
 struct Preset {
     id: &'static str,
-    label: &'static str,
+    label: String,
 }
 
 #[derive(Serialize)]
@@ -165,8 +166,8 @@ pub struct Row<'a> {
     /// 備註全文。
     m: &'a str,
     /// 價格的標示（史低、降價）。
-    #[serde(skip_serializing_if = "str::is_empty")]
-    s: &'static str,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    s: String,
     /// 價格欄的滑鼠提示。
     #[serde(skip_serializing_if = "Option::is_none")]
     h: Option<String>,
@@ -316,7 +317,7 @@ impl App {
             score: self.score_view(),
             progress: self
                 .progress
-                .map(|(done, total)| format!("抓取中 {done}/{total}")),
+                .map(|(done, total)| t!("fetch.progress", done = done, total = total)),
             errors: self.errors.lines(),
             dropped: self.errors.dropped_note(),
             count: count_text(visible.len(), self.rows.len()),
@@ -336,7 +337,7 @@ impl App {
                 t: self.thumbs.version(r.appid),
                 x: self.no_thumb_coming(r.appid),
                 m: r.note.text.trim(),
-                s: r.price_trend.as_ref().map_or("", price_mark),
+                s: r.price_trend.as_ref().map(price_mark).unwrap_or_default(),
                 h: r.price_trend.as_ref().map(price_record_hint),
             })
             .collect()
@@ -356,6 +357,7 @@ impl App {
 mod tests {
     use super::super::test_app::app;
     use super::*;
+    use crate::i18n::{Lang, with_lang};
     use crate::model::Note;
     use crate::state::{Reason, Source};
 
@@ -375,57 +377,61 @@ mod tests {
 
     #[test]
     fn ui_shows_fallback_while_library_is_unavailable() {
-        let (mut app, _jobs, _ev) = app();
-        app.settings.collection = CollectionChoice::Library;
-        app.owned = Source::failed("HTTP 錯誤：500");
-        app.rebuild_all(false);
-        let json = ui(&app);
-        assert_eq!(json["shown"]["choice"], "AllCollections");
-        assert_eq!(json["count"], "共 2 款");
-        assert_eq!(
-            json["columns"].as_array().unwrap().len(),
-            1 + app.table()[0].c.len(),
-            "縮圖加上每一欄文字"
-        );
-        app.owned = Source::Loading { last: None };
-        app.rebuild_all(false);
-        let json = ui(&app);
-        assert_eq!(
-            (&json["loading"], &json["shown"]["choice"]),
-            (&true.into(), &"Library".into())
-        );
+        with_lang(Lang::ZhTw, || {
+            let (mut app, _jobs, _ev) = app();
+            app.settings.collection = CollectionChoice::Library;
+            app.owned = Source::failed("HTTP 錯誤：500");
+            app.rebuild_all(false);
+            let json = ui(&app);
+            assert_eq!(json["shown"]["choice"], "AllCollections");
+            assert_eq!(json["count"], "共 2 款");
+            assert_eq!(
+                json["columns"].as_array().unwrap().len(),
+                1 + app.table()[0].c.len(),
+                "縮圖加上每一欄文字"
+            );
+            app.owned = Source::Loading { last: None };
+            app.rebuild_all(false);
+            let json = ui(&app);
+            assert_eq!(
+                (&json["loading"], &json["shown"]["choice"]),
+                (&true.into(), &"Library".into())
+            );
+        });
     }
 
     #[test]
     fn columns_have_stable_ids_and_keep_their_titles() {
-        let (app, _jobs, _ev) = app();
-        let json = ui(&app);
-        let columns: Vec<_> = json["columns"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| (c["id"].as_str().unwrap(), c["title"].as_str().unwrap()))
-            .collect();
-        assert_eq!(
-            columns,
-            [
-                ("thumbnail", "縮圖"),
-                ("name", "名稱"),
-                ("score", "分數"),
-                ("tags", "標籤"),
-                ("rating", "評價"),
-                ("updated", "最近更新"),
-                ("released", "發行日"),
-                ("playtime", "時數"),
-                ("recent", "近 30 天"),
-                ("last_played", "最後玩"),
-                ("achievements", "成就"),
-                ("status", "狀態"),
-                ("my_rating", "自評"),
-                ("price", "價格"),
-                ("discount", "折扣"),
-            ]
-        );
+        with_lang(Lang::ZhTw, || {
+            let (app, _jobs, _ev) = app();
+            let json = ui(&app);
+            let columns: Vec<_> = json["columns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| (c["id"].as_str().unwrap(), c["title"].as_str().unwrap()))
+                .collect();
+            assert_eq!(
+                columns,
+                [
+                    ("thumbnail", "縮圖"),
+                    ("name", "名稱"),
+                    ("score", "分數"),
+                    ("tags", "標籤"),
+                    ("rating", "評價"),
+                    ("updated", "最近更新"),
+                    ("released", "發行日"),
+                    ("playtime", "時數"),
+                    ("recent", "近 30 天"),
+                    ("last_played", "最後玩"),
+                    ("achievements", "成就"),
+                    ("status", "狀態"),
+                    ("my_rating", "自評"),
+                    ("price", "價格"),
+                    ("discount", "折扣"),
+                ]
+            );
+        });
     }
 
     #[test]
@@ -445,22 +451,24 @@ mod tests {
 
     #[test]
     fn presets_have_stable_ids_and_keep_their_labels() {
-        let (mut app, _jobs, _ev) = app();
-        assert_eq!(
-            ui(&app)["score"]["presets"],
-            serde_json::json!([
-                {"id": "balanced", "label": "均衡"},
-                {"id": "acclaimed", "label": "口碑優先"},
-                {"id": "newest", "label": "新作優先"},
-                {"id": "backlog", "label": "清庫存"},
-            ])
-        );
-        for (id, weights) in PRESETS {
-            app.settings.score.weights = weights;
-            assert_eq!(ui(&app)["score"]["preset"], id);
-        }
-        app.settings.score.weights.rating = 9;
-        assert!(ui(&app)["score"]["preset"].is_null());
+        with_lang(Lang::ZhTw, || {
+            let (mut app, _jobs, _ev) = app();
+            assert_eq!(
+                ui(&app)["score"]["presets"],
+                serde_json::json!([
+                    {"id": "balanced", "label": "均衡"},
+                    {"id": "acclaimed", "label": "口碑優先"},
+                    {"id": "newest", "label": "新作優先"},
+                    {"id": "backlog", "label": "清庫存"},
+                ])
+            );
+            for (id, weights) in PRESETS {
+                app.settings.score.weights = weights;
+                assert_eq!(ui(&app)["score"]["preset"], id);
+            }
+            app.settings.score.weights.rating = 9;
+            assert!(ui(&app)["score"]["preset"].is_null());
+        });
     }
 
     /// 排除了目前清單沒有的標籤也要列出，才能取消。
@@ -474,46 +482,138 @@ mod tests {
 
     #[test]
     fn ui_notes_conditions_that_cannot_be_applied() {
-        let (mut app, _jobs, _ev) = app();
-        app.settings.filter.installed_only = true;
-        assert!(ui(&app)["note"].is_null(), "有安裝資料");
-        app.installed = Source::Unavailable(Reason::NotFound);
-        let json = ui(&app);
-        assert!(
-            json["note"].as_str().unwrap().contains("暫不套用"),
-            "{json}"
-        );
+        with_lang(Lang::ZhTw, || {
+            let (mut app, _jobs, _ev) = app();
+            app.settings.filter.installed_only = true;
+            assert!(ui(&app)["note"].is_null(), "有安裝資料");
+            app.installed = Source::Unavailable(Reason::NotFound);
+            let json = ui(&app);
+            assert!(
+                json["note"].as_str().unwrap().contains("暫不套用"),
+                "{json}"
+            );
+        });
     }
 
     #[test]
     fn table_has_filtered_rows_with_note_and_thumb_state() {
+        with_lang(Lang::ZhTw, || {
+            let (mut app, _jobs, _ev) = app();
+            app.notes = Source::Ready(
+                [(
+                    2,
+                    Note {
+                        text: " 朋友推薦\n".into(),
+                        ..Note::default()
+                    },
+                )]
+                .into(),
+            );
+            app.thumbs.ready(2);
+            app.thumbs.failed(1);
+            app.rebuild_all(false);
+            let rows = serde_json::to_value(app.table()).unwrap();
+            assert_eq!(
+                (&rows[0]["id"], &rows[0]["t"], &rows[0]["x"]),
+                (&1.into(), &0.into(), &true.into())
+            );
+            assert_eq!(
+                (&rows[1]["id"], &rows[1]["t"], &rows[1]["m"]),
+                (&2.into(), &1.into(), &"朋友推薦".into())
+            );
+            app.settings.filter.name_query = "App 1".into();
+            assert_eq!(app.table().len(), 1);
+            assert_eq!(ui(&app)["count"], "顯示 1 款／共 2 款");
+            assert!(app.explain(1).contains("分 × 權重"));
+            assert_eq!(app.explain(999), "");
+        });
+    }
+
+    /// Step by step what the user sees, without anything being rebuilt in between.
+    #[test]
+    fn a_new_language_shows_at_once() {
         let (mut app, _jobs, _ev) = app();
-        app.notes = Source::Ready(
-            [(
-                2,
-                Note {
-                    text: " 朋友推薦\n".into(),
-                    ..Note::default()
-                },
-            )]
-            .into(),
-        );
-        app.thumbs.ready(2);
-        app.thumbs.failed(1);
         app.rebuild_all(false);
-        let rows = serde_json::to_value(app.table()).unwrap();
+        app.pending.clear();
+        app.progress = Some((1, 3));
+        app.settings.sort = vec![super::super::columns::default_key(SortField::Score)];
+        app.settings.collection = CollectionChoice::Wishlist;
+        app.wishlist_loaded(1, Ok(None));
+        app.pending.clear();
+        app.save_note(1, 1, Note::default());
+        let old = app.errors.lines();
         assert_eq!(
-            (&rows[0]["id"], &rows[0]["t"], &rows[0]["x"]),
-            (&1.into(), &0.into(), &true.into())
+            old,
+            ["The notes could not be read, so nothing can be saved"]
         );
+        let texts = |app: &App| {
+            let ui = ui(app);
+            let rows = serde_json::to_value(app.table()).unwrap();
+            assert_eq!(ui["errors"], serde_json::json!(old), "messages stay");
+            [
+                &ui["view"]["title"],
+                &ui["shown"]["label"],
+                &ui["collections"][3]["label"],
+                &ui["collections"][3]["reason"],
+                &ui["sort"][0]["label"],
+                &ui["columns"][1]["title"],
+                &ui["tag_text"],
+                &ui["features"][5]["name"],
+                &ui["languages"][0]["name"],
+                &ui["statuses"][0]["label"],
+                &ui["score"]["presets"][0]["label"],
+                &ui["score"]["weights"][4]["label"],
+                &ui["progress"],
+                &ui["count"],
+                &rows[0]["c"][3],
+                &rows[0]["c"][6],
+            ]
+            .map(|text| text.as_str().unwrap().to_string())
+        };
         assert_eq!(
-            (&rows[1]["id"], &rows[1]["t"], &rows[1]["m"]),
-            (&2.into(), &1.into(), &"朋友推薦".into())
+            texts(&app),
+            [
+                "View: (not saved)",
+                "All collections",
+                "Wishlist (unavailable)",
+                "The wishlist is empty, or “Game details” in the Steam profile is not public",
+                "Score",
+                "Name",
+                "Tags: any",
+                "Single-player",
+                "Traditional Chinese",
+                "Want to play",
+                "Balanced",
+                "Never played",
+                "Fetching 1/3",
+                "2 games",
+                "No data",
+                "Never played",
+            ]
         );
-        app.settings.filter.name_query = "App 1".into();
-        assert_eq!(app.table().len(), 1);
-        assert_eq!(ui(&app)["count"], "顯示 1 款／共 2 款");
-        assert!(app.explain(1).contains("分 × 權重"));
-        assert_eq!(app.explain(999), "");
+        with_lang(Lang::De, || {
+            assert_eq!(
+                texts(&app),
+                [
+                    "Ansicht: (nicht gespeichert)",
+                    "Alle Sammlungen",
+                    "Wunschliste (nicht verfügbar)",
+                    "Die Wunschliste ist leer oder die „Spieldetails“ im Steam-Profil sind \
+                     nicht öffentlich",
+                    "Punkte",
+                    "Name",
+                    "Tags: beliebig",
+                    "Einzelspieler",
+                    "Chinesisch (traditionell)",
+                    "Vorgemerkt",
+                    "Ausgewogen",
+                    "Nie gespielt",
+                    "Abruf 1/3",
+                    "2 Spiele",
+                    "Keine Daten",
+                    "Nie gespielt",
+                ]
+            );
+        });
     }
 }

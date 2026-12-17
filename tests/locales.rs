@@ -10,7 +10,25 @@ const LANGS: [&str; 5] = ["en", "zh-TW", "ja", "de", "ko"];
 
 /// Texts that are rightly the same as in English, as (language, key). Anything else that is
 /// the same was not translated. Remove an entry when its text is no longer the same.
-const SAME_AS_ENGLISH: &[(&str, &str)] = &[("de", "list.separator"), ("ko", "list.separator")];
+const SAME_AS_ENGLISH: &[(&str, &str)] = &[
+    ("de", "column.name"),
+    ("de", "column.status"),
+    ("de", "column.tags"),
+    ("de", "date.month"),
+    ("de", "date.month_short"),
+    ("de", "date.range"),
+    ("de", "feature.cloud"),
+    ("de", "feature.workshop"),
+    ("de", "language.thai"),
+    ("de", "list.separator"),
+    ("de", "note.text_mark"),
+    ("de", "tag_filter.any"),
+    ("ja", "date.day_short"),
+    ("ko", "date.day_short"),
+    ("ko", "feature.cloud"),
+    ("ko", "list.separator"),
+    ("ko", "note.text_mark"),
+];
 
 #[derive(Deserialize)]
 #[serde(untagged)]
