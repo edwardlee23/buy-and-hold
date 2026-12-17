@@ -216,6 +216,7 @@ impl Backup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
     use serde_json::json;
 
     /// 自編的備份，每種資料各一筆。
@@ -271,58 +272,62 @@ mod tests {
 
     #[test]
     fn format_name_and_version_belong_together() {
-        for (format, version, want) in [
-            ("buy-and-hold-backup", 3, "請先更新程式"),
-            ("buy-and-hold-backup", 1, "不是有效的備份檔"),
-            ("buy-and-hold-backup", 0, "不是有效的備份檔"),
-            ("steam-collection-sorter-backup", 0, "不是有效的備份檔"),
-            ("steam-collection-sorter-backup", 2, "不是有效的備份檔"),
-            ("steam-collection-sorter-backup", 3, "不是有效的備份檔"),
-            ("another-backup", 2, "不是本程式的備份檔"),
-        ] {
-            let mut v = sample();
-            v["format"] = json!(format);
-            v["version"] = json!(version);
-            let err = parse(&v).err().unwrap();
-            assert!(err.contains(want), "{format} {version}: {err}");
-        }
+        with_lang(Lang::ZhTw, || {
+            for (format, version, want) in [
+                ("buy-and-hold-backup", 3, "請先更新程式"),
+                ("buy-and-hold-backup", 1, "不是有效的備份檔"),
+                ("buy-and-hold-backup", 0, "不是有效的備份檔"),
+                ("steam-collection-sorter-backup", 0, "不是有效的備份檔"),
+                ("steam-collection-sorter-backup", 2, "不是有效的備份檔"),
+                ("steam-collection-sorter-backup", 3, "不是有效的備份檔"),
+                ("another-backup", 2, "不是本程式的備份檔"),
+            ] {
+                let mut v = sample();
+                v["format"] = json!(format);
+                v["version"] = json!(version);
+                let err = parse(&v).err().unwrap();
+                assert!(err.contains(want), "{format} {version}: {err}");
+            }
+        });
     }
 
     #[test]
     fn any_bad_value_rejects_the_whole_file() {
-        assert!(Backup::parse(b"{\"format\":").is_err(), "寫到一半的檔案");
-        assert!(Backup::parse(b"[]").is_err());
-        for (path, value, want) in [
-            ("/format", json!("x"), "不是本程式的備份檔"),
-            ("/version", json!("2"), "不是有效的備份檔"),
-            ("/data/notes", json!(null), "格式不對"),
-            ("/data/notes/0/status", json!("done"), "註記第 1 筆"),
-            ("/data/notes/0/rating", json!(6), "自評不在 1–5"),
-            ("/data/notes/0/account", json!(-1), "註記第 1 筆"),
-            ("/data/playtime/0/source", json!("cloud"), "遊玩紀錄第 1 筆"),
-            ("/data/playtime/0/day", json!("2026-02-30"), "日期不對"),
-            ("/data/playtime/0/day", json!("2026-2-3"), "日期不對"),
-            (
-                "/data/playtime/0/minutes",
-                json!(1_u64 << 32),
-                "遊玩紀錄第 1 筆",
-            ),
-            ("/data/reads/0/day", json!("昨天"), "讀取日期第 1 筆"),
-            ("/data/prices/0/at", json!(i64::MAX), "時間超出範圍"),
-            (
-                "/data/prices/0/final_cents",
-                json!(u64::MAX),
-                "價格超出範圍",
-            ),
-            ("/data/prices/0/discount_pct", json!(101), "折扣"),
-            ("/data/settings/account_id", json!("一"), "設定不對"),
-            ("/data/settings/views", json!([{"sort": [1]}]), "設定不對"),
-        ] {
-            let mut v = sample();
-            *v.pointer_mut(path).unwrap() = value;
-            let err = parse(&v).err().unwrap_or_else(|| panic!("{path} 應該拒絕"));
-            assert!(err.contains(want), "{path}：{err}");
-        }
+        with_lang(Lang::ZhTw, || {
+            assert!(Backup::parse(b"{\"format\":").is_err(), "寫到一半的檔案");
+            assert!(Backup::parse(b"[]").is_err());
+            for (path, value, want) in [
+                ("/format", json!("x"), "不是本程式的備份檔"),
+                ("/version", json!("2"), "不是有效的備份檔"),
+                ("/data/notes", json!(null), "格式不對"),
+                ("/data/notes/0/status", json!("done"), "註記第 1 筆"),
+                ("/data/notes/0/rating", json!(6), "自評不在 1–5"),
+                ("/data/notes/0/account", json!(-1), "註記第 1 筆"),
+                ("/data/playtime/0/source", json!("cloud"), "遊玩紀錄第 1 筆"),
+                ("/data/playtime/0/day", json!("2026-02-30"), "日期不對"),
+                ("/data/playtime/0/day", json!("2026-2-3"), "日期不對"),
+                (
+                    "/data/playtime/0/minutes",
+                    json!(1_u64 << 32),
+                    "遊玩紀錄第 1 筆",
+                ),
+                ("/data/reads/0/day", json!("昨天"), "讀取日期第 1 筆"),
+                ("/data/prices/0/at", json!(i64::MAX), "時間超出範圍"),
+                (
+                    "/data/prices/0/final_cents",
+                    json!(u64::MAX),
+                    "價格超出範圍",
+                ),
+                ("/data/prices/0/discount_pct", json!(101), "折扣"),
+                ("/data/settings/account_id", json!("一"), "設定不對"),
+                ("/data/settings/views", json!([{"sort": [1]}]), "設定不對"),
+            ] {
+                let mut v = sample();
+                *v.pointer_mut(path).unwrap() = value;
+                let err = parse(&v).err().unwrap_or_else(|| panic!("{path} 應該拒絕"));
+                assert!(err.contains(want), "{path}：{err}");
+            }
+        });
     }
 
     #[test]
@@ -344,42 +349,44 @@ mod tests {
 
     #[test]
     fn missing_extra_and_repeated_rows_are_rejected() {
-        for part in ["notes", "playtime", "reads", "prices"] {
-            let first = sample()["data"][part][0].clone();
-            for name in first.as_object().unwrap().keys() {
+        with_lang(Lang::ZhTw, || {
+            for part in ["notes", "playtime", "reads", "prices"] {
+                let first = sample()["data"][part][0].clone();
+                for name in first.as_object().unwrap().keys() {
+                    let mut v = sample();
+                    v["data"][part][0].as_object_mut().unwrap().remove(name);
+                    assert!(parse(&v).is_err(), "{part} 少了 {name}");
+                }
                 let mut v = sample();
-                v["data"][part][0].as_object_mut().unwrap().remove(name);
-                assert!(parse(&v).is_err(), "{part} 少了 {name}");
+                v["data"][part][0]["extra"] = json!(1);
+                assert!(parse(&v).is_err(), "{part} 多了欄位");
+                let mut v = sample();
+                v["data"][part].as_array_mut().unwrap().push(first);
+                let err = parse(&v).err().unwrap();
+                assert!(err.contains("第 2 筆") && err.contains("重複"), "{err}");
+                let mut v = sample();
+                v["data"].as_object_mut().unwrap().remove(part);
+                assert!(parse(&v).is_err(), "少了 {part}");
             }
             let mut v = sample();
-            v["data"][part][0]["extra"] = json!(1);
-            assert!(parse(&v).is_err(), "{part} 多了欄位");
-            let mut v = sample();
-            v["data"][part].as_array_mut().unwrap().push(first);
-            let err = parse(&v).err().unwrap();
-            assert!(err.contains("第 2 筆") && err.contains("重複"), "{err}");
-            let mut v = sample();
-            v["data"].as_object_mut().unwrap().remove(part);
-            assert!(parse(&v).is_err(), "少了 {part}");
-        }
-        let mut v = sample();
-        v["data"]["notes"][0] = json!({"account": 1, "appid": 620, "status": null,
+            v["data"]["notes"][0] = json!({"account": 1, "appid": 620, "status": null,
             "rating": null, "note": " ", "updated_at": 5});
-        assert!(parse(&v).err().unwrap().contains("沒有內容"));
-        let mut v = sample();
-        v["data"]["settings"]["views"][0]["future"] = json!(true);
-        assert!(parse(&v).err().unwrap().contains("future"));
-        // An older backup has no language; one that is not known is not replaced silently.
-        for (language, ok) in [("ja", true), ("system", true), ("fr", false)] {
+            assert!(parse(&v).err().unwrap().contains("沒有內容"));
             let mut v = sample();
-            v["data"]["settings"]["language"] = json!(language);
-            let result = parse(&v);
-            assert_eq!(result.is_ok(), ok, "{language}");
-            assert!(result.err().is_none_or(|e| e.contains("設定不對")));
-        }
-        // 設定只有缺少的欄位用預設值。
-        let mut v = sample();
-        v["data"]["settings"] = json!({});
-        assert!(parse(&v).is_ok());
+            v["data"]["settings"]["views"][0]["future"] = json!(true);
+            assert!(parse(&v).err().unwrap().contains("future"));
+            // An older backup has no language; one that is not known is not replaced silently.
+            for (language, ok) in [("ja", true), ("system", true), ("fr", false)] {
+                let mut v = sample();
+                v["data"]["settings"]["language"] = json!(language);
+                let result = parse(&v);
+                assert_eq!(result.is_ok(), ok, "{language}");
+                assert!(result.err().is_none_or(|e| e.contains("設定不對")));
+            }
+            // 設定只有缺少的欄位用預設值。
+            let mut v = sample();
+            v["data"]["settings"] = json!({});
+            assert!(parse(&v).is_ok());
+        });
     }
 }

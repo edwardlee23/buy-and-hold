@@ -59,43 +59,50 @@ impl ErrorLog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
 
     #[test]
     fn duplicate_anywhere_is_counted_not_added() {
-        let mut log = ErrorLog::default();
-        log.push("a".into());
-        log.push("b".into());
-        log.push("a".into());
-        assert_eq!(log.lines(), ["b", "a（×2）"]);
+        with_lang(Lang::ZhTw, || {
+            let mut log = ErrorLog::default();
+            log.push("a".into());
+            log.push("b".into());
+            log.push("a".into());
+            assert_eq!(log.lines(), ["b", "a（×2）"]);
+        });
     }
 
     #[test]
     fn overflow_is_reported_not_silent() {
-        let mut log = ErrorLog::default();
-        for i in 0..MAX_ERRORS + 2 {
-            log.push(i.to_string());
-        }
-        assert_eq!(log.lines(), ["2", "3", "4", "5", "6"]);
-        assert_eq!(
-            log.dropped_note().as_deref(),
-            Some("另有 2 則較早的錯誤已省略")
-        );
-        log.clear_dropped();
-        assert_eq!(log.dropped_note(), None);
+        with_lang(Lang::ZhTw, || {
+            let mut log = ErrorLog::default();
+            for i in 0..MAX_ERRORS + 2 {
+                log.push(i.to_string());
+            }
+            assert_eq!(log.lines(), ["2", "3", "4", "5", "6"]);
+            assert_eq!(
+                log.dropped_note().as_deref(),
+                Some("另有 2 則較早的錯誤已省略")
+            );
+            log.clear_dropped();
+            assert_eq!(log.dropped_note(), None);
+        });
     }
 
     #[test]
     fn dismiss_removes_one() {
-        let mut log = ErrorLog::default();
-        log.push("a".into());
-        log.push("b".into());
-        log.push("b".into());
-        log.dismiss("a");
-        assert_eq!(log.lines(), ["b（×2）"]);
-        // 畫面上還是舊的次數：不關錯別則。
-        log.dismiss("b");
-        assert_eq!(log.lines(), ["b（×2）"]);
-        log.dismiss("b（×2）");
-        assert!(log.lines().is_empty());
+        with_lang(Lang::ZhTw, || {
+            let mut log = ErrorLog::default();
+            log.push("a".into());
+            log.push("b".into());
+            log.push("b".into());
+            log.dismiss("a");
+            assert_eq!(log.lines(), ["b（×2）"]);
+            // 畫面上還是舊的次數：不關錯別則。
+            log.dismiss("b");
+            assert_eq!(log.lines(), ["b（×2）"]);
+            log.dismiss("b（×2）");
+            assert!(log.lines().is_empty());
+        });
     }
 }

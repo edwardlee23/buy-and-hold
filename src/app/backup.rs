@@ -251,7 +251,7 @@ mod tests {
     use crate::cache::Source as CacheSource;
     use crate::fetch::parse::WishlistItem;
     use crate::history::{History, PlaySource, Total};
-    use crate::i18n::{Lang, LangChoice};
+    use crate::i18n::{Lang, LangChoice, with_lang};
     use crate::model::Price;
     use crate::notes::{Note, NoteStatus, NotesStore};
     use crate::settings::{
@@ -399,38 +399,40 @@ mod tests {
 
     #[test]
     fn restoring_into_an_empty_folder_gives_back_everything() {
-        let old = used("full-old");
-        let file = old.back_up("backup.json");
-        let mut new = Pc::new("full-new");
-        let summary = new.app.check_backup(&file, None).unwrap();
-        for want in [
-            "帳號：2 個",
-            "註記：3 款（新增 3 款，覆寫 0 款）",
-            "遊玩紀錄：4 筆",
-            "價格紀錄：2 筆",
-            "含 1 個檢視",
-        ] {
-            assert!(summary.iter().any(|l| l.contains(want)), "{summary:?}");
-        }
-        assert_eq!(new.saved().len(), 0, "檢查不寫入任何東西");
-        let msg = new.app.restore_backup().unwrap();
-        assert_eq!(new.content(), old.content());
-        assert!(msg.contains(&new.saved()[0].display().to_string()), "{msg}");
-        // 記憶體裡的也換掉了。
-        assert!(new.app.settings.filter.unplayed_only);
-        assert_eq!(new.app.note_of(1).text, "  結局很好\n第二行 ");
-        assert!(new.app.play_log().unwrap().since().is_some());
-        let lowest = Price {
-            original_cents: 1000,
-            final_cents: 500,
-            discount_pct: 0,
-            updated: Some(1_700_100_000),
-        };
-        assert!(new.app.history.price_trend(1, &lowest).unwrap().at_low);
+        with_lang(Lang::ZhTw, || {
+            let old = used("full-old");
+            let file = old.back_up("backup.json");
+            let mut new = Pc::new("full-new");
+            let summary = new.app.check_backup(&file, None).unwrap();
+            for want in [
+                "帳號：2 個",
+                "註記：3 款（新增 3 款，覆寫 0 款）",
+                "遊玩紀錄：4 筆",
+                "價格紀錄：2 筆",
+                "含 1 個檢視",
+            ] {
+                assert!(summary.iter().any(|l| l.contains(want)), "{summary:?}");
+            }
+            assert_eq!(new.saved().len(), 0, "檢查不寫入任何東西");
+            let msg = new.app.restore_backup().unwrap();
+            assert_eq!(new.content(), old.content());
+            assert!(msg.contains(&new.saved()[0].display().to_string()), "{msg}");
+            // 記憶體裡的也換掉了。
+            assert!(new.app.settings.filter.unplayed_only);
+            assert_eq!(new.app.note_of(1).text, "  結局很好\n第二行 ");
+            assert!(new.app.play_log().unwrap().since().is_some());
+            let lowest = Price {
+                original_cents: 1000,
+                final_cents: 500,
+                discount_pct: 0,
+                updated: Some(1_700_100_000),
+            };
+            assert!(new.app.history.price_trend(1, &lowest).unwrap().at_low);
 
-        new.restore(&file).unwrap();
-        assert_eq!(new.content(), old.content(), "再還原一次，結果不變");
-        assert!(new.app.restore_backup().is_err(), "每次都要先檢查");
+            new.restore(&file).unwrap();
+            assert_eq!(new.content(), old.content(), "再還原一次，結果不變");
+            assert!(new.app.restore_backup().is_err(), "每次都要先檢查");
+        });
     }
 
     #[test]
@@ -465,87 +467,89 @@ mod tests {
 
     #[test]
     fn merging_keeps_what_both_sides_have() {
-        let mut old = Pc::new("merge-old");
-        let mut new = Pc::new("merge-new");
-        // 註記：舊的、較新的、相同時間的、只有一邊有的。
-        for (pc, text, times) in [(&mut old, "備份", [1, 9, 5]), (&mut new, "現有", [2, 8, 5])]
-        {
-            for (appid, at) in (1..).zip(times) {
-                pc.note(1, appid, text, at);
+        with_lang(Lang::ZhTw, || {
+            let mut old = Pc::new("merge-old");
+            let mut new = Pc::new("merge-new");
+            // 註記：舊的、較新的、相同時間的、只有一邊有的。
+            for (pc, text, times) in [(&mut old, "備份", [1, 9, 5]), (&mut new, "現有", [2, 8, 5])]
+            {
+                for (appid, at) in (1..).zip(times) {
+                    pc.note(1, appid, text, at);
+                }
+                // 較新的有兩款，摘要的款數才分得出比較的方向。
+                pc.note(1, 6, text, times[1]);
             }
-            // 較新的有兩款，摘要的款數才分得出比較的方向。
-            pc.note(1, 6, text, times[1]);
-        }
-        old.note(1, 4, "備份", 1);
-        new.note(1, 5, "現有", 1);
-        old.play(1, "2026-12-01", 100);
-        old.play(1, "2026-12-05", 130);
-        old.play(1, "2026-12-10", 190);
-        old.play(1, "2026-12-20", 300);
-        old.play(2, "2026-12-03", 7);
-        new.play(1, "2026-12-05", 120);
-        new.play(1, "2026-12-10", 200);
-        old.price(1000, 1000);
-        old.price(2000, 300);
-        new.price(2000, 800);
-        new.price(3000, 900);
-        old.app.settings.filter.unplayed_only = true;
-        let file = old.back_up("backup.json");
-        new.app.settings.sort.clear();
+            old.note(1, 4, "備份", 1);
+            new.note(1, 5, "現有", 1);
+            old.play(1, "2026-12-01", 100);
+            old.play(1, "2026-12-05", 130);
+            old.play(1, "2026-12-10", 190);
+            old.play(1, "2026-12-20", 300);
+            old.play(2, "2026-12-03", 7);
+            new.play(1, "2026-12-05", 120);
+            new.play(1, "2026-12-10", 200);
+            old.price(1000, 1000);
+            old.price(2000, 300);
+            new.price(2000, 800);
+            new.price(3000, 900);
+            old.app.settings.filter.unplayed_only = true;
+            let file = old.back_up("backup.json");
+            new.app.settings.sort.clear();
 
-        let summary = new.app.check_backup(&file, None).unwrap();
-        assert!(
-            summary[2].contains("5 款（新增 1 款，覆寫 2 款）"),
-            "{summary:?}"
-        );
-        new.app.restore_backup().unwrap();
-        let after = new.content();
-        let data = &after["data"];
-        let list = |part: &str, f: fn(&serde_json::Value) -> String| -> Vec<String> {
-            data[part].as_array().unwrap().iter().map(f).collect()
-        };
-        assert_eq!(
-            list("notes", |n| format!("{}{}", n["appid"], n["note"])),
-            [
-                "1\"現有\"",
-                "2\"備份\"",
-                "3\"現有\"",
-                "4\"備份\"",
-                "5\"現有\"",
-                "6\"備份\""
-            ]
-        );
-        assert_eq!(
-            list("playtime", |p| format!(
-                "{} {} {}",
-                p["account"], p["day"], p["minutes"]
-            )),
-            [
-                "1 \"2026-12-01\" 100",
-                "1 \"2026-12-05\" 130",
-                "1 \"2026-12-10\" 200",
-                "1 \"2026-12-20\" 300",
-                "2 \"2026-12-03\" 7",
-            ]
-        );
-        assert_eq!(
-            list("reads", |r| format!("{} {}", r["account"], r["day"])),
-            [
-                "1 \"2026-12-01\"",
-                "1 \"2026-12-20\"",
-                "2 \"2026-12-03\"",
-                "1 \"2026-12-05\"",
-                "1 \"2026-12-10\"",
-            ],
-            "現有的最後一次讀取仍是最後一筆"
-        );
-        assert_eq!(
-            list("prices", |p| format!("{} {}", p["at"], p["final_cents"])),
-            ["1000 1000", "2000 800", "3000 900"]
-        );
-        assert_eq!(data["settings"]["filter"]["unplayed_only"], true);
-        new.restore(&file).unwrap();
-        assert_eq!(new.content(), after, "再還原一次，結果不變");
+            let summary = new.app.check_backup(&file, None).unwrap();
+            assert!(
+                summary[2].contains("5 款（新增 1 款，覆寫 2 款）"),
+                "{summary:?}"
+            );
+            new.app.restore_backup().unwrap();
+            let after = new.content();
+            let data = &after["data"];
+            let list = |part: &str, f: fn(&serde_json::Value) -> String| -> Vec<String> {
+                data[part].as_array().unwrap().iter().map(f).collect()
+            };
+            assert_eq!(
+                list("notes", |n| format!("{}{}", n["appid"], n["note"])),
+                [
+                    "1\"現有\"",
+                    "2\"備份\"",
+                    "3\"現有\"",
+                    "4\"備份\"",
+                    "5\"現有\"",
+                    "6\"備份\""
+                ]
+            );
+            assert_eq!(
+                list("playtime", |p| format!(
+                    "{} {} {}",
+                    p["account"], p["day"], p["minutes"]
+                )),
+                [
+                    "1 \"2026-12-01\" 100",
+                    "1 \"2026-12-05\" 130",
+                    "1 \"2026-12-10\" 200",
+                    "1 \"2026-12-20\" 300",
+                    "2 \"2026-12-03\" 7",
+                ]
+            );
+            assert_eq!(
+                list("reads", |r| format!("{} {}", r["account"], r["day"])),
+                [
+                    "1 \"2026-12-01\"",
+                    "1 \"2026-12-20\"",
+                    "2 \"2026-12-03\"",
+                    "1 \"2026-12-05\"",
+                    "1 \"2026-12-10\"",
+                ],
+                "現有的最後一次讀取仍是最後一筆"
+            );
+            assert_eq!(
+                list("prices", |p| format!("{} {}", p["at"], p["final_cents"])),
+                ["1000 1000", "2000 800", "3000 900"]
+            );
+            assert_eq!(data["settings"]["filter"]["unplayed_only"], true);
+            new.restore(&file).unwrap();
+            assert_eq!(new.content(), after, "再還原一次，結果不變");
+        });
     }
 
     #[test]
@@ -604,56 +608,58 @@ mod tests {
 
     #[test]
     fn refused_files_change_nothing() {
-        let mut pc = used("refuse");
-        let good = pc.back_up("good.json");
-        let before = pc.content();
-        let text = std::fs::read_to_string(&good).unwrap();
-        for (name, bad) in [
-            ("half.json", text[..text.len() / 2].to_string()),
-            (
-                "newer.json",
-                text.replacen("\"version\":2", "\"version\":3", 1),
-            ),
-            (
-                "row.json",
-                text.replacen("\"minutes\":160", "\"minutes\":-1", 1),
-            ),
-        ] {
-            assert_ne!(bad, text, "{name}");
-            std::fs::write(pc.file(name), bad).unwrap();
-            // 先檢查過好的檔案，再換成壞的：不能還原先前那一份。
-            pc.app.check_backup(&good, None).unwrap();
-            assert!(pc.restore(&pc.file(name)).is_err(), "{name}");
-            assert!(pc.app.restore_backup().is_err(), "{name}");
-        }
-        let steam = pc.file("Steam");
-        std::fs::create_dir_all(&steam).unwrap();
-        let inside = steam.join("backup.json");
-        std::fs::copy(&good, &inside).unwrap();
-        std::fs::create_dir_all(pc.file("other")).unwrap();
-        let sneaky = pc
-            .file("other")
-            .join("..")
-            .join("Steam")
-            .join("backup.json");
-        for path in [&inside, &sneaky] {
-            let err = pc.app.check_backup(path, Some(&steam)).unwrap_err();
+        with_lang(Lang::ZhTw, || {
+            let mut pc = used("refuse");
+            let good = pc.back_up("good.json");
+            let before = pc.content();
+            let text = std::fs::read_to_string(&good).unwrap();
+            for (name, bad) in [
+                ("half.json", text[..text.len() / 2].to_string()),
+                (
+                    "newer.json",
+                    text.replacen("\"version\":2", "\"version\":3", 1),
+                ),
+                (
+                    "row.json",
+                    text.replacen("\"minutes\":160", "\"minutes\":-1", 1),
+                ),
+            ] {
+                assert_ne!(bad, text, "{name}");
+                std::fs::write(pc.file(name), bad).unwrap();
+                // 先檢查過好的檔案，再換成壞的：不能還原先前那一份。
+                pc.app.check_backup(&good, None).unwrap();
+                assert!(pc.restore(&pc.file(name)).is_err(), "{name}");
+                assert!(pc.app.restore_backup().is_err(), "{name}");
+            }
+            let steam = pc.file("Steam");
+            std::fs::create_dir_all(&steam).unwrap();
+            let inside = steam.join("backup.json");
+            std::fs::copy(&good, &inside).unwrap();
+            std::fs::create_dir_all(pc.file("other")).unwrap();
+            let sneaky = pc
+                .file("other")
+                .join("..")
+                .join("Steam")
+                .join("backup.json");
+            for path in [&inside, &sneaky] {
+                let err = pc.app.check_backup(path, Some(&steam)).unwrap_err();
+                assert!(err.contains("Steam 資料夾"), "{err}");
+            }
+            let target = steam.join("new.json");
+            assert!(pc.app.export_backup(&target, Some(&steam)).is_err());
+            assert!(!target.exists());
+            // The App's own Steam folder is refused even when the caller passes none.
+            pc.app.thumb_dirs.steam_root = Some(steam.clone());
+            let err = pc.app.check_backup(&inside, None).unwrap_err();
             assert!(err.contains("Steam 資料夾"), "{err}");
-        }
-        let target = steam.join("new.json");
-        assert!(pc.app.export_backup(&target, Some(&steam)).is_err());
-        assert!(!target.exists());
-        // The App's own Steam folder is refused even when the caller passes none.
-        pc.app.thumb_dirs.steam_root = Some(steam.clone());
-        let err = pc.app.check_backup(&inside, None).unwrap_err();
-        assert!(err.contains("Steam 資料夾"), "{err}");
-        assert!(pc.app.export_backup(&target, None).is_err());
-        assert!(!target.exists());
-        assert!(pc.app.export_backup(&good, None).is_err(), "不覆寫");
-        assert!(pc.app.import_notes(&good).is_err(), "註記匯入不收備份檔");
-        assert_eq!(std::fs::read_to_string(&good).unwrap(), text);
-        assert_eq!(pc.content(), before);
-        assert_eq!(pc.saved().len(), 0);
+            assert!(pc.app.export_backup(&target, None).is_err());
+            assert!(!target.exists());
+            assert!(pc.app.export_backup(&good, None).is_err(), "不覆寫");
+            assert!(pc.app.import_notes(&good).is_err(), "註記匯入不收備份檔");
+            assert_eq!(std::fs::read_to_string(&good).unwrap(), text);
+            assert_eq!(pc.content(), before);
+            assert_eq!(pc.saved().len(), 0);
+        });
     }
 
     #[test]
@@ -670,79 +676,85 @@ mod tests {
 
     #[test]
     fn unavailable_databases_are_not_backed_up_as_empty() {
-        let mut pc = Pc::new("unavailable");
-        let path = pc.file("backup.json");
-        pc.app.history.close();
-        let err = pc.app.export_backup(&path, None).unwrap_err();
-        assert!(err.contains("歷史紀錄"), "{err}");
-        pc.app.note_store = None;
-        let err = pc.app.export_backup(&path, None).unwrap_err();
-        assert!(err.contains("註記"), "{err}");
-        assert!(!path.exists());
+        with_lang(Lang::ZhTw, || {
+            let mut pc = Pc::new("unavailable");
+            let path = pc.file("backup.json");
+            pc.app.history.close();
+            let err = pc.app.export_backup(&path, None).unwrap_err();
+            assert!(err.contains("歷史紀錄"), "{err}");
+            pc.app.note_store = None;
+            let err = pc.app.export_backup(&path, None).unwrap_err();
+            assert!(err.contains("註記"), "{err}");
+            assert!(!path.exists());
+        });
     }
 
     #[test]
     fn settings_unread_at_start_are_not_backed_up_but_can_be_restored() {
-        let old = used("unread-old");
-        let file = old.back_up("backup.json");
-        let mut pc = Pc::new("unread");
-        let view = pc.app.settings.snapshot("另一個檢視");
-        pc.app.settings.views.push(view);
-        pc.app.save_now();
-        let path = pc.app.paths.settings.clone();
-        let original = std::fs::read(&path).unwrap();
-        // 啟動時被其他程式鎖住。
-        let lock = hold_for_test(&path, 0);
-        let (settings, _, need_backup, loss) = load_settings_report(&path);
-        drop(lock);
-        pc.app.settings = settings;
-        pc.app.settings_need_backup = need_backup;
-        pc.app.settings_loss = loss;
-        let out = pc.file("out.json");
-        for saved in [false, true] {
-            if saved {
-                // 自動存檔會用預設設定蓋掉原檔，之後仍不是使用者的設定。
-                pc.app.save_now();
+        with_lang(Lang::ZhTw, || {
+            let old = used("unread-old");
+            let file = old.back_up("backup.json");
+            let mut pc = Pc::new("unread");
+            let view = pc.app.settings.snapshot("另一個檢視");
+            pc.app.settings.views.push(view);
+            pc.app.save_now();
+            let path = pc.app.paths.settings.clone();
+            let original = std::fs::read(&path).unwrap();
+            // 啟動時被其他程式鎖住。
+            let lock = hold_for_test(&path, 0);
+            let (settings, _, need_backup, loss) = load_settings_report(&path);
+            drop(lock);
+            pc.app.settings = settings;
+            pc.app.settings_need_backup = need_backup;
+            pc.app.settings_loss = loss;
+            let out = pc.file("out.json");
+            for saved in [false, true] {
+                if saved {
+                    // 自動存檔會用預設設定蓋掉原檔，之後仍不是使用者的設定。
+                    pc.app.save_now();
+                }
+                let err = pc.app.export_backup(&out, None).unwrap_err();
+                assert!(err.contains("設定檔"), "{err}");
+                assert!(!out.exists());
             }
-            let err = pc.app.export_backup(&out, None).unwrap_err();
-            assert!(err.contains("設定檔"), "{err}");
-            assert!(!out.exists());
-        }
 
-        std::fs::write(&path, &original).unwrap();
-        std::fs::remove_file(backup_path(&path)).unwrap();
-        pc.app.settings_need_backup = true;
-        pc.restore(&file).unwrap();
-        assert_eq!(pc.content(), old.content());
-        let kept = std::fs::read(backup_path(&path)).unwrap();
-        assert_eq!(kept, original, "原設定檔有留下來");
-        pc.app.export_backup(&out, None).unwrap();
+            std::fs::write(&path, &original).unwrap();
+            std::fs::remove_file(backup_path(&path)).unwrap();
+            pc.app.settings_need_backup = true;
+            pc.restore(&file).unwrap();
+            assert_eq!(pc.content(), old.content());
+            let kept = std::fs::read(backup_path(&path)).unwrap();
+            assert_eq!(kept, original, "原設定檔有留下來");
+            pc.app.export_backup(&out, None).unwrap();
+        });
     }
 
     #[test]
     fn unread_settings_message_names_the_backup_really_made() {
-        let mut pc = Pc::new("unread-bak2");
-        let path = pc.app.paths.settings.clone();
-        let original = std::fs::read(&path).unwrap();
-        // 以前留下的備份，內容不同。
-        std::fs::write(backup_path(&path), "很久以前").unwrap();
-        let lock = hold_for_test(&path, 0);
-        let (settings, _, need_backup, loss) = load_settings_report(&path);
-        drop(lock);
-        pc.app.settings = settings;
-        pc.app.settings_need_backup = need_backup;
-        pc.app.settings_loss = loss;
-        let out = pc.file("out.json");
-        let err = pc.app.export_backup(&out, None).unwrap_err();
-        assert!(!err.contains(".bak"), "原檔還在，重新開啟就好：{err}");
-        assert!(err.contains("重新開啟"), "{err}");
+        with_lang(Lang::ZhTw, || {
+            let mut pc = Pc::new("unread-bak2");
+            let path = pc.app.paths.settings.clone();
+            let original = std::fs::read(&path).unwrap();
+            // 以前留下的備份，內容不同。
+            std::fs::write(backup_path(&path), "很久以前").unwrap();
+            let lock = hold_for_test(&path, 0);
+            let (settings, _, need_backup, loss) = load_settings_report(&path);
+            drop(lock);
+            pc.app.settings = settings;
+            pc.app.settings_need_backup = need_backup;
+            pc.app.settings_loss = loss;
+            let out = pc.file("out.json");
+            let err = pc.app.export_backup(&out, None).unwrap_err();
+            assert!(!err.contains(".bak"), "原檔還在，重新開啟就好：{err}");
+            assert!(err.contains("重新開啟"), "{err}");
 
-        pc.app.save_now();
-        let made = pc.file("settings.json.bak2");
-        assert_eq!(std::fs::read(&made).unwrap(), original);
-        let err = pc.app.export_backup(&out, None).unwrap_err();
-        assert!(err.contains(&format!("{} ", made.display())), "{err}");
-        assert!(!out.exists());
+            pc.app.save_now();
+            let made = pc.file("settings.json.bak2");
+            assert_eq!(std::fs::read(&made).unwrap(), original);
+            let err = pc.app.export_backup(&out, None).unwrap_err();
+            assert!(err.contains(&format!("{} ", made.display())), "{err}");
+            assert!(!out.exists());
+        });
     }
 
     /// 以 content 當設定檔重新啟動。
@@ -756,28 +768,30 @@ mod tests {
 
     #[test]
     fn corrupt_settings_are_not_backed_up_until_restored() {
-        let old = used("corrupt-old");
-        let file = old.back_up("backup.json");
-        for (i, bad) in [r#"{"views":[{"name":"我的檢視"}"#, "[1]"]
-            .into_iter()
-            .enumerate()
-        {
-            let mut pc = Pc::new(&format!("corrupt-{i}"));
-            restart_with_settings(&mut pc, bad);
-            let out = pc.file("out.json");
-            let bak = backup_path(&pc.app.paths.settings);
-            for _ in 0..2 {
-                let err = pc.app.export_backup(&out, None).unwrap_err();
-                assert!(err.contains("內容壞掉"), "{err}");
-                assert!(err.contains(&bak.display().to_string()), "{err}");
-                assert!(!out.exists());
-                // 用預設設定蓋掉原檔之後也一樣。
-                pc.app.save_now();
+        with_lang(Lang::ZhTw, || {
+            let old = used("corrupt-old");
+            let file = old.back_up("backup.json");
+            for (i, bad) in [r#"{"views":[{"name":"我的檢視"}"#, "[1]"]
+                .into_iter()
+                .enumerate()
+            {
+                let mut pc = Pc::new(&format!("corrupt-{i}"));
+                restart_with_settings(&mut pc, bad);
+                let out = pc.file("out.json");
+                let bak = backup_path(&pc.app.paths.settings);
+                for _ in 0..2 {
+                    let err = pc.app.export_backup(&out, None).unwrap_err();
+                    assert!(err.contains("內容壞掉"), "{err}");
+                    assert!(err.contains(&bak.display().to_string()), "{err}");
+                    assert!(!out.exists());
+                    // 用預設設定蓋掉原檔之後也一樣。
+                    pc.app.save_now();
+                }
+                assert_eq!(std::fs::read_to_string(&bak).unwrap(), bad);
+                pc.restore(&file).unwrap();
+                pc.app.export_backup(&out, None).unwrap();
             }
-            assert_eq!(std::fs::read_to_string(&bak).unwrap(), bad);
-            pc.restore(&file).unwrap();
-            pc.app.export_backup(&out, None).unwrap();
-        }
+        });
     }
 
     #[test]
@@ -799,22 +813,24 @@ mod tests {
 
     #[test]
     fn partly_unreadable_settings_are_backed_up_with_a_note() {
-        let note = "設定有部分內容讀不懂，沒有備份到";
-        for bak_fails in [false, true] {
-            let mut pc = Pc::new(&format!("partial-{bak_fails}"));
-            if bak_fails {
-                std::fs::create_dir(backup_path(&pc.app.paths.settings)).unwrap();
+        with_lang(Lang::ZhTw, || {
+            let note = "設定有部分內容讀不懂，沒有備份到";
+            for bak_fails in [false, true] {
+                let mut pc = Pc::new(&format!("partial-{bak_fails}"));
+                if bak_fails {
+                    std::fs::create_dir(backup_path(&pc.app.paths.settings)).unwrap();
+                }
+                restart_with_settings(&mut pc, r#"{"views": [{"name": "我的檢視"}, 5]}"#);
+                let out = pc.file("out.json");
+                let msg = pc.app.export_backup(&out, None).unwrap();
+                assert!(msg.contains(note), "{msg}");
+                let text = std::fs::read_to_string(&out).unwrap();
+                assert!(text.contains("我的檢視"));
+                pc.restore(&out).unwrap();
+                let msg = pc.app.export_backup(&pc.file("again.json"), None).unwrap();
+                assert!(!msg.contains(note), "{msg}");
             }
-            restart_with_settings(&mut pc, r#"{"views": [{"name": "我的檢視"}, 5]}"#);
-            let out = pc.file("out.json");
-            let msg = pc.app.export_backup(&out, None).unwrap();
-            assert!(msg.contains(note), "{msg}");
-            let text = std::fs::read_to_string(&out).unwrap();
-            assert!(text.contains("我的檢視"));
-            pc.restore(&out).unwrap();
-            let msg = pc.app.export_backup(&pc.file("again.json"), None).unwrap();
-            assert!(!msg.contains(note), "{msg}");
-        }
+        });
     }
 
     /// 選了 choice、目前帳號是 account 的電腦的備份。
@@ -837,59 +853,61 @@ mod tests {
 
     #[test]
     fn unusable_collection_is_explained() {
-        let gone = CollectionChoice::One("uc-gone".into());
-        for (i, (choice, has_key, reason)) in [
-            (CollectionChoice::Library, false, Some("需要 API key")),
-            (gone.clone(), true, Some("已不存在")),
-            (CollectionChoice::Library, true, None),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let (_old, file) = chosen(&format!("choice-old-{i}"), &choice, 1);
-            let mut pc = Pc::new(&format!("choice-{i}"));
-            if !has_key {
-                pc.app.key = Source::Unavailable(Reason::NoKey);
+        with_lang(Lang::ZhTw, || {
+            let gone = CollectionChoice::One("uc-gone".into());
+            for (i, (choice, has_key, reason)) in [
+                (CollectionChoice::Library, false, Some("需要 API key")),
+                (gone.clone(), true, Some("已不存在")),
+                (CollectionChoice::Library, true, None),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let (_old, file) = chosen(&format!("choice-old-{i}"), &choice, 1);
+                let mut pc = Pc::new(&format!("choice-{i}"));
+                if !has_key {
+                    pc.app.key = Source::Unavailable(Reason::NoKey);
+                }
+                let msg = pc.restore(&file).unwrap();
+                let saved = load_settings(&pc.app.paths.settings).collection;
+                match reason {
+                    Some(reason) => {
+                        assert!(msg.contains(reason) && msg.contains("所有收藏"), "{msg}");
+                        assert_eq!(saved, CollectionChoice::AllCollections);
+                    }
+                    None => {
+                        assert!(!msg.contains("所有收藏"), "{msg}");
+                        assert_eq!(saved, choice);
+                    }
+                }
+                pc.app.tick();
+                assert!(pc.app.errors.lines().is_empty(), "只說一次");
             }
+            // 換了帳號、又沒有 key：不必等收藏讀完。
+            let (_old, file) = chosen("choice-old-key", &CollectionChoice::Library, 2);
+            let mut pc = Pc::new("choice-key");
+            let hour = std::time::Duration::from_secs(3600);
+            pc.app.loader = Some(Loader::spawn(pc.dir.clone(), hour, || {}).unwrap());
+            pc.app.accounts.push(second_account());
+            pc.app.key = Source::Unavailable(Reason::NoKey);
             let msg = pc.restore(&file).unwrap();
-            let saved = load_settings(&pc.app.paths.settings).collection;
-            match reason {
-                Some(reason) => {
-                    assert!(msg.contains(reason) && msg.contains("所有收藏"), "{msg}");
-                    assert_eq!(saved, CollectionChoice::AllCollections);
-                }
-                None => {
-                    assert!(!msg.contains("所有收藏"), "{msg}");
-                    assert_eq!(saved, choice);
-                }
-            }
+            assert!(msg.contains("需要 API key"), "{msg}");
+            // 換了帳號：收藏讀完才知道在不在。
+            let (_old, file) = chosen("choice-old-switch", &gone, 2);
+            let mut pc = Pc::new("choice-switch");
+            pc.app.accounts.push(second_account());
+            let msg = pc.restore(&file).unwrap();
+            assert!(!msg.contains("所有收藏"), "還不知道：{msg}");
             pc.app.tick();
-            assert!(pc.app.errors.lines().is_empty(), "只說一次");
-        }
-        // 換了帳號、又沒有 key：不必等收藏讀完。
-        let (_old, file) = chosen("choice-old-key", &CollectionChoice::Library, 2);
-        let mut pc = Pc::new("choice-key");
-        let hour = std::time::Duration::from_secs(3600);
-        pc.app.loader = Some(Loader::spawn(pc.dir.clone(), hour, || {}).unwrap());
-        pc.app.accounts.push(second_account());
-        pc.app.key = Source::Unavailable(Reason::NoKey);
-        let msg = pc.restore(&file).unwrap();
-        assert!(msg.contains("需要 API key"), "{msg}");
-        // 換了帳號：收藏讀完才知道在不在。
-        let (_old, file) = chosen("choice-old-switch", &gone, 2);
-        let mut pc = Pc::new("choice-switch");
-        pc.app.accounts.push(second_account());
-        let msg = pc.restore(&file).unwrap();
-        assert!(!msg.contains("所有收藏"), "還不知道：{msg}");
-        pc.app.tick();
-        assert!(pc.app.errors.lines().is_empty());
-        pc.app.collections = Source::Ready(Vec::new());
-        pc.app.fix_choice();
-        pc.app.tick();
-        pc.app.tick();
-        let lines = pc.app.errors.lines();
-        assert_eq!(lines.len(), 1, "{lines:?}");
-        assert!(lines[0].contains("已不存在"), "{lines:?}");
+            assert!(pc.app.errors.lines().is_empty());
+            pc.app.collections = Source::Ready(Vec::new());
+            pc.app.fix_choice();
+            pc.app.tick();
+            pc.app.tick();
+            let lines = pc.app.errors.lines();
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert!(lines[0].contains("已不存在"), "{lines:?}");
+        });
     }
 
     #[test]
@@ -931,51 +949,57 @@ mod tests {
 
     #[test]
     fn failures_before_the_first_commit_change_nothing() {
-        let block = |table: &str| {
-            format!(
-                "CREATE TRIGGER no BEFORE INSERT ON {table}
+        with_lang(Lang::ZhTw, || {
+            let block = |table: &str| {
+                format!(
+                    "CREATE TRIGGER no BEFORE INSERT ON {table}
                  BEGIN SELECT RAISE(ABORT, '磁碟已滿'); END"
-            )
-        };
-        for (tag, db, table) in [
-            ("fail-notes", "notes.sqlite", "notes"),
-            ("fail-history", "history.sqlite", "prices"),
-        ] {
-            let (before, after, msg) = fail_restore(tag, |pc| pc.sabotage(db, &block(table)));
-            assert_eq!(after, before, "{tag}");
-            assert!(
-                msg.contains("現有資料不變") && msg.contains("磁碟已滿"),
-                "{msg}"
-            );
-        }
+                )
+            };
+            for (tag, db, table) in [
+                ("fail-notes", "notes.sqlite", "notes"),
+                ("fail-history", "history.sqlite", "prices"),
+            ] {
+                let (before, after, msg) = fail_restore(tag, |pc| pc.sabotage(db, &block(table)));
+                assert_eq!(after, before, "{tag}");
+                assert!(
+                    msg.contains("現有資料不變") && msg.contains("磁碟已滿"),
+                    "{msg}"
+                );
+            }
+        });
     }
 
     #[test]
     fn nothing_is_restored_when_the_current_data_cannot_be_saved() {
-        let old = used("fail-save-old");
-        let file = old.back_up("backup.json");
-        let mut pc = Pc::new("fail-save");
-        pc.note(1, 1, "現有", 1);
-        let before = pc.content();
-        let settings = pc.app.paths.settings.clone();
-        pc.app.check_backup(&file, None).unwrap();
-        pc.app.paths.settings = pc.file("沒有這個資料夾").join("settings.json");
-        let msg = pc.app.restore_backup().unwrap_err();
-        assert!(msg.contains("沒有還原"), "{msg}");
-        pc.app.paths.settings = settings;
-        assert_eq!(pc.content(), before);
+        with_lang(Lang::ZhTw, || {
+            let old = used("fail-save-old");
+            let file = old.back_up("backup.json");
+            let mut pc = Pc::new("fail-save");
+            pc.note(1, 1, "現有", 1);
+            let before = pc.content();
+            let settings = pc.app.paths.settings.clone();
+            pc.app.check_backup(&file, None).unwrap();
+            pc.app.paths.settings = pc.file("沒有這個資料夾").join("settings.json");
+            let msg = pc.app.restore_backup().unwrap_err();
+            assert!(msg.contains("沒有還原"), "{msg}");
+            pc.app.paths.settings = settings;
+            assert_eq!(pc.content(), before);
+        });
     }
 
     #[test]
     fn failed_notes_commit_is_completed_by_restoring_again() {
-        let (before, after, msg) = fail_restore("fail-commit", |pc| {
-            pc.sabotage("notes.sqlite", COMMIT_FAILS)
+        with_lang(Lang::ZhTw, || {
+            let (before, after, msg) = fail_restore("fail-commit", |pc| {
+                pc.sabotage("notes.sqlite", COMMIT_FAILS)
+            });
+            assert!(msg.contains("只還原了遊玩與價格紀錄"), "{msg}");
+            for part in ["notes", "settings"] {
+                assert_eq!(after["data"][part], before["data"][part], "{part}");
+            }
+            assert_ne!(after["data"]["prices"], before["data"]["prices"]);
         });
-        assert!(msg.contains("只還原了遊玩與價格紀錄"), "{msg}");
-        for part in ["notes", "settings"] {
-            assert_eq!(after["data"][part], before["data"][part], "{part}");
-        }
-        assert_ne!(after["data"]["prices"], before["data"]["prices"]);
     }
 
     #[test]
@@ -1019,20 +1043,22 @@ mod tests {
 
     #[test]
     fn unsaved_settings_are_in_use_and_retried() {
-        let old = used("fail-settings-old");
-        let file = old.back_up("backup.json");
-        let mut pc = Pc::new("fail-settings");
-        let lock = hold_for_test(&pc.app.paths.settings, 1);
-        let msg = pc.restore(&file).unwrap();
-        assert!(msg.contains("設定已套用，但存檔失敗"), "{msg}");
-        assert!(pc.app.settings.filter.unplayed_only);
-        assert_eq!(
-            pc.content()["data"]["notes"],
-            old.content()["data"]["notes"]
-        );
-        drop(lock);
-        pc.app.save_now();
-        assert_eq!(pc.content(), old.content());
+        with_lang(Lang::ZhTw, || {
+            let old = used("fail-settings-old");
+            let file = old.back_up("backup.json");
+            let mut pc = Pc::new("fail-settings");
+            let lock = hold_for_test(&pc.app.paths.settings, 1);
+            let msg = pc.restore(&file).unwrap();
+            assert!(msg.contains("設定已套用，但存檔失敗"), "{msg}");
+            assert!(pc.app.settings.filter.unplayed_only);
+            assert_eq!(
+                pc.content()["data"]["notes"],
+                old.content()["data"]["notes"]
+            );
+            drop(lock);
+            pc.app.save_now();
+            assert_eq!(pc.content(), old.content());
+        });
     }
 
     #[test]

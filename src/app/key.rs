@@ -55,6 +55,7 @@ mod tests {
     use super::super::test_app::{FakeKeyStore, add_collection, app, friend_col, refreshed};
     use super::*;
     use crate::fetch::parse::{OwnedGame, WishlistItem};
+    use crate::i18n::{Lang, with_lang};
     use crate::settings::CollectionChoice;
     use crate::steam::collections::FriendLibrary;
 
@@ -62,12 +63,17 @@ mod tests {
 
     #[test]
     fn bad_format_is_rejected_and_keeps_old_key() {
-        let (mut app, jobs, _ev) = app();
-        let store = FakeKeyStore::install(&mut app);
-        assert_eq!(app.set_key("abc"), Err(FORMAT_ERROR.to_string()));
-        assert_eq!(app.key, Source::Ready("test-key".into()));
-        assert_eq!(store.saved(), None);
-        assert!(jobs.try_iter().next().is_none());
+        with_lang(Lang::ZhTw, || {
+            let (mut app, jobs, _ev) = app();
+            let store = FakeKeyStore::install(&mut app);
+            assert_eq!(
+                app.set_key("abc"),
+                Err("格式不對：應為 32 個 16 進位字元".to_string())
+            );
+            assert_eq!(app.key, Source::Ready("test-key".into()));
+            assert_eq!(store.saved(), None);
+            assert!(jobs.try_iter().next().is_none());
+        });
     }
 
     #[test]

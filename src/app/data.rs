@@ -649,6 +649,7 @@ impl App {
 mod tests {
     use super::super::test_app::{add_collection, app, col as test_col, friend_col, refreshed};
     use super::*;
+    use crate::i18n::{Lang, with_lang};
     use crate::steam::SteamError;
     use crate::steam::appinfo::AppMeta;
 
@@ -769,22 +770,24 @@ mod tests {
 
     #[test]
     fn reload_failure_keeps_previous_data_and_says_so() {
-        let mut cols = Source::Ready(vec![col("uc-a", &[1])]);
-        let (changed, msg) = take_result(&mut cols, Err(io_err()));
-        assert!(!changed);
-        assert_eq!(
-            cols.value(),
-            Some(&vec![col("uc-a", &[1])]),
-            "沿用上次的資料"
-        );
-        assert!(cols.error().is_some(), "仍記下失敗");
-        assert!(msg.unwrap().ends_with("（沿用上次的資料）"));
+        with_lang(Lang::ZhTw, || {
+            let mut cols = Source::Ready(vec![col("uc-a", &[1])]);
+            let (changed, msg) = take_result(&mut cols, Err(io_err()));
+            assert!(!changed);
+            assert_eq!(
+                cols.value(),
+                Some(&vec![col("uc-a", &[1])]),
+                "沿用上次的資料"
+            );
+            assert!(cols.error().is_some(), "仍記下失敗");
+            assert!(msg.unwrap().ends_with("（沿用上次的資料）"));
 
-        // 切換帳號後還沒讀到過：讀不到就沒有資料。
-        let mut fresh = Source::<Vec<Collection>>::Loading { last: None };
-        let (changed, msg) = take_result(&mut fresh, Err(io_err()));
-        assert!(!changed && fresh.value().is_none());
-        assert!(!msg.unwrap().contains("沿用"));
+            // 切換帳號後還沒讀到過：讀不到就沒有資料。
+            let mut fresh = Source::<Vec<Collection>>::Loading { last: None };
+            let (changed, msg) = take_result(&mut fresh, Err(io_err()));
+            assert!(!changed && fresh.value().is_none());
+            assert!(!msg.unwrap().contains("沿用"));
+        });
     }
 
     #[test]
@@ -1107,27 +1110,29 @@ mod tests {
 
     #[test]
     fn global_data_keeps_previous_on_failure() {
-        let mut slot: Source<HashSet<u32>> = Source::Loading { last: None };
-        let missing = || {
-            crate::steam::SteamError::Io(
-                "x".into(),
-                std::io::Error::from(std::io::ErrorKind::NotFound),
-            )
-        };
-        assert_eq!(
-            take_global(&mut slot, Err(missing())),
-            (false, None),
-            "檔案不存在不提示"
-        );
-        assert_eq!(slot, Source::Unavailable(Reason::NotFound));
-        let (changed, _) = take_global(&mut slot, Ok(HashSet::from([1])));
-        assert!(changed);
-        let (changed, msg) = take_global(&mut slot, Err(io_err()));
-        assert!(!changed && msg.unwrap().ends_with("（沿用上次的資料）"));
-        assert_eq!(slot.value(), Some(&HashSet::from([1])));
-        // 讀到過之後檔案不見：沿用，不提示。
-        assert_eq!(take_global(&mut slot, Err(missing())), (false, None));
-        assert_eq!(slot.value(), Some(&HashSet::from([1])));
+        with_lang(Lang::ZhTw, || {
+            let mut slot: Source<HashSet<u32>> = Source::Loading { last: None };
+            let missing = || {
+                crate::steam::SteamError::Io(
+                    "x".into(),
+                    std::io::Error::from(std::io::ErrorKind::NotFound),
+                )
+            };
+            assert_eq!(
+                take_global(&mut slot, Err(missing())),
+                (false, None),
+                "檔案不存在不提示"
+            );
+            assert_eq!(slot, Source::Unavailable(Reason::NotFound));
+            let (changed, _) = take_global(&mut slot, Ok(HashSet::from([1])));
+            assert!(changed);
+            let (changed, msg) = take_global(&mut slot, Err(io_err()));
+            assert!(!changed && msg.unwrap().ends_with("（沿用上次的資料）"));
+            assert_eq!(slot.value(), Some(&HashSet::from([1])));
+            // 讀到過之後檔案不見：沿用，不提示。
+            assert_eq!(take_global(&mut slot, Err(missing())), (false, None));
+            assert_eq!(slot.value(), Some(&HashSet::from([1])));
+        });
     }
 
     #[test]
@@ -1360,63 +1365,67 @@ mod tests {
     /// appinfo 有幾款看不懂時照用其他款，並提示款數。
     #[test]
     fn skipped_appinfo_entries_are_reported() {
-        use crate::steam::appinfo::AppMetaLoad;
-        let (mut app, _jobs, _events) = app();
-        let mut send = |skipped| {
-            let mut l = load(app.load_gen, LoadKind::Reload, Ok(app.cols().to_vec()));
-            l.app_meta = Some(Ok(AppMetaLoad {
-                map: HashMap::from([(1, AppMeta::default())]),
-                skipped,
-            }));
-            app.apply_load(l);
-            assert_eq!(app.app_meta.value().unwrap().len(), 1);
-            app.errors.lines()
-        };
-        assert!(send(0).is_empty());
-        let errors = send(3);
-        assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].contains("3 款"), "{errors:?}");
+        with_lang(Lang::ZhTw, || {
+            use crate::steam::appinfo::AppMetaLoad;
+            let (mut app, _jobs, _events) = app();
+            let mut send = |skipped| {
+                let mut l = load(app.load_gen, LoadKind::Reload, Ok(app.cols().to_vec()));
+                l.app_meta = Some(Ok(AppMetaLoad {
+                    map: HashMap::from([(1, AppMeta::default())]),
+                    skipped,
+                }));
+                app.apply_load(l);
+                assert_eq!(app.app_meta.value().unwrap().len(), 1);
+                app.errors.lines()
+            };
+            assert!(send(0).is_empty());
+            let errors = send(3);
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert!(errors[0].contains("3 款"), "{errors:?}");
+        });
     }
 
     /// 統計檔讀不到的遊戲沿用舊值並提示；其他遊戲照用新結果。
     #[test]
     fn unreadable_achievements_keep_old_values() {
-        use crate::model::Achievements;
-        let (mut app, _jobs, _events) = app();
-        let g = app.load_gen;
-        let cols = app.cols().to_vec();
-        let a = |unlocked| Achievements { unlocked, total: 4 };
-        let mut send = |map: &[(u32, Achievements)], unreadable: &[u32]| {
-            let mut l = load(g, LoadKind::Reload, Ok(cols.clone()));
-            l.achievements = Some(Ok(AchievementLoad {
-                map: map.iter().copied().collect(),
-                unreadable: unreadable.to_vec(),
-                repeated: false,
-            }));
-            app.apply_load(l);
-            let cell = |id| {
-                let row = app.rows.iter().find(|r| r.appid == id).unwrap();
-                row.achievements
+        with_lang(Lang::ZhTw, || {
+            use crate::model::Achievements;
+            let (mut app, _jobs, _events) = app();
+            let g = app.load_gen;
+            let cols = app.cols().to_vec();
+            let a = |unlocked| Achievements { unlocked, total: 4 };
+            let mut send = |map: &[(u32, Achievements)], unreadable: &[u32]| {
+                let mut l = load(g, LoadKind::Reload, Ok(cols.clone()));
+                l.achievements = Some(Ok(AchievementLoad {
+                    map: map.iter().copied().collect(),
+                    unreadable: unreadable.to_vec(),
+                    repeated: false,
+                }));
+                app.apply_load(l);
+                let cell = |id| {
+                    let row = app.rows.iter().find(|r| r.appid == id).unwrap();
+                    row.achievements
+                };
+                (cell(1), cell(2), app.errors.lines())
             };
-            (cell(1), cell(2), app.errors.lines())
-        };
-        send(&[(1, a(1)), (2, a(1))], &[]);
-        // 1 讀不到：沿用舊值並提示；2 用新值。
-        let (one, two, errors) = send(&[(2, a(3))], &[1]);
-        assert_eq!((one, two), (Some(a(1)), Some(a(3))));
-        assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].contains("1 款") && errors[0].contains("沿用上次的資料"));
-        // 檔案真的不在了（沒有列為讀不到）：變成無資料。
-        let (one, _, _) = send(&[(2, a(3))], &[]);
-        assert_eq!(one, None);
-        // 沒有舊值可沿用：無資料，但仍要提示。
-        let (one, _, errors) = send(&[(2, a(3))], &[1]);
-        assert_eq!(one, None);
-        let last = errors.last().unwrap();
-        assert!(
-            last.contains("重新抓取") && !last.contains("沿用"),
-            "{last}"
-        );
+            send(&[(1, a(1)), (2, a(1))], &[]);
+            // 1 讀不到：沿用舊值並提示；2 用新值。
+            let (one, two, errors) = send(&[(2, a(3))], &[1]);
+            assert_eq!((one, two), (Some(a(1)), Some(a(3))));
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert!(errors[0].contains("1 款") && errors[0].contains("沿用上次的資料"));
+            // 檔案真的不在了（沒有列為讀不到）：變成無資料。
+            let (one, _, _) = send(&[(2, a(3))], &[]);
+            assert_eq!(one, None);
+            // 沒有舊值可沿用：無資料，但仍要提示。
+            let (one, _, errors) = send(&[(2, a(3))], &[1]);
+            assert_eq!(one, None);
+            let last = errors.last().unwrap();
+            assert!(
+                last.contains("重新抓取") && !last.contains("沿用"),
+                "{last}"
+            );
+        });
     }
 
     /// 關掉的提示不因別款的統計檔有變而再次出現，但仍沿用舊值。

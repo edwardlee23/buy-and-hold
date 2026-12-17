@@ -633,6 +633,7 @@ mod tests {
     use super::*;
     use crate::cache::{Cache, Source};
     use crate::env::Access;
+    use crate::i18n::{Lang, with_lang};
     use crate::notes::{Note, NoteStatus, NotesStore};
     use crate::settings::load_settings_report;
 
@@ -1162,40 +1163,44 @@ mod tests {
 
     #[test]
     fn locked_file_aborts_cleanly() {
-        for name in [
-            "settings.json",
-            "notes.sqlite",
-            "history.sqlite",
-            "cache.sqlite",
-            "thumbs/620.jpg",
-        ] {
-            let pc = Pc::new();
-            let before = contents(&pc.old(""));
-            let locked = lock(&pc.old(name));
-            let result = pc.run();
-            let Err(MigrateError::Copy(reason)) = result else {
-                panic!("{name}: {result:?}");
-            };
-            let file = name.split('/').next_back().unwrap();
-            assert!(reason.starts_with(&format!("{file}：")), "{reason}");
-            assert!(!reason.contains(pc.base.to_str().unwrap()), "{reason}");
-            pc.assert_nothing_left();
-            drop(locked);
-            assert_eq!(pc.run().unwrap().damaged, [], "{name}");
-            assert!(contents(&pc.old("")) == before);
-        }
+        with_lang(Lang::ZhTw, || {
+            for name in [
+                "settings.json",
+                "notes.sqlite",
+                "history.sqlite",
+                "cache.sqlite",
+                "thumbs/620.jpg",
+            ] {
+                let pc = Pc::new();
+                let before = contents(&pc.old(""));
+                let locked = lock(&pc.old(name));
+                let result = pc.run();
+                let Err(MigrateError::Copy(reason)) = result else {
+                    panic!("{name}: {result:?}");
+                };
+                let file = name.split('/').next_back().unwrap();
+                assert!(reason.starts_with(&format!("{file}：")), "{reason}");
+                assert!(!reason.contains(pc.base.to_str().unwrap()), "{reason}");
+                pc.assert_nothing_left();
+                drop(locked);
+                assert_eq!(pc.run().unwrap().damaged, [], "{name}");
+                assert!(contents(&pc.old("")) == before);
+            }
+        });
     }
 
     #[test]
     fn locked_wal_is_named() {
-        let pc = Pc::new();
-        std::fs::write(pc.old("notes.sqlite-wal"), b"").unwrap();
-        let _locked = lock(&pc.old("notes.sqlite-wal"));
-        let result = pc.run();
-        let Err(MigrateError::Copy(reason)) = result else {
-            panic!("{result:?}");
-        };
-        assert!(reason.starts_with("notes.sqlite-wal："), "{reason}");
+        with_lang(Lang::ZhTw, || {
+            let pc = Pc::new();
+            std::fs::write(pc.old("notes.sqlite-wal"), b"").unwrap();
+            let _locked = lock(&pc.old("notes.sqlite-wal"));
+            let result = pc.run();
+            let Err(MigrateError::Copy(reason)) = result else {
+                panic!("{result:?}");
+            };
+            assert!(reason.starts_with("notes.sqlite-wal："), "{reason}");
+        });
     }
 
     #[test]
@@ -1210,23 +1215,25 @@ mod tests {
     /// As another process of this app does it.
     #[test]
     fn only_one_process_migrates_or_skips() {
-        let pc = Pc::new();
-        let held = lock_root(&pc.env().root).unwrap();
-        std::fs::create_dir(pc.temp()).unwrap();
-        std::fs::write(pc.temp().join("notes.sqlite"), b"of the other").unwrap();
+        with_lang(Lang::ZhTw, || {
+            let pc = Pc::new();
+            let held = lock_root(&pc.env().root).unwrap();
+            std::fs::create_dir(pc.temp()).unwrap();
+            std::fs::write(pc.temp().join("notes.sqlite"), b"of the other").unwrap();
 
-        let Err(MigrateError::Copy(reason)) = pc.run() else {
-            panic!("migrated without the lock");
-        };
-        assert!(reason.contains("另一個視窗"), "{reason}");
-        let error = skip(&pc.env()).unwrap_err().to_string();
-        assert!(error.contains("另一個視窗"), "{error}");
-        assert!(!pc.env().data_dir().exists());
-        assert_eq!(names(&pc.temp()), ["notes.sqlite"], "not touched");
+            let Err(MigrateError::Copy(reason)) = pc.run() else {
+                panic!("migrated without the lock");
+            };
+            assert!(reason.contains("另一個視窗"), "{reason}");
+            let error = skip(&pc.env()).unwrap_err().to_string();
+            assert!(error.contains("另一個視窗"), "{error}");
+            assert!(!pc.env().data_dir().exists());
+            assert_eq!(names(&pc.temp()), ["notes.sqlite"], "not touched");
 
-        drop(held);
-        assert_eq!(names(&pc.env().root), ["data.migrating\\notes.sqlite"]);
-        assert_eq!(pc.run().unwrap().notes, 2, "can be tried again");
+            drop(held);
+            assert_eq!(names(&pc.env().root), ["data.migrating\\notes.sqlite"]);
+            assert_eq!(pc.run().unwrap().notes, 2, "can be tried again");
+        });
     }
 
     #[test]
@@ -1332,21 +1339,23 @@ mod tests {
 
     #[test]
     fn problems_name_what_was_not_moved() {
-        assert!(Report::default().problems().is_empty());
-        let report = Report {
-            damaged: vec![Item::Notes, Item::Thumbs],
-            key_failed: true,
-            ..Report::default()
-        };
-        let [notes, thumbs, key] = &report.problems()[..] else {
-            panic!("{:?}", report.problems());
-        };
-        assert!(notes.contains("註記") && notes.contains(".bak"), "{notes}");
-        assert!(
-            thumbs.contains("縮圖") && !thumbs.contains(".bak"),
-            "{thumbs}"
-        );
-        assert!(key.contains("重新輸入"), "{key}");
+        with_lang(Lang::ZhTw, || {
+            assert!(Report::default().problems().is_empty());
+            let report = Report {
+                damaged: vec![Item::Notes, Item::Thumbs],
+                key_failed: true,
+                ..Report::default()
+            };
+            let [notes, thumbs, key] = &report.problems()[..] else {
+                panic!("{:?}", report.problems());
+            };
+            assert!(notes.contains("註記") && notes.contains(".bak"), "{notes}");
+            assert!(
+                thumbs.contains("縮圖") && !thumbs.contains(".bak"),
+                "{thumbs}"
+            );
+            assert!(key.contains("重新輸入"), "{key}");
+        });
     }
 
     #[test]
@@ -1484,16 +1493,18 @@ mod tests {
 
     #[test]
     fn change_during_the_copy_cancels_it() {
-        for changed in ["notes.sqlite", "notes.sqlite-wal"] {
-            let pc = Pc::new();
-            let result = copy_parts(&pc.old("notes.sqlite"), &pc.base.join("copy"), || {
-                std::fs::write(pc.old(changed), b"new content").unwrap();
-            });
-            let Err(MigrateError::Copy(reason)) = result else {
-                panic!("{changed}: {result:?}");
-            };
-            assert!(reason.starts_with(&format!("{changed}：")), "{reason}");
-        }
+        with_lang(Lang::ZhTw, || {
+            for changed in ["notes.sqlite", "notes.sqlite-wal"] {
+                let pc = Pc::new();
+                let result = copy_parts(&pc.old("notes.sqlite"), &pc.base.join("copy"), || {
+                    std::fs::write(pc.old(changed), b"new content").unwrap();
+                });
+                let Err(MigrateError::Copy(reason)) = result else {
+                    panic!("{changed}: {result:?}");
+                };
+                assert!(reason.starts_with(&format!("{changed}：")), "{reason}");
+            }
+        });
     }
 
     /// The index has the right number of entries with other values. The old app opens such a file,
@@ -1521,30 +1532,34 @@ mod tests {
 
     #[test]
     fn bad_copy_is_found() {
-        let pc = Pc::new();
-        let copy = pc.old("notes.sqlite");
-        assert_eq!(verify(&copy, NOTES, &[2]), Ok(()));
-        let err = verify(&copy, NOTES, &[3]).unwrap_err();
-        assert!(err.contains("筆數不同"), "{err}");
-        corrupt(&copy);
-        let err = verify(&copy, NOTES, &[2]).unwrap_err();
-        assert!(!err.contains("筆數不同"), "{err}");
-        let err = verify(&pc.old("missing.sqlite"), NOTES, &[0]).unwrap_err();
-        assert!(!err.contains("bah-migrate"), "{err}");
+        with_lang(Lang::ZhTw, || {
+            let pc = Pc::new();
+            let copy = pc.old("notes.sqlite");
+            assert_eq!(verify(&copy, NOTES, &[2]), Ok(()));
+            let err = verify(&copy, NOTES, &[3]).unwrap_err();
+            assert!(err.contains("筆數不同"), "{err}");
+            corrupt(&copy);
+            let err = verify(&copy, NOTES, &[2]).unwrap_err();
+            assert!(!err.contains("筆數不同"), "{err}");
+            let err = verify(&pc.old("missing.sqlite"), NOTES, &[0]).unwrap_err();
+            assert!(!err.contains("bah-migrate"), "{err}");
+        });
     }
 
     #[test]
     fn sqlite_error_does_not_show_the_path() {
-        let pc = Pc::new();
-        std::fs::create_dir_all(pc.temp().join(RAW_DIR)).unwrap();
-        std::fs::create_dir(pc.temp().join("notes.sqlite")).unwrap();
-        let result = copy_database(&pc.old(""), "notes.sqlite", NOTES, &pc.temp(), back_up);
-        let Err(MigrateError::Copy(reason)) = result else {
-            panic!("{result:?}");
-        };
-        assert!(reason.starts_with("notes.sqlite："), "{reason}");
-        assert!(reason.contains("open"), "still says why: {reason}");
-        assert!(!reason.contains("bah-migrate"), "{reason}");
+        with_lang(Lang::ZhTw, || {
+            let pc = Pc::new();
+            std::fs::create_dir_all(pc.temp().join(RAW_DIR)).unwrap();
+            std::fs::create_dir(pc.temp().join("notes.sqlite")).unwrap();
+            let result = copy_database(&pc.old(""), "notes.sqlite", NOTES, &pc.temp(), back_up);
+            let Err(MigrateError::Copy(reason)) = result else {
+                panic!("{result:?}");
+            };
+            assert!(reason.starts_with("notes.sqlite："), "{reason}");
+            assert!(reason.contains("open"), "still says why: {reason}");
+            assert!(!reason.contains("bah-migrate"), "{reason}");
+        });
     }
 
     #[test]

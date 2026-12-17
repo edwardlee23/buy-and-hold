@@ -56,6 +56,7 @@ impl App {
 mod tests {
     use super::super::test_app::{add_collection, app, col, refreshed};
     use crate::app::action::Action;
+    use crate::i18n::{Lang, with_lang};
     use crate::settings::{CollectionChoice, View, ViewAction};
     use crate::state::{Reason, Source};
     use crate::steam::collections::parse_filter_spec;
@@ -94,75 +95,81 @@ mod tests {
 
     #[test]
     fn view_with_deleted_collection_falls_back_without_rewriting_view() {
-        let (mut app, _jobs, _ev) = app();
-        app.settings.views = vec![view("甲", "uc-gone")];
-        app.act(Action::View {
-            action: ViewAction::Switch("甲".into()),
-        });
-        assert_eq!(app.settings.collection, CollectionChoice::AllCollections);
-        assert_eq!(app.settings.views[0], view("甲", "uc-gone"), "檢視不改寫");
-        assert!(
-            errors(&app)
-                .iter()
-                .any(|l| l.contains("檢視「甲」") && l.contains("所有收藏")),
-            "{:?}",
-            errors(&app)
-        );
-        assert_eq!(app.rows.iter().map(|r| r.appid).collect::<Vec<_>>(), [1, 2]);
-    }
-
-    #[test]
-    fn view_needing_missing_key_says_so() {
-        // 整個收藏庫與動態收藏都要有 API key 才拿得到擁有清單。
-        for collection in [
-            CollectionChoice::Library,
-            CollectionChoice::One("uc-d".into()),
-        ] {
+        with_lang(Lang::ZhTw, || {
             let (mut app, _jobs, _ev) = app();
-            app.key = Source::Unavailable(Reason::NoKey);
-            app.settings.views = vec![View {
-                collection: collection.clone(),
-                ..view("甲", "")
-            }];
-            app.settings.collection = CollectionChoice::One("uc-a".into());
+            app.settings.views = vec![view("甲", "uc-gone")];
             app.act(Action::View {
                 action: ViewAction::Switch("甲".into()),
             });
             assert_eq!(app.settings.collection, CollectionChoice::AllCollections);
-            assert_eq!(app.settings.views[0].collection, collection, "檢視不改寫");
-            let lines = errors(&app);
-            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert_eq!(app.settings.views[0], view("甲", "uc-gone"), "檢視不改寫");
             assert!(
-                lines[0].contains("檢視「甲」") && lines[0].contains("需要 API key"),
-                "{lines:?}"
+                errors(&app)
+                    .iter()
+                    .any(|l| l.contains("檢視「甲」") && l.contains("所有收藏")),
+                "{:?}",
+                errors(&app)
             );
-            assert!(!lines[0].contains("不存在"), "{lines:?}");
-        }
+            assert_eq!(app.rows.iter().map(|r| r.appid).collect::<Vec<_>>(), [1, 2]);
+        });
+    }
+
+    #[test]
+    fn view_needing_missing_key_says_so() {
+        with_lang(Lang::ZhTw, || {
+            // 整個收藏庫與動態收藏都要有 API key 才拿得到擁有清單。
+            for collection in [
+                CollectionChoice::Library,
+                CollectionChoice::One("uc-d".into()),
+            ] {
+                let (mut app, _jobs, _ev) = app();
+                app.key = Source::Unavailable(Reason::NoKey);
+                app.settings.views = vec![View {
+                    collection: collection.clone(),
+                    ..view("甲", "")
+                }];
+                app.settings.collection = CollectionChoice::One("uc-a".into());
+                app.act(Action::View {
+                    action: ViewAction::Switch("甲".into()),
+                });
+                assert_eq!(app.settings.collection, CollectionChoice::AllCollections);
+                assert_eq!(app.settings.views[0].collection, collection, "檢視不改寫");
+                let lines = errors(&app);
+                assert_eq!(lines.len(), 1, "{lines:?}");
+                assert!(
+                    lines[0].contains("檢視「甲」") && lines[0].contains("需要 API key"),
+                    "{lines:?}"
+                );
+                assert!(!lines[0].contains("不存在"), "{lines:?}");
+            }
+        });
     }
 
     /// 收藏還在，只是含有算不出來的條件，不能說成「已不存在」。
     #[test]
     fn view_with_unsupported_collection_says_which_condition() {
-        let (mut app, _jobs, _ev) = app();
-        let spec = serde_json::json!({
-            "nFormatVersion": 2,
-            "filterGroups": [{"rgOptions": []}, {"rgOptions": []}, {"rgOptions": [3]}]
+        with_lang(Lang::ZhTw, || {
+            let (mut app, _jobs, _ev) = app();
+            let spec = serde_json::json!({
+                "nFormatVersion": 2,
+                "filterGroups": [{"rgOptions": []}, {"rgOptions": []}, {"rgOptions": [3]}]
+            });
+            let mut vr = col("uc-v", &[], false);
+            vr.filter = Some(parse_filter_spec(&spec));
+            let what = vr.filter.as_ref().unwrap().unsupported.join("、");
+            add_collection(&mut app, vr);
+            app.settings.views = vec![view("甲", "uc-v")];
+            app.act(Action::View {
+                action: ViewAction::Switch("甲".into()),
+            });
+            assert_eq!(app.settings.collection, CollectionChoice::AllCollections);
+            assert_eq!(
+                errors(&app),
+                [format!(
+                    "檢視「甲」選的收藏含不支援的條件（{what}）；改顯示所有收藏（檢視本身不變）"
+                )]
+            );
         });
-        let mut vr = col("uc-v", &[], false);
-        vr.filter = Some(parse_filter_spec(&spec));
-        let what = vr.filter.as_ref().unwrap().unsupported.join("、");
-        add_collection(&mut app, vr);
-        app.settings.views = vec![view("甲", "uc-v")];
-        app.act(Action::View {
-            action: ViewAction::Switch("甲".into()),
-        });
-        assert_eq!(app.settings.collection, CollectionChoice::AllCollections);
-        assert_eq!(
-            errors(&app),
-            [format!(
-                "檢視「甲」選的收藏含不支援的條件（{what}）；改顯示所有收藏（檢視本身不變）"
-            )]
-        );
     }
 
     #[test]
@@ -184,14 +191,16 @@ mod tests {
 
     #[test]
     fn bad_view_action_shows_error_and_changes_nothing() {
-        let (mut app, _jobs, _ev) = app();
-        let result = app.act(Action::View {
-            action: ViewAction::SaveAs("  ".into()),
+        with_lang(Lang::ZhTw, || {
+            let (mut app, _jobs, _ev) = app();
+            let result = app.act(Action::View {
+                action: ViewAction::SaveAs("  ".into()),
+            });
+            assert!(!result.ok);
+            assert!(app.settings.views.is_empty());
+            assert!(app.settings_dirty.is_none());
+            assert!(errors(&app).iter().any(|l| l.contains("檢視名稱不能空白")));
         });
-        assert!(!result.ok);
-        assert!(app.settings.views.is_empty());
-        assert!(app.settings_dirty.is_none());
-        assert!(errors(&app).iter().any(|l| l.contains("檢視名稱不能空白")));
     }
 
     #[test]

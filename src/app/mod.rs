@@ -900,30 +900,32 @@ mod tests {
 
     #[test]
     fn friend_library_change_rebuilds_once() {
-        let (mut app, jobs, ev_tx) = app();
-        let failed = || Event::FriendGames {
-            accountid: 9,
-            result: FriendResult::Failed("逾時".into()),
-        };
-        deliver(&mut app, &ev_tx, vec![failed()]);
-        assert!(app.friends[&9].error().is_some() && app.friends[&9].value().is_none());
-        assert!(has_error(&app, "抓取好友的遊戲庫失敗：逾時"));
-        assert_eq!(refreshed(&jobs), [vec![1, 2]]);
-        deliver(&mut app, &ev_tx, vec![failed()]);
-        assert!(refreshed(&jobs).is_empty(), "狀態沒變不重建");
-        deliver(
-            &mut app,
-            &ev_tx,
-            vec![Event::FriendGames {
+        with_lang(Lang::ZhTw, || {
+            let (mut app, jobs, ev_tx) = app();
+            let failed = || Event::FriendGames {
                 accountid: 9,
-                result: FriendResult::Owned(vec![1]),
-            }],
-        );
-        assert_eq!(
-            app.friends.get(&9),
-            Some(&Source::Ready(FriendLibrary::Owned(HashSet::from([1]))))
-        );
-        assert_eq!(refreshed(&jobs), [vec![1, 2]]);
+                result: FriendResult::Failed("逾時".into()),
+            };
+            deliver(&mut app, &ev_tx, vec![failed()]);
+            assert!(app.friends[&9].error().is_some() && app.friends[&9].value().is_none());
+            assert!(has_error(&app, "抓取好友的遊戲庫失敗：逾時"));
+            assert_eq!(refreshed(&jobs), [vec![1, 2]]);
+            deliver(&mut app, &ev_tx, vec![failed()]);
+            assert!(refreshed(&jobs).is_empty(), "狀態沒變不重建");
+            deliver(
+                &mut app,
+                &ev_tx,
+                vec![Event::FriendGames {
+                    accountid: 9,
+                    result: FriendResult::Owned(vec![1]),
+                }],
+            );
+            assert_eq!(
+                app.friends.get(&9),
+                Some(&Source::Ready(FriendLibrary::Owned(HashSet::from([1]))))
+            );
+            assert_eq!(refreshed(&jobs), [vec![1, 2]]);
+        });
     }
 
     #[test]
@@ -963,32 +965,34 @@ mod tests {
 
     #[test]
     fn unmatched_legacy_tags_in_views_are_reported() {
-        let (mut app, _jobs, ev_tx) = app();
-        let view = |name: &str, tags: &[&str]| {
-            let mut v = app.settings.snapshot(name);
-            v.filter.legacy_tags = tags.iter().map(|t| t.to_string()).collect();
-            v
-        };
-        app.settings.views = vec![
-            view("甲", &["Action", "Gone", "Lost"]),
-            view("乙", &["Action"]),
-            view("丙", &["Old"]),
-        ];
-        deliver(
-            &mut app,
-            &ev_tx,
-            vec![Event::TagNames {
-                zh: Vec::new(),
-                en: vec![(19, "Action".into())],
-            }],
-        );
-        assert_eq!(app.settings.views[0].filter.tag_ids, [19]);
-        assert!(app.settings_dirty.is_some(), "要存檔");
-        let lines = app.errors.lines();
-        assert_eq!(lines.len(), 1, "{lines:?}");
-        assert!(lines[0].contains("檢視「甲」少了 Gone、Lost"), "{lines:?}");
-        assert!(lines[0].contains("檢視「丙」少了 Old"), "{lines:?}");
-        assert!(!lines[0].contains("「乙」"), "{lines:?}");
+        with_lang(Lang::ZhTw, || {
+            let (mut app, _jobs, ev_tx) = app();
+            let view = |name: &str, tags: &[&str]| {
+                let mut v = app.settings.snapshot(name);
+                v.filter.legacy_tags = tags.iter().map(|t| t.to_string()).collect();
+                v
+            };
+            app.settings.views = vec![
+                view("甲", &["Action", "Gone", "Lost"]),
+                view("乙", &["Action"]),
+                view("丙", &["Old"]),
+            ];
+            deliver(
+                &mut app,
+                &ev_tx,
+                vec![Event::TagNames {
+                    zh: Vec::new(),
+                    en: vec![(19, "Action".into())],
+                }],
+            );
+            assert_eq!(app.settings.views[0].filter.tag_ids, [19]);
+            assert!(app.settings_dirty.is_some(), "要存檔");
+            let lines = app.errors.lines();
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert!(lines[0].contains("檢視「甲」少了 Gone、Lost"), "{lines:?}");
+            assert!(lines[0].contains("檢視「丙」少了 Old"), "{lines:?}");
+            assert!(!lines[0].contains("「乙」"), "{lines:?}");
+        });
     }
 
     #[test]
@@ -1020,69 +1024,75 @@ mod tests {
 
     #[test]
     fn settings_unreadable_at_start_are_backed_up_before_first_save() {
-        let original = r#"{"account_id":7,"views":[{"name":"我的檢視"}]}"#;
-        let (mut app, dir) = app_with_settings_file("unreadable", original);
-        let path = app.paths.settings.clone();
-        let lock = hold_for_test(&path, 0);
-        let (settings, _, need_backup, _) = load_settings_report(&path);
-        drop(lock);
-        app.settings = settings;
-        app.settings_need_backup = need_backup;
-        // 帳號和預設值不同，自動排定存檔。
-        app.accounts_loaded(app.accounts.clone());
-        assert!(app.settings_dirty.is_some());
-        app.save_now();
-        assert!(app.settings_dirty.is_none());
-        let bak = backup_path(&path);
-        assert_eq!(std::fs::read_to_string(&bak).unwrap(), original);
-        assert!(has_error(&app, "已備份為"));
-        // 之後的存檔不再備份。
-        app.save_now();
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
-        std::fs::remove_dir_all(dir).unwrap();
+        with_lang(Lang::ZhTw, || {
+            let original = r#"{"account_id":7,"views":[{"name":"我的檢視"}]}"#;
+            let (mut app, dir) = app_with_settings_file("unreadable", original);
+            let path = app.paths.settings.clone();
+            let lock = hold_for_test(&path, 0);
+            let (settings, _, need_backup, _) = load_settings_report(&path);
+            drop(lock);
+            app.settings = settings;
+            app.settings_need_backup = need_backup;
+            // 帳號和預設值不同，自動排定存檔。
+            app.accounts_loaded(app.accounts.clone());
+            assert!(app.settings_dirty.is_some());
+            app.save_now();
+            assert!(app.settings_dirty.is_none());
+            let bak = backup_path(&path);
+            assert_eq!(std::fs::read_to_string(&bak).unwrap(), original);
+            assert!(has_error(&app, "已備份為"));
+            // 之後的存檔不再備份。
+            app.save_now();
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+            std::fs::remove_dir_all(dir).unwrap();
+        });
     }
 
     #[test]
     fn settings_are_not_overwritten_when_backup_fails() {
-        let (mut app, dir) = app_with_settings_file("nobak", "原檔");
-        let path = app.paths.settings.clone();
-        app.settings_need_backup = true;
-        app.mark_dirty();
-        // 讀不到原檔（不能備份），但改名覆寫會成功。
-        let lock = hold_for_test(&path, 4);
-        app.save_now();
-        drop(lock);
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "原檔");
-        assert!(app.settings_dirty.is_some(), "留待重試");
-        assert!(has_error(&app, "備份失敗"), "{:?}", app.errors.lines());
-        std::fs::remove_dir_all(dir).unwrap();
+        with_lang(Lang::ZhTw, || {
+            let (mut app, dir) = app_with_settings_file("nobak", "原檔");
+            let path = app.paths.settings.clone();
+            app.settings_need_backup = true;
+            app.mark_dirty();
+            // 讀不到原檔（不能備份），但改名覆寫會成功。
+            let lock = hold_for_test(&path, 4);
+            app.save_now();
+            drop(lock);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "原檔");
+            assert!(app.settings_dirty.is_some(), "留待重試");
+            assert!(has_error(&app, "備份失敗"), "{:?}", app.errors.lines());
+            std::fs::remove_dir_all(dir).unwrap();
+        });
     }
 
     #[test]
     fn failed_save_stays_pending_and_is_saved_on_exit() {
-        let (mut app, dir) = app_with_settings_file("retry", "{}");
-        let path = app.paths.settings.clone();
-        let lock = hold_for_test(&path, 1);
-        app.mark_dirty();
-        app.save_now();
-        assert!(app.settings_dirty.is_some(), "保留待存標記");
-        assert!(
-            app.save_wait().is_some_and(|w| w > SAVE_DEBOUNCE),
-            "失敗後隔久一點再試"
-        );
-        app.save_now();
-        let lines = app.errors.lines();
-        assert_eq!(lines.len(), 1, "{lines:?}");
-        assert!(
-            lines[0].contains("設定存檔失敗") && !lines[0].contains('×'),
-            "相同的失敗只提示一次：{lines:?}"
-        );
-        drop(lock);
-        app.close();
-        assert!(app.settings_dirty.is_none());
-        let saved = load_settings_report(&path).0;
-        assert_eq!(saved.account_id, Some(1), "關閉時補存");
-        std::fs::remove_dir_all(dir).unwrap();
+        with_lang(Lang::ZhTw, || {
+            let (mut app, dir) = app_with_settings_file("retry", "{}");
+            let path = app.paths.settings.clone();
+            let lock = hold_for_test(&path, 1);
+            app.mark_dirty();
+            app.save_now();
+            assert!(app.settings_dirty.is_some(), "保留待存標記");
+            assert!(
+                app.save_wait().is_some_and(|w| w > SAVE_DEBOUNCE),
+                "失敗後隔久一點再試"
+            );
+            app.save_now();
+            let lines = app.errors.lines();
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert!(
+                lines[0].contains("設定存檔失敗") && !lines[0].contains('×'),
+                "相同的失敗只提示一次：{lines:?}"
+            );
+            drop(lock);
+            app.close();
+            assert!(app.settings_dirty.is_none());
+            let saved = load_settings_report(&path).0;
+            assert_eq!(saved.account_id, Some(1), "關閉時補存");
+            std::fs::remove_dir_all(dir).unwrap();
+        });
     }
 
     #[test]

@@ -330,6 +330,7 @@ impl App {
 mod tests {
     use super::super::test_app::{app, refreshed};
     use super::*;
+    use crate::i18n::{Lang, with_lang};
     use crate::model::SortKey;
 
     /// 前端送來的 JSON。
@@ -393,15 +394,17 @@ mod tests {
 
     #[test]
     fn invalid_filter_value_is_reported_and_changes_nothing() {
-        let (mut app, _jobs, _ev) = app();
-        let before = app.settings.filter.clone();
-        send(
-            &mut app,
-            serde_json::json!({"type": "filter", "filter": {"name_query": "a", "min_rating": 300}}),
-        );
-        assert_eq!(app.settings.filter, before);
-        assert!(app.settings_dirty.is_none());
-        assert!(app.errors.lines()[0].contains("篩選條件無法套用"));
+        with_lang(Lang::ZhTw, || {
+            let (mut app, _jobs, _ev) = app();
+            let before = app.settings.filter.clone();
+            send(
+                &mut app,
+                serde_json::json!({"type": "filter", "filter": {"name_query": "a", "min_rating": 300}}),
+            );
+            assert_eq!(app.settings.filter, before);
+            assert!(app.settings_dirty.is_none());
+            assert!(app.errors.lines()[0].contains("篩選條件無法套用"));
+        });
     }
 
     #[test]
