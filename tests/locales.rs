@@ -19,11 +19,13 @@ const SAME_AS_ENGLISH: &[(&str, &str)] = &[
     ("de", "date.range"),
     ("de", "feature.cloud"),
     ("de", "feature.workshop"),
+    ("de", "language.thai"),
     ("de", "list.separator"),
     ("de", "note.text_mark"),
     ("de", "tag_filter.any"),
     ("ja", "date.day_short"),
     ("ko", "date.day_short"),
+    ("ko", "feature.cloud"),
     ("ko", "list.separator"),
     ("ko", "note.text_mark"),
 ];

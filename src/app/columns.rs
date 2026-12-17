@@ -209,6 +209,25 @@ mod tests {
             assert!(hint.contains("每 6 小時更新"));
             assert!(hint.contains(&format_date(1_700_100_000)), "{hint}");
             assert!(!price_hint(&[&row(None)]).contains("更新於"));
+            let date = format_date(1_700_100_000);
+            let mut earlier = row(None);
+            earlier.recent_earlier = true;
+            let day = "2026-12-01".parse().ok();
+            assert!(
+                recent_hint(&[&earlier], day)
+                    .ends_with("含更早」：隔了很久才讀取，其中可能有 30 天以前玩的")
+            );
+            assert!(!recent_hint(&[&a], day).contains("含更早"));
+            with_lang(Lang::En, || {
+                assert_eq!(
+                    price_hint(&[&a, &b]),
+                    format!(
+                        "Store price in New Taiwan dollars, updated every 6 hours\nPrices updated on {date}"
+                    )
+                );
+                assert!(recent_hint(&[&earlier], day).ends_with("\n“incl. earlier”: there was a long gap between readings, so some of it may be from more than 30 days ago"));
+                assert!(!recent_hint(&[&a], day).contains("incl. earlier"));
+            });
         });
     }
 
