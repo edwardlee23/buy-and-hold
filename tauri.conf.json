@@ -24,7 +24,7 @@
             "nsis": {
                 "installMode": "currentUser",
                 "installerIcon": "assets/icon.ico",
-                "languages": ["TradChinese"]
+                "languages": ["English", "TradChinese", "Japanese", "German", "Korean"]
             }
         }
     }

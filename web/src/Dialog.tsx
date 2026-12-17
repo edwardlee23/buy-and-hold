@@ -1,4 +1,5 @@
 import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { t } from "./i18n";
 
 /** 用原生 dialog：焦點會留在視窗內，按 Esc 關閉。 */
 export function Dialog({
@@ -26,7 +27,12 @@ export function Dialog({
         >
             <h2>
                 {title}
-                <button type="button" className="small" aria-label="關閉" onClick={close}>
+                <button
+                    type="button"
+                    className="small"
+                    aria-label={t("button.close")}
+                    onClick={close}
+                >
                     ✕
                 </button>
             </h2>

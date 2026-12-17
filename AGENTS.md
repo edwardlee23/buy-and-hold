@@ -65,6 +65,8 @@ web/src/useDraft.ts        輸入中的文字，停下來才送出
 web/src/useNoteDraft.ts    註記的輸入，每個欄位各自記錄有沒有存成
 web/src/useFileJob.ts      備份視窗處理中的狀態與結果，關掉視窗也留著
 web/src/useTagPick.ts      一個標籤在篩選裡的狀態（包含、排除、不選）
+web/src/i18n.ts            前端的文字：t()，讀 locales/，規則同 src/i18n.rs
+web/src/SettingsDialog.tsx 設定視窗（語言選單）
 web/src/App.tsx            主畫面（有舊資料時先顯示 MigrateDialog）；其餘元件各一個檔案
 web/src/test/              前端測試用的假後端與設定
 src/main.rs                執行檔進入點

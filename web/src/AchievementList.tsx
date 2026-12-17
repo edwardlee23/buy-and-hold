@@ -1,15 +1,17 @@
 import { memo, useEffect, useState } from "react";
 import { getAchievements } from "./api";
+import { t, useLang } from "./i18n";
 import type { Achievement } from "./types";
 
 type Result = { id: number; items: Achievement[]; problem: string | null };
 
 /** 詳細面板的成就清單；收合時不讀檔。面板常因別款更新而重畫，用 memo 讓清單不跟著畫。 */
 export const AchievementList = memo(({ id, completion }: { id: number; completion?: string }) => {
+    const lang = useLang();
     const [open, setOpen] = useState(true);
     const [result, setResult] = useState<Result | null>(null);
 
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 完成度變了表示有新解鎖的成就
+    // biome-ignore lint/correctness/useExhaustiveDependencies: a new completion means new unlocked achievements, and the backend words the status in lang
     useEffect(() => {
         if (!open) return;
         let stopped = false;
@@ -23,14 +25,14 @@ export const AchievementList = memo(({ id, completion }: { id: number; completio
         return () => {
             stopped = true;
         };
-    }, [id, completion, open]);
+    }, [id, completion, open, lang]);
 
     return (
         <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
             <summary>
-                <h3>成就</h3>
+                <h3>{t("achievements.title")}</h3>
             </summary>
-            {open && (result?.id === id ? <Content result={result} /> : "讀取中…")}
+            {open && (result?.id === id ? <Content result={result} /> : t("achievements.loading"))}
         </details>
     );
 });
@@ -44,7 +46,7 @@ function Content({ result }: { result: Result }) {
                 <li key={a.id}>
                     {a.secret ? (
                         <details>
-                            <summary>隱藏的成就</summary>
+                            <summary>{t("achievements.hidden")}</summary>
                             <Description item={a} />
                         </details>
                     ) : (

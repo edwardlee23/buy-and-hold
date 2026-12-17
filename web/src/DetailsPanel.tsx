@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AchievementList } from "./AchievementList";
 import { getDetails } from "./api";
 import { History } from "./History";
+import { t, useLang } from "./i18n";
 import { NoteFields } from "./NoteDialog";
 import { Picture } from "./Thumb";
 import type { Details, Option, Row, Run, Ui } from "./types";
@@ -21,9 +22,10 @@ export function DetailsPanel({
     run: Run;
     close: () => void;
 }) {
+    const lang = useLang();
     const [details, setDetails] = useState<Details | null>(null);
 
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 列換新表示資料可能也變了
+    // biome-ignore lint/correctness/useExhaustiveDependencies: new rows can mean new data, and the backend words the details in lang
     useEffect(() => {
         let stopped = false;
         getDetails(id).then(
@@ -38,7 +40,7 @@ export function DetailsPanel({
         return () => {
             stopped = true;
         };
-    }, [id, rows, close]);
+    }, [id, rows, close, lang]);
 
     // 用捕捉階段：要在選單自己關掉之前，看到它還開著。
     useEffect(() => {
@@ -55,10 +57,15 @@ export function DetailsPanel({
     if (!details) return null;
     const { note } = details;
     return (
-        <aside className="details" aria-label={`詳細資料：${details.name}`}>
+        <aside className="details" aria-label={t("details.title", { game: details.name })}>
             <h2>
                 {details.name}
-                <button type="button" className="small" aria-label="關閉" onClick={close}>
+                <button
+                    type="button"
+                    className="small"
+                    aria-label={t("button.close")}
+                    onClick={close}
+                >
                     ✕
                 </button>
             </h2>
@@ -67,20 +74,20 @@ export function DetailsPanel({
             </div>
             <div className="inline">
                 <button type="button" onClick={() => run({ type: "open_steam", id: details.id })}>
-                    在 Steam 開啟
+                    {t("details.open_steam")}
                 </button>
                 <button type="button" onClick={() => run({ type: "open_store", id: details.id })}>
-                    在瀏覽器開啟
+                    {t("details.open_browser")}
                 </button>
                 <button type="button" onClick={() => run({ type: "force", id: details.id })}>
-                    強制更新
+                    {t("details.force")}
                 </button>
             </div>
-            <h3>標籤（點一下加進篩選，再點移除）</h3>
+            <h3>{t("details.tags")}</h3>
             <div className="inline">
-                {details.tags.length === 0 && "無資料"}
-                {details.tags.map((t) => (
-                    <Tag key={t.id} tag={t} ui={ui} run={run} />
+                {details.tags.length === 0 && t("value.no_data")}
+                {details.tags.map((tag) => (
+                    <Tag key={tag.id} tag={tag} ui={ui} run={run} />
                 ))}
             </div>
             <dl>
@@ -92,9 +99,9 @@ export function DetailsPanel({
                 ))}
             </dl>
             <History key={`history-${details.id}`} history={details.history} />
-            <h3>分數明細</h3>
+            <h3>{t("details.score")}</h3>
             <p className="lines">{details.score}</p>
-            <h3>註記</h3>
+            <h3>{t("details.note")}</h3>
             {note ? (
                 <NoteFields
                     key={`${note.account}-${note.id}`}
@@ -126,8 +133,7 @@ function Tag({ tag, ui, run }: { tag: Option; ui: Ui; run: Run }) {
             aria-pressed={on}
             onClick={() => setPick(on ? null : "tag_ids")}
         >
-            {tag.name}
-            {pick === "tag_excluded" && "（已排除）"}
+            {pick === "tag_excluded" ? t("details.tag_excluded", { tag: tag.name }) : tag.name}
         </button>
     );
 }

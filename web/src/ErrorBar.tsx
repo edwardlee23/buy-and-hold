@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import type { Action, Ui } from "./types";
 
 export function ErrorBar({ ui, run }: { ui: Ui; run: (a: Action) => void }) {
@@ -18,7 +19,13 @@ function Line({ text, close }: { text: string; close: () => void }) {
     return (
         <p className="error">
             {text}
-            <button type="button" className="small" title="關閉" aria-label="關閉" onClick={close}>
+            <button
+                type="button"
+                className="small"
+                title={t("button.close")}
+                aria-label={t("button.close")}
+                onClick={close}
+            >
                 ✕
             </button>
         </p>

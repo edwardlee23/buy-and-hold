@@ -1,6 +1,10 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { cleanup } from "@testing-library/react";
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
+import { setLang } from "../i18n";
+
+// The same language as in the sample state (backend.ts).
+beforeEach(() => setLang("zh-TW"));
 
 // 先卸載（會取消訂閱事件），再拿掉假的 IPC。
 afterEach(async () => {

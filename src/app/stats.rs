@@ -56,14 +56,6 @@ impl Bar {
     }
 }
 
-pub(super) fn unit_text(unit: Unit) -> String {
-    match unit {
-        Unit::Day => t!("stats.daily"),
-        Unit::Week => t!("stats.weekly"),
-        Unit::Month => t!("stats.monthly"),
-    }
-}
-
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Game {
     id: u32,
@@ -80,8 +72,8 @@ pub struct Stats {
     total: String,
     /// 有時數可能含這段期間以前的。
     earlier: bool,
-    /// 一根長條多長：「每日」、「每週」或「每月」。
-    unit: String,
+    /// How long one bar is; the front end has the words.
+    unit: Unit,
     bars: Vec<Bar>,
     games: Vec<Game>,
 }
@@ -94,7 +86,7 @@ impl App {
                 since: None,
                 total: format_recent(0, false),
                 earlier: false,
-                unit: unit_text(Unit::Day),
+                unit: Unit::Day,
                 bars: Vec::new(),
                 games: Vec::new(),
             };
@@ -105,7 +97,7 @@ impl App {
             since: log.since().map(|d| d.to_string()),
             total: format_recent(total.minutes, total.earlier),
             earlier: total.earlier,
-            unit: unit_text(unit),
+            unit,
             bars: bars.into_iter().map(|b| Bar::new(b, unit)).collect(),
             games: games
                 .into_iter()
@@ -424,7 +416,7 @@ mod tests {
                 assert_eq!(s.since, Some(since.to_string()), "不隨期間變");
             }
             let units = [Period::Days30, Period::Days90].map(|p| app.stats(p).unit);
-            assert_eq!(units, ["每日", "每週"]);
+            assert_eq!(units, [Unit::Day, Unit::Week]);
         });
     }
 
@@ -486,8 +478,8 @@ mod tests {
         let label = |lang| with_lang(lang, || month().0);
         assert_eq!(label(Lang::Ja), "2026年12月");
         assert_eq!(label(Lang::Ko), "2026년 12월");
-        let units = || [Unit::Day, Unit::Week, Unit::Month].map(unit_text);
-        assert_eq!(units(), ["Daily", "Weekly", "Monthly"]);
-        assert_eq!(with_lang(Lang::ZhTw, units), ["每日", "每週", "每月"]);
+        // The front end words the units itself.
+        let units = serde_json::to_value([Unit::Day, Unit::Week, Unit::Month]).unwrap();
+        assert_eq!(units, serde_json::json!(["day", "week", "month"]));
     }
 }

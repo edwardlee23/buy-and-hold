@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { around, SLOT, t } from "./i18n";
 import { Popover } from "./Popover";
 import type { Filter, FilterItem, Option, Run, Ui } from "./types";
 import { useDraft } from "./useDraft";
@@ -16,18 +17,24 @@ export function Filters({ ui, run }: Props) {
         <>
             <input
                 type="search"
-                aria-label="搜尋名稱"
-                placeholder="搜尋名稱"
-                title="名稱含這段文字（不分大小寫）"
+                aria-label={t("filter.name")}
+                placeholder={t("filter.name")}
+                title={t("filter.name_hint")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
             />
-            <Flag ui={ui} run={run} name="unplayed_only" label="只顯示沒玩過" />
-            <Flag ui={ui} run={run} name="show_non_games" label="顯示非遊戲" />
+            <Flag ui={ui} run={run} name="unplayed_only" label={t("filter.unplayed")} />
+            <Flag ui={ui} run={run} name="show_non_games" label={t("filter.non_games")} />
             <Popover label={ui.tag_text} className="wide">
                 {() => <TagFilters ui={ui} run={run} />}
             </Popover>
-            <Popover label={ui.extra_count ? `更多篩選（${ui.extra_count}）…` : "更多篩選…"}>
+            <Popover
+                label={
+                    ui.extra_count
+                        ? t("filter.more_active", { number: ui.extra_count })
+                        : t("filter.more")
+                }
+            >
                 {() => <MoreFilters ui={ui} run={run} />}
             </Popover>
         </>
@@ -60,15 +67,15 @@ function TagFilters({ ui, run }: Props) {
                     })
                 }
             >
-                全部清除
+                {t("filter.clear_tags")}
             </button>
             <fieldset>
-                <legend>勾選的標籤</legend>
-                {mode(false, "任一符合")}
-                {mode(true, "全部符合")}
+                <legend>{t("filter.checked_tags")}</legend>
+                {mode(false, t("filter.any"))}
+                {mode(true, t("filter.all"))}
             </fieldset>
-            {ui.tag_options.map((t) => (
-                <TagFilter key={t.id} tag={t} ui={ui} run={run} />
+            {ui.tag_options.map((tag) => (
+                <TagFilter key={tag.id} tag={tag} ui={ui} run={run} />
             ))}
         </>
     );
@@ -91,11 +98,11 @@ function TagFilter({ tag, ui, run }: Props & { tag: Option }) {
             <button
                 type="button"
                 className="tag"
-                aria-label={`排除${tag.name}`}
+                aria-label={t("filter.exclude_tag", { tag: tag.name })}
                 aria-pressed={excluded}
                 onClick={() => setPick(excluded ? null : "tag_excluded")}
             >
-                排除
+                {t("filter.exclude")}
             </button>
         </div>
     );
@@ -103,30 +110,23 @@ function TagFilter({ tag, ui, run }: Props & { tag: Option }) {
 
 function MoreFilters({ ui, run }: Props) {
     const f = ui.filter;
-    const number = (
-        key: KeysOf<null>,
-        label: string,
-        initial: number,
-        min: number,
-        max: number,
-        unit: string,
-    ) => (
+    /** text is the whole condition, with SLOT in the place of the number. */
+    const number = (key: KeysOf<null>, text: string, initial: number, min: number, max: number) => (
         <OptionalNumber
-            label={label}
+            text={text}
             value={f[key]}
             version={ui.version}
             initial={initial}
             min={min}
             max={max}
-            unit={unit}
             send={(v) => run({ type: "filter", filter: { [key]: v } })}
         />
     );
     return (
         <>
-            <h3>狀態</h3>
-            <Flag ui={ui} run={run} name="installed_only" label="已安裝" />
-            <p>隱藏註記狀態（符合任一個就隱藏）</p>
+            <h3>{t("filter.status")}</h3>
+            <Flag ui={ui} run={run} name="installed_only" label={t("filter.installed")} />
+            <p>{t("filter.hidden_statuses")}</p>
             <div className="inline">
                 {ui.statuses.map((s) => (
                     <Check
@@ -140,7 +140,7 @@ function MoreFilters({ ui, run }: Props) {
                     />
                 ))}
             </div>
-            <h3>功能與硬體（全部符合）</h3>
+            <h3>{t("filter.features")}</h3>
             <Items
                 ui={ui}
                 run={run}
@@ -148,31 +148,37 @@ function MoreFilters({ ui, run }: Props) {
                 selected={f.features}
                 item={(id) => ({ features: id })}
             />
-            <h3>數值</h3>
-            {number("min_rating", "好評率至少", 80, 0, 100, "%")}
-            {number("min_reviews", "評論數至少", 100, 0, 10_000_000, "則")}
-            {number("year_from", "發行年份從", ui.this_year - 5, 1970, 2100, "年")}
-            {number("year_to", "發行年份到", ui.this_year, 1970, 2100, "年")}
-            {number("hours_min", "遊玩時數至少", 1, 0, 100_000, "小時")}
-            {number("hours_max", "遊玩時數至多", 10, 0, 100_000, "小時")}
-            {number("achievements_min", "成就完成度至少", 50, 0, 100, "%")}
-            {number("achievements_max", "成就完成度至多", 99, 0, 100, "%")}
+            <h3>{t("filter.numbers")}</h3>
+            {number("min_rating", t("filter.min_rating", { value: SLOT }), 80, 0, 100)}
+            {number("min_reviews", t("filter.min_reviews", { value: SLOT }), 100, 0, 10_000_000)}
+            {number(
+                "year_from",
+                t("filter.year_from", { value: SLOT }),
+                ui.this_year - 5,
+                1970,
+                2100,
+            )}
+            {number("year_to", t("filter.year_to", { value: SLOT }), ui.this_year, 1970, 2100)}
+            {number("hours_min", t("filter.hours_min", { value: SLOT }), 1, 0, 100_000)}
+            {number("hours_max", t("filter.hours_max", { value: SLOT }), 10, 0, 100_000)}
+            {number("achievements_min", t("filter.achievements_min", { value: SLOT }), 50, 0, 100)}
+            {number("achievements_max", t("filter.achievements_max", { value: SLOT }), 99, 0, 100)}
             <Flag
                 ui={ui}
                 run={run}
                 name="on_sale_only"
-                label="特價中"
-                title="願望清單上有折扣的遊戲；沒有價格資料的不顯示"
+                label={t("filter.on_sale")}
+                title={t("filter.on_sale_hint")}
             />
             <Flag
                 ui={ui}
                 run={run}
                 name="at_low_only"
-                label="目前是記錄以來最低價"
-                title="只和本程式記錄到的價格比，不是 Steam 的歷史最低價"
+                label={t("filter.at_low")}
+                title={t("filter.at_low_hint")}
             />
-            {number("price_max", "價格至多", 300, 0, 100_000, "元")}
-            <h3>語言（任一符合）</h3>
+            {number("price_max", t("filter.price_max", { value: SLOT }), 300, 0, 100_000)}
+            <h3>{t("filter.languages")}</h3>
             <Items
                 ui={ui}
                 run={run}
@@ -181,7 +187,7 @@ function MoreFilters({ ui, run }: Props) {
                 item={(id) => ({ languages: id })}
             />
             <button type="button" onClick={() => run({ type: "clear_extra" })}>
-                清除這些篩選
+                {t("filter.clear_more")}
             </button>
         </>
     );
@@ -243,26 +249,25 @@ function Items({
 
 /** 勾選後才出現數字欄，取消勾選就是不設。輸入無效時改回開始編輯前的值，離開欄位後顯示它。 */
 function OptionalNumber({
-    label,
+    text,
     value,
     version,
     initial,
     min,
     max,
-    unit,
     send,
 }: {
-    label: string;
+    text: string;
     value: number | null;
     version: number;
     initial: number;
     min: number;
     max: number;
-    unit: string;
     send: (v: number | null) => Promise<number | null>;
 }) {
     const [shown, change] = useDraft(value, version, send);
     const [edit, setEdit] = useState<{ text: string; from: number } | null>(null);
+    const [label, unit] = around(text).map((part) => part.trim()) as [string, string];
     return (
         <div className="inline">
             <label>
@@ -277,7 +282,7 @@ function OptionalNumber({
                 <span>
                     <input
                         type="number"
-                        aria-label={`${label}（${unit}）`}
+                        aria-label={unit ? t("filter.label_with_unit", { label, unit }) : label}
                         min={min}
                         max={max}
                         value={edit?.text ?? shown}

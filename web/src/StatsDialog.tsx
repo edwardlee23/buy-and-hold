@@ -1,23 +1,55 @@
 import { useEffect, useState } from "react";
 import { getStats } from "./api";
-import { BarChart } from "./BarChart";
+import { BarChart, Total } from "./BarChart";
 import { Dialog } from "./Dialog";
-import type { Period, Stats } from "./types";
+import { t, useLang } from "./i18n";
+import type { Period, Stats, Unit } from "./types";
 
-/** 期間、按鈕文字，以及「含更早」指的是什麼時候以前。 */
-const PERIODS: [Period, string, string][] = [
-    ["days30", "近 30 天", "30 天"],
-    ["days90", "近 90 天", "90 天"],
-    ["year", "近一年", "一年"],
-    ["all", "開始記錄以來", ""],
-];
+/** The texts of a period: its button, the window title, and the note about earlier playtime. */
+const periods = (): Record<Period, { label: string; title: string; earlier: string }> => ({
+    days30: {
+        label: t("stats.period.days30"),
+        title: t("stats.title.days30"),
+        earlier: t("stats.earlier.days30"),
+    },
+    days90: {
+        label: t("stats.period.days90"),
+        title: t("stats.title.days90"),
+        earlier: t("stats.earlier.days90"),
+    },
+    year: {
+        label: t("stats.period.year"),
+        title: t("stats.title.year"),
+        earlier: t("stats.earlier.year"),
+    },
+    all: {
+        label: t("stats.period.all"),
+        title: t("stats.title.all"),
+        earlier: t("stats.earlier.all"),
+    },
+});
+
+const PERIODS: Period[] = ["days30", "days90", "year", "all"];
+
+function chartTitle(unit: Unit): string {
+    switch (unit) {
+        case "day":
+            return t("stats.total_per.day");
+        case "week":
+            return t("stats.total_per.week");
+        case "month":
+            return t("stats.total_per.month");
+    }
+}
 
 /** 一段期間的遊玩統計：總時數與玩最多的遊戲。 */
 export function StatsDialog({ close }: { close: () => void }) {
+    const lang = useLang();
     const [period, setPeriod] = useState<Period>("days30");
     /** 目前顯示的內容；換期間時留著舊的，等新的到了才換。 */
     const [result, setResult] = useState<{ period: Period; stats: Stats } | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: the backend words the numbers in lang
     useEffect(() => {
         let stopped = false;
         getStats(period).then(
@@ -31,19 +63,20 @@ export function StatsDialog({ close }: { close: () => void }) {
         return () => {
             stopped = true;
         };
-    }, [period]);
-    const [, name, length] = PERIODS.find(([p]) => p === (result?.period ?? period)) ?? [];
+    }, [period, lang]);
+    const texts = periods();
+    const shown = texts[result?.period ?? period];
     return (
-        <Dialog title={`${name}遊玩統計`} close={close}>
+        <Dialog title={shown.title} close={close}>
             <div className="inline">
-                {PERIODS.map(([p, label]) => (
+                {PERIODS.map((p) => (
                     <button
                         key={p}
                         type="button"
                         aria-pressed={p === period}
                         onClick={() => setPeriod(p)}
                     >
-                        {label}
+                        {texts[p].label}
                     </button>
                 ))}
             </div>
@@ -52,31 +85,28 @@ export function StatsDialog({ close }: { close: () => void }) {
                     {failure}
                 </p>
             )}
-            {result && <Content stats={result.stats} length={length} />}
+            {result && <Content stats={result.stats} earlier={shown.earlier} />}
         </Dialog>
     );
 }
 
-function Content({ stats, length }: { stats: Stats; length?: string }) {
+function Content({ stats, earlier }: { stats: Stats; earlier: string }) {
     if (stats.since === null) {
-        return <p>還沒有紀錄。讀到 Steam 的遊玩資料後就會開始記錄。</p>;
+        return <p>{t("stats.none")}</p>;
     }
+    const since = t("stats.since", { date: stats.since });
+    const title = chartTitle(stats.unit);
     return (
         <>
-            <p>
-                合計 <strong>{stats.total}</strong>
-            </p>
+            <Total time={stats.total} />
             <p className="hint">
-                從 {stats.since}{" "}
-                開始記錄，之前的時數不知道是哪天玩的。程式沒開的日子，時數會算在下次開啟的那一天。
-                {stats.earlier &&
-                    `標示「含更早」的時數隔了很久才讀取，其中可能有 ${length}以前玩的。`}
+                {stats.earlier ? t("list.sentences", { first: since, second: earlier }) : since}
             </p>
             {stats.games.length > 0 && (
                 <>
-                    <h3>{stats.unit}總時數</h3>
-                    <BarChart title={`${stats.unit}總時數`} unit={stats.unit} bars={stats.bars} />
-                    <h3>玩最多的遊戲</h3>
+                    <h3>{title}</h3>
+                    <BarChart title={title} unit={stats.unit} bars={stats.bars} />
+                    <h3>{t("stats.top_games")}</h3>
                     <TopGames games={stats.games} />
                 </>
             )}

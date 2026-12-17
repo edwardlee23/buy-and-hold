@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { thumbUrl } from "./api";
+import { t } from "./i18n";
 import { focusList } from "./list";
 import type { Row } from "./types";
 
@@ -11,7 +12,7 @@ export function Picture({ image }: { image: Image }) {
     // 記住載入失敗的是哪個版本：重新下載後版本會變，就會再試一次。
     const [broken, setBroken] = useState<string | null>(null);
     return broken === url ? (
-        <span>{image.x ? "無資料" : "…"}</span>
+        <span>{image.x ? t("value.no_data") : "…"}</span>
     ) : (
         <img key={url} src={url} alt="" onError={() => setBroken(url)} />
     );
@@ -27,8 +28,8 @@ export function Thumb({ row, open }: { row: Row; open: () => void }) {
             type="button"
             className="thumb"
             tabIndex={-1}
-            title="點擊在 Steam 應用程式開啟商店頁"
-            aria-label={`在 Steam 應用程式開啟${row.c[0]}`}
+            title={t("thumb.hint")}
+            aria-label={t("thumb.open", { game: row.c[0] ?? "" })}
             onMouseDown={(e) => {
                 e.preventDefault();
                 focusList();

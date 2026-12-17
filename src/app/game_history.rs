@@ -5,8 +5,8 @@ use serde::Serialize;
 use super::App;
 use super::data::{local_day, now_secs};
 use super::format::{format_cents, format_date, format_discount, format_price, format_recent};
-use super::stats::{Bar, unit_text};
-use crate::history::{Period, PricePoint};
+use super::stats::Bar;
+use crate::history::{Period, PricePoint, Unit};
 use crate::model::Price;
 use crate::t;
 
@@ -27,7 +27,7 @@ struct Play {
     minutes: u32,
     earlier: bool,
     /// 同 Stats。
-    unit: String,
+    unit: Unit,
     bars: Vec<Bar>,
 }
 
@@ -71,7 +71,7 @@ impl App {
             total: format_recent(game.total.minutes, game.total.earlier),
             minutes: game.total.minutes,
             earlier: game.total.earlier,
-            unit: unit_text(game.unit),
+            unit: game.unit,
             bars: (game.bars.into_iter())
                 .map(|b| Bar::new(b, game.unit))
                 .collect(),
@@ -175,7 +175,7 @@ mod tests {
             assert_eq!((p.minutes, p.total.as_str()), (0, "沒玩"));
             play(&mut app, 1, 0, 90);
             let p = app.game_history(1).play.unwrap();
-            assert_eq!((p.total.as_str(), p.unit.as_str()), ("1.5 小時", "每週"));
+            assert_eq!((p.total.as_str(), p.unit), ("1.5 小時", Unit::Week));
             let last = serde_json::to_value(p.bars.last().unwrap()).unwrap();
             assert_eq!(last["minutes"], 90);
             assert_eq!(app.game_history(2).play, None, "沒有這一款的紀錄");

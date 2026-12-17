@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { exportNotes, importNotes, notesPath } from "./api";
+import { t } from "./i18n";
 import type { FileJob } from "./useFileJob";
 
 /** 備份視窗裡，只處理目前帳號註記的那一區。 */
@@ -10,13 +11,11 @@ export function NotesFileSection({ job }: { job: FileJob }) {
         notesPath().then(setPath, () => {});
     }, []);
     return (
-        <section aria-label="只有目前帳號的註記">
-            <h3>只有目前帳號的註記</h3>
-            <p>
-                目前帳號的註記存成 JSON 檔，換電腦時可以帶走；匯入時檔案裡有的遊戲會覆寫現有註記。
-            </p>
+        <section aria-label={t("notes.file_title")}>
+            <h3>{t("notes.file_title")}</h3>
+            <p>{t("notes.file_hint")}</p>
             <label className="block">
-                檔案
+                {t("notes.file")}
                 <input value={path} disabled={busy} onChange={(e) => setPath(e.target.value)} />
             </label>
             <div className="inline">
@@ -25,14 +24,14 @@ export function NotesFileSection({ job }: { job: FileJob }) {
                     disabled={busy}
                     onClick={() => job.start("notes", () => exportNotes(path))}
                 >
-                    匯出
+                    {t("notes.export")}
                 </button>
                 <button
                     type="button"
                     disabled={busy}
                     onClick={() => job.start("notes", () => importNotes(path))}
                 >
-                    匯入
+                    {t("notes.import")}
                 </button>
             </div>
             {result?.section === "notes" && <p role="status">{result.message}</p>}

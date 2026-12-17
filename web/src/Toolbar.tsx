@@ -1,27 +1,27 @@
 import { useState } from "react";
 import { Filters } from "./Filters";
+import { t } from "./i18n";
 import { Popover } from "./Popover";
 import type { Action, Choice, Run, Ui } from "./types";
 
-export type DialogName = "key" | "score" | "backup" | "stats";
-
-const LAYOUTS = [
-    ["Table", "表格"],
-    ["Cards", "卡片"],
-] as const;
+export type DialogName = "key" | "score" | "backup" | "stats" | "settings";
 
 const choiceKey = (c: Choice) => JSON.stringify(c);
 
 export function Toolbar({ ui, run, open }: { ui: Ui; run: Run; open: (d: DialogName) => void }) {
+    const layouts = [
+        ["Table", t("toolbar.layout.table")],
+        ["Cards", t("toolbar.layout.cards")],
+    ] as const;
     return (
         <div className="bar">
             <label>
-                帳號：
+                {t("toolbar.account")}
                 <select
                     value={ui.account ?? ""}
                     onChange={(e) => run({ type: "account", id: Number(e.target.value) })}
                 >
-                    {ui.account === null && <option value="">（無帳號）</option>}
+                    {ui.account === null && <option value="">{t("toolbar.no_account")}</option>}
                     {ui.accounts.map((a) => (
                         <option key={a.id} value={a.id}>
                             {a.name}
@@ -32,8 +32,11 @@ export function Toolbar({ ui, run, open }: { ui: Ui; run: Run; open: (d: DialogN
             <Popover label={ui.view.title} className="wide">
                 {(close) => <ViewMenu ui={ui} run={run} close={close} />}
             </Popover>
-            <span>收藏：</span>
-            <Popover label={ui.shown.label} name="收藏">
+            <span>{t("toolbar.collection")}</span>
+            <Popover
+                label={ui.shown.label}
+                name={t("toolbar.collection_shown", { collection: ui.shown.label })}
+            >
                 {(close) =>
                     ui.collections.map((c) => (
                         <button
@@ -54,8 +57,8 @@ export function Toolbar({ ui, run, open }: { ui: Ui; run: Run; open: (d: DialogN
                 }
             </Popover>
             {/* biome-ignore lint/a11y/useSemanticElements: 兩個切換按鈕，不是表單欄位 */}
-            <div className="inline" role="group" aria-label="顯示方式">
-                {LAYOUTS.map(([layout, label]) => (
+            <div className="inline" role="group" aria-label={t("toolbar.layout")}>
+                {layouts.map(([layout, label]) => (
                     <button
                         type="button"
                         key={layout}
@@ -66,35 +69,30 @@ export function Toolbar({ ui, run, open }: { ui: Ui; run: Run; open: (d: DialogN
                     </button>
                 ))}
             </div>
-            <span className="gap">篩選：</span>
+            <span className="gap">{t("toolbar.filters")}</span>
             <Filters ui={ui} run={run} />
             <button
                 type="button"
                 className="gap"
-                title="重讀本機的收藏與遊玩資料，並補過期的資料"
+                title={t("toolbar.refresh_hint")}
                 onClick={() => run({ type: "refresh" })}
             >
-                重新抓取
+                {t("toolbar.refresh")}
             </button>
-            <button type="button" title="調整分數欄的權重與標籤偏好" onClick={() => open("score")}>
-                分數設定…
+            <button type="button" title={t("toolbar.score_hint")} onClick={() => open("score")}>
+                {t("toolbar.score")}
             </button>
-            <button
-                type="button"
-                title="備份或還原全部資料，或只匯出、匯入註記"
-                onClick={() => open("backup")}
-            >
-                備份…
+            <button type="button" title={t("toolbar.backup_hint")} onClick={() => open("backup")}>
+                {t("toolbar.backup")}
             </button>
-            <button
-                type="button"
-                title="一段期間的遊玩時數與玩最多的遊戲"
-                onClick={() => open("stats")}
-            >
-                統計…
+            <button type="button" title={t("toolbar.stats_hint")} onClick={() => open("stats")}>
+                {t("toolbar.stats")}
             </button>
             <button type="button" onClick={() => open("key")}>
-                API key…
+                {t("toolbar.key")}
+            </button>
+            <button type="button" onClick={() => open("settings")}>
+                {t("toolbar.settings")}
             </button>
             {ui.progress && <span role="status">{ui.progress}</span>}
         </div>
@@ -131,40 +129,40 @@ function ViewMenu({ ui, run, close }: { ui: Ui; run: Run; close: () => void }) {
                 <button
                     type="button"
                     disabled={!hasActive || !modified}
-                    title="把目前的收藏、排序、篩選與分數設定存進這個檢視"
+                    title={t("view.save_hint")}
                     onClick={() => view("Save")}
                 >
-                    儲存
+                    {t("view.save")}
                 </button>
                 <button
                     type="button"
                     disabled={!hasActive || !modified}
-                    title="回到這個檢視存檔時的狀態"
+                    title={t("view.revert_hint")}
                     onClick={() => view("Revert")}
                 >
-                    還原
+                    {t("view.revert")}
                 </button>
                 <button
                     type="button"
                     disabled={!hasActive}
-                    title="刪除這個檢視；目前的狀態保留"
+                    title={t("view.delete_hint")}
                     onClick={() => view("Delete")}
                 >
-                    刪除
+                    {t("view.delete")}
                 </button>
             </div>
             <input
-                aria-label="檢視名稱"
-                placeholder="檢視名稱"
+                aria-label={t("view.name")}
+                placeholder={t("view.name")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
             />
             <div className="inline">
                 <button type="button" onClick={() => named({ SaveAs: name })}>
-                    另存新檢視
+                    {t("view.save_as")}
                 </button>
                 <button type="button" disabled={!hasActive} onClick={() => named({ Rename: name })}>
-                    重新命名
+                    {t("view.rename")}
                 </button>
             </div>
         </>

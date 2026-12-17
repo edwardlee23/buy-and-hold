@@ -5,6 +5,7 @@ import {
     useRef,
     useState,
 } from "react";
+import { t } from "./i18n";
 import type { Menu } from "./Table";
 import type { Action } from "./types";
 
@@ -93,13 +94,13 @@ export function RowMenu({
     );
     return (
         <div className="menu" role="menu" ref={ref} style={at} onKeyDown={onKeyDown}>
-            {many > 1 && item(`設定 ${many} 款的狀態與自評…`, editMany)}
-            {item(many > 1 ? "編輯這一款的註記…" : "編輯註記…", () => editNote(id))}
-            {item("強制更新這一款", () => run({ type: "force", id }))}
-            {item(many > 1 ? "在 Steam 應用程式開啟這一款" : "在 Steam 應用程式開啟", () =>
+            {many > 1 && item(t("menu.edit_many", { count: many }), editMany)}
+            {item(many > 1 ? t("menu.edit_this_note") : t("menu.edit_note"), () => editNote(id))}
+            {item(t("menu.force"), () => run({ type: "force", id }))}
+            {item(many > 1 ? t("menu.open_this_steam") : t("menu.open_steam"), () =>
                 run({ type: "open_steam", id }),
             )}
-            {item(many > 1 ? "在瀏覽器開啟這一款的商店頁" : "在瀏覽器開啟商店頁", () =>
+            {item(many > 1 ? t("menu.open_this_store") : t("menu.open_store"), () =>
                 run({ type: "open_store", id }),
             )}
         </div>

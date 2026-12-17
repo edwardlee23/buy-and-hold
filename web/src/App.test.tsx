@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { cardLayout } from "./Cards";
 import { moveIndex, visibleRange } from "./list";
+import { defaultWidth } from "./Table";
 import { sampleDetails, sampleRows, sampleStats, sampleUi } from "./test/backend";
 import { start } from "./test/start";
 
@@ -840,4 +841,14 @@ test("統計視窗開著時換帳號，重新取得統計", async () => {
     backend.state.ui.account = 2;
     await act(() => backend.changed(true));
     expect(await screen.findByText("另一個帳號的遊戲")).toBeTruthy();
+});
+
+test("a column is wider when its title needs it; the Chinese titles fit", async () => {
+    await start();
+    const columns = screen.getByRole("grid").style.getPropertyValue("--columns");
+    expect(columns).toBe(
+        "96px 260px 60px 240px 220px 95px 120px 90px 150px 95px 120px 90px 90px 190px 70px",
+    );
+    expect(defaultWidth(10, "Errungenschaften")).toBe(160);
+    expect(defaultWidth(2, "점수")).toBe(60);
 });

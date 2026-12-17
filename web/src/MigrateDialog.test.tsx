@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { App } from "./App";
+import { setLang } from "./i18n";
 import { fakeBackend, sampleRows, sampleUi } from "./test/backend";
 import type { MigrationReport } from "./types";
 
@@ -14,7 +15,7 @@ const REPORT: MigrationReport = {
 };
 
 /** Opens the app while old data waits for a decision. */
-async function pending(report: Partial<MigrationReport> = {}) {
+async function pending(report: Partial<MigrationReport> = {}, move = "搬移") {
     const backend = fakeBackend(sampleUi(), sampleRows(2));
     Object.assign(backend.replies, {
         get_migration: () => "pending",
@@ -23,7 +24,7 @@ async function pending(report: Partial<MigrationReport> = {}) {
     });
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole("button", { name: "搬移" });
+    await screen.findByRole("button", { name: move });
     return { backend, user };
 }
 
@@ -109,4 +110,26 @@ test("the reason is shown when the backend does not answer", async () => {
     backend.replies.get_migration = () => Promise.reject("沒有回應");
     render(<App />);
     expect(await screen.findByText(/無法連上程式後端：沒有回應/)).toBeTruthy();
+});
+
+test("before there is any state the window is in the language of the start", async () => {
+    setLang("en");
+    const { user } = await pending({ notes: 1, damaged: ["settings", "thumbs"] }, "Move");
+    expect(screen.getByRole("heading", { name: "Move the old data" })).toBeTruthy();
+    expect(screen.getByText(/^“Skip” starts with empty data/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Skip" })).toBeTruthy();
+    await click(user, "Move");
+    const done = await screen.findByText(/^The data was moved\./);
+    expect(done.textContent).toContain("Notes: 1; playtime records: 345; price records: 67.");
+    expect(screen.getByText(/^Settings: the defaults are used; .*\.bak/)).toBeTruthy();
+    expect(screen.getByText("Images: they will be downloaded again.")).toBeTruthy();
+});
+
+test("the failure of the backend is told in the language of the start", async () => {
+    setLang("de");
+    const backend = fakeBackend(sampleUi(), sampleRows(2));
+    backend.replies.get_migration = () => Promise.reject("x");
+    render(<App />);
+    expect(screen.getByText("Wird geladen …")).toBeTruthy();
+    expect(await screen.findByText("Das Backend der App ist nicht erreichbar: x")).toBeTruthy();
 });

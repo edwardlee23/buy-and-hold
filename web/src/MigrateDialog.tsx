@@ -1,18 +1,23 @@
 import { useEffect, useState } from "react";
 import { finishClose, onClosing, runMigration, skipMigration } from "./api";
+import { t } from "./i18n";
 import type { MigrationReport } from "./types";
 
-const ITEMS: Record<MigrationReport["damaged"][number], string> = {
-    notes: "註記",
-    history: "遊玩與價格紀錄",
-    settings: "設定",
-    cache: "快取",
-    thumbs: "縮圖",
-    key: "API key",
-};
-
-/** Files that can be fetched again; a damaged one is not kept. */
-const REPLACEABLE = ["cache", "thumbs"];
+/** What happens with a damaged item. The cache and the images can be fetched again. */
+function consequence(item: MigrationReport["damaged"][number]): string {
+    switch (item) {
+        case "notes":
+            return t("migrate.reset.notes");
+        case "history":
+            return t("migrate.reset.history");
+        case "settings":
+            return t("migrate.reset.settings");
+        case "cache":
+            return t("migrate.reset.cache");
+        case "thumbs":
+            return t("migrate.reset.thumbs");
+    }
+}
 
 /** Takes the whole window: until the user decides, there is nothing else to show. */
 export function MigrateDialog({ done }: { done: () => void }) {
@@ -43,40 +48,35 @@ export function MigrateDialog({ done }: { done: () => void }) {
     };
 
     return (
-        <section className="migrate" aria-label="搬移舊資料">
-            <h1>搬移舊資料</h1>
+        <section className="migrate" aria-label={t("migrate.title")}>
+            <h1>{t("migrate.title")}</h1>
             {report ? (
                 <Result report={report} done={done} />
             ) : (
                 <>
-                    <p>
-                        這台電腦上有這個程式以前用舊名稱存的資料。要把註記、遊玩與價格紀錄、設定、快取和
-                        API key 複製過來嗎？
-                    </p>
-                    <p>搬移前請先關閉舊版程式。舊資料只會被讀取，不會變動或刪除。</p>
-                    <p>
-                        選「略過」會以空白資料開始：舊資料會留在原處，但這個程式之後不會再詢問要不要搬移。
-                    </p>
+                    <p>{t("migrate.question")}</p>
+                    <p>{t("migrate.close_old_app")}</p>
+                    <p>{t("migrate.about_skipping")}</p>
                     {failure && (
                         <p className="error" role="alert">
                             {failure.reason}
                         </p>
                     )}
-                    <p role="status">{busy && "搬移中，資料多時要等一下…"}</p>
+                    <p role="status">{busy && t("migrate.busy")}</p>
                     <div className="inline">
                         <button
                             type="button"
                             disabled={busy}
                             onClick={() => start(runMigration, setReport, true)}
                         >
-                            {failure?.retry ? "重試" : "搬移"}
+                            {failure?.retry ? t("migrate.retry") : t("migrate.start")}
                         </button>
                         <button
                             type="button"
                             disabled={busy}
                             onClick={() => start(skipMigration, done, false)}
                         >
-                            略過
+                            {t("migrate.skip")}
                         </button>
                     </div>
                 </>
@@ -89,30 +89,26 @@ function Result({ report, done }: { report: MigrationReport; done: () => void })
     return (
         <>
             <p role="status">
-                搬移完成：{report.notes} 筆註記、{report.play_records} 筆遊玩紀錄、
-                {report.price_records} 筆價格紀錄。舊資料仍在原處。
+                {t("migrate.done", {
+                    notes: report.notes,
+                    play_records: report.play_records,
+                    price_records: report.price_records,
+                })}
             </p>
             {report.damaged.length > 0 && (
                 <>
-                    <p className="error">以下項目的舊檔案已經損壞，沒有搬移：</p>
+                    <p className="error">{t("migrate.damaged_list")}</p>
                     <ul>
                         {report.damaged.map((item) => (
-                            <li key={item}>
-                                {ITEMS[item]}：
-                                {REPLACEABLE.includes(item)
-                                    ? "會重新下載。"
-                                    : "從空白開始，原檔在新的資料夾另存為 .bak。"}
-                            </li>
+                            <li key={item}>{consequence(item)}</li>
                         ))}
                     </ul>
                 </>
             )}
-            {report.key_failed && (
-                <p className="error">API key 沒有搬移成功，請在開始使用後重新輸入。</p>
-            )}
+            {report.key_failed && <p className="error">{t("migrate.key_failed")}</p>}
             <div className="inline">
                 <button type="button" onClick={done}>
-                    開始使用
+                    {t("migrate.finish")}
                 </button>
             </div>
         </>

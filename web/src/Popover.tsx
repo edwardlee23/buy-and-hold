@@ -11,7 +11,7 @@ export function Popover({
     children,
 }: {
     label: string;
-    /** 給輔助技術的名稱；label 只有目前的值時使用。 */
+    /** The whole name for assistive technology, for a label that is only the current value. */
     name?: string;
     className?: string;
     children: (close: () => void) => ReactNode;
@@ -69,7 +69,7 @@ export function Popover({
                 ref={button}
                 className={`drop ${className ?? ""}`}
                 title={label}
-                aria-label={name && `${name}：${label}`}
+                aria-label={name}
                 aria-expanded={open}
                 onClick={() => setOpen(!open)}
             >

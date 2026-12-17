@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Dialog } from "./Dialog";
+import { t } from "./i18n";
 import { focusList } from "./list";
 import { RATINGS, Radio } from "./NoteDialog";
 import type { NoteChange, Ui } from "./types";
@@ -18,7 +19,7 @@ export function BulkBar({
     return (
         <>
             {/* 一直留在畫面上，內容改變時螢幕閱讀器才會讀出來。 */}
-            <span role="status">{many && `已選 ${count} 款`}</span>
+            <span role="status">{many && t("bulk.selected", { count })}</span>
             {many && <BulkButtons edit={edit} clear={clear} />}
         </>
     );
@@ -48,10 +49,10 @@ function BulkButtons({ edit, clear }: { edit: () => void; clear: () => void }) {
     return (
         <span className="bulk" ref={ref}>
             <button type="button" className="small" onClick={edit}>
-                設定狀態與自評…
+                {t("bulk.edit")}
             </button>
             <button type="button" className="small" onClick={clear}>
-                取消多選
+                {t("bulk.clear")}
             </button>
         </span>
     );
@@ -73,20 +74,20 @@ export function BulkDialog({
     const [change, setChange] = useState<NoteChange>({});
     const [busy, setBusy] = useState(false);
     return (
-        <Dialog title={`設定 ${count} 款的狀態與自評`} close={close}>
+        <Dialog title={t("bulk.title", { count })} close={close}>
             <Choices
-                legend="狀態"
+                legend={t("note.status_label")}
                 options={statuses}
                 value={change.status}
                 pick={(status) => setChange({ ...change, status })}
             />
             <Choices
-                legend="自評"
+                legend={t("note.rating_label")}
                 options={RATINGS.map((r) => ({ value: r, label: "★".repeat(r) }))}
                 value={change.rating}
                 pick={(rating) => setChange({ ...change, rating })}
             />
-            <p>這 {count} 款原本的設定會被取代，無法復原。備註文字不變。</p>
+            <p>{t("bulk.warning", { count })}</p>
             <div className="inline">
                 <button
                     type="button"
@@ -98,10 +99,10 @@ export function BulkDialog({
                         setBusy(false);
                     }}
                 >
-                    套用到 {count} 款
+                    {t("bulk.apply", { count })}
                 </button>
                 <button type="button" onClick={close}>
-                    取消
+                    {t("button.cancel")}
                 </button>
             </div>
         </Dialog>
@@ -121,7 +122,11 @@ function Choices<T extends string | number>({
     pick: (value: T | null | undefined) => void;
 }) {
     const group = useId();
-    const all = [{ value: undefined, label: "不改" }, { value: null, label: "未設定" }, ...options];
+    const all = [
+        { value: undefined, label: t("bulk.unchanged") },
+        { value: null, label: t("note.not_set") },
+        ...options,
+    ];
     return (
         <fieldset>
             <legend>{legend}</legend>

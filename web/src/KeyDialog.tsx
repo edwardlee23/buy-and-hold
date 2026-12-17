@@ -1,6 +1,7 @@
 import { type SubmitEvent, useState } from "react";
 import { deleteKey, setKey } from "./api";
 import { Dialog } from "./Dialog";
+import { t } from "./i18n";
 
 /** key 只往後端送，後端不會傳回；存好就關閉，畫面上不留。 */
 export function KeyDialog({ hasKey, close }: { hasKey: boolean; close: () => void }) {
@@ -12,11 +13,11 @@ export function KeyDialog({ hasKey, close }: { hasKey: boolean; close: () => voi
         finish(setKey(key));
     };
     return (
-        <Dialog title="Steam Web API key" close={close}>
-            <p>{hasKey ? "已設定 key" : "尚未設定 key"}</p>
+        <Dialog title={t("key.title")} close={close}>
+            <p>{hasKey ? t("key.is_set") : t("key.not_set")}</p>
             <form onSubmit={submit}>
                 <label className="block">
-                    輸入新的 key
+                    {t("key.enter")}
                     <input
                         type="password"
                         autoComplete="off"
@@ -30,14 +31,14 @@ export function KeyDialog({ hasKey, close }: { hasKey: boolean; close: () => voi
                     </p>
                 )}
                 <div className="inline">
-                    <button type="submit">儲存</button>
+                    <button type="submit">{t("key.save")}</button>
                     {hasKey && (
                         <button type="button" onClick={() => finish(deleteKey())}>
-                            刪除
+                            {t("key.delete")}
                         </button>
                     )}
                     <button type="button" onClick={close}>
-                        取消
+                        {t("button.cancel")}
                     </button>
                 </div>
             </form>

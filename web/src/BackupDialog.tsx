@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { backupPath, checkBackup, exportBackup, restoreBackup } from "./api";
 import { Dialog } from "./Dialog";
+import { t } from "./i18n";
 import { NotesFileSection } from "./NotesFileDialog";
 import type { FileJob } from "./useFileJob";
 
 export function BackupDialog({ job, close }: { job: FileJob; close: () => void }) {
     return (
-        <Dialog title="備份與還原" close={close}>
+        <Dialog title={t("backup.title")} close={close}>
             <BackupSection job={job} />
             <NotesFileSection job={job} />
         </Dialog>
@@ -30,17 +31,12 @@ function BackupSection({ job }: { job: FileJob }) {
         return null;
     };
     return (
-        <section aria-label="全部資料">
-            <h3>全部資料</h3>
-            <p>
-                所有帳號的註記、遊玩與價格紀錄，以及設定與檢視，存成一個檔案。不含 API
-                key，換電腦後要重新輸入。
-            </p>
-            <p className="hint">
-                檔案含這台電腦上所有帳號的 Steam 帳號代號、遊玩時數與你寫的備註，請不要公開分享。
-            </p>
+        <section aria-label={t("backup.all")}>
+            <h3>{t("backup.all")}</h3>
+            <p>{t("backup.all_hint")}</p>
+            <p className="hint">{t("backup.private_hint")}</p>
             <label className="block">
-                檔案
+                {t("backup.file")}
                 <input
                     value={path}
                     disabled={busy}
@@ -52,10 +48,10 @@ function BackupSection({ job }: { job: FileJob }) {
             </label>
             <div className="inline">
                 <button type="button" disabled={busy} onClick={() => run(() => exportBackup(path))}>
-                    備份
+                    {t("backup.start")}
                 </button>
                 <button type="button" disabled={busy} onClick={() => run(check)}>
-                    檢查檔案
+                    {t("backup.check")}
                 </button>
             </div>
             {summary && (
@@ -65,11 +61,9 @@ function BackupSection({ job }: { job: FileJob }) {
                             <li key={line}>{line}</li>
                         ))}
                     </ul>
-                    <p>
-                        還原會合併註記與紀錄：註記留較新的，紀錄兩邊都留。刪掉過的註記如果在備份裡，會再出現。還原前會先把現有資料另存一份。
-                    </p>
+                    <p>{t("backup.restore_hint")}</p>
                     <button type="button" disabled={busy} onClick={() => run(restoreBackup)}>
-                        還原
+                        {t("backup.restore")}
                     </button>
                 </>
             )}

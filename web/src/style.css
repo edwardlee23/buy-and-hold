@@ -16,6 +16,15 @@
         sans-serif;
 }
 
+/* The same characters look different in Chinese, Japanese and Korean fonts. */
+:root:lang(ja) {
+    font-family: "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif;
+}
+
+:root:lang(ko) {
+    font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+}
+
 * {
     box-sizing: border-box;
 }
@@ -102,6 +111,12 @@ input[type="checkbox"],
 input[type="radio"],
 input[type="range"] {
     accent-color: var(--accent);
+}
+
+/* A long label wraps beside its box, which keeps its size. */
+input[type="checkbox"],
+input[type="radio"] {
+    flex: none;
 }
 
 input[type="number"] {
@@ -425,17 +440,22 @@ button[aria-pressed="true"] {
     text-decoration: line-through;
 }
 
+/* The names take as much room as the longest one needs in the current language. */
 dl {
+    display: grid;
+    grid-template-columns: minmax(90px, max-content) 1fr;
     margin: 0;
 }
 
 dl > div {
     display: grid;
-    grid-template-columns: 90px 1fr;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     padding: 2px 0;
 }
 
 dt {
+    padding-right: 8px;
     color: var(--muted);
 }
 
@@ -580,14 +600,12 @@ form {
 
 .slider {
     display: grid;
-    grid-template-columns: 130px 1fr 28px;
+    grid-template-columns: minmax(130px, 34%) 1fr 28px;
     flex: 1;
 }
 
 .slider span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 
 .mark {
@@ -716,10 +734,11 @@ form {
     justify-content: space-between;
 }
 
+/* The last column fits the longest time in the current language. */
 .top {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+    display: grid;
+    grid-template-columns: 180px 1fr minmax(80px, max-content);
+    gap: 4px 8px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -727,9 +746,9 @@ form {
 
 .top li {
     display: grid;
-    grid-template-columns: 180px 1fr 80px;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     align-items: center;
-    gap: 8px;
 }
 
 .top li > span:first-child {

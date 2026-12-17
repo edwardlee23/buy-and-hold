@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use buy_and_hold::app::{App, ThumbDirs};
 use buy_and_hold::env::{APP_NAME, AppEnv, EnvProblem};
+use buy_and_hold::i18n::{Lang, lang};
 use buy_and_hold::migrate::{self, Legacy, Report, find_legacy};
 use buy_and_hold::secrets::KeyStore;
 use buy_and_hold::t;
@@ -163,6 +164,12 @@ impl Shell {
     }
 }
 
+/// Runs in the page before its own code, which has no other way to know the language while
+/// there is no App: the migration window, and the first moments of each start.
+fn start_script(lang: Lang) -> String {
+    format!("window.startLang = {};", serde_json::json!(lang))
+}
+
 /// 通知前端重新取得狀態；true 表示表格的列也變了。視窗正在關閉時送不出去，可以忽略。
 fn emit(handle: &AppHandle, changes: Option<bool>) {
     if let Some(rows) = changes {
@@ -276,6 +283,7 @@ pub fn run() {
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(640.0, 400.0)
                 .data_directory(webview_dir)
+                .initialization_script(start_script(lang()))
                 .build()?;
             let handle = tauri_app.handle().clone();
             std::thread::Builder::new()
@@ -300,7 +308,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use buy_and_hold::env::Access;
-    use buy_and_hold::i18n::{Lang, set_lang};
+    use buy_and_hold::i18n::set_lang;
     use tauri::http::StatusCode;
 
     use super::*;
@@ -474,6 +482,15 @@ mod tests {
             errors.contains("找不到使用者資料夾，改用暫存資料夾"),
             "{errors}"
         );
+    }
+
+    /// web/src/i18n.ts reads this variable.
+    #[test]
+    fn the_page_is_told_the_language() {
+        let script = start_script(Lang::ZhTw);
+        assert_eq!(script, r#"window.startLang = "zh-TW";"#);
+        let reader = include_str!("../../web/src/i18n.ts");
+        assert!(reader.contains("window.startLang"));
     }
 
     #[test]

@@ -7,7 +7,7 @@ import type { Stats } from "./types";
 const yearly: Stats = {
     ...sampleStats(),
     total: "120.0 小時",
-    unit: "每月",
+    unit: "month",
     bars: [{ label: "2026-11", short: "2026/11", minutes: 7200, text: "120.0 小時" }],
 };
 
