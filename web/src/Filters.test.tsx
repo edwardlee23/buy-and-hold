@@ -129,7 +129,7 @@ test("the number filters read as one sentence in each language", async () => {
     ]);
     const whole = () =>
         screen.getByRole("spinbutton", { name: /price|Preis/i }).closest(".inline")?.textContent;
-    expect(whole()).toBe("Price: at mostNT$");
+    expect(whole()).toBe("Price: at most NT$");
     for (const lang of LANGS) {
         backend.state.ui.lang = lang;
         await act(() => backend.changed(false));
@@ -146,7 +146,7 @@ test("the number filters read as one sentence in each language", async () => {
                 "Erschienen bis",
                 "Spielzeit: mind. (Std.)",
             ]);
-            expect(whole()).toBe("Preis: max.NT$");
+            expect(whole()).toBe("Preis: max. NT$");
         }
     }
 });

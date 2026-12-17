@@ -227,8 +227,8 @@ export type Action =
     | { type: "refresh" }
     | { type: "layout"; layout: Layout }
     | { type: "language"; choice: LangChoice }
-    /** 全部欄的寬度，順序同 Ui.columns。 */
-    | { type: "column_widths"; widths: number[] }
+    /** The widths that the user chose, in the order of Ui.columns; null has the default width. */
+    | { type: "column_widths"; widths: (number | null)[] }
     /** 只帶要改的欄位，其餘不變。 */
     | { type: "filter"; filter: Partial<Filter> }
     | { type: "filter_item"; item: FilterItem; on: boolean }

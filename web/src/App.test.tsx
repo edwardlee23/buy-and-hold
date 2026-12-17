@@ -852,3 +852,35 @@ test("a column is wider when its title needs it; the Chinese titles fit", async 
     expect(defaultWidth(10, "Errungenschaften")).toBe(160);
     expect(defaultWidth(2, "점수")).toBe(60);
 });
+
+test("saved default widths make room for longer titles; a chosen width stays", async () => {
+    // Earlier versions saved the widths of all columns after one was dragged.
+    const saved = [96, 260, 60, 240, 220, 95, 120, 90, 150, 95, 70, 90, 90, 190, 70];
+    const german = new Map([
+        ["score", "Punkte"],
+        ["last_played", "Zuletzt gespielt"],
+        ["achievements", "Errungenschaften"],
+    ]);
+    const ui = sampleUi({ lang: "de" });
+    ui.columns = ui.columns.map((c, i) => ({
+        ...c,
+        title: german.get(c.id) ?? c.title,
+        width: saved[i] ?? null,
+    }));
+    const { backend } = await start(ui);
+    const columns = () => screen.getByRole("grid").style.getPropertyValue("--columns");
+    expect(columns()).toBe(
+        "96px 260px 80px 240px 220px 95px 120px 90px 150px 160px 70px 90px 90px 190px 70px",
+    );
+
+    const name = screen.getByRole("columnheader", { name: /^名稱/ });
+    const grip = name.querySelector(".grip") as Element;
+    fireEvent.pointerDown(grip, { clientX: 100 });
+    fireEvent.pointerMove(grip, { clientX: 140 });
+    await waitFor(() => expect(backend.actions()).toHaveLength(1));
+    const widths = ui.columns.map((c) => ({ name: 300, achievements: 70 })[c.id] ?? null);
+    expect(backend.actions()).toEqual([{ type: "column_widths", widths }]);
+    expect(columns()).toBe(
+        "96px 300px 80px 240px 220px 95px 120px 90px 150px 160px 70px 90px 90px 190px 70px",
+    );
+});

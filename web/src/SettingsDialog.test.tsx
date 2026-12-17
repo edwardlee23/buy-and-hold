@@ -148,7 +148,7 @@ test("statistics and history in English and German", async () => {
     expect(await stats.findByText(/next opened\. Times marked .* 30 days ago\.$/)).toBeTruthy();
     expect(stats.getByRole("heading", { name: "Total playtime per day" })).toBeTruthy();
     await user.click(stats.getByRole("button", { name: "All recorded" }));
-    expect(await stats.findByText(/some of it may be from earlier\.$/)).toBeTruthy();
+    expect(await stats.findByText(/some of it may be from before recording began\.$/)).toBeTruthy();
     await switchTo(backend, "de");
     expect(stats.getByText("3.5 hours").parentElement?.textContent).toBe("Gesamt: 3.5 hours");
     expect(

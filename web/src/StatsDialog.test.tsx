@@ -73,7 +73,8 @@ test("「含更早」的說明寫出期間", async () => {
     backend.replies.get_stats = () => ({ ...yearly, earlier: true });
     for (const [name, text] of [
         ["近 90 天", /可能有 90 天以前玩的/],
-        ["近一年", /可能有 一年以前玩的/],
+        ["近一年", /可能有一年以前玩的/],
+        ["開始記錄以來", /可能有開始記錄以前玩的/],
     ] as const) {
         await user.click(within(dialog).getByRole("button", { name }));
         expect(await within(dialog).findByText(text)).toBeTruthy();

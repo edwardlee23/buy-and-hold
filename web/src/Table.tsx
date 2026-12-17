@@ -61,11 +61,14 @@ export function Table({
 }) {
     const box = useRef<HTMLDivElement>(null);
     const view = useViewport(box);
-    const [widths, setWidths] = useDraft(
-        ui.columns.map((c, i) => c.width ?? defaultWidth(i, c.title)),
+    // Earlier versions saved the widths of all columns after one was dragged, so a saved width
+    // equal to the default was most likely not chosen. It would cut off a longer title.
+    const [chosen, setChosen] = useDraft(
+        ui.columns.map((c, i) => (c.width === WIDTHS[i] ? null : c.width)),
         ui.version,
         (widths) => run({ type: "column_widths", widths }),
     );
+    const widths = ui.columns.map((c, i) => chosen[i] ?? defaultWidth(i, c.title));
     const [menu, setMenu] = useState<Menu | null>(null);
     const keys = useSelection(box, rows, selection, setMenu, { top: HEAD_HEIGHT });
 
@@ -99,8 +102,8 @@ export function Table({
                             sort={ui.sort}
                             run={run}
                             resize={(delta, from) =>
-                                setWidths(
-                                    widths.map((w, j) =>
+                                setChosen(
+                                    chosen.map((w, j) =>
                                         i === j ? Math.max(MIN_WIDTH, Math.round(from + delta)) : w,
                                     ),
                                 )

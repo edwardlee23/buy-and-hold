@@ -42,9 +42,9 @@ pub enum Action {
     Language {
         choice: LangChoice,
     },
-    /// 全部欄的寬度，順序同 Ui 的 columns。
+    /// The widths that the user chose, in the order of Ui's columns; None has the default width.
     ColumnWidths {
-        widths: Vec<u16>,
+        widths: Vec<Option<u16>>,
     },
     /// 篩選條件裡要改的欄位，其餘不變。
     Filter {
@@ -198,8 +198,9 @@ impl App {
                 self.rebuild_all(false);
             }
             Action::ColumnWidths { widths } => {
-                let ids = COLUMNS.iter().map(|c| c.id.to_string());
-                self.settings.column_widths = ids.zip(widths).collect();
+                self.settings.column_widths = (COLUMNS.iter().zip(widths))
+                    .filter_map(|(c, width)| Some((c.id.to_string(), width?)))
+                    .collect();
                 self.mark_dirty();
             }
             Action::Filter { filter } => match merged(&self.settings.filter, filter) {
@@ -622,6 +623,13 @@ mod tests {
         for (i, width) in widths.into_iter().enumerate() {
             assert_eq!(columns(&app)[i]["width"], width);
         }
+        let mut only_name = vec![None; COLUMNS.len()];
+        only_name[1] = Some(300);
+        send(
+            &mut app,
+            serde_json::json!({"type": "column_widths", "widths": only_name}),
+        );
+        assert_eq!(app.settings.column_widths, [("name".into(), 300)].into());
     }
 
     #[test]
@@ -728,7 +736,6 @@ mod tests {
         assert!(app.errors.dropped_note().is_none());
     }
 
-    /// Nothing is opened: tests have no program for it (see OPENER).
     #[test]
     fn a_chosen_language_is_saved_and_shown_in_the_same_state() {
         let (mut app, jobs, _ev) = app();
@@ -774,6 +781,7 @@ mod tests {
         assert!(serde_json::from_value::<Action>(unknown).is_err());
     }
 
+    /// Nothing is opened: tests have no program for it (see OPENER).
     #[test]
     fn failures_in_both_languages() {
         for (lang, want) in [
