@@ -10,6 +10,7 @@
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -35,6 +36,8 @@ const OLD_NAME: &str = "steam-collection-sorter";
 const TEMP_DIR: &str = "data.migrating";
 /// Inside TEMP_DIR: the byte-for-byte copies of the databases. Gone before the final rename.
 const RAW_DIR: &str = "raw";
+/// Open while a process migrates or skips. Windows deletes it when it is closed.
+const LOCK_FILE: &str = "migrate.lock";
 
 /// Files next to a database that hold part of its content. -shm is only an index of the -wal,
 /// and SQLite builds a new one.
@@ -94,6 +97,38 @@ pub struct Report {
     pub key_failed: bool,
 }
 
+impl Item {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Notes => "註記",
+            Self::History => "遊玩與價格紀錄",
+            Self::Settings => "設定",
+            Self::Cache => "快取",
+            Self::Thumbs => "縮圖",
+            Self::Key => "API key",
+        }
+    }
+}
+
+impl Report {
+    /// What the user has to know, for the app's error list: the migration window shows the
+    /// report only once.
+    pub fn problems(&self) -> Vec<String> {
+        let mut problems = Vec::new();
+        for item in &self.damaged {
+            let result = match item {
+                Item::Cache | Item::Thumbs => "會重新下載",
+                _ => "從空白開始，原檔在新的資料夾另存為 .bak",
+            };
+            problems.push(format!("舊的{}已經損壞，沒有搬移：{result}", item.label()));
+        }
+        if self.key_failed {
+            problems.push("API key 沒有搬移成功，請重新輸入".to_string());
+        }
+        problems
+    }
+}
+
 /// Why nothing was moved. The text is for the user and contains no content of the files.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum MigrateError {
@@ -120,7 +155,11 @@ pub fn find_legacy(env: &AppEnv, local_app_data: &Path) -> Option<Legacy> {
 
 /// Start with empty data. The old data stays, and from now on find_legacy returns None.
 pub fn skip(env: &AppEnv) -> std::io::Result<()> {
-    std::fs::create_dir_all(env.data_dir())?;
+    let _lock = lock_root(&env.root)?;
+    if may_exist(&env.data_dir()) {
+        return Err(std::io::Error::other(ALREADY_THERE));
+    }
+    std::fs::create_dir(env.data_dir())?;
     // Left by an interrupted run; it only wastes space.
     let _ = std::fs::remove_dir_all(env.root.join(TEMP_DIR));
     Ok(())
@@ -137,6 +176,8 @@ pub fn migrate(
     if old_running() {
         return Err(MigrateError::OldAppRunning);
     }
+    // Held until this returns, also while cleaning up.
+    let _lock = lock_root(&env.root).map_err(|e| failed(LOCK_FILE, e))?;
     let data = env.data_dir();
     if may_exist(&data) {
         return Err(already_there());
@@ -213,18 +254,49 @@ fn process_list() -> Option<Vec<(u32, String)>> {
     }
 }
 
+/// Keeps other processes of this app from migrating or skipping until the file is closed, which
+/// Windows also does when a process dies. Creates root: only call it once the user has decided.
+fn lock_root(root: &Path) -> std::io::Result<File> {
+    const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    std::fs::create_dir_all(root)?;
+    File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
+        .open(root.join(LOCK_FILE))
+        .map_err(|e| match e.raw_os_error() {
+            Some(ERROR_SHARING_VIOLATION) => {
+                std::io::Error::other("另一個視窗正在處理舊資料，請等它完成")
+            }
+            _ => e,
+        })
+}
+
 /// Also true when it cannot be found out: never write over something that may be there.
 fn may_exist(path: &Path) -> bool {
     path.try_exists().unwrap_or(true)
 }
 
+const ALREADY_THERE: &str = "新的資料夾已經存在，沒有動它。請重新開啟程式";
+
 fn already_there() -> MigrateError {
-    MigrateError::Copy("新的資料夾已經存在，沒有動它。請重新開啟程式".to_string())
+    MigrateError::Copy(ALREADY_THERE.to_string())
 }
 
 /// name is a file or folder name, without the user's path.
 fn failed(name: &str, e: impl std::fmt::Display) -> MigrateError {
     MigrateError::Copy(format!("{name}：{e}"))
+}
+
+/// The last part of a path, for messages.
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// The full text of an SQLite error can contain the path, so use only its code.
@@ -260,7 +332,11 @@ fn remove_if_there(dir: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Never replaces a key that the new entry already has. It may be newer.
 fn copy_key(from: &dyn KeyStore, to: &dyn KeyStore) -> Result<(), String> {
+    if to.get()?.is_some_and(|key| !key.trim().is_empty()) {
+        return Ok(());
+    }
     match from.get()? {
         Some(key) => to.set(&key),
         None => Ok(()),
@@ -276,14 +352,14 @@ fn copy_all(from: &Path, temp: &Path) -> Result<Report, MigrateError> {
     let now = chrono::Utc::now().timestamp();
     let mut report = Report::default();
 
-    match copy_database(from, "notes.sqlite", NOTES, temp)? {
+    match copy_database(from, "notes.sqlite", NOTES, temp, back_up)? {
         Some(rows) => report.notes = rows[0],
         None => {
             keep_damaged(from, "notes.sqlite", temp, now)?;
             report.damaged.push(Item::Notes);
         }
     }
-    match copy_database(from, "history.sqlite", HISTORY, temp)? {
+    match copy_database(from, "history.sqlite", HISTORY, temp, back_up)? {
         Some(rows) => {
             report.play_records = rows[0];
             report.price_records = rows[1];
@@ -296,7 +372,7 @@ fn copy_all(from: &Path, temp: &Path) -> Result<Report, MigrateError> {
     if !copy_settings(from, temp)? {
         report.damaged.push(Item::Settings);
     }
-    if copy_database(from, "cache.sqlite", CACHE, temp)?.is_none() {
+    if copy_database(from, "cache.sqlite", CACHE, temp, back_up)?.is_none() {
         report.damaged.push(Item::Cache);
     }
     if !copy_thumbs(&from.join("thumbs"), &temp.join("thumbs"))? {
@@ -308,16 +384,17 @@ fn copy_all(from: &Path, temp: &Path) -> Result<Report, MigrateError> {
 }
 
 /// Copy one database and return the number of rows of each table; None when it is damaged. A
-/// database that does not exist has no rows.
+/// database that does not exist has no rows. write_copy is back_up, except in tests.
 fn copy_database(
     from: &Path,
     name: &str,
     tables: Tables,
     temp: &Path,
+    write_copy: impl FnOnce(&Path, &Path) -> rusqlite::Result<()>,
 ) -> Result<Option<Vec<usize>>, MigrateError> {
     let source = from.join(name);
     let raw = temp.join(RAW_DIR).join(name);
-    let main_size = copy_parts(&source, &raw).map_err(|e| failed(name, e))?;
+    let main_size = copy_parts(&source, &raw, || {})?;
     if main_size == 0 {
         // SQLite deletes a -wal without a main file, so do not let it open this one.
         let only_sidecars = SIDECARS
@@ -331,7 +408,7 @@ fn copy_database(
         Err(e) => return Err(failed(name, without_path(&e))),
     };
     let target = temp.join(name);
-    back_up(&raw, &target).map_err(|e| failed(name, without_path(&e)))?;
+    write_copy(&raw, &target).map_err(|e| failed(name, without_path(&e)))?;
     verify(&target, tables, &rows).map_err(|e| failed(name, e))?;
     Ok(Some(rows))
 }
@@ -347,22 +424,24 @@ fn verify(copy: &Path, tables: Tables, rows: &[usize]) -> Result<(), String> {
 }
 
 /// Copy a database file and its sidecar files as they are, and make sure that nothing changed
-/// them in between. Returns the size of the main file; 0 when there is none.
-fn copy_parts(source: &Path, target: &Path) -> std::io::Result<u64> {
+/// them in between. Returns the size of the main file; 0 when there is none. copied is called
+/// after the first pass; only tests do something there.
+fn copy_parts(source: &Path, target: &Path, copied: impl FnOnce()) -> Result<u64, MigrateError> {
     let mut parts = vec![(source.to_path_buf(), target.to_path_buf())];
     for suffix in SIDECARS {
         parts.push((with_suffix(source, suffix), with_suffix(target, suffix)));
     }
     let mut main_size = None;
     for (from, to) in &parts {
-        let size = copy_file(from, to)?;
+        let size = copy_file(from, to).map_err(|e| failed(&file_name(from), e))?;
         main_size.get_or_insert(size.unwrap_or(0));
     }
-    // Each file has now been read twice. Equal content both times means that all of them are
+    copied();
+    // This reads each file a second time. Equal content both times means that all of them are
     // from the same moment.
     for (from, to) in &parts {
-        if !same_content(from, to)? {
-            return Err(std::io::Error::other("檔案在複製途中有變動"));
+        if !same_content(from, to).map_err(|e| failed(&file_name(from), e))? {
+            return Err(failed(&file_name(from), "檔案在複製途中有變動"));
         }
     }
     Ok(main_size.unwrap_or(0))
@@ -409,15 +488,15 @@ fn same_content(a: &Path, b: &Path) -> std::io::Result<bool> {
     }
 }
 
-/// Check a whole database file, read every row of the tables and return how many there are.
+/// Check a database file as the app does when it opens it (see userdb), read every row of the tables and return how many there are.
 fn check(path: &Path, tables: Tables) -> rusqlite::Result<Vec<usize>> {
     let conn = open_existing(path)?;
     let problems = conn
-        .prepare("PRAGMA integrity_check")?
+        .prepare("PRAGMA quick_check")?
         .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<Vec<String>>>()?;
     if problems != ["ok"] {
-        return Err(integrity_error(&problems));
+        return Err(quick_check_error(&problems));
     }
     let counts = tables
         .iter()
@@ -427,9 +506,9 @@ fn check(path: &Path, tables: Tables) -> rusqlite::Result<Vec<usize>> {
     Ok(counts)
 }
 
-/// The error for what integrity_check found. It also reports a page that could not be read, as
+/// The error for what quick_check found. It also reports a page that could not be read, as
 /// text with the error code: a disk error there is not damage.
-fn integrity_error(problems: &[String]) -> rusqlite::Error {
+fn quick_check_error(problems: &[String]) -> rusqlite::Error {
     let error = |code| rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None);
     problems
         .iter()
@@ -490,12 +569,8 @@ fn back_up(from: &Path, to: &Path) -> rusqlite::Result<()> {
 
 /// Keep a damaged database as it is, under the name the app uses for that (see userdb).
 fn keep_damaged(from: &Path, name: &str, temp: &Path, now: i64) -> Result<(), MigrateError> {
-    copy_parts(
-        &from.join(name),
-        &corrupt_backup_path(&temp.join(name), now),
-    )
-    .map(drop)
-    .map_err(|e| failed(name, e))
+    let bak = corrupt_backup_path(&temp.join(name), now);
+    copy_parts(&from.join(name), &bak, || {}).map(drop)
 }
 
 /// False when the file is not a JSON object; it is then kept as .bak. Single values the app does
@@ -503,8 +578,8 @@ fn keep_damaged(from: &Path, name: &str, temp: &Path, now: i64) -> Result<(), Mi
 fn copy_settings(from: &Path, temp: &Path) -> Result<bool, MigrateError> {
     const NAME: &str = "settings.json";
     let target = temp.join(NAME);
+    copy_parts(&from.join(NAME), &target, || {})?;
     let usable = || -> std::io::Result<bool> {
-        copy_parts(&from.join(NAME), &target)?;
         let Some(mut file) = open_if_there(&target)? else {
             return Ok(true);
         };
@@ -520,33 +595,37 @@ fn copy_settings(from: &Path, temp: &Path) -> Result<bool, MigrateError> {
     usable().map_err(|e| failed(NAME, e))
 }
 
+/// Anything that is not a file is left out.
+fn copy_thumb(from: &Path, to: &Path) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(from)?.is_file() {
+        let bytes = std::fs::read(from)?;
+        File::create(to)?.write_all(&bytes)?;
+    }
+    Ok(())
+}
+
 /// False when thumbs is not a folder.
 fn copy_thumbs(from: &Path, to: &Path) -> Result<bool, MigrateError> {
-    let copy = || -> std::io::Result<bool> {
-        match std::fs::metadata(from) {
-            Ok(m) if !m.is_dir() => return Ok(false),
-            Ok(_) => {}
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(true),
-            Err(e) => return Err(e),
-        }
-        std::fs::create_dir(to)?;
-        for entry in std::fs::read_dir(from)? {
-            let entry = entry?;
-            if entry.file_type()?.is_file() {
-                let bytes = std::fs::read(entry.path())?;
-                File::create(to.join(entry.file_name()))?.write_all(&bytes)?;
-            }
-        }
-        Ok(true)
-    };
-    copy().map_err(|e| failed("thumbs", e))
+    let folder_failed = |e| failed("thumbs", e);
+    match std::fs::metadata(from) {
+        Ok(m) if !m.is_dir() => return Ok(false),
+        Ok(_) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(true),
+        Err(e) => return Err(folder_failed(e)),
+    }
+    std::fs::create_dir(to).map_err(folder_failed)?;
+    for entry in std::fs::read_dir(from).map_err(folder_failed)? {
+        let path = entry.map_err(folder_failed)?.path();
+        let name = file_name(&path);
+        copy_thumb(&path, &to.join(&name)).map_err(|e| failed(&name, e))?;
+    }
+    Ok(true)
 }
 
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
     use std::collections::BTreeMap;
-    use std::os::windows::fs::OpenOptionsExt;
     use std::process::Command;
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::{Arc, Mutex};
@@ -559,46 +638,52 @@ mod tests {
 
     const KEY: &str = "0123456789ABCDEF0123456789ABCDEF";
 
-    /// A key store in memory; a broken one fails every call.
+    /// A key store in memory.
     #[derive(Clone, Default)]
     struct FakeKeys {
         key: Arc<Mutex<Option<String>>>,
-        broken: bool,
+        get_fails: bool,
+        set_fails: bool,
     }
 
     impl FakeKeys {
         fn with_key() -> Self {
             Self {
                 key: Arc::new(Mutex::new(Some(KEY.to_string()))),
-                broken: false,
+                ..Self::default()
             }
         }
 
-        fn broken() -> Self {
+        fn unreadable() -> Self {
             Self {
-                broken: true,
-                ..Self::with_key()
+                get_fails: true,
+                ..Self::default()
+            }
+        }
+
+        fn read_only() -> Self {
+            Self {
+                set_fails: true,
+                ..Self::default()
             }
         }
 
         fn saved(&self) -> Option<String> {
             self.key.lock().unwrap().clone()
         }
-
-        fn answer<T>(&self, value: T) -> Result<T, String> {
-            match self.broken {
-                true => Err("broken".to_string()),
-                false => Ok(value),
-            }
-        }
     }
 
     impl KeyStore for FakeKeys {
         fn get(&self) -> Result<Option<String>, String> {
-            self.answer(self.saved())
+            match self.get_fails {
+                true => Err("broken".to_string()),
+                false => Ok(self.saved()),
+            }
         }
         fn set(&self, key: &str) -> Result<(), String> {
-            self.answer(())?;
+            if self.set_fails {
+                return Err("broken".to_string());
+            }
             *self.key.lock().unwrap() = Some(key.to_string());
             Ok(())
         }
@@ -1091,16 +1176,80 @@ mod tests {
             let Err(MigrateError::Copy(reason)) = result else {
                 panic!("{name}: {result:?}");
             };
-            assert!(
-                reason.starts_with(name.split('/').next().unwrap()),
-                "{reason}"
-            );
+            let file = name.split('/').next_back().unwrap();
+            assert!(reason.starts_with(&format!("{file}：")), "{reason}");
             assert!(!reason.contains(pc.base.to_str().unwrap()), "{reason}");
             pc.assert_nothing_left();
             drop(locked);
             assert_eq!(pc.run().unwrap().damaged, [], "{name}");
             assert!(contents(&pc.old("")) == before);
         }
+    }
+
+    #[test]
+    fn locked_wal_is_named() {
+        let pc = Pc::new();
+        std::fs::write(pc.old("notes.sqlite-wal"), b"").unwrap();
+        let _locked = lock(&pc.old("notes.sqlite-wal"));
+        let result = pc.run();
+        let Err(MigrateError::Copy(reason)) = result else {
+            panic!("{result:?}");
+        };
+        assert!(reason.starts_with("notes.sqlite-wal："), "{reason}");
+    }
+
+    #[test]
+    fn folder_in_thumbs_is_left_out() {
+        let pc = Pc::new();
+        std::fs::create_dir(pc.old("thumbs/folder")).unwrap();
+        assert_eq!(pc.run().unwrap().damaged, []);
+        assert!(!pc.new_file("thumbs/folder").exists());
+        assert!(pc.new_file("thumbs/620.jpg").exists());
+    }
+
+    /// As another process of this app does it.
+    #[test]
+    fn only_one_process_migrates_or_skips() {
+        let pc = Pc::new();
+        let held = lock_root(&pc.env().root).unwrap();
+        std::fs::create_dir(pc.temp()).unwrap();
+        std::fs::write(pc.temp().join("notes.sqlite"), b"of the other").unwrap();
+
+        let Err(MigrateError::Copy(reason)) = pc.run() else {
+            panic!("migrated without the lock");
+        };
+        assert!(reason.contains("另一個視窗"), "{reason}");
+        let error = skip(&pc.env()).unwrap_err().to_string();
+        assert!(error.contains("另一個視窗"), "{error}");
+        assert!(!pc.env().data_dir().exists());
+        assert_eq!(names(&pc.temp()), ["notes.sqlite"], "not touched");
+
+        drop(held);
+        assert_eq!(names(&pc.env().root), ["data.migrating\\notes.sqlite"]);
+        assert_eq!(pc.run().unwrap().notes, 2, "can be tried again");
+    }
+
+    #[test]
+    fn lock_is_held_during_the_copy_and_gone_afterwards() {
+        let pc = Pc::new();
+        let calls = Cell::new(0);
+        let result = pc.run_while(|| {
+            calls.set(calls.get() + 1);
+            assert_eq!(lock_root(&pc.env().root).is_err(), calls.get() == 2);
+            false
+        });
+        assert_eq!(result.unwrap().notes, 2);
+        assert_eq!(calls.get(), 2);
+        assert!(!pc.env().root.join(LOCK_FILE).exists());
+    }
+
+    /// Another process finished first. Its data must not be taken for an empty start.
+    #[test]
+    fn skipping_refuses_data_that_exists() {
+        let pc = Pc::new();
+        pc.run().unwrap();
+        assert!(skip(&pc.env()).is_err());
+        assert_eq!(pc.new_notes().len(), 2);
     }
 
     /// The .bak is the only new copy of damaged data, so failing to write it also cancels.
@@ -1135,15 +1284,28 @@ mod tests {
     }
 
     #[test]
+    fn key_in_the_new_entry_is_not_replaced() {
+        for (new, want) in [("newer", "newer"), (" ", KEY)] {
+            let mut pc = Pc::new();
+            pc.old_keys = FakeKeys::with_key();
+            pc.new_keys.set(new).unwrap();
+            assert!(!pc.run().unwrap().key_failed);
+            assert_eq!(pc.new_keys.saved().as_deref(), Some(want));
+        }
+    }
+
+    #[test]
     fn key_failure_only_sets_flag() {
         for (old, new) in [
-            (FakeKeys::broken(), FakeKeys::default()),
-            (FakeKeys::with_key(), FakeKeys::broken()),
+            (FakeKeys::unreadable(), FakeKeys::default()),
+            (FakeKeys::with_key(), FakeKeys::unreadable()),
+            (FakeKeys::with_key(), FakeKeys::read_only()),
         ] {
             let mut pc = Pc::new();
             (pc.old_keys, pc.new_keys) = (old, new);
             let report = pc.run().unwrap();
             assert!(report.key_failed);
+            assert_eq!(pc.new_keys.saved(), None);
             assert_eq!((report.notes, report.damaged.len()), (2, 0));
             assert_eq!(pc.new_notes().len(), 2);
         }
@@ -1166,6 +1328,25 @@ mod tests {
         let pc = Pc::new();
         std::fs::write(pc.env().root, b"a file").unwrap();
         assert!(skip(&pc.env()).is_err());
+    }
+
+    #[test]
+    fn problems_name_what_was_not_moved() {
+        assert!(Report::default().problems().is_empty());
+        let report = Report {
+            damaged: vec![Item::Notes, Item::Thumbs],
+            key_failed: true,
+            ..Report::default()
+        };
+        let [notes, thumbs, key] = &report.problems()[..] else {
+            panic!("{:?}", report.problems());
+        };
+        assert!(notes.contains("註記") && notes.contains(".bak"), "{notes}");
+        assert!(
+            thumbs.contains("縮圖") && !thumbs.contains(".bak"),
+            "{thumbs}"
+        );
+        assert!(key.contains("重新輸入"), "{key}");
     }
 
     #[test]
@@ -1275,8 +1456,67 @@ mod tests {
     fn unopenable_copy_is_an_error_and_not_damage() {
         let pc = Pc::new();
         std::fs::create_dir_all(pc.temp().join(RAW_DIR).join("notes.sqlite-shm")).unwrap();
-        let result = copy_database(&pc.old(""), "notes.sqlite", NOTES, &pc.temp());
+        let result = copy_database(&pc.old(""), "notes.sqlite", NOTES, &pc.temp(), back_up);
         assert!(matches!(result, Err(MigrateError::Copy(_))), "{result:?}");
+    }
+
+    /// Copies the notes with a write_copy that makes a bad copy, and expects an error.
+    fn copy_with(write_copy: impl FnOnce(&Path, &Path) -> rusqlite::Result<()>) {
+        let pc = Pc::new();
+        std::fs::create_dir_all(pc.temp().join(RAW_DIR)).unwrap();
+        let result = copy_database(&pc.old(""), "notes.sqlite", NOTES, &pc.temp(), write_copy);
+        assert!(matches!(result, Err(MigrateError::Copy(_))), "{result:?}");
+    }
+
+    #[test]
+    fn bad_copy_cancels_the_migration() {
+        copy_with(|from, to| {
+            back_up(from, to)?;
+            database(to, "DELETE FROM notes WHERE appid = 620");
+            Ok(())
+        });
+        copy_with(|from, to| {
+            back_up(from, to)?;
+            corrupt(to);
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn change_during_the_copy_cancels_it() {
+        for changed in ["notes.sqlite", "notes.sqlite-wal"] {
+            let pc = Pc::new();
+            let result = copy_parts(&pc.old("notes.sqlite"), &pc.base.join("copy"), || {
+                std::fs::write(pc.old(changed), b"new content").unwrap();
+            });
+            let Err(MigrateError::Copy(reason)) = result else {
+                panic!("{changed}: {result:?}");
+            };
+            assert!(reason.starts_with(&format!("{changed}：")), "{reason}");
+        }
+    }
+
+    /// The index has the right number of entries with other values. The old app opens such a file,
+    /// so it is not damaged.
+    #[test]
+    fn wrong_index_is_not_damage() {
+        let pc = Pc::new();
+        let path = pc.old("notes.sqlite");
+        database(
+            &path,
+            "CREATE INDEX by_rating ON notes (rating);
+             PRAGMA writable_schema = ON;
+             UPDATE sqlite_schema SET sql = 'CREATE INDEX by_rating ON notes (updated_at)'
+                WHERE name = 'by_rating';",
+        );
+        let result: String = Connection::open(&path)
+            .unwrap()
+            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .unwrap();
+        assert_ne!(result, "ok");
+        let report = pc.run().unwrap();
+        assert_eq!((report.notes, report.damaged.len()), (2, 0));
+        assert_eq!(pc.new_notes().len(), 2);
     }
 
     #[test]
@@ -1298,7 +1538,7 @@ mod tests {
         let pc = Pc::new();
         std::fs::create_dir_all(pc.temp().join(RAW_DIR)).unwrap();
         std::fs::create_dir(pc.temp().join("notes.sqlite")).unwrap();
-        let result = copy_database(&pc.old(""), "notes.sqlite", NOTES, &pc.temp());
+        let result = copy_database(&pc.old(""), "notes.sqlite", NOTES, &pc.temp(), back_up);
         let Err(MigrateError::Copy(reason)) = result else {
             panic!("{result:?}");
         };
@@ -1308,10 +1548,10 @@ mod tests {
     }
 
     #[test]
-    fn unreadable_page_in_the_integrity_check_is_not_damage() {
+    fn unreadable_page_in_the_check_is_not_damage() {
         let damage = |problems: &[&str]| {
             let problems: Vec<String> = problems.iter().map(|p| p.to_string()).collect();
-            is_damage(&integrity_error(&problems))
+            is_damage(&quick_check_error(&problems))
         };
         let page = |code: i32| format!("Tree 2 page 3: unable to get the page. error code={code}");
         let (corrupt, io) = (

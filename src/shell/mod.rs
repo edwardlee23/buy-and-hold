@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use buy_and_hold::app::{App, ThumbDirs};
 use buy_and_hold::env::{APP_NAME, AppEnv};
-use buy_and_hold::migrate::{Legacy, find_legacy};
+use buy_and_hold::migrate::{self, Legacy, Report, find_legacy};
+use buy_and_hold::secrets::KeyStore;
 use buy_and_hold::worker::Notify;
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
@@ -86,15 +87,42 @@ impl Shell {
         self.pending.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Run or skip the migration, then start the App. When f fails it is still pending.
+    /// Move the old data, then start the App. What was not moved is also in its error list, so
+    /// that it is still shown when the page that asked is gone.
+    fn migrate(
+        &self,
+        old_key: &dyn KeyStore,
+        old_running: impl Fn() -> bool,
+    ) -> Result<Report, String> {
+        self.finish_pending(|legacy, env| {
+            let report =
+                migrate::migrate(legacy, env, old_key, old_running).map_err(|e| e.to_string())?;
+            let problems = report.problems();
+            Ok((report, problems))
+        })
+    }
+
+    /// Start the App with empty data.
+    fn skip_migration(&self) -> Result<(), String> {
+        self.finish_pending(|_, env| {
+            migrate::skip(env).map_err(|e| format!("無法略過搬移：{e}"))?;
+            Ok(((), Vec::new()))
+        })
+    }
+
+    /// Run f, then start the App with the problems f returns. When f fails it is still pending.
     fn finish_pending<T>(
         &self,
-        f: impl FnOnce(&Legacy, &AppEnv) -> Result<T, String>,
+        f: impl FnOnce(&Legacy, &AppEnv) -> Result<(T, Vec<String>), String>,
     ) -> Result<T, String> {
         let mut pending = self.pending();
         let waiting = pending.as_ref().ok_or("沒有要搬移的資料")?;
-        let out = f(&waiting.legacy, &waiting.env)?;
-        if let Some(Pending { env, problems, .. }) = pending.take() {
+        let (out, new_problems) = f(&waiting.legacy, &waiting.env)?;
+        if let Some(Pending {
+            env, mut problems, ..
+        }) = pending.take()
+        {
+            problems.extend(new_problems);
             self.start(env, problems);
         }
         Ok(out)
@@ -269,11 +297,23 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use buy_and_hold::env::Access;
-    use buy_and_hold::migrate;
-    use buy_and_hold::secrets::KeyStore;
     use tauri::http::StatusCode;
 
     use super::*;
+
+    struct BrokenKey;
+
+    impl KeyStore for BrokenKey {
+        fn get(&self) -> Result<Option<String>, String> {
+            Err("broken".to_string())
+        }
+        fn set(&self, _: &str) -> Result<(), String> {
+            panic!("the old entry is only read");
+        }
+        fn delete(&self) -> Result<(), String> {
+            panic!("the old entry is only read");
+        }
+    }
 
     struct NoKey;
 
@@ -338,17 +378,32 @@ mod tests {
         let shell = base.shell();
         assert_pending(&shell, &base.root());
 
-        let failed: Result<(), _> = shell.finish_pending(|_, _| Err("disk full".to_string()));
-        assert_eq!(failed, Err("disk full".to_string()));
+        let failed = shell.migrate(&NoKey, || true);
+        assert!(failed.is_err_and(|e| e.contains("還在執行")));
         assert_pending(&shell, &base.root());
 
-        let skipped = shell.finish_pending(|_, env| migrate::skip(env).map_err(|e| e.to_string()));
-        assert_eq!(skipped, Ok(()));
+        assert_eq!(shell.skip_migration(), Ok(()));
         assert!(shell.pending().is_none());
         assert!(shell.lock().is_ok());
         assert!(shell.thumbs().is_some());
-        let again: Result<(), _> = shell.finish_pending(|_, _| panic!("only once"));
-        assert!(again.is_err());
+        assert!(shell.skip_migration().is_err(), "only once");
+    }
+
+    #[test]
+    fn what_was_not_moved_is_in_the_error_list() {
+        let base = Base::new("problems");
+        let old = base.0.join("steam-collection-sorter/data");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("notes.sqlite"), b"not a database").unwrap();
+        let shell = base.shell();
+        let report = shell.migrate(&BrokenKey, || false).unwrap();
+        assert!(report.key_failed);
+        let ui = serde_json::to_value(shell.lock().unwrap().ui()).unwrap();
+        let errors = ui["errors"].to_string();
+        for problem in report.problems() {
+            assert!(errors.contains(&problem), "{problem}: {errors}");
+        }
+        assert_eq!(report.problems().len(), 2);
     }
 
     #[test]

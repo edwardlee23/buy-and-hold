@@ -151,15 +151,11 @@ pub fn get_migration(shell: State<Shell>) -> &'static str {
 /// changed and it can be tried again.
 #[tauri::command(async)]
 pub fn run_migration(shell: State<Shell>) -> Result<Report, String> {
-    shell.finish_pending(|legacy, env| {
-        let old_key = migrate::old_key_store();
-        migrate::migrate(legacy, env, &old_key, migrate::old_app_running).map_err(|e| e.to_string())
-    })
+    shell.migrate(&migrate::old_key_store(), migrate::old_app_running)
 }
 
 /// Start the App with empty data. The old data stays where it is.
 #[tauri::command(async)]
 pub fn skip_migration(shell: State<Shell>) -> Result<(), String> {
-    shell
-        .finish_pending(|_, env| migrate::skip(env).map_err(|e| format!("無法建立新的資料夾：{e}")))
+    shell.skip_migration()
 }
