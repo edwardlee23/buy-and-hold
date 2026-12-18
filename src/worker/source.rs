@@ -208,6 +208,15 @@ mod tests {
     use super::super::test_rig::{fx, portal_cache, put};
     use super::*;
 
+    /// The wishlist row's appid is the 32-bit accountid; the request needs the SteamID64.
+    #[test]
+    fn wishlist_url_is_for_the_account() {
+        assert_eq!(
+            source_url(Source::Wishlist, 1),
+            http::wishlist_url(76_561_197_960_265_729)
+        );
+    }
+
     #[test]
     fn thumb_download_url_prefers_header_image() {
         let c = portal_cache();

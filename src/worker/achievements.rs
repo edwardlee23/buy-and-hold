@@ -286,6 +286,21 @@ mod tests {
         assert_eq!(r.net.calls_to("steamid=76561197960265730&"), 1);
     }
 
+    /// A reply that parses is still an HTTP error when its status code is not one the API uses
+    /// for it.
+    #[test]
+    fn a_reply_that_parses_still_fails_on_other_status_codes() {
+        for status in [200, 400, 403] {
+            assert!(read_reply(status, HALF.into()).is_ok(), "{status}");
+        }
+        for status in [404, 500] {
+            assert!(
+                matches!(read_reply(status, HALF.into()), Err(FetchError::Http(s)) if s == status),
+                "{status}"
+            );
+        }
+    }
+
     /// After the host cannot be reached, wait a while before probing again, not at once.
     #[test]
     fn network_error_restarts_the_probe_wait() {
