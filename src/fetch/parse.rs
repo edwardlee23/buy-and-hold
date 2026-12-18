@@ -1,6 +1,7 @@
 //! 解析 Steam 商店、評論、標籤清單與 Web API 的回應（純函式，不碰網路）。
 
 use crate::model::{Price, Review};
+use crate::region::Region;
 use crate::steam::achievements::Achievement;
 use crate::t;
 use chrono::TimeZone;
@@ -287,7 +288,8 @@ pub fn parse_wishlist(json: &str) -> Result<Option<Vec<WishlistItem>>, FetchErro
 /// GetItems 一款的價格（split_store_items 拆出來的 JSON）：取 `best_purchase_option`
 /// （和商店頁頂端的購買區塊相同）；免費遊戲（`is_free`）是 0 元。
 /// 查無、還不能買，或金額看不懂時為 `Ok(None)`（無資料，不當成 0 元）。
-pub fn parse_price(json: &str) -> Result<Option<Price>, FetchError> {
+/// region is the store region that the answer is from.
+pub fn parse_price(json: &str, region: Region) -> Result<Option<Price>, FetchError> {
     let v = parse_json(json)?;
     if !v.is_object() {
         return Err(missing("store_item"));
@@ -311,6 +313,7 @@ pub fn parse_price(json: &str) -> Result<Option<Price>, FetchError> {
             .unwrap_or(0)
             .min(100);
         return Ok(Some(Price {
+            region,
             original_cents,
             final_cents,
             discount_pct: u8::try_from(discount_pct).unwrap_or(100),
@@ -319,6 +322,7 @@ pub fn parse_price(json: &str) -> Result<Option<Price>, FetchError> {
     }
     if v.get("is_free").and_then(Value::as_bool) == Some(true) {
         return Ok(Some(Price {
+            region,
             original_cents: 0,
             final_cents: 0,
             discount_pct: 0,
@@ -724,7 +728,7 @@ mod tests {
         for code in [8, 9, 15] {
             let body = format!(r#"{{"id":7,"success":{code}}}"#);
             assert_eq!(parse_store_item(&body).unwrap(), None, "{code}");
-            assert_eq!(parse_price(&body).unwrap(), None, "{code}");
+            assert_eq!(parse_price(&body, Region::Tw).unwrap(), None, "{code}");
         }
         for body in [
             r#"{"id":7,"success":2}"#,
@@ -733,7 +737,7 @@ mod tests {
             r#"{"id":7}"#,
         ] {
             assert!(parse_store_item(body).is_err(), "{body}");
-            assert!(parse_price(body).is_err(), "{body}");
+            assert!(parse_price(body, Region::Tw).is_err(), "{body}");
         }
     }
 
@@ -880,7 +884,7 @@ mod tests {
     fn price_of(appid: u32) -> Option<Price> {
         let items = split_store_items(fx!("price_items_ok.json")).unwrap();
         let (_, body) = items.into_iter().find(|(id, _)| *id == appid).unwrap();
-        parse_price(&body).unwrap()
+        parse_price(&body, Region::Tw).unwrap()
     }
 
     #[test]
@@ -889,6 +893,7 @@ mod tests {
         assert_eq!(
             p,
             Price {
+                region: Region::Tw,
                 original_cents: 26_800,
                 final_cents: 8_000,
                 discount_pct: 70,
@@ -896,6 +901,16 @@ mod tests {
             }
         );
         assert!(p.on_sale());
+    }
+
+    #[test]
+    fn price_keeps_the_region_it_was_asked_in() {
+        let body = r#"{"success":1,"best_purchase_option":{"final_price_in_cents":"159900"}}"#;
+        let free = r#"{"success":1,"is_free":true}"#;
+        for region in Region::ALL {
+            assert_eq!(parse_price(body, region).unwrap().unwrap().region, region);
+            assert_eq!(parse_price(free, region).unwrap().unwrap().region, region);
+        }
     }
 
     #[test]
@@ -918,14 +933,17 @@ mod tests {
     fn unpurchasable_or_unknown_has_no_price() {
         assert_eq!(price_of(999), None, "還不能買");
         assert_eq!(price_of(12345), None, "查無");
-        assert!(parse_price("[]").is_err());
-        assert!(parse_price("{oops").is_err());
+        assert!(parse_price("[]", Region::Tw).is_err());
+        assert!(parse_price("{oops", Region::Tw).is_err());
         // 金額看不懂：當成沒有價格，不當成 0 元。
         let bad = r#"{"success":1,"best_purchase_option":{"final_price_in_cents":"abc"}}"#;
-        assert_eq!(parse_price(bad).unwrap(), None);
+        assert_eq!(parse_price(bad, Region::Tw).unwrap(), None);
         // 折扣超過 100 夾到 100。
         let odd = r#"{"success":1,"best_purchase_option":{"final_price_in_cents":"0","original_price_in_cents":"100","discount_pct":250}}"#;
-        assert_eq!(parse_price(odd).unwrap().unwrap().discount_pct, 100);
+        assert_eq!(
+            parse_price(odd, Region::Tw).unwrap().unwrap().discount_pct,
+            100
+        );
     }
 
     #[test]

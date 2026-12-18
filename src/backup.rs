@@ -12,11 +12,16 @@ use serde_json::Value;
 
 use crate::history::{HistoryRows, PlayRow, PriceRow, ReadRow};
 use crate::notes::{NoteRow, RATING_MAX};
+use crate::region::Region;
 use crate::settings::{Settings, upgrade_column_widths};
 use crate::t;
 
 const FORMAT: &str = "buy-and-hold-backup";
-const VERSION: u32 = 2;
+/// 3: price records and settings have a store region.
+const VERSION: u32 = 3;
+/// The version before store regions: its prices and its price limit are all from Taiwan, the
+/// region that rows and settings without one get.
+const NO_REGIONS: u32 = 2;
 /// Backups of the app under its earlier name: the same content, only ever in this version.
 const OLD_FORMAT: &str = "steam-collection-sorter-backup";
 const OLD_VERSION: u32 = 1;
@@ -144,7 +149,8 @@ impl Backup {
         // 先看版本：較新的格式解析不了時，才說得出原因。
         let version = value["version"].as_u64();
         match value["format"].as_str() {
-            Some(FORMAT) if version == Some(VERSION.into()) => {}
+            Some(FORMAT)
+                if version == Some(VERSION.into()) || version == Some(NO_REGIONS.into()) => {}
             Some(OLD_FORMAT) if version == Some(OLD_VERSION.into()) => {}
             Some(FORMAT) if version > Some(VERSION.into()) => {
                 return Err(t!("backup.too_new", version = version.unwrap_or_default()));
@@ -153,6 +159,21 @@ impl Backup {
                 return Err(t!("backup.version_mismatch"));
             }
             _ => return Err(t!("backup.not_ours")),
+        }
+        let mut value = value;
+        if version != Some(VERSION.into()) {
+            // From before store regions: every price is from Taiwan.
+            let prices = value
+                .pointer_mut("/data/prices")
+                .and_then(Value::as_array_mut);
+            for p in prices
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_object_mut)
+            {
+                p.entry("region")
+                    .or_insert_with(|| Value::from(Region::Tw.code()));
+            }
         }
         let file: BackupFile<DataIn> =
             serde_json::from_value(value).map_err(|e| t!("backup.bad_format", error = e))?;
@@ -194,7 +215,7 @@ impl Backup {
                 prices: rows(
                     |number, e| t!("backup.bad_price_record", number = number, error = e),
                     prices,
-                    |p: &PriceRow| (p.appid, p.at),
+                    |p: &PriceRow| (p.appid, p.region, p.at),
                     |p| {
                         let too_big = |cents| i64::try_from(cents).is_err();
                         if !(0..=MAX_TIME).contains(&p.at) {
@@ -223,16 +244,17 @@ mod tests {
     /// 自編的備份，每種資料各一筆。
     fn sample() -> Value {
         json!({
-            "format": "buy-and-hold-backup", "version": 2, "app_version": "0.6.0", "created_at": 1_700_000_000,
+            "format": "buy-and-hold-backup", "version": 3, "app_version": "0.6.0", "created_at": 1_700_000_000,
             "data": {
                 "notes": [{"account": 1, "appid": 620, "status": "finished", "rating": 4,
                            "note": "好", "updated_at": 5}],
                 "playtime": [{"account": 1, "appid": 620, "source": "local",
                               "day": "2026-12-16", "minutes": 90}],
                 "reads": [{"account": 1, "source": "local", "day": "2026-12-16"}],
-                "prices": [{"appid": 620, "at": 5, "final_cents": 8000,
+                "prices": [{"appid": 620, "region": "US", "at": 5, "final_cents": 8000,
                             "original_cents": 26800, "discount_pct": 70}],
-                "settings": {"account_id": 1, "views": [{"name": "我的檢視"}]}
+                "settings": {"account_id": 1, "views": [{"name": "我的檢視"}], "region": "JP",
+                             "filter": {"price_max": 300, "price_region": "KR"}}
             }
         })
     }
@@ -252,12 +274,49 @@ mod tests {
         assert_eq!(parse(&again).unwrap().to_json(), b.to_json());
     }
 
+    #[test]
+    fn regions_of_prices_and_settings_are_kept() {
+        let b = parse(&sample()).unwrap();
+        assert_eq!(b.history.prices[0].region, Region::Us);
+        assert_eq!(b.settings.region, Region::Jp);
+        assert_eq!(b.settings.filter.price_region, Some(Region::Kr));
+        // The same game at the same time in two regions is not a repeat.
+        let mut v = sample();
+        let mut tw = v["data"]["prices"][0].clone();
+        tw["region"] = json!("TW");
+        v["data"]["prices"].as_array_mut().unwrap().push(tw);
+        let regions: Vec<Region> = parse(&v)
+            .unwrap()
+            .history
+            .prices
+            .iter()
+            .map(|p| p.region)
+            .collect();
+        assert_eq!(regions, [Region::Us, Region::Tw]);
+    }
+
+    /// A sample from before store regions, in the old format or as version 2.
+    fn without_regions(format: &str, version: u32) -> Value {
+        let mut v = sample();
+        v["format"] = json!(format);
+        v["version"] = json!(version);
+        v["data"]["prices"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("region");
+        let settings = v["data"]["settings"].as_object_mut().unwrap();
+        settings.remove("region");
+        settings["filter"]
+            .as_object_mut()
+            .unwrap()
+            .remove("price_region");
+        v
+    }
+
     /// A backup of the app under its earlier name, written before columns had ids.
     #[test]
-    fn version_1_is_read_and_written_back_as_version_2() {
-        let mut v = sample();
-        v["format"] = json!("steam-collection-sorter-backup");
-        v["version"] = json!(1);
+    fn version_1_is_read_and_written_back_as_version_3() {
+        let mut v = without_regions("steam-collection-sorter-backup", 1);
         v["data"]["settings"]["column_widths"] = json!({"名稱": 300, "price": 120, "x": 1});
         let b = parse(&v).unwrap();
         let want = [("name".to_string(), 300), ("price".to_string(), 120)];
@@ -265,17 +324,38 @@ mod tests {
         assert_eq!(b.app_version, "0.6.0");
         let again: Value = serde_json::from_str(&b.to_json().unwrap()).unwrap();
         assert_eq!(again["format"], "buy-and-hold-backup");
-        assert_eq!(again["version"], 2);
-        for part in ["notes", "playtime", "reads", "prices"] {
+        assert_eq!(again["version"], 3);
+        for part in ["notes", "playtime", "reads"] {
             assert_eq!(again["data"][part], v["data"][part], "{part}");
         }
+        v["data"]["prices"][0]["region"] = json!("TW");
+        assert_eq!(again["data"]["prices"], v["data"]["prices"]);
+    }
+
+    /// Backups from before store regions are all from Taiwan: their prices, their region, and
+    /// the region of their price limit.
+    #[test]
+    fn backups_without_regions_are_from_taiwan() {
+        for (format, version) in [
+            ("steam-collection-sorter-backup", 1),
+            ("buy-and-hold-backup", 2),
+        ] {
+            let b = parse(&without_regions(format, version)).unwrap();
+            assert_eq!(b.history.prices[0].region, Region::Tw, "{version}");
+            assert_eq!(b.settings.region, Region::Tw, "{version}");
+            assert_eq!(b.settings.filter.price_region, None, "{version}");
+            assert_eq!(b.settings.filter.price_max_region(), Some(Region::Tw));
+        }
+        // Version 3 has to say.
+        let v = without_regions("buy-and-hold-backup", 3);
+        assert!(parse(&v).is_err());
     }
 
     #[test]
     fn format_name_and_version_belong_together() {
         with_lang(Lang::ZhTw, || {
             for (format, version, want) in [
-                ("buy-and-hold-backup", 3, "請先更新程式"),
+                ("buy-and-hold-backup", 4, "請先更新程式"),
                 ("buy-and-hold-backup", 1, "不是有效的備份檔"),
                 ("buy-and-hold-backup", 0, "不是有效的備份檔"),
                 ("steam-collection-sorter-backup", 0, "不是有效的備份檔"),
@@ -320,6 +400,8 @@ mod tests {
                     "價格超出範圍",
                 ),
                 ("/data/prices/0/discount_pct", json!(101), "折扣"),
+                ("/data/prices/0/region", json!("EU"), "價格紀錄第 1 筆"),
+                ("/data/settings/region", json!("EU"), "設定不對"),
                 ("/data/settings/account_id", json!("一"), "設定不對"),
                 ("/data/settings/views", json!([{"sort": [1]}]), "設定不對"),
             ] {
@@ -397,7 +479,7 @@ mod tests {
         let problems = [
             ("/format", json!("x")),
             ("/version", json!(1)),
-            ("/version", json!(3)),
+            ("/version", json!(4)),
             ("/data/notes/0/rating", json!(6)),
             (
                 "/data/notes/0",
@@ -439,7 +521,7 @@ mod tests {
                 [
                     "This is not a backup file of this app",
                     "This is not a valid backup file: the format name and the version do not match",
-                    "The backup is from a newer version (format 3). Update the app before restoring it",
+                    "The backup is from a newer version (format 4). Update the app before restoring it",
                     "Note 1 is not valid: the rating is not between 1 and 5",
                     "Note 1 is not valid: it is empty",
                     "Price record 1 is not valid: the time is out of range",
@@ -459,7 +541,7 @@ mod tests {
                 [
                     "這不是本程式的備份檔",
                     "這不是有效的備份檔：格式名稱和版本不符",
-                    "備份檔來自較新的版本（格式 3），請先更新程式再還原",
+                    "備份檔來自較新的版本（格式 4），請先更新程式再還原",
                     "註記第 1 筆不對：自評不在 1–5 之間",
                     "註記第 1 筆不對：沒有內容",
                     "價格紀錄第 1 筆不對：時間超出範圍",

@@ -124,7 +124,7 @@ test("數值條件：勾選帶預設值，超出範圍的數字換回原值", as
     fireEvent.change(input, { target: { value: "300" } });
     fireEvent.blur(input);
     expect(input.value).toBe("80");
-    await user.click(screen.getByRole("checkbox", { name: "價格至多" }));
+    await user.click(screen.getByRole("checkbox", { name: "價格至多 NT$" }));
     await waitFor(() =>
         expect(backend.actions()).toEqual([
             { type: "filter", filter: { min_rating: 80 } },

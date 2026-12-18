@@ -37,7 +37,7 @@ pub(super) fn source_kind(src: Source) -> FetchKind {
         Source::StoreItems(_) | Source::AppDetails(_) => FetchKind::StoreData,
         Source::Reviews(_) => FetchKind::Reviews,
         Source::TagList(_) => FetchKind::TagList,
-        Source::Price => FetchKind::Price,
+        Source::Price(_) => FetchKind::Price,
         Source::Wishlist => FetchKind::Wishlist,
         Source::Achievements(..) | Source::AchievementsPrivate(_) => FetchKind::Achievements,
     }
@@ -49,7 +49,7 @@ pub(super) fn source_url(src: Source, appid: u32) -> String {
         Source::AppDetails(lang) => http::appdetails_url(appid, lang),
         Source::Reviews(lang) => http::reviews_url(appid, lang),
         Source::TagList(lang) => http::tag_list_url(lang),
-        Source::Price => http::price_items_url(&[appid]),
+        Source::Price(region) => http::price_items_url(&[appid], region),
         // 願望清單的 appid 欄是 accountid。
         Source::Wishlist => http::wishlist_url(http::STEAMID64_BASE + u64::from(appid)),
         // 這裡沒有 key；實際的請求由 achievements.rs 送出。
@@ -191,7 +191,7 @@ pub(super) fn is_details(src: Source) -> bool {
 /// 解析得了才算成功，存進快取的一定是讀得懂的內容。回傳回應裡有沒有這一款（false 是查無）。
 pub(super) fn validate(src: Source, appid: u32, body: &str) -> Result<bool, FetchError> {
     match src {
-        Source::StoreItems(_) | Source::Price => parse_store_item(body).map(|s| s.is_some()),
+        Source::StoreItems(_) | Source::Price(_) => parse_store_item(body).map(|s| s.is_some()),
         Source::AppDetails(_) => parse_appdetails(appid, body).map(|d| d.is_some()),
         Source::Reviews(_) => parse_reviews(body).map(|_| true),
         Source::TagList(_) => parse_tag_list(body).map(|_| true),

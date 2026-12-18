@@ -27,6 +27,7 @@ use crate::fetch::FetchError;
 use crate::fetch::http::Http;
 use crate::fetch::parse::{OwnedGame, WishlistItem};
 use crate::i18n::Lang;
+use crate::region::Region;
 use crate::steam::achievements::Achievements;
 use crate::t;
 use achievements::AchievementQueue;
@@ -102,7 +103,9 @@ pub enum Job {
     Wishlist { steamid64: u64 },
     /// 要抓價格的 appid（願望清單上沒擁有的遊戲），整組取代上一次的；空的表示都不抓。
     /// 只有這些 appid 會發出價格請求。價格不分語言，但這些 appid 的商店資料也會一起補。
-    Prices(Lang, Vec<u32>),
+    /// The prices are those of the store region; each answer is stored under the region it
+    /// was asked for in, also when another region comes in the meantime.
+    Prices(Lang, Region, Vec<u32>),
     /// 要用 API 查成就的 appid，整組取代上一次的；空的表示停止查詢。
     /// 快取 7 天內的不重抓，商店資料都處理完才輪到。
     Achievements {
@@ -286,6 +289,8 @@ struct Worker {
     friend_key: String,
     /// 要抓價格的 appid（最近一次 Job::Prices）；其他 appid 不發價格請求。
     price_ids: HashSet<u32>,
+    /// The store region of the last Job::Prices: prices are asked for, and stored, in it.
+    price_region: Region,
     achievements: AchievementQueue,
     key_version: KeyVersion,
 }
@@ -321,6 +326,7 @@ impl Worker {
             friends: VecDeque::new(),
             friend_key: String::new(),
             price_ids: HashSet::new(),
+            price_region: Region::Tw,
             achievements: AchievementQueue::default(),
             key_version,
         }
@@ -464,8 +470,9 @@ impl Worker {
                 let result = self.fetch_wishlist(steamid64);
                 self.send(Event::Wishlist { steamid64, result });
             }
-            Job::Prices(lang, ids) => {
+            Job::Prices(lang, region, ids) => {
                 self.use_lang(lang);
+                self.price_region = region;
                 self.price_ids = ids.iter().copied().collect();
                 // 同一批的 Refresh 已排進佇列的不重複；價格新鮮的在 process 裡略過。
                 self.queue.merge(&ids);
@@ -747,7 +754,7 @@ mod tests {
         let mut r = rig_with_store_items();
         r.net.route("GetItems", Reply::status(api));
         r.net.route("steamstatic", Reply::Network);
-        r.w.handle(Job::Prices(Lang::ZhTw, vec![3, 4]));
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, vec![3, 4]));
         for _ in 0..2 {
             let id = r.w.queue.pop().unwrap();
             match r.w.process(id) {
@@ -772,10 +779,15 @@ mod tests {
             let net = r.net.clone();
             let is_thumb = |e: &Event| matches!(e, Event::ThumbReady(..));
             let mut ready = 0;
-            let evs = run_until(r.w, r.rx, Job::Prices(Lang::ZhTw, vec![]), move |e| {
-                ready += usize::from(is_thumb(e));
-                ready == 2
-            });
+            let evs = run_until(
+                r.w,
+                r.rx,
+                Job::Prices(Lang::ZhTw, Region::Tw, vec![]),
+                move |e| {
+                    ready += usize::from(is_thumb(e));
+                    ready == 2
+                },
+            );
             let ready = evs.iter().filter(|e| is_thumb(e)).count();
             assert_eq!(ready, 2, "API 回 {api}");
             assert_eq!(net.calls_to("GetItems"), 1, "API 回 {api}：不多問");

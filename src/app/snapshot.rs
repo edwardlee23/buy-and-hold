@@ -13,6 +13,7 @@ use super::score_options::{addable_tags, preset_id, preset_label};
 use crate::filter::{FEATURE_OPTIONS, FilterContext, LANGUAGE_OPTIONS, Label, unavailable_note};
 use crate::i18n::{self, Lang, LangChoice};
 use crate::model::{Filter, GameRow, NoteStatus, SortField, Tag, filter_rows};
+use crate::region::Region;
 use crate::score::{FACTORS, PRESETS, TAG_PREF_MAX, WEIGHT_MAX, explain};
 use crate::settings::{CollectionChoice, Layout};
 use crate::steam::collections::Known;
@@ -122,6 +123,22 @@ struct Score {
 #[derive(Serialize)]
 struct Choices {
     language: LangChoice,
+    region: Region,
+    /// The store regions in the menu, with their names.
+    regions: Vec<RegionItem>,
+}
+
+#[derive(Serialize)]
+struct RegionItem {
+    code: Region,
+    name: String,
+}
+
+/// The text before and after an amount in the currency of the store region.
+#[derive(Serialize)]
+struct Currency {
+    before: String,
+    after: String,
 }
 
 /// 表格以外的全部畫面狀態。不含 API key，只有「有沒有設定」。
@@ -145,6 +162,8 @@ pub struct Ui<'a> {
     filter: &'a Filter,
     /// 「更多篩選」裡生效的條件數。
     extra_count: usize,
+    /// Around the price limit, which is in the currency of the store region.
+    currency: Currency,
     tag_text: String,
     tag_options: Vec<Item>,
     features: Vec<Item>,
@@ -188,6 +207,7 @@ impl App {
         FilterContext {
             meta: self.app_meta.value(),
             installed: self.installed.value(),
+            region: self.settings.region,
         }
     }
 
@@ -257,6 +277,14 @@ impl App {
             lang: i18n::lang(),
             settings: Choices {
                 language: s.language,
+                region: s.region,
+                regions: Region::ALL
+                    .into_iter()
+                    .map(|code| RegionItem {
+                        code,
+                        name: code.label(),
+                    })
+                    .collect(),
             },
             loading: self.loading,
             accounts: self
@@ -302,13 +330,18 @@ impl App {
                     id: c.id,
                     title: column_label(c.id),
                     field: c.field,
-                    hint: (c.field).map_or_else(String::new, |f| header_hint(f, &visible, since)),
+                    hint: (c.field)
+                        .map_or_else(String::new, |f| header_hint(f, &visible, since, s.region)),
                     width: s.column_widths.get(c.id).copied(),
                 })
                 .collect(),
             layout: s.layout,
             filter: &s.filter,
             extra_count: s.filter.extra_count(),
+            currency: {
+                let (before, after) = s.region.around();
+                Currency { before, after }
+            },
             tag_text: tag_filter_text(&s.filter, &self.tag_names),
             tag_options: tag_options(
                 &self.all_tags,

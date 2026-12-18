@@ -1,6 +1,6 @@
 import { Dialog } from "./Dialog";
 import { LANGS, t } from "./i18n";
-import type { Lang, LangChoice, Run, Ui } from "./types";
+import type { Lang, LangChoice, Region, Run, Ui } from "./types";
 
 /** Each in its own language, so that everyone finds theirs whatever the app is set to. */
 const NAMES: Record<Lang, string> = {
@@ -11,7 +11,8 @@ const NAMES: Record<Lang, string> = {
     ko: "한국어",
 };
 
-/** Changes apply at once and are saved by the backend. */
+/** Changes apply at once and are saved by the backend. Language and store region are
+ * independent: changing one never changes the other. */
 export function SettingsDialog({
     settings,
     run,
@@ -35,6 +36,19 @@ export function SettingsDialog({
                     {LANGS.map((lang) => (
                         <option key={lang} value={lang} lang={lang}>
                             {NAMES[lang]}
+                        </option>
+                    ))}
+                </select>
+            </label>
+            <label className="block">
+                {t("settings.region")}
+                <select
+                    value={settings.region}
+                    onChange={(e) => run({ type: "region", region: e.target.value as Region })}
+                >
+                    {settings.regions.map((r) => (
+                        <option key={r.code} value={r.code}>
+                            {r.name}
                         </option>
                     ))}
                 </select>

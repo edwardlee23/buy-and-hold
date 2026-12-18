@@ -145,6 +145,7 @@ mod tests {
     use crate::i18n::{Lang, with_lang};
     use crate::model::{Price, Tag};
     use crate::notes::Note;
+    use crate::region::Region;
     use crate::state::Source;
 
     fn value<'a>(d: &'a Details, id: &str) -> Option<&'a str> {
@@ -207,6 +208,7 @@ mod tests {
                 .collect();
             r.price_wanted = true;
             r.price = Some(Price {
+                region: Region::Tw,
                 original_cents: 10_000,
                 final_cents: 8_000,
                 discount_pct: 20,
@@ -232,6 +234,7 @@ mod tests {
             let r = app.rows.iter_mut().find(|r| r.appid == 1).unwrap();
             r.price_wanted = true;
             r.price_trend = Some(PriceTrend {
+                region: Region::Tw,
                 low_cents: 8_000,
                 low_at: 1_700_000_000,
                 since: 1_700_000_000,
@@ -295,6 +298,7 @@ mod tests {
         app.app_meta = Source::Ready([(1, meta(3))].into());
         let r = app.rows.iter_mut().find(|r| r.appid == 1).unwrap();
         r.price_trend = Some(PriceTrend {
+            region: Region::Tw,
             low_cents: 8_000,
             low_at: 1_700_000_000,
             since: 1_700_000_000,

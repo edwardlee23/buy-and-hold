@@ -305,6 +305,7 @@ mod tests {
     use super::*;
     use crate::i18n::{Lang, with_lang};
     use crate::model::{Review, Tag};
+    use crate::region::Region;
 
     const NOW: i64 = 1_800_000_000;
 
@@ -482,6 +483,7 @@ mod tests {
         assert_eq!(score(&row(), &s, NOW), None, "沒有價格不計入");
         let priced = |discount_pct| GameRow {
             price: Some(Price {
+                region: Region::Tw,
                 original_cents: 100,
                 final_cents: 40,
                 discount_pct,
@@ -687,6 +689,7 @@ mod tests {
         ] {
             let r = GameRow {
                 price: Some(crate::model::Price {
+                    region: Region::Tw,
                     original_cents: 100,
                     final_cents: 100,
                     discount_pct,

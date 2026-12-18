@@ -270,6 +270,7 @@ mod tests {
     use crate::i18n::{Lang, LangChoice, with_lang};
     use crate::model::Price;
     use crate::notes::{Note, NoteStatus, NotesStore};
+    use crate::region::Region;
     use crate::settings::{
         CollectionChoice, backup_path, hold_for_test, load_settings, load_settings_report,
     };
@@ -335,6 +336,7 @@ mod tests {
 
         fn price(&mut self, at: i64, final_cents: u64) {
             let price = Price {
+                region: Region::Tw,
                 original_cents: 1000,
                 final_cents,
                 discount_pct: 0,
@@ -439,6 +441,7 @@ mod tests {
             assert_eq!(new.app.note_of(1).text, "  結局很好\n第二行 ");
             assert!(new.app.play_log().unwrap().since().is_some());
             let lowest = Price {
+                region: Region::Tw,
                 original_cents: 1000,
                 final_cents: 500,
                 discount_pct: 0,
@@ -576,6 +579,107 @@ mod tests {
         });
     }
 
+    /// Price records merge per store region: one time in two regions is two records, a record
+    /// that is already there stays one. The settings bring their region; a backup from before
+    /// there were regions is all from Taiwan.
+    #[test]
+    fn prices_and_the_region_are_restored_per_region() {
+        let mut old = Pc::new("regions-old");
+        let mut new = Pc::new("regions-new");
+        let price = |pc: &mut Pc, region, at, final_cents| {
+            let p = Price {
+                region,
+                original_cents: 1000,
+                final_cents,
+                discount_pct: 0,
+                updated: Some(at),
+            };
+            pc.app.history.record_prices([(1, p)], at);
+        };
+        price(&mut old, Region::Tw, 1000, 1000);
+        price(&mut old, Region::Us, 1000, 10);
+        price(&mut old, Region::Us, 2000, 8);
+        price(&mut new, Region::Tw, 1000, 1000);
+        price(&mut new, Region::Jp, 2000, 700);
+        old.app.settings.region = Region::Us;
+        old.app.settings.filter.price_max = Some(9);
+        old.app.settings.filter.price_region = Some(Region::Us);
+        old.app.save_now();
+        let file = old.back_up("backup.json");
+        new.jobs.try_iter().count();
+        new.restore(&file).unwrap();
+        let after = new.content();
+        let prices: Vec<String> = after["data"]["prices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| format!("{} {} {}", p["region"], p["at"], p["final_cents"]))
+            .collect();
+        assert_eq!(
+            prices,
+            [
+                "\"TW\" 1000 1000",
+                "\"US\" 1000 10",
+                "\"US\" 2000 8",
+                "\"JP\" 2000 700"
+            ]
+        );
+        assert_eq!(new.app.settings.region, Region::Us);
+        assert_eq!(new.app.settings.filter.price_region, Some(Region::Us));
+        assert_eq!(after["data"]["settings"]["region"], "US", "saved");
+        assert!(
+            new.jobs
+                .try_iter()
+                .any(|j| matches!(j, Job::Prices(_, Region::Us, _))),
+            "prices are asked for in the restored region"
+        );
+        let trend = new.app.history.price_trend(
+            1,
+            &Price {
+                region: Region::Us,
+                original_cents: 1000,
+                final_cents: 8,
+                discount_pct: 0,
+                updated: Some(2000),
+            },
+        );
+        assert!(trend.is_some_and(|t| t.at_low && t.dropped));
+        new.restore(&file).unwrap();
+        assert_eq!(new.content(), after, "restoring again changes nothing");
+
+        // The same, from before there were regions.
+        let mut text: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        text["version"] = 2.into();
+        let data = &mut text["data"];
+        data["prices"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|p| p["region"] == "US");
+        for p in data["prices"].as_array_mut().unwrap() {
+            p.as_object_mut().unwrap().remove("region");
+        }
+        let settings = data["settings"].as_object_mut().unwrap();
+        settings.remove("region");
+        settings["filter"]
+            .as_object_mut()
+            .unwrap()
+            .remove("price_region");
+        let file = old.file("version-2.json");
+        std::fs::write(&file, text.to_string()).unwrap();
+        let mut empty = Pc::new("regions-v2");
+        empty.app.settings.region = Region::Kr;
+        empty.restore(&file).unwrap();
+        assert_eq!(empty.app.settings.region, Region::Tw);
+        assert_eq!(
+            empty.app.settings.filter.price_max_region(),
+            Some(Region::Tw)
+        );
+        let tw = empty.app.history.prices(1, Region::Tw, i64::MAX).0.len();
+        let us = empty.app.history.prices(1, Region::Us, i64::MAX).0.len();
+        assert_eq!((tw, us), (2, 0));
+    }
+
     #[test]
     fn restoring_newer_prices_does_not_record_an_older_fetch_again() {
         const HOUR: i64 = 3_600;
@@ -592,7 +696,7 @@ mod tests {
             let body = r#"{"id":1,"success":1,"type":0,"best_purchase_option":{"final_price_in_cents":"1000","original_price_in_cents":"1000"}}"#;
             let cache = pc.app.cache.as_ref().unwrap();
             cache
-                .put_ok(1, CacheSource::Price, body, now - 5 * HOUR)
+                .put_ok(1, CacheSource::Price(Region::Tw), body, now - 5 * HOUR)
                 .unwrap();
             pc.app.collections = Source::Ready(Vec::new());
             pc.app.wishlist = Source::Ready(vec![WishlistItem {
@@ -601,7 +705,7 @@ mod tests {
                 date_added: None,
             }]);
             pc.restore(&file).unwrap();
-            let prices = pc.app.history.prices(1, now).0.iter();
+            let prices = pc.app.history.prices(1, Region::Tw, now).0.iter();
             let got: Vec<(i64, u64)> = prices
                 .map(|p| ((now - p.at) / HOUR, p.final_cents))
                 .collect();
@@ -641,7 +745,7 @@ mod tests {
                 ("half.json", text[..text.len() / 2].to_string()),
                 (
                     "newer.json",
-                    text.replacen("\"version\":2", "\"version\":3", 1),
+                    text.replacen("\"version\":3", "\"version\":4", 1),
                 ),
                 (
                     "row.json",

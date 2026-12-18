@@ -6,6 +6,9 @@ export type Lang = "en" | "zh-TW" | "ja" | "de" | "ko";
 /** The language setting; "system" is the language of Windows. */
 export type LangChoice = "system" | Lang;
 
+/** A Steam store region, by its ISO 3166 code; the euro area is DE. */
+export type Region = "TW" | "US" | "JP" | "GB" | "DE" | "HK" | "KR" | "CA" | "AU";
+
 export type Choice = "AllCollections" | "Library" | "Wishlist" | { One: string };
 
 export type Option = { id: number; name: string };
@@ -34,6 +37,8 @@ export type Filter = {
     on_sale_only: boolean;
     at_low_only: boolean;
     price_max: number | null;
+    /** The store region that price_max was set in; the backend sets it. */
+    price_region: Region | null;
 };
 
 /** 篩選清單裡的一項。 */
@@ -51,7 +56,12 @@ export type Ui = {
     /** The language of all texts in here. */
     lang: Lang;
     /** What the settings window shows. */
-    settings: { language: LangChoice };
+    settings: {
+        language: LangChoice;
+        region: Region;
+        /** The store regions in the menu, with their names. */
+        regions: { code: Region; name: string }[];
+    };
     loading: boolean;
     layout: Layout;
     accounts: Option[];
@@ -73,6 +83,8 @@ export type Ui = {
     filter: Filter;
     /** 「更多篩選」裡生效的條件數。 */
     extra_count: number;
+    /** The text before and after an amount in the currency of the store region. */
+    currency: { before: string; after: string };
     tag_text: string;
     tag_options: Option[];
     features: Option[];
@@ -229,6 +241,8 @@ export type Action =
     | { type: "refresh" }
     | { type: "layout"; layout: Layout }
     | { type: "language"; choice: LangChoice }
+    /** The store region whose prices are shown; the language stays as it is. */
+    | { type: "region"; region: Region }
     /** The widths that the user chose, in the order of Ui.columns; null has the default width. */
     | { type: "column_widths"; widths: (number | null)[] }
     /** 只帶要改的欄位，其餘不變。 */

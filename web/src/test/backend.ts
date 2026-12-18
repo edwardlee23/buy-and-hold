@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import type { Achievement, Action, Details, GameHistory, Row, Stats, Ui } from "../types";
+import type { Achievement, Action, Details, GameHistory, Region, Row, Stats, Ui } from "../types";
 
 const COLUMNS: [string, string, string | null][] = [
     ["thumbnail", "縮圖", null],
@@ -20,11 +20,25 @@ const COLUMNS: [string, string, string | null][] = [
     ["discount", "折扣", "Discount"],
 ];
 
+/** Around an amount, for the regions of the sample. */
+const CURRENCIES: Partial<Record<Region, Ui["currency"]>> = {
+    US: { before: "$", after: "" },
+    DE: { before: "", after: " €" },
+};
+
 /** 自編的畫面狀態。 */
 export function sampleUi(patch: Partial<Ui> = {}): Ui {
     return {
         lang: "zh-TW",
-        settings: { language: "system" },
+        settings: {
+            language: "system",
+            region: "TW",
+            regions: [
+                { code: "TW", name: "台灣（NT$）" },
+                { code: "US", name: "美國（$）" },
+                { code: "DE", name: "歐元區（€）" },
+            ],
+        },
         loading: false,
         layout: "Table",
         accounts: [
@@ -82,8 +96,10 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
             on_sale_only: false,
             at_low_only: false,
             price_max: null,
+            price_region: null,
         },
         extra_count: 0,
+        currency: { before: "NT$ ", after: "" },
         tag_text: "標籤：全部",
         tag_options: [{ id: 19, name: "動作" }],
         features: [{ id: 7, name: "單人" }],
@@ -280,6 +296,10 @@ function apply(ui: Ui, action: Action) {
         case "language":
             ui.settings.language = action.choice;
             if (action.choice !== "system") ui.lang = action.choice;
+            break;
+        case "region":
+            ui.settings.region = action.region;
+            ui.currency = CURRENCIES[action.region] ?? { before: "NT$ ", after: "" };
             break;
         case "column_widths":
             ui.columns = ui.columns.map((c, i) => ({ ...c, width: action.widths[i] ?? null }));

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::filter::{FilterContext, extra_matches, release_bounds};
 use crate::history::PriceTrend;
 pub use crate::notes::{Note, NoteStatus};
+use crate::region::Region;
 pub use crate::steam::achievements::Achievements;
 use std::cmp::Ordering;
 
@@ -26,9 +27,12 @@ pub struct Tag {
     pub name: String,
 }
 
-/// 商店價格（新台幣，以「分」為單位，同 GetItems）；免費遊戲三者都是 0（是有資料，不是無資料）。
+/// 商店價格（以主要單位的百分之一為單位，同 GetItems）；免費遊戲三者都是 0（是有資料，不是無資料）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Price {
+    /// The store region it is from: the amounts are in its currency, and it is only compared
+    /// with records of the same region.
+    pub region: Region,
     pub original_cents: u64,
     pub final_cents: u64,
     /// 折扣百分比；沒有特價是 0。
@@ -372,6 +376,18 @@ pub struct Filter {
     /// 售價上限（元，含）；沒有價格資料的不符合。
     #[serde(default)]
     pub price_max: Option<u32>,
+    /// The store region that price_max was set in; only applied there, and never converted.
+    /// None with a price_max: set before there were regions, so in Taiwan.
+    #[serde(default)]
+    pub price_region: Option<Region>,
+}
+
+impl Filter {
+    /// The store region whose prices price_max is in; None without a price_max.
+    pub fn price_max_region(&self) -> Option<Region> {
+        self.price_max
+            .map(|_| self.price_region.unwrap_or(Region::Tw))
+    }
 }
 
 /// 把舊版的英文標籤篩選換成標籤 ID（不分大小寫比對 Steam 的英文名稱）；回傳對不上而丟掉的名稱。
@@ -624,6 +640,7 @@ mod tests {
         let time = |base: i64| Some(base + i64::from(n));
         let review = r.review.get_or_insert(Review::from_counts("", 0, 100));
         let price = r.price.get_or_insert(Price {
+            region: Region::Tw,
             original_cents: 100_000,
             final_cents: 0,
             discount_pct: 0,
@@ -702,6 +719,7 @@ mod tests {
         let mut rows: Vec<GameRow> = (1..=4).map(|i| row(i, "A", &[], None)).collect();
         let p = |final_cents, discount_pct| {
             Some(Price {
+                region: Region::Tw,
                 original_cents: 100_000,
                 final_cents,
                 discount_pct,

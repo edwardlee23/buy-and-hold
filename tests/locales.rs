@@ -35,8 +35,11 @@ const SAME_AS_ENGLISH: &[(&str, &str)] = &[
     ("de", "note.status_label"),
     ("de", "note.text_label"),
     ("de", "note.text_mark"),
+    ("de", "region.jp"),
+    ("de", "region.tw"),
     ("de", "restore.summary.accounts"),
     ("de", "settings.problem_and_backup"),
+    ("de", "settings.region_option"),
     ("de", "tag_filter.any"),
     ("de", "toolbar.account"),
     ("ja", "condition.vr"),
@@ -52,6 +55,7 @@ const SAME_AS_ENGLISH: &[(&str, &str)] = &[
     ("ko", "migrate.file_error"),
     ("ko", "note.text_mark"),
     ("ko", "settings.problem_and_backup"),
+    ("ko", "settings.region_option"),
 ];
 
 #[derive(Deserialize)]

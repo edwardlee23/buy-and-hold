@@ -625,8 +625,10 @@ mod tests {
     use super::*;
     use crate::cache::{Cache, Source};
     use crate::env::Access;
+    use crate::history::History;
     use crate::i18n::{Lang, with_lang};
     use crate::notes::{Note, NoteStatus, NotesStore};
+    use crate::region::Region;
     use crate::settings::load_settings_report;
 
     const KEY: &str = "0123456789ABCDEF0123456789ABCDEF";
@@ -874,7 +876,17 @@ mod tests {
         let (settings, problems, ..) = load_settings_report(&pc.new_file("settings.json"));
         assert_eq!(settings.account_id, Some(1));
         assert_eq!(settings.column_widths, [("name".to_string(), 300)].into());
+        assert_eq!(
+            settings.region,
+            Region::Tw,
+            "the old app showed prices in Taiwan"
+        );
         assert!(problems.is_empty(), "{problems:?}");
+        let (mut history, problems) =
+            History::open(&pc.new_file("history.sqlite"), 5, Arc::new(|| {}));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(history.prices(620, Region::Tw, i64::MAX).0.len(), 1);
+        history.close();
         assert_eq!(
             std::fs::read(pc.new_file("thumbs/620.jpg")).unwrap(),
             b"picture"
