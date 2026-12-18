@@ -1,19 +1,19 @@
-//! 待處理的 appid 佇列。
+//! Queue of appids to process.
 
 use std::collections::VecDeque;
 
-/// 待處理的 appid 佇列（去重）與目前這批的進度。
+/// Queue of appids to process (without duplicates) and the progress of the current batch.
 #[derive(Default)]
 pub struct JobQueue {
     pending: VecDeque<u32>,
     done: usize,
     total: usize,
-    /// 連續幾個 appid 被延後且沒有任何進展。
+    /// How many appids in a row were deferred with no progress at all.
     stalled: usize,
 }
 
 impl JobQueue {
-    /// 把尚未排隊的 appid 依序加到隊尾；新加入的計入本批總數。
+    /// Adds appids not yet queued to the back, in order; new ones count toward the batch total.
     pub fn merge(&mut self, ids: &[u32]) {
         self.stalled = 0;
         for &id in ids {
@@ -24,7 +24,7 @@ impl JobQueue {
         }
     }
 
-    /// 排到最前面；原本已在佇列中就移過來，不重複計數。
+    /// Moves to the front; one already in the queue is moved there and not counted twice.
     pub fn force_front(&mut self, appid: u32) {
         self.stalled = 0;
         if let Some(i) = self.pending.iter().position(|&x| x == appid) {
@@ -35,8 +35,8 @@ impl JobQueue {
         self.pending.push_front(appid);
     }
 
-    /// 有來源因主機暫停而延後的 appid 放回隊尾，不影響進度；
-    /// progressed 表示這次仍有抓到或寫入東西。
+    /// An appid deferred because a source's host is paused goes back to the end, without affecting progress;
+    /// progressed means something was still fetched or written this time.
     pub fn defer(&mut self, appid: u32, progressed: bool) {
         if !self.pending.contains(&appid) {
             self.pending.push_back(appid);
@@ -44,12 +44,12 @@ impl JobQueue {
         self.stalled = if progressed { 0 } else { self.stalled + 1 };
     }
 
-    /// 佇列中每個 appid 都已延後過一輪且毫無進展：剩下的工作都卡在暫停中的主機。
+    /// Every appid in the queue has been deferred for a whole round with no progress: all remaining work waits on paused hosts.
     pub fn all_deferred(&self) -> bool {
         !self.pending.is_empty() && self.stalled >= self.pending.len()
     }
 
-    /// 閒置等待後重新嘗試一輪。
+    /// Tries another round after an idle wait.
     pub fn reset_stall(&mut self) {
         self.stalled = 0;
     }
@@ -58,7 +58,7 @@ impl JobQueue {
         self.pending.pop_front()
     }
 
-    /// 一個 appid 處理完：回傳 (done, total)；佇列清空時本批結束、計數歸零。
+    /// One appid is done: returns (done, total); when the queue is empty the batch ends and the counts reset.
     pub fn finish(&mut self) -> (usize, usize) {
         self.done += 1;
         self.stalled = 0;
@@ -74,12 +74,12 @@ impl JobQueue {
         self.pending.is_empty()
     }
 
-    /// 依序列出還在佇列中的 appid（不取出）。
+    /// Lists the appids still in the queue, in order (without taking them out).
     pub fn iter(&self) -> impl Iterator<Item = u32> + '_ {
         self.pending.iter().copied()
     }
 
-    /// 目前這批的進度 (done, total)。
+    /// Progress of the current batch (done, total).
     pub fn progress(&self) -> (usize, usize) {
         (self.done, self.total.max(self.done))
     }
@@ -126,10 +126,10 @@ mod tests {
         assert!(!q.all_deferred());
         let a = q.pop().unwrap();
         q.defer(a, false);
-        assert!(!q.all_deferred(), "還有 2 沒試過");
+        assert!(!q.all_deferred(), "2 has not been tried yet");
         let b = q.pop().unwrap();
         q.defer(b, true);
-        assert!(!q.all_deferred(), "有進展就重新計算");
+        assert!(!q.all_deferred(), "progress restarts the count");
         let a = q.pop().unwrap();
         q.defer(a, false);
         let b = q.pop().unwrap();
@@ -143,7 +143,7 @@ mod tests {
         q.defer(b, false);
         assert!(q.all_deferred());
         q.merge(&[3]);
-        assert!(!q.all_deferred(), "新工作進來要重新嘗試");
+        assert!(!q.all_deferred(), "new work coming in means trying again");
     }
 
     #[test]
@@ -152,7 +152,7 @@ mod tests {
         q.merge(&[1, 2]);
         q.pop();
         assert_eq!(q.finish(), (1, 2));
-        // 處理中途合併進新的 appid：總數增加，重複的不算。
+        // New appids merged in mid-batch: the total grows, duplicates do not count.
         q.merge(&[2, 3]);
         let id = q.pop().unwrap();
         q.defer(id, false);
@@ -161,7 +161,7 @@ mod tests {
         q.pop();
         assert_eq!(q.finish(), (3, 3));
         assert!(q.is_empty());
-        // 佇列清空後，下一批重新計數。
+        // After the queue empties, the next batch counts from zero.
         q.merge(&[7]);
         q.pop();
         assert_eq!(q.finish(), (1, 1));
@@ -172,7 +172,11 @@ mod tests {
         let mut q = JobQueue::default();
         assert_eq!(q.progress(), (0, 0));
         q.merge(&[1, 2, 3]);
-        assert_eq!(q.progress(), (0, 3), "排入就有總數，不必等第一款做完");
+        assert_eq!(
+            q.progress(),
+            (0, 3),
+            "the total is there once queued, without waiting for the first game to finish"
+        );
         q.pop();
         q.finish();
         assert_eq!(q.progress(), (1, 3));

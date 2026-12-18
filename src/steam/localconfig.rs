@@ -1,4 +1,4 @@
-//! 解析 Steam 的 localconfig.vdf（本機遊玩時數與最後遊玩時間，唯讀）。
+//! Parses Steam's localconfig.vdf (local play time and last played time, read-only).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -13,26 +13,26 @@ const FILE_NAME: &str = "localconfig.vdf";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocalPlay {
     pub playtime_min: u32,
-    /// Unix 秒；缺少或為 0 時為 None。
+    /// Unix seconds; None when missing or 0.
     pub last_played: Option<i64>,
 }
 
-/// 忽略大小寫取得子區塊。
+/// Gets a child block, ignoring case.
 fn child<'a>(obj: &'a Obj<'a>, name: &str) -> Option<&'a Obj<'a>> {
     obj.iter()
         .find(|(k, _)| k.eq_ignore_ascii_case(name))
         .and_then(|(_, vs)| vs.iter().find_map(Value::get_obj))
 }
 
-/// 忽略大小寫取得字串欄位。
+/// Gets a string field, ignoring case.
 fn field<'a>(obj: &'a Obj<'a>, name: &str) -> Option<&'a str> {
     obj.iter()
         .find(|(k, _)| k.eq_ignore_ascii_case(name))
         .and_then(|(_, vs)| vs.iter().find_map(Value::get_str))
 }
 
-/// 解析檔案文字；只認 UserLocalConfigStore > Software > Valve > Steam > apps。
-/// 此函式不知道路徑，錯誤只帶檔名，由 load_localconfig 補上完整路徑。
+/// Parses the file text; only UserLocalConfigStore > Software > Valve > Steam > apps counts.
+/// This function does not know the path: errors carry only the file name, and load_localconfig adds the full path.
 pub fn parse_localconfig(text: &str) -> Result<HashMap<u32, LocalPlay>, SteamError> {
     let fail = |problem| SteamError::Parse(PathBuf::from(FILE_NAME), problem);
     let vdf = keyvalues_parser::parse(text).map_err(|e| fail(ParseProblem::Text(e.to_string())))?;
@@ -74,7 +74,7 @@ pub fn parse_localconfig(text: &str) -> Result<HashMap<u32, LocalPlay>, SteamErr
     Ok(out)
 }
 
-/// 指定帳號的 localconfig.vdf 路徑。
+/// Path of the given account's localconfig.vdf.
 pub fn localconfig_path(root: &Path, account_id: u32) -> PathBuf {
     root.join("userdata")
         .join(account_id.to_string())
@@ -82,7 +82,7 @@ pub fn localconfig_path(root: &Path, account_id: u32) -> PathBuf {
         .join(FILE_NAME)
 }
 
-/// 讀取指定帳號的 localconfig.vdf。
+/// Reads the given account's localconfig.vdf.
 pub fn load_localconfig(
     root: &Path,
     account_id: u32,
@@ -104,7 +104,7 @@ mod tests {
         "/tests/fixtures/localconfig.vdf"
     ));
 
-    /// 測試用暫存資料夾；離開作用域（含 panic）時清除。
+    /// Temporary folder for tests; removed when it leaves scope (panics included).
     struct TempRoot(PathBuf);
     impl Drop for TempRoot {
         fn drop(&mut self) {
@@ -164,7 +164,7 @@ mod tests {
         let m = load_localconfig(&root, 8).unwrap();
         assert_eq!(m.len(), 3);
         assert_eq!(m[&10].playtime_min, 1200);
-        // 別的帳號沒有檔案：回讀檔錯誤。
+        // Another account has no file: a read error.
         assert!(matches!(
             load_localconfig(&root, 9),
             Err(SteamError::Io(..))

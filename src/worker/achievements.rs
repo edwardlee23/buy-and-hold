@@ -1,4 +1,4 @@
-//! 用 Web API 補成就：玩過、但本機沒有統計檔的遊戲，一次查一款。
+//! Fills in achievements with the Web API: games that were played but have no local stats file, one game per request.
 
 use std::collections::VecDeque;
 use std::time::Instant;
@@ -14,21 +14,21 @@ use crate::i18n::Lang;
 use crate::steam::achievements::{Achievement, Achievements};
 use crate::t;
 
-/// 連續幾款都回「不公開」就不再查其餘的。單獨設為私人的遊戲也可能這樣回，所以不只看一款。
+/// After this many games in a row answer "not public", the rest are not asked. A game set private on its own may answer that way too, so one game is not enough.
 const DENIED_LIMIT: u32 = 3;
-/// 帳號因不公開而停止查詢的紀錄，存在 AchievementsPrivate 的這個 appid（不是真的遊戲）。
+/// Record that an account's queries stopped because it is not public, stored in AchievementsPrivate under this appid (not a real game).
 const ACCOUNT_DENIED: u32 = 0;
 
-/// 等著查成就的遊戲。刻意不 derive Debug，以免 key 被印出。
+/// Games waiting for their achievements to be asked. Deliberately no derive Debug, so the key is never printed.
 pub(super) struct AchievementQueue {
     key: String,
     accountid: u32,
     /// The language of the names and descriptions.
     lang: Lang,
     pending: VecDeque<u32>,
-    /// 連續幾款回「不公開」。
+    /// How many games in a row answered "not public".
     denied: u32,
-    /// 這個帳號與 key 已經提示過查不到的原因。
+    /// The reason nothing could be fetched has already been shown for this account and key.
     told: bool,
 }
 
@@ -63,8 +63,8 @@ impl AchievementQueue {
 }
 
 impl Worker {
-    /// 換成新的一組。1 天內因個人檔案不公開而停止過的帳號不查；使用者主動要求（retry）時，
-    /// 清掉這個帳號回「不公開」的紀錄再查，改成公開後才能馬上恢復；其他原因的失敗照舊等 1 天。
+    /// Switches to a new set. An account stopped within 1 day because its profile is not public is not asked; when the user asks (retry),
+    /// this account's "not public" records are cleared and it is asked again, so it recovers at once after going public; failures for other reasons still wait 1 day.
     pub(super) fn queue_achievements(
         &mut self,
         key: String,
@@ -85,19 +85,19 @@ impl Worker {
         self.achievements.replace(key, accountid, lang, appids);
     }
 
-    /// 還有要查的，而且主機連得上；連不上時等它恢復，或等主迴圈定期試探。
+    /// There is still something to ask, and the host can be reached; when it cannot, wait for it to recover, or for the main loop to probe it regularly.
     pub(super) fn achievements_waiting(&self) -> bool {
         let host = host_of(&http::achievements_url("", 0, 0, self.achievements.lang));
         !self.achievements.is_empty() && !self.down_hosts.contains(&host)
     }
 
-    /// 現在就可以查：主機也沒有因限流暫停。
+    /// Can ask now: the host is not paused for rate limiting either.
     pub(super) fn achievements_ready(&self) -> bool {
         let url = http::achievements_url("", 0, 0, self.achievements.lang);
         self.achievements_waiting() && !self.http.is_paused(&url)
     }
 
-    /// 查佇列最前面的一款並存進快取；快取沒過期或 1 天內失敗過的不查。
+    /// Asks for the first game in the queue and stores it in the cache; skipped when the cache has not expired or it failed within 1 day.
     pub(super) fn next_achievement(&mut self) {
         let Some(appid) = self.achievements.pending.pop_front() else {
             return;
@@ -106,7 +106,7 @@ impl Worker {
         let lang = self.achievements.lang;
         let src = Source::Achievements(accountid, lang);
         let private = Source::AchievementsPrivate(accountid);
-        // 讀取失敗時，下面讀成就也會失敗並回報。
+        // When the read fails, reading the achievements below fails too and reports it.
         if let Ok(Cached::FailedRecently) = self.cache.get(appid, private, now_secs()) {
             return;
         }
@@ -163,14 +163,14 @@ impl Worker {
             }
             Err(e @ FetchError::Network(_)) => {
                 self.achievements.pending.push_back(appid);
-                // 不記進 net_failed：那會把這一款排回商店資料的佇列。
+                // Not recorded in net_failed: that would put this game back in the store data queue.
                 self.down_hosts.insert(host_of(&url));
                 self.net_tried = Instant::now();
                 let msg = scrub_key(&self.achievements.key, &e.to_string());
                 self.report(ErrorKind::Network, &msg);
                 return;
             }
-            // key 的問題：不記失敗，換了 key 就能重試。
+            // A key problem: no failure is recorded, so it can be retried with another key.
             Err(FetchError::Http(401 | 403)) => {
                 self.achievements.pending.clear();
                 self.tell_once(&ListError::InvalidKey.to_string());
@@ -187,7 +187,7 @@ impl Worker {
         }
     }
 
-    /// 同一個帳號與 key 只提示一次。
+    /// Shown only once for the same account and key.
     fn tell_once(&mut self, reason: &str) {
         if !std::mem::replace(&mut self.achievements.told, true) {
             self.send(Event::Error(FetchKind::Achievements.failed(reason)));
@@ -195,12 +195,12 @@ impl Worker {
     }
 }
 
-/// 依狀態碼與內容判斷回應，回傳內容與成就清單（不公開時為 None）。
-/// 沒有成就與不公開也以 4xx 回應，所以先看內容，看不懂才用狀態碼。
+/// Judges a reply by status code and content; returns the content and the achievement list (None when not public).
+/// No achievements and not public also answer with 4xx, so the content is looked at first, and the status code only when it is not understood.
 fn read_reply(status: u16, body: String) -> Result<(String, Option<Vec<Achievement>>), FetchError> {
     match parse_player_achievements(&body) {
         Ok(list) if matches!(status, 200 | 400 | 403) => Ok((body, list)),
-        // key 無效的 403 內容不是 JSON；是 JSON 卻看不懂的，不能當成 key 無效。
+        // The 403 content for an invalid key is not JSON; JSON that is not understood must not be taken as an invalid key.
         Err(e) if status == 200 || (status == 403 && body.trim_start().starts_with('{')) => Err(e),
         _ => Err(FetchError::Http(status)),
     }
@@ -217,7 +217,7 @@ mod tests {
     use crate::fetch::http::testing::Reply;
     use crate::i18n::with_lang;
 
-    /// 自編的帳號（不是真實帳號）。
+    /// Invented accounts (not real accounts).
     const ME: u32 = 1;
     const OTHER: u32 = 2;
     const API: &str = "GetPlayerAchievements";
@@ -274,7 +274,11 @@ mod tests {
         assert_eq!(r.events(), [found(ME, 10, 1, 2), found(ME, 20, 0, 0)]);
         assert!(r.net.calls.borrow()[0].contains("steamid=76561197960265729&appid=10&l=tchinese"));
         ask(&mut r, ME, &[10, 20]);
-        assert_eq!(r.net.calls_to(API), 2, "沒過期不重查，沒有成就的也是");
+        assert_eq!(
+            r.net.calls_to(API),
+            2,
+            "not asked again before expiry, games without achievements too"
+        );
         assert_eq!(r.events(), []);
         assert_eq!(cached(&r, OTHER, 10), Cached::Missing);
         ask(&mut r, OTHER, &[10]);
@@ -282,7 +286,22 @@ mod tests {
         assert_eq!(r.net.calls_to("steamid=76561197960265730&"), 1);
     }
 
-    /// 連不上之後要隔一段時間才再試探，不能馬上又試。
+    /// A reply that parses is still an HTTP error when its status code is not one the API uses
+    /// for it.
+    #[test]
+    fn a_reply_that_parses_still_fails_on_other_status_codes() {
+        for status in [200, 400, 403] {
+            assert!(read_reply(status, HALF.into()).is_ok(), "{status}");
+        }
+        for status in [404, 500] {
+            assert!(
+                matches!(read_reply(status, HALF.into()), Err(FetchError::Http(s)) if s == status),
+                "{status}"
+            );
+        }
+    }
+
+    /// After the host cannot be reached, wait a while before probing again, not at once.
     #[test]
     fn network_error_restarts_the_probe_wait() {
         let mut r = Rig::new();
@@ -316,7 +335,7 @@ mod tests {
                 ask(&mut r, ME, &[10]);
                 let evs = r.events();
                 assert_eq!(evs.len(), 1, "{status} {body}");
-                assert_eq!(Rig::errors_containing(&evs, "抓取成就失敗"), 1);
+                assert_eq!(Rig::errors_containing(&evs, "抓取成就失敗"), 1); // cjk-ok: zh-TW wording
                 assert_eq!(cached(&r, ME, 10), Cached::FailedRecently);
                 let old =
                     r.w.cache
@@ -337,23 +356,27 @@ mod tests {
             ask(&mut r, ME, &[1, 2, 3, 4, 5]);
             assert_eq!(r.net.calls_to(API), 3);
             ask(&mut r, ME, &[1, 2, 3, 4, 5]);
-            assert_eq!(r.net.calls_to(API), 3, "1 天內不再問，其餘的款也是");
+            assert_eq!(
+                r.net.calls_to(API),
+                3,
+                "not asked again within 1 day, the other games either"
+            );
             let evs = r.events();
-            assert_eq!(Rig::errors_containing(&evs, "個人檔案不公開"), 1);
+            assert_eq!(Rig::errors_containing(&evs, "個人檔案不公開"), 1); // cjk-ok: zh-TW wording
             assert_eq!(evs.len(), 1);
             ask(&mut r, OTHER, &[1]);
-            assert_eq!(Rig::errors_containing(&r.events(), "個人檔案不公開"), 1);
+            assert_eq!(Rig::errors_containing(&r.events(), "個人檔案不公開"), 1); // cjk-ok: zh-TW wording
         });
     }
 
-    /// 兩個共用同一份快取的 worker，代表程式關掉再開。
+    /// Two workers sharing one cache, standing for the program closed and opened again.
     fn restarted(location: &CacheLocation) -> Rig {
         let r = Rig::with_cache(location.open().unwrap());
         r.net.route(API, reply(403, PRIVATE));
         r
     }
 
-    /// 停止查詢記在快取，重新啟動也不再送請求、不再提示；1 天後再試。
+    /// The stop is recorded in the cache, so after a restart no request is sent and nothing is shown again; tried again after 1 day.
     #[test]
     fn private_profile_is_remembered_after_restart() {
         let location = CacheLocation::new_shared_memory();
@@ -367,7 +390,7 @@ mod tests {
         assert_eq!(r.net.calls_to(API), 0);
         assert_eq!(r.events(), []);
         ask(&mut r, OTHER, &ids);
-        assert_eq!(r.net.calls_to(API), 3, "別的帳號分開記");
+        assert_eq!(r.net.calls_to(API), 3, "other accounts are recorded apart");
 
         let src = Source::AchievementsPrivate(ME);
         for id in 0..=3 {
@@ -376,10 +399,14 @@ mod tests {
         }
         r.net.route(API, reply(200, HALF));
         ask(&mut r, ME, &ids);
-        assert_eq!(r.net.calls_to(API), 3 + ids.len(), "過期後全部再查");
+        assert_eq!(
+            r.net.calls_to(API),
+            3 + ids.len(),
+            "all asked again after expiry"
+        );
     }
 
-    /// 使用者主動要求時馬上再試，回「不公開」的那幾款也是。
+    /// When the user asks, try again at once, the games that answered "not public" too.
     #[test]
     fn user_request_ignores_remembered_private_profile() {
         let location = CacheLocation::new_shared_memory();
@@ -388,17 +415,17 @@ mod tests {
 
         let mut r = restarted(&location);
         ask_with(&mut r, ME, &[1, 2, 3, 4], true);
-        assert_eq!(r.net.calls_to(API), 3, "仍然不公開：再記一次");
+        assert_eq!(r.net.calls_to(API), 3, "still not public: recorded again");
         ask(&mut r, ME, &[1, 2, 3, 4]);
         assert_eq!(r.net.calls_to(API), 3);
         r.net.route(API, reply(200, HALF));
-        // 擁有清單還沒到時是空的工作，之後一般的工作也能繼續查。
+        // Before the owned list arrives the job is empty, and later ordinary jobs can still ask.
         ask_with(&mut r, ME, &[], true);
         ask(&mut r, ME, &[1, 2, 3, 4]);
         assert_eq!(r.net.calls_to(API), 7);
     }
 
-    /// 換 key 時 App 先送 retry 的工作（這時可能還沒有擁有清單），收到擁有清單後再送一般的。
+    /// On a key change the App first sends the retry job (when there may be no owned list yet), then the ordinary one once the owned list arrives.
     #[test]
     fn new_key_is_not_blocked_by_remembered_private_profile() {
         let mut r = Rig::new();
@@ -410,30 +437,34 @@ mod tests {
         assert_eq!(r.net.calls_to("key=KEYB"), 4);
     }
 
-    /// 要查的不到三款、沒有停止查詢時，改成公開後也能馬上恢復。
+    /// With fewer than three games to ask and no stop, going public also recovers at once.
     #[test]
     fn going_public_works_for_any_number_of_games() {
         let all = [1, 2, 3];
         for count in 1..=all.len() {
             let ids = &all[..count];
-            // 按「重新抓取」，以及換 key（這時可能還沒有擁有清單，之後才送一般的工作）。
+            // Pressing "fetch again", and a key change (when there may be no owned list yet; the ordinary job comes later).
             for (key, first) in [("SECRETKEY", ids), ("KEYB", &[])] {
                 let mut r = Rig::new();
                 r.net.route(API, reply(403, PRIVATE));
                 ask(&mut r, ME, ids);
                 ask(&mut r, ME, ids);
-                assert_eq!(r.net.calls_to(API), count, "沒有主動要求時 1 天內不再問");
+                assert_eq!(
+                    r.net.calls_to(API),
+                    count,
+                    "without the user asking, not asked again within 1 day"
+                );
                 r.net.route(API, reply(200, HALF));
                 r.events();
                 ask_key(&mut r, key, ME, first, true);
                 ask_key(&mut r, key, ME, ids, false);
                 let want: Vec<Event> = ids.iter().map(|&id| found(ME, id, 1, 2)).collect();
-                assert_eq!(r.events(), want, "{count} 款，{key}");
+                assert_eq!(r.events(), want, "{count} games, {key}");
             }
         }
     }
 
-    /// 其他原因失敗的款 1 天內不重試，使用者主動要求也一樣，不論帳號是否因不公開而停止查詢。
+    /// Games that failed for other reasons are not retried within 1 day, even when the user asks, whether or not the account stopped because it is not public.
     #[test]
     fn user_request_keeps_other_failures() {
         for ids in [&[1][..], &[1, 2], &[1, 2, 3, 4]] {
@@ -465,14 +496,22 @@ mod tests {
             r.net.route(API, reply(status, "<html>Forbidden</html>"));
             ask(&mut r, ME, &[1, 2]);
             ask(&mut r, ME, &[1, 2]);
-            assert_eq!(r.net.calls_to(API), 2, "每次只問一款就停");
+            assert_eq!(
+                r.net.calls_to(API),
+                2,
+                "asks only one game each time and stops"
+            );
             let evs = r.events();
             assert_eq!(
                 Rig::errors_containing(&evs, &ListError::InvalidKey.to_string()),
                 1
             );
             assert_eq!(evs.len(), 1);
-            assert_eq!(cached(&r, ME, 1), Cached::Missing, "換了 key 就能重試");
+            assert_eq!(
+                cached(&r, ME, 1),
+                Cached::Missing,
+                "can be retried with another key"
+            );
         }
     }
 
@@ -507,7 +546,7 @@ mod tests {
         r.net.route(API, reply(429, ""));
         ask(&mut r, ME, &[1, 2]);
         assert_eq!(r.net.calls_to(API), 1);
-        assert!(r.w.achievements_waiting(), "等暫停結束");
+        assert!(r.w.achievements_waiting(), "waits for the pause to end");
         assert_eq!(r.events(), []);
         r.net.route(API, reply(200, HALF));
         r.clock.advance(Duration::from_secs(60));
@@ -523,16 +562,24 @@ mod tests {
             let mut r = Rig::new();
             r.net.route(API, Reply::Network);
             ask(&mut r, ME, &[1, 2]);
-            assert_eq!(r.net.calls_to(API), 1, "連不上就先停");
+            assert_eq!(
+                r.net.calls_to(API),
+                1,
+                "stops first when the host cannot be reached"
+            );
             let evs = r.events();
-            assert_eq!(Rig::errors_containing(&evs, "網路錯誤"), 1);
+            assert_eq!(Rig::errors_containing(&evs, "網路錯誤"), 1); // cjk-ok: zh-TW wording
             assert_eq!(Rig::errors_containing(&evs, "SECRETKEY"), 0);
             assert_eq!(cached(&r, ME, 1), Cached::Missing);
             ask(&mut r, ME, &[1, 2]);
-            assert_eq!(r.net.calls_to(API), 1, "新的工作也不重複送");
+            assert_eq!(
+                r.net.calls_to(API),
+                1,
+                "new jobs do not send it again either"
+            );
             r.w.probe_network();
             ask(&mut r, ME, &[1, 2]);
-            assert_eq!(r.net.calls_to(API), 2, "每次試探只送一個");
+            assert_eq!(r.net.calls_to(API), 2, "each probe sends only one");
             r.events();
             r.net.route(API, reply(200, HALF));
             r.w.probe_network();
@@ -544,7 +591,7 @@ mod tests {
         });
     }
 
-    /// 商店資料已經發現 API 主機連不上：成就不送請求，主機有回應後才繼續。
+    /// The store data already found the API host unreachable: achievements send no requests, and go on once the host answers.
     #[test]
     fn down_api_host_is_not_asked_until_it_responds() {
         let mut r = Rig::new();

@@ -1,4 +1,4 @@
-//! 背景抓取測試共用的 worker：假網路、記憶體快取與暫存資料夾。
+//! Worker shared by the background fetch tests: fake network, in-memory cache and a temporary folder.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,7 +16,7 @@ macro_rules! fx {
 }
 pub(super) use fx;
 
-/// 當成下載到的縮圖：要真的是圖片才會存檔。
+/// Stands in for a downloaded thumbnail: it is saved only when it really is an image.
 pub(super) const IMAGE: &[u8] = include_bytes!("../../assets/icon-16.png");
 
 pub(super) fn put(cache: &Cache, appid: u32, src: Source, body: &str, at: i64) {
@@ -43,7 +43,7 @@ pub(super) fn portal_cache() -> Cache {
     c
 }
 
-/// 測試用暫存資料夾；離開作用域（含 panic）時清除。
+/// Temporary folder for tests; removed when it leaves scope (panics included).
 pub(super) struct TempDir(pub(super) PathBuf);
 impl Drop for TempDir {
     fn drop(&mut self) {
@@ -53,7 +53,7 @@ impl Drop for TempDir {
 
 pub(super) static RIG_COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// 以假網路、記憶體快取與暫存資料夾組成的 worker。
+/// A worker made of a fake network, an in-memory cache and a temporary folder.
 pub(super) struct Rig {
     pub(super) w: Worker,
     pub(super) net: FakeTransport,
@@ -93,7 +93,7 @@ impl Rig {
         }
     }
 
-    /// 每個來源都回正常內容（以 Portal 2 的樣本）。
+    /// Every source returns normal content (from the Portal 2 sample).
     pub(super) fn serve_all_ok(&self) {
         self.net
             .route("GetItems", Reply::ok(fx!("store_items_ok.json")));
@@ -114,12 +114,12 @@ impl Rig {
     }
 }
 
-/// 自編的好友 accountid（不是真實帳號）。
+/// Invented friend accountid (not a real account).
 pub(super) const FRIEND: u32 = 111;
 
 pub(super) const ME: u64 = 76_561_197_960_265_729;
 
-/// 佇列跑完（不含縮圖下載以外的等待）。
+/// The queue has run to its end (not counting waits other than thumbnail downloads).
 pub(super) fn drain_queue(r: &mut Rig) {
     while let Some(id) = r.w.queue.pop() {
         r.w.process(id);

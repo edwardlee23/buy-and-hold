@@ -1,4 +1,4 @@
-//! 整份的清單：擁有的遊戲、標籤名稱、願望清單。
+//! Whole lists: owned games, tag names, the wishlist.
 
 use super::report::{ErrorKind, FetchKind, scrub_key};
 use super::source::{Step, source_kind, source_step, source_url};
@@ -18,7 +18,7 @@ impl Worker {
         steamid64: u64,
     ) -> Result<Vec<OwnedGame>, String> {
         let url = http::owned_games_url(key, steamid64);
-        // 暫停中就不送：否則會在 wait_turn 裡睡到暫停結束，期間其他主機也停擺。
+        // Send nothing while paused: otherwise wait_turn would sleep until the pause ends, and other hosts would stall meanwhile.
         if self.http.is_paused(&url) {
             return Err(ListError::RateLimited.to_string());
         }
@@ -59,8 +59,8 @@ impl Worker {
         self.send(Event::TagNames(lists));
     }
 
-    /// 標籤名稱清單（存在快取的 appid 0）：新鮮就用快取；過期或沒有就抓，抓不到（限流、
-    /// 網路錯誤、一天內失敗過）時用舊的。
+    /// Tag name list (stored in the cache under appid 0): the cache is used when fresh; fetched when stale or missing, and the old one is used when the fetch fails (rate limit,
+    /// network error, a failure within one day).
     fn tag_list(&mut self, src: Source) -> Vec<(u32, String)> {
         let now = now_secs();
         let stale = |w: &Self| {
@@ -105,8 +105,8 @@ impl Worker {
         }
     }
 
-    /// 願望清單：快取 1 天內的直接用；過期或沒有就抓。空的／不公開不寫快取（改成公開後按
-    /// 「重新抓取」就能再試），並刪掉舊清單，免得下次抓取失敗時又拿出來用。抓不到時有舊資料就沿用（錯誤改放錯誤列），沒有才回報失敗。
+    /// Wishlist: the cache from within 1 day is used as it is; fetched when stale or missing. An empty or private one is not written to the cache (after going public,
+    /// "fetch again" tries again), and the old list is deleted, so it is not brought out again when the next fetch fails. When the fetch fails, old data is kept if there is any (the error goes to the error bar); only without it is the failure reported.
     pub(super) fn fetch_wishlist(
         &mut self,
         steamid64: u64,
@@ -196,11 +196,18 @@ mod tests {
             let mut r = Rig::new();
             r.net.route("GetOwnedGames", Reply::status(429));
             let first = r.w.fetch_owned("K", 1);
-            assert_eq!(first, Err("API 暫時限流，稍後再試".to_string()));
+            assert_eq!(first, Err("API 暫時限流，稍後再試".to_string())); // cjk-ok: zh-TW wording
             let second = r.w.fetch_owned("K", 1);
-            assert_eq!(second, Err("API 暫時限流，稍後再試".to_string()));
-            assert_eq!(r.net.calls_to("GetOwnedGames"), 1, "暫停中不該再送請求");
-            assert!(r.clock.sleeps.borrow().is_empty(), "暫停中不該睡著等");
+            assert_eq!(second, Err("API 暫時限流，稍後再試".to_string())); // cjk-ok: zh-TW wording
+            assert_eq!(
+                r.net.calls_to("GetOwnedGames"),
+                1,
+                "no more requests while paused"
+            );
+            assert!(
+                r.clock.sleeps.borrow().is_empty(),
+                "no sleeping while paused"
+            );
         });
     }
 
@@ -229,15 +236,15 @@ mod tests {
         }
     }
 
-    /// 假的網路錯誤文字含完整的帶 key 網址：fetch_owned 回給 UI 的訊息不得含 key。
+    /// The fake network error text holds the whole URL with the key: the message fetch_owned returns to the UI must not hold the key.
     #[test]
     fn owned_games_network_error_hides_key() {
         let mut r = Rig::new();
         r.net.route("GetOwnedGames", Reply::Network);
         let Err(msg) = r.w.fetch_owned("SECRETKEY", 1) else {
-            panic!("預期網路錯誤");
+            panic!("expected a network error");
         };
-        assert!(msg.contains("連線失敗"), "{msg}");
+        assert!(msg.contains("connection failed"), "{msg}");
         assert!(!msg.contains("SECRETKEY"), "{msg}");
     }
 
@@ -268,7 +275,7 @@ mod tests {
             wishlist_event(&r),
             [Ok(Some(vec![400, 620, 70])), Ok(Some(vec![400, 620, 70]))]
         );
-        assert_eq!(r.net.calls_to("GetWishlist"), 1, "1 天內用快取");
+        assert_eq!(r.net.calls_to("GetWishlist"), 1, "the cache within 1 day");
         assert!(r.net.calls.borrow().iter().all(|u| !u.contains("key=")));
     }
 
@@ -280,7 +287,11 @@ mod tests {
         r.w.handle(Job::Wishlist { steamid64: ME });
         r.w.handle(Job::Wishlist { steamid64: ME });
         assert_eq!(wishlist_event(&r), [Ok(None), Ok(None)]);
-        assert_eq!(r.net.calls_to("GetWishlist"), 2, "改成公開後能馬上再試");
+        assert_eq!(
+            r.net.calls_to("GetWishlist"),
+            2,
+            "after going public it can be tried again at once"
+        );
     }
 
     #[test]
@@ -301,7 +312,10 @@ mod tests {
         r.net.route("GetWishlist", Reply::Network);
         r.w.handle(Job::Wishlist { steamid64: ME });
         let evs = wishlist_event(&r);
-        assert!(matches!(&evs[..], [Err(_)]), "不得出現舊清單：{evs:?}");
+        assert!(
+            matches!(&evs[..], [Err(_)]),
+            "the old list must not appear: {evs:?}"
+        );
     }
 
     #[test]
@@ -315,7 +329,7 @@ mod tests {
                 matches!(&first[..], [Err(m)] if m.contains("500")),
                 "{first:?}"
             );
-            // 有過期的舊資料：沿用，錯誤放錯誤列。
+            // With old expired data: kept, and the error goes to the error bar.
             let old = now_secs() - 2 * 86_400;
             put(
                 &r.w.cache,
@@ -326,7 +340,7 @@ mod tests {
             );
             r.w.handle(Job::Wishlist { steamid64: ME });
             let evs = r.events();
-            assert_eq!(Rig::errors_containing(&evs, "願望清單"), 1);
+            assert_eq!(Rig::errors_containing(&evs, "願望清單"), 1); // cjk-ok: zh-TW wording
             assert!(evs.iter().any(|e| matches!(e,
             Event::Wishlist { result: Ok(Some(items)), .. } if items.len() == 3)));
         });
@@ -346,7 +360,7 @@ mod tests {
         assert_eq!(r.net.calls_to("GetWishlist"), 1);
     }
 
-    /// 啟動時標籤清單先失敗，不能吞掉願望清單沿用舊資料的提示。
+    /// When the tag list fails first at start, it must not swallow the notice that the wishlist keeps its old data.
     #[test]
     fn each_source_has_its_own_error_cooldown() {
         with_lang(Lang::ZhTw, || {
@@ -359,8 +373,8 @@ mod tests {
             ask(&mut r);
             r.w.handle(Job::Wishlist { steamid64: ME });
             let evs = r.events();
-            assert_eq!(Rig::errors_containing(&evs, "標籤清單"), 1);
-            assert_eq!(Rig::errors_containing(&evs, "願望清單"), 1);
+            assert_eq!(Rig::errors_containing(&evs, "標籤清單"), 1); // cjk-ok: zh-TW wording
+            assert_eq!(Rig::errors_containing(&evs, "願望清單"), 1); // cjk-ok: zh-TW wording
         });
     }
 
@@ -375,28 +389,32 @@ mod tests {
         let mut r = Rig::new();
         r.net.route(
             "language=tchinese",
-            Reply::ok(r#"{"response":{"tags":[{"tagid":19,"name":"動作"}]}}"#),
+            Reply::ok(r#"{"response":{"tags":[{"tagid":19,"name":"動作"}]}}"#), // cjk-ok: Steam sample in tchinese
         );
         r.net.route(
             "language=english",
             Reply::ok(r#"{"response":{"tags":[{"tagid":19,"name":"Action"}]}}"#),
         );
         let want = Event::TagNames(vec![
-            (Lang::ZhTw, vec![(19, "動作".into())]),
+            (Lang::ZhTw, vec![(19, "動作".into())]), // cjk-ok: Steam sample in tchinese
             (Lang::En, vec![(19, "Action".into())]),
         ]);
         ask(&mut r);
         assert_eq!(r.events(), std::slice::from_ref(&want));
         ask(&mut r);
-        assert_eq!(r.events(), [want], "30 天內用快取");
-        assert_eq!(r.net.calls_to("GetTagList"), 2, "繁中、英文各一次");
+        assert_eq!(r.events(), [want], "the cache within 30 days");
+        assert_eq!(
+            r.net.calls_to("GetTagList"),
+            2,
+            "once each for Traditional Chinese and English"
+        );
     }
 
     #[test]
     fn tag_list_failure_uses_old_list_and_waits_a_day() {
         with_lang(Lang::ZhTw, || {
             let mut r = Rig::new();
-            let old = r#"{"response":{"tags":[{"tagid":19,"name":"動作"}]}}"#;
+            let old = r#"{"response":{"tags":[{"tagid":19,"name":"動作"}]}}"#; // cjk-ok: Steam sample in tchinese
             put(
                 &r.w.cache,
                 0,
@@ -408,12 +426,16 @@ mod tests {
             ask(&mut r);
             let evs = r.events();
             assert!(evs.contains(&Event::TagNames(vec![
-                (Lang::ZhTw, vec![(19, "動作".into())]),
+                (Lang::ZhTw, vec![(19, "動作".into())]), // cjk-ok: Steam sample in tchinese
                 (Lang::En, vec![])
             ])));
-            assert_eq!(Rig::errors_containing(&evs, "標籤清單"), 1);
+            assert_eq!(Rig::errors_containing(&evs, "標籤清單"), 1); // cjk-ok: zh-TW wording
             ask(&mut r);
-            assert_eq!(r.net.calls_to("GetTagList"), 2, "失敗後一天內不重抓");
+            assert_eq!(
+                r.net.calls_to("GetTagList"),
+                2,
+                "not fetched again within a day after a failure"
+            );
         });
     }
 
@@ -424,7 +446,10 @@ mod tests {
             |name: &str| format!(r#"{{"response":{{"tags":[{{"tagid":19,"name":"{name}"}}]}}}}"#);
         let list = |name: &str| vec![(19, name.to_owned())];
         let mut r = Rig::new();
-        for (lang, name) in [(Lang::ZhTw, "動作"), (Lang::En, "Action")] {
+        for (lang, name) in [
+            (Lang::ZhTw, "動作"), // cjk-ok: Steam sample in tchinese
+            (Lang::En, "Action"),
+        ] {
             put(
                 &r.w.cache,
                 0,
@@ -434,15 +459,15 @@ mod tests {
             );
         }
         r.net
-            .route("language=japanese", Reply::ok(&tags("アクション")));
+            .route("language=japanese", Reply::ok(&tags("アクション"))); // cjk-ok: Steam sample in japanese
         for lang in [Lang::De, Lang::Ja] {
             r.w.handle(Job::TagNames(lang));
         }
         assert_eq!(r.net.calls_to("GetTagList"), 0);
         r.w.send_tag_names();
         let en = (Lang::En, list("Action"));
-        let zh = (Lang::ZhTw, list("動作"));
-        let ja = (Lang::Ja, list("アクション"));
+        let zh = (Lang::ZhTw, list("動作")); // cjk-ok: Steam sample in tchinese
+        let ja = (Lang::Ja, list("アクション")); // cjk-ok: Steam sample in japanese
         assert_eq!(
             r.events(),
             [

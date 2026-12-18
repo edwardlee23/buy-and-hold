@@ -1,4 +1,4 @@
-//! Steam 安裝路徑與帳號（全程唯讀）。
+//! Steam install path and accounts (read-only throughout).
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -10,7 +10,7 @@ use winreg::enums::HKEY_CURRENT_USER;
 
 use crate::t;
 
-/// SteamID64 與 accountid 的差值。
+/// Difference between a SteamID64 and an accountid.
 const STEAMID64_BASE: u64 = 76561197960265728;
 
 /// Worded when shown, in the language of that moment.
@@ -70,7 +70,7 @@ pub struct Account {
     pub most_recent: bool,
 }
 
-/// 從登錄檔 HKCU\Software\Valve\Steam 的 SteamPath 取得 Steam 根目錄。
+/// Gets the Steam root folder from SteamPath in the registry key HKCU\Software\Valve\Steam.
 pub fn steam_root() -> Result<PathBuf, SteamError> {
     let key = RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey("Software\\Valve\\Steam")
@@ -81,8 +81,8 @@ pub fn steam_root() -> Result<PathBuf, SteamError> {
     Ok(PathBuf::from(path))
 }
 
-/// 解析 loginusers.vdf 的文字內容，只留 has_data（accountid）為真的帳號，其中最近登入的標 most_recent。
-/// 此函式不知道路徑，錯誤只帶檔名，由 list_accounts 補上完整路徑。
+/// Parses the text of loginusers.vdf, keeping only accounts where has_data (accountid) is true; the most recently logged-in one is marked most_recent.
+/// This function does not know the path: errors carry only the file name, and list_accounts adds the full path.
 pub fn parse_login_users(
     text: &str,
     has_data: impl Fn(u32) -> bool,
@@ -96,7 +96,7 @@ pub fn parse_login_users(
     let mut accounts = Vec::new();
     let mut logins = Vec::new();
     for (id, values) in users.iter() {
-        // 不是數字或不在個人帳號範圍內的鍵（異常資料）都略過，不讓整個檔案讀不出來。
+        // Keys that are not numbers or not in the individual account range (bad data) are skipped, so the whole file still reads.
         let Ok(steamid64) = id.parse::<u64>() else {
             continue;
         };
@@ -117,7 +117,7 @@ pub fn parse_login_users(
                 .and_then(|(_, v)| v.first())
                 .and_then(Value::get_str)
         };
-        // 舊版 Steam 標 MostRecent；現行版本沒有這個鍵，改看 AutoLogin，再看 timestamp。
+        // Old Steam versions mark MostRecent; current ones have no such key, so look at AutoLogin, then timestamp.
         logins.push((
             field("MostRecent") == Some("1"),
             field("AutoLogin") == Some("1"),
@@ -143,7 +143,7 @@ pub fn parse_login_users(
     Ok(accounts)
 }
 
-/// 列出 loginusers.vdf 中、且 userdata 資料夾存在的帳號。
+/// Lists the accounts in loginusers.vdf whose userdata folder exists.
 pub fn list_accounts(root: &Path) -> Result<Vec<Account>, SteamError> {
     let path = root.join("config").join("loginusers.vdf");
     let text = read_text_with_retry(&path)?;
@@ -154,19 +154,19 @@ pub fn list_accounts(root: &Path) -> Result<Vec<Account>, SteamError> {
     })
 }
 
-/// 檔案的修改時間（只讀中繼資料）；檔案不存在或取不到時為 None。
+/// Modification time of a file (metadata only); None when the file does not exist or it cannot be read.
 pub fn modified_time(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
-/// 唯讀讀取文字檔（不合法的 UTF-8 以替代字元取代）；重試規則同 read_bytes_with_retry。
+/// Reads a text file read-only (invalid UTF-8 becomes the replacement character); retries as read_bytes_with_retry does.
 pub fn read_text_with_retry(path: &Path) -> Result<String, SteamError> {
     read_bytes_with_retry(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// 唯讀讀取整個檔案；Steam 可能正在寫入，失敗時共試 3 次、間隔 500 ms。
-/// std::fs::read 以唯讀開檔，並允許其他程式同時讀寫、刪除（共享模式），不會擋住 Steam。
-/// 檔案不存在不會因重試而出現，直接回報。
+/// Reads a whole file read-only; Steam may be writing it, so on failure it tries 3 times in all, 500 ms apart.
+/// std::fs::read opens the file read-only and lets other programs read, write and delete it at the same time (share mode), so it does not block Steam.
+/// A missing file does not appear by retrying, so that is reported at once.
 pub fn read_bytes_with_retry(path: &Path) -> Result<Vec<u8>, SteamError> {
     const ATTEMPTS: u32 = 3;
     let mut attempt = 1;
@@ -201,14 +201,14 @@ mod tests {
         assert_eq!(accounts.len(), 2);
         assert_eq!(accounts[0].steamid64, 76561197960265729);
         assert_eq!(accounts[0].account_id, 1);
-        assert_eq!(accounts[0].persona_name, "測試帳號一");
+        assert_eq!(accounts[0].persona_name, "測試帳號一"); // cjk-ok: persona name in the fixture
         assert!(!accounts[0].most_recent);
         assert_eq!(accounts[1].account_id, 2);
         assert_eq!(accounts[1].persona_name, "Persona Two");
         assert!(accounts[1].most_recent);
     }
 
-    /// 兩個帳號（accountid 1、2）的 loginusers.vdf，各帶指定的欄位。
+    /// loginusers.vdf with two accounts (accountid 1 and 2), each with the given fields.
     fn two_users(first: &str, second: &str) -> String {
         format!(
             r#""users" {{ "76561197960265729" {{ {first} }} "76561197960265730" {{ {second} }} }}"#
@@ -223,7 +223,7 @@ mod tests {
             .collect()
     }
 
-    /// 現行的 Steam 不寫 MostRecent，只有 AutoLogin 與 timestamp。
+    /// Current Steam does not write MostRecent, only AutoLogin and timestamp.
     #[test]
     fn most_recent_falls_back_to_auto_login_then_timestamp() {
         let recent = |first, second| {
@@ -240,22 +240,22 @@ mod tests {
         assert_eq!(
             recent(r#""mostrecent" "1""#, r#""AUTOLOGIN" "1" "timestamp" "9""#),
             [1],
-            "MostRecent 優先，鍵不分大小寫"
+            "MostRecent comes first, keys ignore case"
         );
         assert_eq!(
             recent(r#""autologin" "1" "Timestamp" "5""#, r#""Timestamp" "9""#),
             [1],
-            "AutoLogin 優先於 timestamp"
+            "AutoLogin comes before timestamp"
         );
         assert_eq!(
             recent(r#""Timestamp" "10""#, r#""timestamp" "9""#),
             [1],
-            "都沒有標記時選 timestamp 最大的，依數值比較"
+            "with no marks the largest timestamp wins, compared as numbers"
         );
-        assert!(recent("", "").is_empty(), "沒有任何依據就不標記");
+        assert!(recent("", "").is_empty(), "nothing to go by means no mark");
     }
 
-    /// 測試用暫存 Steam 根目錄；離開作用域（含 panic）時清除。
+    /// Temporary Steam root folder for tests; removed when it leaves scope (panics included).
     struct TempRoot(PathBuf);
     impl TempRoot {
         fn new(tag: &str) -> Self {
@@ -279,7 +279,7 @@ mod tests {
         std::fs::write(config.join("loginusers.vdf"), "{{{").unwrap();
         match list_accounts(&root.0) {
             Err(SteamError::Parse(p, _)) => assert_eq!(p, config.join("loginusers.vdf")),
-            other => panic!("預期解析錯誤，得到 {other:?}"),
+            other => panic!("expected a parse error, got {other:?}"),
         }
     }
 
@@ -296,7 +296,7 @@ mod tests {
         assert_eq!(accounts[0].persona_name, "Persona Two");
     }
 
-    /// 自動登入的帳號沒有 userdata 時，從剩下的帳號裡選最近登入的。
+    /// When the auto-login account has no userdata, the most recently logged-in of the rest is chosen.
     #[test]
     fn most_recent_is_picked_among_accounts_with_userdata() {
         let root = TempRoot::new("recent");
@@ -316,7 +316,7 @@ mod tests {
         let root = TempRoot::new("read-ok");
         let p = root.0.join("a.vdf");
         std::fs::write(&p, b"\"k\" \"\xE4\xB8\xAD\xFF\"").unwrap();
-        assert_eq!(read_text_with_retry(&p).unwrap(), "\"k\" \"中\u{FFFD}\"");
+        assert_eq!(read_text_with_retry(&p).unwrap(), "\"k\" \"中\u{FFFD}\""); // cjk-ok: the decoded bytes E4 B8 AD
     }
 
     #[test]
@@ -329,14 +329,14 @@ mod tests {
         );
         assert!(
             start.elapsed() < Duration::from_millis(400),
-            "檔案不存在不該重試：花了 {:?}",
+            "a missing file should not be retried: took {:?}",
             start.elapsed()
         );
     }
 
     #[test]
     fn parse_login_users_skips_invalid_steamid() {
-        // 小於 SteamID64 基底的鍵跟非數字鍵一樣略過，其餘帳號照常讀出。
+        // Keys below the SteamID64 base are skipped like non-numeric keys; the other accounts read as usual.
         let text = "\"users\" { \"76561197960265729\" { \"PersonaName\" \"A\" } \"12345\" { \"PersonaName\" \"B\" } }";
         assert_eq!(
             parse_login_users(text, |_| true)
@@ -362,32 +362,32 @@ mod tests {
             (
                 SteamError::NotInstalled,
                 "Steam was not found on this computer",
-                "找不到 Steam 安裝",
+                "找不到 Steam 安裝", // cjk-ok: zh-TW wording
             ),
             (
                 SteamError::Io(file(), std::io::Error::other("locked")),
                 "Could not read a.vdf: locked",
-                "讀取 a.vdf 失敗：locked",
+                "讀取 a.vdf 失敗：locked", // cjk-ok: zh-TW wording
             ),
             (
                 parse(ParseProblem::Text("x".into())),
                 "Could not understand a.vdf: x",
-                "解析 a.vdf 失敗：x",
+                "解析 a.vdf 失敗：x", // cjk-ok: zh-TW wording
             ),
             (
                 parse(ParseProblem::NotABlock),
                 "Could not understand a.vdf: the top level is not a block",
-                "解析 a.vdf 失敗：最上層不是區塊",
+                "解析 a.vdf 失敗：最上層不是區塊", // cjk-ok: zh-TW wording
             ),
             (
                 parse(ParseProblem::WrongRoot("AppState")),
                 "Could not understand a.vdf: the top level is not AppState",
-                "解析 a.vdf 失敗：最上層不是 AppState",
+                "解析 a.vdf 失敗：最上層不是 AppState", // cjk-ok: zh-TW wording
             ),
             (
                 parse(ParseProblem::Damaged),
                 "Could not understand a.vdf: the file is damaged or its format is unknown",
-                "解析 a.vdf 失敗：檔案損壞或格式不認得",
+                "解析 a.vdf 失敗：檔案損壞或格式不認得", // cjk-ok: zh-TW wording
             ),
         ];
         for (error, en, zh) in cases {

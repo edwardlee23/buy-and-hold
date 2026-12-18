@@ -1,4 +1,4 @@
-//! 解析 Steam 的 cloud-storage-namespace-1.json（使用者收藏，唯讀）。
+//! Parses Steam's cloud-storage-namespace-1.json (the user's collections, read-only).
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -18,14 +18,14 @@ const KEY_PREFIX: &str = "user-collections.";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Collection {
     pub id: String,
-    /// 一般收藏名稱為空（或只有空白、null）時整個略過，跟 Steam 一樣不顯示；
-    /// 內建的 favorite、hidden 名稱為空時以 id 代替。
+    /// A user collection with an empty name (or only spaces, or null) is skipped entirely and not shown, as in Steam;
+    /// the built-in favorite and hidden use their id when the name is empty.
     pub name: String,
-    /// 手動加入的 appid（已扣掉手動移除的）。
+    /// Appids added by hand (minus those removed by hand).
     pub apps: Vec<u32>,
-    /// 手動移除的 appid；動態收藏即使符合條件也不列入。
+    /// Appids removed by hand; not listed in a dynamic collection even when they match its conditions.
     pub removed: Vec<u32>,
-    /// 動態收藏的條件（value 內有 filterSpec）；一般收藏為 None。
+    /// Conditions of a dynamic collection (filterSpec in value); None for a regular collection.
     pub filter: Option<DynamicFilter>,
 }
 
@@ -34,9 +34,9 @@ impl Collection {
         self.filter.is_some()
     }
 
-    /// 在擁有清單上算出動態收藏的成員（遞增、去重），規則同 Steam：
-    /// 有任何條件時加入符合的遊戲，再加上手動加入的、扣掉手動移除的；條件全空時只有手動加入的。
-    /// 一般收藏、含不支援條件，或缺少條件需要的本機資料（known）的動態收藏回傳 None，不猜。
+    /// Works out the members of a dynamic collection from the owned list (ascending, without duplicates), by the same rules as Steam:
+    /// with any condition, the matching games are added, plus those added by hand, minus those removed by hand; with all conditions empty, only those added by hand.
+    /// Returns None, without guessing, for a regular collection, or a dynamic collection with unsupported conditions or missing the local data its conditions need (known).
     pub fn dynamic_members(&self, games: &[GameFacts], known: Known) -> Option<Vec<u32>> {
         let f = self.filter.as_ref().filter(|f| f.computable(known))?;
         let mut ids: Vec<u32> = self.apps.clone();
@@ -55,48 +55,48 @@ impl Collection {
     }
 }
 
-/// 動態收藏條件看的單一遊戲資料（來自擁有清單、本機遊玩紀錄、appinfo 與安裝資料）。
+/// Data of one game that dynamic collection conditions look at (from the owned list, local play records, appinfo and install data).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameFacts<'a> {
     pub appid: u32,
     pub name: &'a str,
-    /// 玩過：時數大於 0，而且有最後遊玩時間（同 Steam；時數為 0 時它不採用最後遊玩時間）。
+    /// Played: play time above 0, and a last played time (as in Steam; it ignores the last played time when play time is 0).
     pub played: bool,
-    /// 本機已安裝（appmanifest 的 StateFlags 含「已完整安裝」）。
+    /// Installed locally (appmanifest StateFlags include "fully installed").
     pub installed: bool,
-    /// appinfo.vdf 的資料；appinfo 沒有這個 app 時為 None，視為沒有標籤、分類等。
+    /// Data from appinfo.vdf; None when appinfo has no such app, which counts as no tags, categories and so on.
     pub meta: Option<&'a AppMeta>,
 }
 
-/// 一位好友的遊戲庫（「好友」條件用）；抓取中、失敗等狀態由 Source 表示。
+/// One friend's game library (for the "friends" condition); states such as fetching or failed are held by Source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FriendLibrary {
-    /// 好友擁有的 appid。
+    /// Appids the friend owns.
     Owned(HashSet<u32>),
-    /// 好友的遊戲庫未公開。
+    /// The friend's game library is not public.
     Private,
 }
 
-/// 依 accountid 存放的好友遊戲庫；沒有紀錄的好友視為抓取中。
-/// 抓取失敗但有上次的結果時沿用上次的結果。
+/// Friend game libraries by accountid; a friend without a record counts as being fetched.
+/// When a fetch failed but there is a last result, the last result is used.
 pub type FriendLibraries = BTreeMap<u32, Source<FriendLibrary>>;
 
-/// 沒有任何好友遊戲庫時用的空表。
+/// Empty table used when there are no friend game libraries.
 const NO_FRIENDS: &FriendLibraries = &BTreeMap::new();
 
-/// 條件需要的資料是否已取得。
+/// Whether the data the conditions need is available.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Known<'a> {
-    /// 已讀到 appinfo.vdf。
+    /// appinfo.vdf has been read.
     pub appinfo: bool,
-    /// 已讀到安裝資料（libraryfolders.vdf 與 appmanifest）。
+    /// Install data (libraryfolders.vdf and appmanifest) has been read.
     pub installed: bool,
-    /// 已取得的好友遊戲庫。
+    /// Friend game libraries fetched so far.
     pub friends: &'a FriendLibraries,
 }
 
 impl Known<'static> {
-    /// 本機資料都有，但沒有任何好友的遊戲庫。
+    /// All local data is there, but no friend game libraries.
     pub const ALL: Known<'static> = Known {
         appinfo: true,
         installed: true,
@@ -114,19 +114,19 @@ impl Default for Known<'_> {
     }
 }
 
-/// appinfo 沒有的 app 用的空資料。
+/// Empty data for apps that appinfo does not have.
 static EMPTY_META: AppMeta = AppMeta::EMPTY;
 
-/// 條件缺少的資料。
+/// Data a condition is missing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MissingData {
     AppInfo,
     Installed,
-    /// 有好友的遊戲庫未公開。
+    /// A friend's game library is not public.
     FriendsPrivate,
-    /// 有好友的遊戲庫抓取失敗。
+    /// Fetching a friend's game library failed.
     FriendsFailed,
-    /// 還在抓好友的遊戲庫。
+    /// Friend game libraries are still being fetched.
     FriendsLoading,
 }
 
@@ -199,24 +199,24 @@ impl Unsupported {
     }
 }
 
-/// 本程式算得出來的單一條件。比對語意依 Steam 用戶端（steamui）的動態收藏程式。
+/// A single condition this program can work out. Matching follows the dynamic collection code of the Steam client (steamui).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cond {
-    /// 遊玩狀態：已安裝（影片類 app 不算）。
+    /// Play state: installed (video apps do not count).
     Installed,
-    /// 遊玩狀態：玩過（有最後遊玩時間）。
+    /// Play state: played (has a last played time).
     Played,
-    /// 遊玩狀態：沒玩過。
+    /// Play state: never played.
     Unplayed,
-    /// 功能與硬體組的選項編號（見 feature_matches）。
+    /// Option number in the features and hardware group (see feature_matches).
     Feature(u32),
-    /// 商店標籤 ID。
+    /// Store tag ID.
     StoreTag(u32),
-    /// Steam 語言編號（見 appinfo::LANGUAGES）。
+    /// Steam language number (see appinfo::LANGUAGES).
     Language(u32),
-    /// 輔助功能組：商店分類 ID。
+    /// Accessibility group: store category ID.
     Category(u32),
-    /// 好友組：好友的 accountid（32 位元）；好友擁有這款遊戲就符合。
+    /// Friends group: the friend's accountid (32-bit); matches when the friend owns the game.
     Friend(u32),
 }
 
@@ -228,7 +228,7 @@ impl Cond {
         )
     }
 
-    /// 不含好友資料的比對（好友條件一律不符合）；自訂篩選用。
+    /// Matching without friend data (friend conditions never match); for custom filters.
     pub fn matches_game(self, g: &GameFacts) -> bool {
         self.matches(g, NO_FRIENDS)
     }
@@ -243,8 +243,8 @@ impl Cond {
             Cond::StoreTag(t) => m.store_tags.contains(&t),
             Cond::Language(i) => i < 64 && (m.languages >> i) & 1 == 1,
             Cond::Category(c) => m.categories.contains(&c),
-            // Steam 另外排除「由這位好友家庭共享給你」的 app；本程式的清單只有自己擁有的遊戲，
-            // 不會有這種情形。
+            // Steam also excludes apps "shared with you by this friend through family sharing"; this program's list holds only games you own,
+            // so that never happens.
             Cond::Friend(a) => {
                 matches!(friends.get(&a).and_then(Source::value),
                     Some(FriendLibrary::Owned(apps)) if apps.contains(&g.appid))
@@ -253,8 +253,8 @@ impl Cond {
     }
 }
 
-/// 功能與硬體組（第 3 組）各選項的判斷；數字是商店分類 ID 與相容性分類（0 未知、1 不支援、
-/// 2 可遊玩、3 已驗證）。
+/// Checks for each option in the features and hardware group (group 3); the numbers are store category IDs and compatibility categories (0 unknown, 1 unsupported,
+/// 2 playable, 3 verified).
 fn feature_matches(option: u32, m: &AppMeta) -> bool {
     let cat = |c: u32| m.categories.contains(&c);
     let any = |cs: &[u32]| cs.iter().any(|c| m.categories.contains(c));
@@ -289,7 +289,7 @@ fn feature_matches(option: u32, m: &AppMeta) -> bool {
         32 => m.frame >= 3,
         33 => m.frame >= 2,
         34 => m.frame != 1,
-        // 28（任何控制器）：Steam 的比對沒有處理這個選項，一律不符合。
+        // 28 (any controller): Steam's matching does not handle this option, so it never matches.
         _ => false,
     }
 }
@@ -314,7 +314,7 @@ fn play_state_name(option: u64) -> String {
     }
 }
 
-/// 一組條件：任一符合（any）或全部符合。
+/// A group of conditions: any matches (any) or all match.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CondGroup {
     pub any: bool,
@@ -332,23 +332,23 @@ const SUBSCRIPTION_GROUP: usize = 5;
 const FRIEND_GROUP: usize = 6;
 const LANGUAGE_GROUP: usize = 7;
 const ACCESSIBILITY_GROUP: usize = 8;
-/// 功能組的「Steam Deck 不支援」：Steam 讀取 filterSpec 時就把它移除。
+/// "Steam Deck unsupported" in the features group: Steam removes it when it reads filterSpec.
 const FEATURE_DECK_UNSUPPORTED: u64 = 15;
-/// 功能組最大的選項編號。
+/// Largest option number in the features group.
 const FEATURE_MAX: u64 = 34;
 
-/// 動態收藏的條件（filterSpec）。每組條件都要通過；空的組視為通過，
-/// 組內依 bAcceptUnion 決定任一符合或全部符合。
+/// Conditions of a dynamic collection (filterSpec). Every group must pass; an empty group passes,
+/// and within a group bAcceptUnion decides between any match and all match.
 ///
-/// 「類型」與「遊戲類型」兩組 Steam 計算動態收藏成員時不看（只影響「有沒有條件」），
-/// 這裡也一樣。
+/// Steam ignores the "type" and "game type" groups when it works out dynamic collection members (they only affect "has conditions"),
+/// and so does this.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DynamicFilter {
-    /// 名稱搜尋字串（strSearchText），保留原樣，與 Steam 相同。
+    /// Name search text (strSearchText), kept as it is, as in Steam.
     pub search: String,
-    /// 要比對的條件組（不含空的組與 Steam 不看的組）。
+    /// Condition groups to match (without empty groups and groups Steam ignores).
     pub groups: Vec<CondGroup>,
-    /// 有搜尋字串或任何一組有選項（含 Steam 不比對的組）；全空時 Steam 只列手動加入的遊戲。
+    /// There is search text or any group has options (groups Steam does not match included); with all empty, Steam lists only games added by hand.
     pub nonempty: bool,
     /// What this app cannot work out; unless it is empty, the members are not worked out.
     pub unsupported: Vec<Unsupported>,
@@ -369,17 +369,17 @@ impl DynamicFilter {
         self.groups.iter().flat_map(|g| g.conds.iter().copied())
     }
 
-    /// 有要看 appinfo.vdf 的條件（功能、標籤、語言、輔助功能）。
+    /// Has conditions that look at appinfo.vdf (features, tags, languages, accessibility).
     pub fn needs_appinfo(&self) -> bool {
         self.conds().any(Cond::needs_appinfo)
     }
 
-    /// 有「已安裝」條件。
+    /// Has an "installed" condition.
     pub fn needs_installed(&self) -> bool {
         self.conds().any(|c| c == Cond::Installed)
     }
 
-    /// 「好友」條件裡的好友 accountid（遞增、去重）。
+    /// Friend accountids in the "friends" conditions (ascending, without duplicates).
     pub fn friend_ids(&self) -> Vec<u32> {
         let mut ids: Vec<u32> = self
             .conds()
@@ -393,7 +393,7 @@ impl DynamicFilter {
         ids
     }
 
-    /// 缺少的資料；都有時為 None。好友的遊戲庫依未公開、失敗、抓取中的順序回報。
+    /// The missing data; None when all is there. Friend game libraries are reported in the order not public, failed, being fetched.
     pub fn missing_data(&self, known: Known) -> Option<MissingData> {
         if self.needs_appinfo() && !known.appinfo {
             return Some(MissingData::AppInfo);
@@ -408,7 +408,7 @@ impl DynamicFilter {
             .collect();
         let values: Vec<Option<&FriendLibrary>> =
             states.iter().map(|s| s.and_then(Source::value)).collect();
-        // 沒有可用的結果、也不會自己再抓到的：失敗（沒有上次的結果）或不可用。
+        // No usable result, and none that will come by itself: failed (without a last result) or unavailable.
         let failed = |s: &Option<&Source<FriendLibrary>>| match s {
             Some(Source::Failed { last: None, .. } | Source::Unavailable(_)) => true,
             Some(
@@ -433,23 +433,23 @@ impl DynamicFilter {
         }
     }
 
-    /// 條件都支援，且需要的本機資料都有。
+    /// All conditions are supported and the local data they need is there.
     pub fn computable(&self, known: Known) -> bool {
         self.is_supported() && self.missing_data(known).is_none()
     }
 
-    /// 有搜尋字串或任何條件；全空時 Steam 只列手動加入的遊戲。
+    /// Has search text or any condition; with all empty, Steam lists only games added by hand.
     pub fn has_conditions(&self) -> bool {
         self.nonempty
     }
 
-    /// 測試用：不含好友條件時的比對。
+    /// For tests: matching without friend conditions.
     #[cfg(test)]
     fn matches(&self, g: &GameFacts) -> bool {
         self.matches_in(g, Known::ALL)
     }
 
-    /// 遊戲是否符合條件（不含手動加入與移除）；好友條件看 known 裡的好友遊戲庫。
+    /// Whether a game matches the conditions (not counting adds and removals by hand); friend conditions look at the friend game libraries in known.
     pub fn matches_in(&self, g: &GameFacts, known: Known) -> bool {
         let groups_ok = self.groups.iter().all(|gr| {
             if gr.any {
@@ -461,8 +461,8 @@ impl DynamicFilter {
         groups_ok && self.search_matches(g)
     }
 
-    /// 搜尋字：appid 完全相同，或名稱（及排序用名稱）不分大小寫包含搜尋字。
-    /// Steam 另外會納入商店搜尋建議的 app，本程式拿不到這份建議。
+    /// Search text: the appid is exactly the same, or the name (or the sort name) contains the search text, ignoring case.
+    /// Steam also includes apps from the store's search suggestions, which this program cannot get.
     fn search_matches(&self, g: &GameFacts) -> bool {
         if self.search.is_empty() || g.appid.to_string() == self.search {
             return true;
@@ -490,7 +490,7 @@ fn group_name(i: usize) -> String {
     }
 }
 
-/// 解析 filterSpec；看不懂的部分記在 unsupported，不當成「沒有條件」。
+/// Parses filterSpec; parts not understood are recorded in unsupported, not taken as "no conditions".
 pub fn parse_filter_spec(spec: &serde_json::Value) -> DynamicFilter {
     use serde_json::Value as J;
     let mut f = DynamicFilter::default();
@@ -515,7 +515,7 @@ pub fn parse_filter_spec(spec: &serde_json::Value) -> DynamicFilter {
         .unwrap_or_default()
         .to_string();
     f.nonempty = !f.search.is_empty();
-    // Steam 只讀前 9 組。
+    // Steam reads only the first 9 groups.
     for (i, g) in groups.iter().enumerate().take(GROUPS) {
         let options: Option<Vec<u64>> = match g.get("rgOptions") {
             None | Some(J::Null) => Some(Vec::new()),
@@ -558,7 +558,7 @@ pub fn parse_filter_spec(spec: &serde_json::Value) -> DynamicFilter {
                     .filter(|&l| (l as usize) < crate::steam::appinfo::LANGUAGES.len())
                     .map(Cond::Language),
                 ACCESSIBILITY_GROUP => as_u32(o).map(Cond::Category),
-                // Steam 存的是好友的 32 位元 accountid（不是 SteamID64）。
+                // Steam stores the friend's 32-bit accountid (not the SteamID64).
                 FRIEND_GROUP => as_u32(o).map(Cond::Friend),
                 _ => None,
             };
@@ -601,7 +601,7 @@ struct Value {
     filter_spec: Option<serde_json::Value>,
 }
 
-/// appid 陣列：看不懂的元素個別略過，null 視為空的。
+/// Appid array: elements not understood are skipped one by one, null counts as empty.
 fn app_ids<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u32>, D::Error> {
     let items = Option::<Vec<serde_json::Value>>::deserialize(d)?.unwrap_or_default();
     Ok(items
@@ -610,11 +610,11 @@ fn app_ids<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u32>, D::Error> {
         .collect())
 }
 
-/// Steam 內建的收藏：名稱為空也保留。
+/// Steam's built-in collections: kept even when the name is empty.
 const BUILTIN_IDS: [&str; 2] = ["favorite", "hidden"];
 
-/// 解析檔案文字；此函式不知道路徑，錯誤只帶檔名，由 load_collections 補上完整路徑。
-/// 整個檔案的外層壞掉才回 Err；單一收藏格式不對只略過那一個，非收藏的項目不檢查格式。
+/// Parses the file text; this function does not know the path: errors carry only the file name, and load_collections adds the full path.
+/// Returns Err only when the outer layer of the whole file is broken; a single collection in the wrong format is skipped alone, and items that are not collections are not checked.
 pub fn parse_collections(json: &str) -> Result<Vec<Collection>, SteamError> {
     let pairs: Vec<(String, serde_json::Value)> = serde_json::from_str(json).map_err(|e| {
         SteamError::Parse(PathBuf::from(FILE_NAME), ParseProblem::Text(e.to_string()))
@@ -639,7 +639,7 @@ pub fn parse_collections(json: &str) -> Result<Vec<Collection>, SteamError> {
         let id = v.id.unwrap_or_else(|| suffix.to_string());
         let name = match v.name.filter(|n| !n.trim().is_empty()) {
             Some(n) => n,
-            // Steam 不顯示名稱為空的收藏，這裡也略過（不列出、不算進聯集）。
+            // Steam does not show collections with an empty name; they are skipped here too (not listed, not in the union).
             None if !BUILTIN_IDS.contains(&id.as_str()) => continue,
             None => id.clone(),
         };
@@ -660,7 +660,7 @@ pub fn parse_collections(json: &str) -> Result<Vec<Collection>, SteamError> {
     Ok(out)
 }
 
-/// 指定帳號的收藏檔路徑。
+/// Path of the given account's collections file.
 pub fn collections_path(root: &Path, account_id: u32) -> PathBuf {
     root.join("userdata")
         .join(account_id.to_string())
@@ -669,7 +669,7 @@ pub fn collections_path(root: &Path, account_id: u32) -> PathBuf {
         .join(FILE_NAME)
 }
 
-/// 讀取指定帳號的收藏。
+/// Reads the given account's collections.
 pub fn load_collections(root: &Path, account_id: u32) -> Result<Vec<Collection>, SteamError> {
     let path = collections_path(root, account_id);
     let text = read_text_with_retry(&path)?;
@@ -679,7 +679,7 @@ pub fn load_collections(root: &Path, account_id: u32) -> Result<Vec<Collection>,
     })
 }
 
-/// 扣掉放進「隱藏」收藏的 appid：Steam 把它們從收藏庫移開，只有選「隱藏」時才看得到。
+/// Removes the appids put in the "hidden" collection: Steam moves them out of the library, and they show only when "hidden" is chosen.
 pub fn remove_hidden(ids: &mut Vec<u32>, cols: &[Collection]) {
     if let Some(hidden) = cols.iter().find(|c| c.id == "hidden") {
         let hidden: HashSet<u32> = hidden.apps.iter().copied().collect();
@@ -687,9 +687,9 @@ pub fn remove_hidden(ids: &mut Vec<u32>, cols: &[Collection]) {
     }
 }
 
-/// 所有收藏的 appid 聯集：扣掉隱藏的遊戲，去重並遞增排序。
-/// 動態收藏只在有擁有清單（games）且條件都算得出來時算入符合條件的遊戲（見 dynamic_members）；
-/// 算不出來時仍納入手動加入的（已扣掉手動移除的），那些一定是成員。
+/// Union of the appids of all collections: hidden games removed, without duplicates, in ascending order.
+/// A dynamic collection adds its matching games only when there is an owned list (games) and all its conditions can be worked out (see dynamic_members);
+/// when they cannot, it still includes those added by hand (minus those removed by hand), which are always members.
 pub fn union_apps(cols: &[Collection], games: Option<&[GameFacts]>, known: Known) -> Vec<u32> {
     let mut apps: Vec<u32> = cols
         .iter()
@@ -727,7 +727,7 @@ mod tests {
     fn parse_collections_skips_deleted_and_non_collections() {
         let cols = parse_collections(SAMPLE).unwrap();
         let ids: Vec<&str> = cols.iter().map(|c| c.id.as_str()).collect();
-        // uc-abc 名稱為空：Steam 不顯示，這裡也略過。
+        // uc-abc has an empty name: Steam does not show it, so it is skipped here too.
         assert_eq!(
             ids,
             [
@@ -747,21 +747,21 @@ mod tests {
     fn removed_apps_are_excluded() {
         let cols = parse_collections(SAMPLE).unwrap();
         let c = find(&cols, "uc-act");
-        assert_eq!(c.name, "動作");
+        assert_eq!(c.name, "動作"); // cjk-ok: collection name in the fixture
         assert_eq!(c.apps, vec![10, 30]);
     }
 
     #[test]
     fn union_excludes_hidden_and_dedups() {
         let mut cols = parse_collections(SAMPLE).unwrap();
-        // 隱藏收藏裡放一款只在它裡面的 70：沒排除隱藏收藏就會出現。
+        // Put 70, which is only in the hidden collection, there: it would show up if the hidden collection were not excluded.
         cols.iter_mut()
             .find(|c| c.id == "hidden")
             .unwrap()
             .apps
             .push(70);
-        // 沒有擁有清單時動態收藏算不出成員，只納入手動加入的 50（手動移除的 60 不算）。
-        // 10 同時在 uc-act 與隱藏收藏裡：也不列。
+        // Without an owned list a dynamic collection's members cannot be worked out, so only 50 added by hand is included (60 removed by hand is not).
+        // 10 is in both uc-act and the hidden collection: not listed either.
         assert_eq!(union_apps(&cols, None, Known::ALL), vec![30, 50]);
     }
 
@@ -778,18 +778,18 @@ mod tests {
     fn unnamed_collections_are_omitted() {
         let json = r#"[
             ["user-collections.uc-a", {"value": "{\"id\":\"uc-a\",\"name\":null,\"added\":[1]}"}],
-            ["user-collections.uc-n", {"value": "{\"id\":\"uc-n\",\"name\":\"有名字\",\"added\":[3]}"}],
+            ["user-collections.uc-n", {"value": "{\"id\":\"uc-n\",\"name\":\"Named\",\"added\":[3]}"}],
             ["user-collections.uc-b", {"value": "{\"id\":\"uc-b\",\"added\":[2]}"}],
             ["user-collections.uc-c", {"value": "{\"id\":\"uc-c\",\"name\":\"\",\"added\":[4]}"}],
             ["user-collections.uc-s", {"value": "{\"id\":\"uc-s\",\"name\":\"  \",\"added\":[5]}"}],
-            ["user-collections.uc-m", {"value": "{\"id\":\"uc-m\",\"name\":\"第二\",\"added\":[6]}"}]
+            ["user-collections.uc-m", {"value": "{\"id\":\"uc-m\",\"name\":\"Second\",\"added\":[6]}"}]
         ]"#;
         let cols = parse_collections(json).unwrap();
         let pairs: Vec<(&str, &str)> = cols
             .iter()
             .map(|c| (c.id.as_str(), c.name.as_str()))
             .collect();
-        assert_eq!(pairs, [("uc-n", "有名字"), ("uc-m", "第二")]);
+        assert_eq!(pairs, [("uc-n", "Named"), ("uc-m", "Second")]);
         assert_eq!(union_apps(&cols, None, Known::ALL), vec![3, 6]);
     }
 
@@ -818,7 +818,7 @@ mod tests {
         assert_eq!(cols[0].id, "uc-a");
     }
 
-    /// Steam 刪除收藏後可能還留著內容，只看 is_deleted。
+    /// Steam may keep the content after a collection is deleted, so only is_deleted counts.
     #[test]
     fn deleted_collection_with_value_is_skipped() {
         let json = r#"[
@@ -830,7 +830,7 @@ mod tests {
         assert_eq!(ids, ["uc-b"]);
     }
 
-    /// 看不懂的 appid 個別略過，null 視為空的，不讓整個收藏消失。
+    /// Appids not understood are skipped one by one, null counts as empty, so the whole collection does not vanish.
     #[test]
     fn odd_appids_are_skipped_one_by_one() {
         let apps = |added: &str, removed: &str| {
@@ -838,16 +838,16 @@ mod tests {
                 format!(r#"{{"id":"uc-a","name":"A","added":{added},"removed":{removed}}}"#);
             let json = serde_json::json!([["user-collections.uc-a", { "value": value }]]);
             let mut cols = parse_collections(&json.to_string()).unwrap();
-            let col = cols.pop().expect("收藏要留下");
+            let col = cols.pop().expect("the collection should stay");
             (col.apps, col.removed)
         };
         for odd in ["-1", "4294967296", "\"30\"", "30.0", "null"] {
             let list = format!("[10,{odd},20]");
-            assert_eq!(apps(&list, "[]"), (vec![10, 20], vec![]), "added 有 {odd}");
+            assert_eq!(apps(&list, "[]"), (vec![10, 20], vec![]), "added has {odd}");
             assert_eq!(
                 apps("[10,40]", &list),
                 (vec![40], vec![10, 20]),
-                "removed 有 {odd}"
+                "removed has {odd}"
             );
         }
         assert_eq!(apps("null", "[5]"), (vec![], vec![5]));
@@ -877,7 +877,7 @@ mod tests {
         }
     }
 
-    /// 測試用的 appinfo 資料（洩漏成 'static，只在測試中使用）。
+    /// Appinfo data for tests (leaked as 'static, used only in tests).
     fn leak(m: AppMeta) -> &'static AppMeta {
         Box::leak(Box::new(m))
     }
@@ -905,7 +905,7 @@ mod tests {
             .collect()
     }
 
-    /// 自編的擁有清單：50 是手動加入，60 是手動移除；標籤 ID 也是自編的。
+    /// Invented owned list: 50 is added by hand, 60 removed by hand; the tag IDs are invented too.
     fn owned() -> Vec<GameFacts<'static>> {
         vec![
             tagged(40, "Alpha Quest", false, &[19, 492]),
@@ -915,7 +915,7 @@ mod tests {
         ]
     }
 
-    /// 組一個格式第 2 版、9 組條件的 filterSpec。
+    /// Builds a filterSpec of format version 2 with 9 condition groups.
     fn spec(search: &str, groups: &[(usize, &[u64], bool)]) -> serde_json::Value {
         let mut g: Vec<serde_json::Value> = (0..9)
             .map(|i| serde_json::json!({"rgOptions": [], "bAcceptUnion": i == 0}))
@@ -945,7 +945,7 @@ mod tests {
                 conds: vec![Cond::StoreTag(19)]
             }]
         );
-        // 沒有 filterGroups 的條件看不懂，不能當成「沒有條件」。
+        // Conditions without filterGroups are not understood and cannot be taken as "no conditions".
         let odd = find(&cols, "uc-dyn").filter.as_ref().unwrap();
         assert!(!odd.is_supported());
     }
@@ -954,7 +954,7 @@ mod tests {
     fn unplayed_dynamic_members_follow_added_and_removed() {
         let cols = parse_collections(SAMPLE).unwrap();
         let c = find(&cols, "uc-unplayed");
-        // 40 沒玩過；50 玩過但手動加入；60 沒玩過但手動移除。
+        // 40 never played; 50 played but added by hand; 60 never played but removed by hand.
         assert_eq!(c.dynamic_members(&owned(), Known::ALL), Some(vec![40, 50]));
     }
 
@@ -975,7 +975,7 @@ mod tests {
     fn tag_dynamic_members_need_tag_data() {
         let cols = parse_collections(SAMPLE).unwrap();
         let c = find(&cols, "uc-tagged");
-        // 沒有 appinfo 的標籤資料：算不出來，不能當成沒有遊戲符合。
+        // No appinfo tag data: cannot be worked out, and must not be taken as no game matching.
         assert_eq!(c.dynamic_members(&owned(), Known::default()), None);
         assert_eq!(c.dynamic_members(&owned(), Known::ALL), Some(vec![40, 60]));
     }
@@ -1049,16 +1049,16 @@ mod tests {
             assert_eq!(
                 labels(&f),
                 [
-                    "遊玩狀態：可立即遊玩".to_string(),
-                    "遊玩狀態：可在此平台執行".to_string(),
-                    "遊玩狀態：私人".to_string(),
-                    "遊玩狀態：可串流".to_string(),
-                    "功能與硬體：VR".to_string(),
-                    "功能與硬體：非 VR 遊戲".to_string(),
-                    "功能與硬體：選項 35".to_string(),
-                    format!("商店標籤（選項 {}）", u64::MAX),
-                    "訂閱服務".to_string(),
-                    "語言（選項 40）".to_string(),
+                    "遊玩狀態：可立即遊玩".to_string(),       // cjk-ok: zh-TW wording
+                    "遊玩狀態：可在此平台執行".to_string(),   // cjk-ok: zh-TW wording
+                    "遊玩狀態：私人".to_string(),             // cjk-ok: zh-TW wording
+                    "遊玩狀態：可串流".to_string(),           // cjk-ok: zh-TW wording
+                    "功能與硬體：VR".to_string(),             // cjk-ok: zh-TW wording
+                    "功能與硬體：非 VR 遊戲".to_string(),     // cjk-ok: zh-TW wording
+                    "功能與硬體：選項 35".to_string(),        // cjk-ok: zh-TW wording
+                    format!("商店標籤（選項 {}）", u64::MAX), // cjk-ok: zh-TW wording
+                    "訂閱服務".to_string(),                   // cjk-ok: zh-TW wording
+                    "語言（選項 40）".to_string(),            // cjk-ok: zh-TW wording
                 ]
             );
             let v1 =
@@ -1088,7 +1088,7 @@ mod tests {
         assert!(f.is_supported(), "{:?}", f.unsupported);
     }
 
-    /// 自編的 appinfo 資料：分類、控制器、相容性與語言。
+    /// Invented appinfo data: categories, controllers, compatibility and languages.
     fn featured() -> Vec<GameFacts<'static>> {
         vec![
             GameFacts {
@@ -1122,7 +1122,7 @@ mod tests {
                 })),
                 ..game(3, "C", false)
             },
-            // appinfo 沒有這個 app：沒有分類，相容性未知。
+            // appinfo does not have this app: no categories, compatibility unknown.
             game(4, "D", false),
         ]
     }
@@ -1131,24 +1131,35 @@ mod tests {
     fn feature_options_follow_steam_semantics() {
         let g = featured();
         let one = |o: u64| ids(&g, &parse_filter_spec(&spec("", &[(2, &[o], false)])));
-        assert_eq!(one(1), [1], "完整控制器支援");
-        assert_eq!(one(2), [1, 2], "部分控制器支援含完整支援");
-        assert_eq!(one(6), [1], "成就");
-        assert_eq!(one(7), [1], "單人");
-        assert_eq!(one(8), [2], "多人");
-        assert_eq!(one(12), [1], "Deck 已驗證");
-        assert_eq!(one(13), [1], "Deck 可遊玩以上");
-        assert_eq!(one(14), [1, 3, 4], "Deck 未知：不支援以外都算");
-        assert_eq!(one(24), [1], "SteamOS 相容");
-        assert_eq!(one(25), [1, 3, 4], "SteamOS 未知：不支援以外都算");
-        assert!(one(28).is_empty(), "任何控制器：Steam 不比對，一律不符合");
+        assert_eq!(one(1), [1], "full controller support");
+        assert_eq!(
+            one(2),
+            [1, 2],
+            "partial controller support includes full support"
+        );
+        assert_eq!(one(6), [1], "achievements");
+        assert_eq!(one(7), [1], "single-player");
+        assert_eq!(one(8), [2], "multi-player");
+        assert_eq!(one(12), [1], "Deck verified");
+        assert_eq!(one(13), [1], "Deck playable or better");
+        assert_eq!(one(14), [1, 3, 4], "Deck unknown: anything but unsupported");
+        assert_eq!(one(24), [1], "SteamOS compatible");
+        assert_eq!(
+            one(25),
+            [1, 3, 4],
+            "SteamOS unknown: anything but unsupported"
+        );
+        assert!(
+            one(28).is_empty(),
+            "any controller: Steam does not match it, so it never matches"
+        );
         let both = parse_filter_spec(&spec("", &[(2, &[6, 7], false)]));
         assert_eq!(ids(&g, &both), [1]);
         let either = parse_filter_spec(&spec("", &[(2, &[6, 8], true)]));
         assert_eq!(ids(&g, &either), [1, 2]);
     }
 
-    /// 每個看商店分類的功能選項，各對應哪些分類 ID。
+    /// Which category IDs each feature option that looks at store categories maps to.
     #[test]
     fn feature_options_map_to_store_categories() {
         let cases: [(u32, &[u32]); 17] = [
@@ -1180,11 +1191,11 @@ mod tests {
                     feature_matches(option, &m)
                 })
                 .collect();
-            assert_eq!(got, want, "選項 {option}");
+            assert_eq!(got, want, "option {option}");
         }
     }
 
-    /// 相容性選項各接受哪些分類（0 未知、1 不支援、2 可遊玩、3 已驗證）。
+    /// Which categories each compatibility option accepts (0 unknown, 1 unsupported, 2 playable, 3 verified).
     #[test]
     fn feature_options_map_to_compatibility() {
         let deck = |v| AppMeta {
@@ -1221,7 +1232,7 @@ mod tests {
             let got: Vec<u8> = (0..=3)
                 .filter(|&v| feature_matches(option, &meta(v)))
                 .collect();
-            assert_eq!(got, want, "選項 {option}");
+            assert_eq!(got, want, "option {option}");
         }
     }
 
@@ -1240,11 +1251,15 @@ mod tests {
     fn language_accessibility_and_installed() {
         let g = featured();
         let lang = parse_filter_spec(&spec("", &[(7, &[7], false)]));
-        assert_eq!(ids(&g, &lang), [1], "繁體中文（編號 7）");
+        assert_eq!(ids(&g, &lang), [1], "Traditional Chinese (number 7)");
         let access = parse_filter_spec(&spec("", &[(8, &[25], false)]));
         assert_eq!(ids(&g, &access), [2]);
         let installed = parse_filter_spec(&spec("", &[(1, &[1], false)]));
-        assert_eq!(ids(&g, &installed), [1], "影片類 app 不算已安裝");
+        assert_eq!(
+            ids(&g, &installed),
+            [1],
+            "video apps do not count as installed"
+        );
         assert!(installed.needs_installed() && !installed.needs_appinfo());
         let only_appinfo = Known {
             installed: false,
@@ -1259,12 +1274,12 @@ mod tests {
 
     #[test]
     fn type_and_genre_groups_only_count_as_conditions() {
-        // Steam 算動態收藏成員時不看這兩組，但有選項就不算「條件全空」。
+        // Steam ignores these two groups when working out dynamic collection members, but with options it is not "all conditions empty".
         let f = parse_filter_spec(&spec("", &[(0, &[1], true), (3, &[19], false)]));
         assert!(f.is_supported() && f.has_conditions());
         assert!(f.groups.is_empty());
         assert_eq!(ids(&owned(), &f), [40, 50, 60, 70]);
-        // 「Steam Deck 不支援」Steam 讀取時就移除，只有它時等於沒有條件。
+        // Steam removes "Steam Deck unsupported" when it reads it; with only that, there are no conditions.
         let deck = parse_filter_spec(&spec("", &[(2, &[15], false)]));
         assert!(deck.is_supported() && !deck.has_conditions());
     }
@@ -1272,7 +1287,7 @@ mod tests {
     #[test]
     fn search_is_not_trimmed_and_uses_sort_name() {
         let f = parse_filter_spec(&spec(" alpha", &[]));
-        assert_eq!(ids(&owned(), &f), [70], "前面的空白也要比對");
+        assert_eq!(ids(&owned(), &f), [70], "leading spaces are matched too");
         let sorted = GameFacts {
             meta: Some(leak(AppMeta {
                 sort_as: Some("quest, the".into()),
@@ -1305,9 +1320,9 @@ mod tests {
         assert_eq!(ids(&any), [40, 50, 60]);
         let all = parse_filter_spec(&spec("", &[(4, &[19, 492], false)]));
         assert_eq!(ids(&all), [40]);
-        // 沒有標籤（appinfo 沒有這個 app）的遊戲不符合任何標籤條件。
+        // Games without tags (appinfo does not have the app) match no tag condition.
         assert!(!any.matches(&game(80, "No Tags", false)));
-        // 與其他組一起：每組都要通過。
+        // With other groups: every group must pass.
         let unplayed_19 = parse_filter_spec(&spec("", &[(1, &[4], false), (4, &[19, 492], true)]));
         assert_eq!(ids(&unplayed_19), [40, 60]);
     }
@@ -1315,12 +1330,12 @@ mod tests {
     #[test]
     fn union_adds_supported_dynamic_members_when_owned_known() {
         let cols = parse_collections(SAMPLE).unwrap();
-        // 靜態收藏 30（10 已隱藏），加上「沒玩過」的 40、50；沒有標籤資料時標籤收藏不算入。
+        // Static collection 30 (10 is hidden), plus 40 and 50 "never played"; without tag data the tag collection is not counted.
         assert_eq!(
             union_apps(&cols, Some(&owned()), Known::default()),
             vec![30, 40, 50]
         );
-        // 有標籤資料：再加上標籤 19 的 40、60。
+        // With tag data: plus 40 and 60 with tag 19.
         assert_eq!(
             union_apps(&cols, Some(&owned()), Known::ALL),
             vec![30, 40, 50, 60]
@@ -1329,7 +1344,7 @@ mod tests {
 
     #[test]
     fn union_keeps_added_of_uncomputable_dynamic() {
-        // 含不支援條件（VR）的動態收藏算不出成員，仍納入手動加入的、扣掉手動移除的。
+        // A dynamic collection with an unsupported condition (VR) cannot have its members worked out, but still includes those added by hand, minus those removed by hand.
         let json = r#"[["user-collections.uc-vr", {"value": "{\"id\":\"uc-vr\",\"name\":\"VR\",\"added\":[77,78],\"removed\":[78],\"filterSpec\":{\"nFormatVersion\":2,\"strSearchText\":\"\",\"filterGroups\":[{\"rgOptions\":[]},{\"rgOptions\":[]},{\"rgOptions\":[3]}]}}"}]]"#;
         let cols = parse_collections(json).unwrap();
         let games = [GameFacts {
@@ -1340,11 +1355,11 @@ mod tests {
             meta: None,
         }];
         assert_eq!(union_apps(&cols, Some(&games), Known::ALL), vec![77]);
-        // 沒有擁有清單時也一樣。
+        // The same without an owned list.
         assert_eq!(union_apps(&cols, None, Known::ALL), vec![77]);
     }
 
-    /// 自編的好友 accountid（不是真實帳號）。
+    /// Invented friend accountids (not real accounts).
     const FRIEND_A: u32 = 111;
     const FRIEND_B: u32 = 222;
 
@@ -1370,9 +1385,9 @@ mod tests {
             assert!(f.is_supported(), "{:?}", f.unsupported);
             assert!(f.has_conditions());
             assert_eq!(f.friend_ids(), vec![FRIEND_A, FRIEND_B]);
-            // 選項超出 accountid 範圍：看不懂，不能當成沒有條件。
+            // An option outside the accountid range: not understood, and must not be taken as no conditions.
             let odd = parse_filter_spec(&spec("", &[(6, &[u64::MAX], true)]));
-            assert_eq!(labels(&odd), [format!("好友（選項 {}）", u64::MAX)]);
+            assert_eq!(labels(&odd), [format!("好友（選項 {}）", u64::MAX)]); // cjk-ok: zh-TW wording
         });
     }
 
@@ -1395,9 +1410,9 @@ mod tests {
                 .map(|g| g.appid)
                 .collect()
         };
-        assert_eq!(pick(&any), [40, 50, 60], "任一好友擁有");
-        assert_eq!(pick(&all), [50], "所有好友都擁有");
-        // 與其他組一起：每組都要通過（沒玩過 且 任一好友擁有）。
+        assert_eq!(pick(&any), [40, 50, 60], "any friend owns it");
+        assert_eq!(pick(&all), [50], "all friends own it");
+        // With other groups: every group must pass (never played and any friend owns it).
         let unplayed = parse_filter_spec(&spec(
             "",
             &[
@@ -1421,7 +1436,7 @@ mod tests {
             ))),
         };
         let f = c.filter.as_ref().unwrap();
-        // 還沒抓到：算不出來，等待中。
+        // Not fetched yet: cannot be worked out, waiting.
         assert_eq!(c.dynamic_members(&owned(), Known::ALL), None);
         assert_eq!(
             f.missing_data(Known::ALL),
@@ -1432,8 +1447,12 @@ mod tests {
             friends: &half,
             ..Known::ALL
         };
-        assert_eq!(c.dynamic_members(&owned(), known), None, "另一位還沒抓到");
-        // 任一好友的遊戲庫未公開或抓取失敗：不計算成員，不能當成沒有遊戲符合。
+        assert_eq!(
+            c.dynamic_members(&owned(), known),
+            None,
+            "the other one is not fetched yet"
+        );
+        // Any friend's game library not public or failed to fetch: members are not worked out, and must not be taken as no game matching.
         let private = libs(&[
             (FRIEND_A, owns(&[40])),
             (FRIEND_B, Source::Ready(FriendLibrary::Private)),
@@ -1445,7 +1464,7 @@ mod tests {
         assert_eq!(c.dynamic_members(&owned(), known), None);
         assert_eq!(f.missing_data(known), Some(MissingData::FriendsPrivate));
         let failed = libs(&[
-            (FRIEND_A, Source::failed("逾時")),
+            (FRIEND_A, Source::failed("timeout")),
             (FRIEND_B, Source::Loading { last: None }),
         ]);
         let known = Known {
@@ -1453,13 +1472,13 @@ mod tests {
             ..Known::ALL
         };
         assert_eq!(f.missing_data(known), Some(MissingData::FriendsFailed));
-        // 重抓失敗但有上次的結果：沿用上次的結果計算。
+        // A refetch failed but there is a last result: work it out with the last result.
         let stale = libs(&[
             (
                 FRIEND_A,
                 Source::Failed {
                     last: Some(FriendLibrary::Owned([40].into())),
-                    error: "HTTP 錯誤：500".into(),
+                    error: "HTTP error: 500".into(),
                     at: std::time::Instant::now(),
                 },
             ),
@@ -1471,7 +1490,7 @@ mod tests {
         };
         assert_eq!(f.missing_data(known), None);
         assert_eq!(c.dynamic_members(&owned(), known), Some(vec![40, 70]));
-        // 都抓到：符合的加上手動加入的 70，扣掉手動移除的 60。
+        // All fetched: the matches, plus 70 added by hand, minus 60 removed by hand.
         let both = libs(&[(FRIEND_A, owns(&[40])), (FRIEND_B, owns(&[60]))]);
         let known = Known {
             friends: &both,
@@ -1484,14 +1503,14 @@ mod tests {
     #[test]
     fn missing_friend_data_reasons_are_specific() {
         with_lang(Lang::ZhTw, || {
-            assert_eq!(MissingData::FriendsPrivate.label(), "好友的遊戲庫未公開");
-            assert!(MissingData::FriendsLoading.label().contains("等待"));
-            assert!(MissingData::FriendsFailed.label().contains("失敗"));
+            assert_eq!(MissingData::FriendsPrivate.label(), "好友的遊戲庫未公開"); // cjk-ok: zh-TW wording
+            assert!(MissingData::FriendsLoading.label().contains("等待")); // cjk-ok: zh-TW wording
+            assert!(MissingData::FriendsFailed.label().contains("失敗")); // cjk-ok: zh-TW wording
             assert!(
-                MissingData::FriendsFailed.reason().contains("1 天後"),
-                "要說明伺服器錯誤不會馬上重試"
+                MissingData::FriendsFailed.reason().contains("1 天後"), // cjk-ok: zh-TW wording
+                "should say that server errors are not retried at once"
             );
-            assert_eq!(MissingData::AppInfo.label(), "需要 Steam 的 appinfo 資料");
+            assert_eq!(MissingData::AppInfo.label(), "需要 Steam 的 appinfo 資料"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -1537,25 +1556,27 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             assert_eq!(
                 f.unsupported_text(),
-                "filterSpec 格式第 3 版、filterSpec 沒有格式版本、filterSpec 沒有 filterGroups、\
-                 類型（無法解析）、遊玩狀態：可立即遊玩、功能與硬體：非 VR 遊戲、\
-                 功能與硬體：選項 35、輔助功能（選項 1）、訂閱服務"
+                concat!(
+                    "filterSpec 格式第 3 版、filterSpec 沒有格式版本、filterSpec 沒有 filterGroups、", // cjk-ok: zh-TW wording
+                    "類型（無法解析）、遊玩狀態：可立即遊玩、功能與硬體：非 VR 遊戲、", // cjk-ok: zh-TW wording
+                    "功能與硬體：選項 35、輔助功能（選項 1）、訂閱服務" // cjk-ok: zh-TW wording
+                )
             );
         });
         f.unsupported = (0..GROUPS).map(Unreadable).collect();
         with_lang(Lang::ZhTw, || {
             let groups = [
-                "類型",
-                "遊玩狀態",
-                "功能與硬體",
-                "遊戲類型",
-                "商店標籤",
-                "訂閱服務",
-                "好友",
-                "語言",
-                "輔助功能",
+                "類型",       // cjk-ok: zh-TW wording
+                "遊玩狀態",   // cjk-ok: zh-TW wording
+                "功能與硬體", // cjk-ok: zh-TW wording
+                "遊戲類型",   // cjk-ok: zh-TW wording
+                "商店標籤",   // cjk-ok: zh-TW wording
+                "訂閱服務",   // cjk-ok: zh-TW wording
+                "好友",       // cjk-ok: zh-TW wording
+                "語言",       // cjk-ok: zh-TW wording
+                "輔助功能",   // cjk-ok: zh-TW wording
             ];
-            assert_eq!(labels(&f), groups.map(|name| format!("{name}（無法解析）")));
+            assert_eq!(labels(&f), groups.map(|name| format!("{name}（無法解析）"))); // cjk-ok: zh-TW wording
         });
     }
 
@@ -1626,21 +1647,21 @@ mod tests {
             assert_eq!(
                 all.map(MissingData::label),
                 [
-                    "需要 Steam 的 appinfo 資料",
-                    "需要 Steam 的安裝資料",
-                    "好友的遊戲庫未公開",
-                    "好友的遊戲庫抓取失敗",
-                    "等待好友的遊戲庫…",
+                    "需要 Steam 的 appinfo 資料", // cjk-ok: zh-TW wording
+                    "需要 Steam 的安裝資料",      // cjk-ok: zh-TW wording
+                    "好友的遊戲庫未公開",         // cjk-ok: zh-TW wording
+                    "好友的遊戲庫抓取失敗",       // cjk-ok: zh-TW wording
+                    "等待好友的遊戲庫…",          // cjk-ok: zh-TW wording
                 ]
             );
             assert_eq!(
                 all.map(MissingData::reason),
                 [
-                    "功能與硬體、商店標籤、語言、輔助功能條件要讀取 Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）才能計算：目前讀不到這些資料，或看不懂它的格式",
-                    "「已安裝」條件要讀取 Steam 的 steamapps\\libraryfolders.vdf 與 appmanifest 才能計算：目前讀不到",
-                    "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲資料不是公開的，抓不到，所以不計算這個收藏的成員",
-                    "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲庫抓取失敗（網路、伺服器或 API key 的問題），所以不計算這個收藏的成員。網路或 API key 的問題排除後，按「重新抓取」會再試；其他失敗（例如伺服器錯誤）1 天後才重試",
-                    "「好友」條件要用 API key 抓每位所選好友的遊戲庫：還在抓取中",
+                    "功能與硬體、商店標籤、語言、輔助功能條件要讀取 Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）才能計算：目前讀不到這些資料，或看不懂它的格式", // cjk-ok: zh-TW wording
+                    "「已安裝」條件要讀取 Steam 的 steamapps\\libraryfolders.vdf 與 appmanifest 才能計算：目前讀不到", // cjk-ok: zh-TW wording
+                    "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲資料不是公開的，抓不到，所以不計算這個收藏的成員", // cjk-ok: zh-TW wording
+                    "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲庫抓取失敗（網路、伺服器或 API key 的問題），所以不計算這個收藏的成員。網路或 API key 的問題排除後，按「重新抓取」會再試；其他失敗（例如伺服器錯誤）1 天後才重試", // cjk-ok: zh-TW wording
+                    "「好友」條件要用 API key 抓每位所選好友的遊戲庫：還在抓取中", // cjk-ok: zh-TW wording
                 ]
             );
         });

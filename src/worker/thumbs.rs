@@ -1,4 +1,4 @@
-//! 縮圖下載。
+//! Thumbnail downloads.
 
 use std::path::{Path, PathBuf};
 
@@ -12,7 +12,7 @@ use crate::i18n::Lang;
 use crate::t;
 use crate::thumbs::{Picture, Thumb, find_thumb};
 
-/// 寫入 dir 底下這張圖的檔案（Picture::file_name）：先寫 `.tmp` 再改名，避免半個檔案。
+/// Writes the file of this picture under dir (Picture::file_name): writes `.tmp` first and then renames it, so there is never half a file.
 pub(super) fn save_thumb(
     dir: &Path,
     appid: u32,
@@ -28,22 +28,22 @@ pub(super) fn save_thumb(
     Ok(path)
 }
 
-/// 內容是不是介面顯示得了的圖片（JPEG、PNG）；空的、HTML 或壞掉的圖都不是。
+/// Whether the content is a picture the interface can show (JPEG, PNG); empty content, HTML or a broken picture is not.
 fn is_image(bytes: &[u8]) -> bool {
     image::load_from_memory(bytes).is_ok()
 }
 
 pub(super) enum ThumbStep {
     Done,
-    /// 延後；帶著造成延後的主機。
+    /// Deferred; carries the host that caused the delay.
     Deferred(String),
     NetworkFailed,
 }
 
 impl Worker {
-    /// 只在 Steam 圖庫與自己的縮圖目錄都沒有 lang 該用的圖時下載，只寫入 thumbs_dir。
-    /// 強制更新時，自己的目錄已有舊檔也下載；失敗就留著舊檔。
-    /// 網址取自商店資料，所以商店資料延後時（details_wait 是造成延後的主機）縮圖也延後。
+    /// Downloads only when neither the Steam library cache nor its own thumbnail folder has the picture lang should use, and writes only to thumbs_dir.
+    /// On a forced update it downloads even when its own folder has an old file; on failure the old file stays.
+    /// The URL comes from the store data, so when the store data is deferred (details_wait is the host that caused it) the thumbnail is deferred too.
     pub(super) fn fetch_thumb(
         &mut self,
         appid: u32,
@@ -69,7 +69,7 @@ impl Worker {
         )
     }
 
-    /// 先前的執行下載這張圖失敗過（1 天內）：不再請求，但讓 UI 顯示「無資料」。
+    /// An earlier run failed to download this picture (within 1 day): no new request, but the UI is told to show "no data".
     fn thumb_failed_before(&mut self, appid: u32, picture: Picture) -> bool {
         match self.cache.thumb_failed_recently(appid, picture, now_secs()) {
             Ok(true) => {
@@ -252,15 +252,19 @@ mod tests {
         let mut r = Rig::new();
         r.serve_all_ok();
         r.net.route("GetItems", Reply::status(429));
-        // 只有 GetItems 一個來源，被限流時這一款沒有任何進展。
+        // GetItems is the only source, so while it is rate limited this game makes no progress at all.
         assert_eq!(r.w.process(620), Outcome::Deferred { progressed: false });
-        assert_eq!(r.net.calls_to("steamstatic"), 0, "商店資料延後時縮圖也延後");
+        assert_eq!(
+            r.net.calls_to("steamstatic"),
+            0,
+            "the thumbnail is deferred when the store data is"
+        );
         assert!(
             !r.events()
                 .iter()
                 .any(|e| matches!(e, Event::ThumbFailed(_)))
         );
-        // 暫停結束後：先抓 GetItems，再用它的圖片網址下載縮圖。
+        // After the pause: GetItems first, then the thumbnail is downloaded from its image URL.
         r.clock.advance(Duration::from_secs(61));
         r.serve_all_ok();
         r.net
@@ -272,23 +276,23 @@ mod tests {
             _ => None,
         });
         assert_eq!(
-            std::fs::read(ready.expect("縮圖應下載完成")).unwrap(),
+            std::fs::read(ready.expect("the thumbnail should be downloaded")).unwrap(),
             IMAGE
         );
     }
 
-    /// 備援的 appdetails 也可能帶來圖片網址：它被限流時縮圖一起等。
+    /// The fallback appdetails may also bring an image URL: while it is rate limited the thumbnail waits too.
     #[test]
     fn thumb_waits_for_rate_limited_appdetails() {
         let mut r = Rig::new();
         r.serve_all_ok();
         r.net.route("api/appdetails", Reply::status(429));
-        r.w.process(12345); // 樣本裡查無的款。
+        r.w.process(12345); // A game not found in the sample.
         assert_eq!(r.net.calls_to("api/appdetails"), 1);
         assert_eq!(r.net.calls_to("steamstatic"), 0);
     }
 
-    /// Steam 目錄樹下每個檔案與資料夾的相對路徑與內容（資料夾為 None）。
+    /// Relative path and content of every file and folder in the Steam folder tree (None for folders).
     fn snapshot_tree(root: &Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
         let mut out = Vec::new();
         let mut stack = vec![root.to_path_buf()];
@@ -308,7 +312,7 @@ mod tests {
         out
     }
 
-    /// AGENTS.md：不寫入 Steam 目錄。下載縮圖後 Steam 目錄樹不變，檔案只出現在本程式的 thumbs。
+    /// AGENTS.md: never write in the Steam folder. After downloading a thumbnail the Steam folder tree is unchanged, and the file appears only in this program's thumbs.
     #[test]
     fn thumb_download_never_writes_steam_dir() {
         let mut r = Rig::new();
@@ -327,8 +331,12 @@ mod tests {
             Event::ThumbReady(620, p) => Some(p.clone()),
             _ => None,
         });
-        let path = ready.expect("縮圖應下載完成");
-        assert_eq!(snapshot_tree(&steam), before, "Steam 目錄不得有任何變動");
+        let path = ready.expect("the thumbnail should be downloaded");
+        assert_eq!(
+            snapshot_tree(&steam),
+            before,
+            "the Steam folder must not change at all"
+        );
         assert_eq!(path, r.w.thumbs_dir.join("620.jpg"));
         assert_eq!(std::fs::read(&path).unwrap(), IMAGE);
     }
@@ -380,12 +388,12 @@ mod tests {
             assert_eq!(r.net.calls_to("header_tchinese.jpg"), 1);
             assert!(r.events().contains(&Event::ThumbFailed(620)));
         }
-        // 第二次執行：一天內不再下載，但仍告訴 UI 縮圖沒有。
+        // Second run: no download again within one day, but the UI is still told there is no thumbnail.
         let mut r = Rig::with_cache(Cache::open(&path).unwrap());
         assert_eq!(r.w.process(620), Outcome::Finished);
         assert_eq!(r.net.calls_to("steamstatic"), 0);
         assert!(r.events().contains(&Event::ThumbFailed(620)));
-        // 強制更新這一款：清掉失敗紀錄，會再下載。
+        // Force an update of this game: the failure record is cleared, and it is downloaded again.
         r.serve_all_ok();
         r.w.handle(Job::ForceOne(Lang::ZhTw, 620));
         assert_eq!(r.w.queue.pop(), Some(620));

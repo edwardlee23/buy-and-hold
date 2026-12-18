@@ -1,5 +1,5 @@
-//! 本機已安裝的遊戲：steamapps\libraryfolders.vdf 列出的各收藏庫資料夾中，
-//! appmanifest_*.acf 的 StateFlags 含「已完整安裝」（4）的 app。全程唯讀。
+//! Locally installed games: in each library folder listed in steamapps\libraryfolders.vdf,
+//! the apps whose appmanifest_*.acf StateFlags include "fully installed" (4). Read-only throughout.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::DirEntry;
@@ -12,22 +12,22 @@ use keyvalues_parser::{Obj, Value};
 use super::paths::read_text_with_retry;
 use super::{ParseProblem, SteamError};
 
-/// 各收藏庫的 appmanifest 與修改時間；有增減或修改就會不同。
+/// The appmanifests of each library and their modification times; differs when any is added, removed or changed.
 pub type ManifestStamp = Vec<(PathBuf, Option<SystemTime>)>;
 
 const LIBRARY_FILE: &str = "libraryfolders.vdf";
-/// StateFlags 的「已完整安裝」位元。
+/// The "fully installed" bit of StateFlags.
 const FULLY_INSTALLED: u32 = 4;
 
-/// 忽略大小寫取得字串欄位。
+/// Gets a string field, ignoring case.
 fn field<'a>(obj: &'a Obj<'a>, name: &str) -> Option<&'a str> {
     obj.iter()
         .find(|(k, _)| k.eq_ignore_ascii_case(name))
         .and_then(|(_, vs)| vs.iter().find_map(Value::get_str))
 }
 
-/// 解析 libraryfolders.vdf，回傳各收藏庫資料夾。
-/// 此函式不知道路徑，錯誤只帶檔名，由 library_folders 補上完整路徑。
+/// Parses libraryfolders.vdf and returns the library folders.
+/// This function does not know the path: errors carry only the file name, and library_folders adds the full path.
 pub fn parse_library_folders(text: &str) -> Result<Vec<PathBuf>, SteamError> {
     let fail = |problem| SteamError::Parse(PathBuf::from(LIBRARY_FILE), problem);
     let vdf = keyvalues_parser::parse(text).map_err(|e| fail(ParseProblem::Text(e.to_string())))?;
@@ -45,7 +45,7 @@ pub fn parse_library_folders(text: &str) -> Result<Vec<PathBuf>, SteamError> {
         }
         for v in values {
             let path = match v {
-                // 舊格式："1" "D:\\Games"
+                // Old format: "1" "D:\\Games"
                 Value::Str(s) => Some(s.as_ref()),
                 Value::Obj(o) => field(o, "path"),
             };
@@ -60,7 +60,7 @@ pub fn parse_library_folders(text: &str) -> Result<Vec<PathBuf>, SteamError> {
     Ok(out)
 }
 
-/// 解析一個 appmanifest_*.acf；已完整安裝時回傳 appid，否則（或看不懂）為 None。
+/// Parses one appmanifest_*.acf; returns the appid when fully installed, otherwise (or when not understood) None.
 pub fn parse_app_manifest(text: &str) -> Option<u32> {
     let vdf = keyvalues_parser::parse(text).ok()?;
     if !vdf.key.eq_ignore_ascii_case("AppState") {
@@ -72,12 +72,12 @@ pub fn parse_app_manifest(text: &str) -> Option<u32> {
     (flags & FULLY_INSTALLED != 0).then_some(appid)
 }
 
-/// libraryfolders.vdf 的路徑。
+/// Path of libraryfolders.vdf.
 pub fn library_folders_path(root: &Path) -> PathBuf {
     root.join("steamapps").join(LIBRARY_FILE)
 }
 
-/// 比對用的路徑寫法：Windows 路徑不分大小寫，斜線統一為反斜線，去掉結尾的分隔符。
+/// Path form used for comparing: Windows paths ignore case, slashes become backslashes, a trailing separator is dropped.
 fn folder_key(p: &Path) -> String {
     p.to_string_lossy()
         .replace('/', "\\")
@@ -85,9 +85,9 @@ fn folder_key(p: &Path) -> String {
         .to_lowercase()
 }
 
-/// Steam 根目錄不在 libraryfolders.vdf 的清單中時補上。
-/// 登錄檔的 SteamPath（如 c:/program files (x86)/steam）與清單的寫法常不同，
-/// 用 folder_key 比對，避免同一個資料夾被掃描兩次。
+/// Adds the Steam root folder when it is not in the libraryfolders.vdf list.
+/// The registry's SteamPath (such as c:/program files (x86)/steam) is often written differently from the list,
+/// so folder_key compares them, and the same folder is not scanned twice.
 fn add_root_folder(folders: &mut Vec<PathBuf>, root: &Path) {
     let key = folder_key(root);
     if !folders.iter().any(|f| folder_key(f) == key) {
@@ -95,7 +95,7 @@ fn add_root_folder(folders: &mut Vec<PathBuf>, root: &Path) {
     }
 }
 
-/// 讀取 libraryfolders.vdf 列出的所有收藏庫資料夾（含 Steam 根目錄）。
+/// Reads every library folder listed in libraryfolders.vdf (the Steam root folder included).
 pub fn library_folders(root: &Path) -> Result<Vec<PathBuf>, SteamError> {
     let path = library_folders_path(root);
     let text = read_text_with_retry(&path)?;
@@ -107,7 +107,7 @@ pub fn library_folders(root: &Path) -> Result<Vec<PathBuf>, SteamError> {
     Ok(folders)
 }
 
-/// 各收藏庫的 appmanifest_*.acf；收藏庫資料夾不存在（例如外接硬碟沒接）時略過。
+/// The appmanifest_*.acf files of each library; a library folder that does not exist (such as an unplugged external drive) is skipped.
 fn manifests(folders: &[PathBuf]) -> impl Iterator<Item = DirEntry> {
     folders
         .iter()
@@ -120,7 +120,7 @@ fn manifests(folders: &[PathBuf]) -> impl Iterator<Item = DirEntry> {
         })
 }
 
-/// 各收藏庫 appmanifest 目前的狀態（只讀中繼資料）。
+/// Current state of each library's appmanifests (metadata only).
 pub fn manifest_stamp(folders: &[PathBuf]) -> ManifestStamp {
     manifests(folders)
         .map(|entry| {
@@ -130,18 +130,18 @@ pub fn manifest_stamp(folders: &[PathBuf]) -> ManifestStamp {
         .collect()
 }
 
-/// 一次掃描各收藏庫的結果。
+/// Result of one scan of the libraries.
 #[derive(Default)]
 pub struct InstalledScan {
-    /// 已完整安裝的 appmanifest 與它的 appid。
+    /// Fully installed appmanifests and their appids.
     installed: HashMap<PathBuf, u32>,
-    /// 存在卻讀不到的 appmanifest，例如被 Steam 鎖住（下載中）。
+    /// Appmanifests that exist but cannot be read, such as ones Steam has locked (while downloading).
     unreadable: Vec<PathBuf>,
 }
 
 impl InstalledScan {
-    /// 讀各收藏庫的 appmanifest。看不懂的、讀目錄後才被刪掉的（解除安裝中）當成沒安裝；
-    /// 讀不到的沿用 last 的結果，不讓已安裝的遊戲因為檔案被鎖住而消失。
+    /// Reads each library's appmanifests. One not understood, or deleted after the folder was read (being uninstalled), counts as not installed;
+    /// one that cannot be read keeps the result from last, so an installed game does not vanish because its file is locked.
     pub fn read(folders: &[PathBuf], last: &Self) -> Self {
         let mut scan = Self::default();
         for path in manifests(folders).map(|entry| entry.path()) {
@@ -164,13 +164,13 @@ impl InstalledScan {
         self.installed.values().copied().collect()
     }
 
-    /// 上次讀不到的 appmanifest 現在有沒有讀得到的；放開鎖不會改修改時間，只能試讀。
-    /// 每次監看都會呼叫，所以不重試。
+    /// Whether any appmanifest that could not be read last time can be read now; releasing a lock does not change the modification time, so only a read attempt tells.
+    /// Called on every watch, so it does not retry.
     pub fn any_readable_again(&self) -> bool {
         self.unreadable.iter().any(|p| std::fs::read(p).is_ok())
     }
 
-    /// 不再試讀目前讀不到的 appmanifest。
+    /// Stops trying to read the appmanifests that cannot be read now.
     pub fn forget_unreadable(&mut self) {
         self.unreadable.clear();
     }
@@ -227,7 +227,7 @@ mod tests {
         assert!(parse_library_folders("{{{").is_err());
     }
 
-    /// 舊格式的值直接是路徑，旁邊還有不是收藏庫的字串鍵。
+    /// In the old format the value is the path itself, next to string keys that are not libraries.
     #[test]
     fn old_library_format_lists_only_numbered_paths() {
         let text = r#""LibraryFolders"
@@ -249,14 +249,14 @@ mod tests {
     #[test]
     fn manifest_installed_only_when_fully_installed() {
         assert_eq!(parse_app_manifest(&manifest("10", "4")), Some(10));
-        // 4 加上「需要更新」（2）仍算已安裝。
+        // 4 plus "update required" (2) still counts as installed.
         assert_eq!(parse_app_manifest(&manifest("11", "6")), Some(11));
         assert_eq!(parse_app_manifest(&manifest("12", "1026")), None);
         assert_eq!(parse_app_manifest(&manifest("x", "4")), None);
         assert_eq!(parse_app_manifest("garbage {"), None);
     }
 
-    /// 測試用暫存資料夾；離開作用域（含 panic）時清除。
+    /// Temporary folder for tests; removed when it leaves scope (panics included).
     struct TempRoot(PathBuf);
     impl TempRoot {
         fn new(tag: &str) -> Self {
@@ -305,7 +305,7 @@ mod tests {
     #[test]
     fn one_unreadable_manifest_keeps_the_rest() {
         let root = TempRoot::new("unreadable");
-        // 以資料夾冒充 manifest：讀取一定失敗，且不是 NotFound。
+        // A folder posing as a manifest: reading it always fails, and not with NotFound.
         std::fs::create_dir_all(root.0.join("steamapps/appmanifest_5.acf")).unwrap();
         root.write("steamapps/libraryfolders.vdf", "\"libraryfolders\" { }");
         root.write("steamapps/appmanifest_10.acf", &manifest("10", "4"));
@@ -315,17 +315,17 @@ mod tests {
 
     #[test]
     fn root_in_other_case_and_slashes_is_scanned_once() {
-        // 登錄檔的 SteamPath 與 libraryfolders.vdf 對同一個資料夾的寫法不同。
+        // The registry's SteamPath and libraryfolders.vdf write the same folder differently.
         let mut folders = parse_library_folders(
             r#""libraryfolders" { "0" { "path" "C:\\Program Files (x86)\\Steam" } }"#,
         )
         .unwrap();
         add_root_folder(&mut folders, Path::new("c:/program files (x86)/steam"));
         assert_eq!(folders, [PathBuf::from("C:\\Program Files (x86)\\Steam")]);
-        // 結尾多一個斜線也算同一個。
+        // One more trailing slash is still the same folder.
         add_root_folder(&mut folders, Path::new("c:/program files (x86)/steam/"));
         assert_eq!(folders.len(), 1);
-        // 不同資料夾仍會補上。
+        // A different folder is still added.
         add_root_folder(&mut folders, Path::new("D:/Steam"));
         assert_eq!(folders.len(), 2);
     }

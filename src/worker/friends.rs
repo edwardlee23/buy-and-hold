@@ -1,4 +1,4 @@
-//! 好友的遊戲庫。
+//! Friends' game libraries.
 
 use super::report::{ErrorKind, FetchKind, scrub_key};
 use super::{Event, FriendResult, ListError, Worker, now_secs};
@@ -7,7 +7,7 @@ use crate::fetch::FetchError;
 use crate::fetch::http;
 use crate::fetch::parse::parse_owned_games;
 
-/// 把 GetOwnedGames 的回應轉成好友遊戲庫結果；回應看不懂時為 Err。
+/// Turns a GetOwnedGames reply into a friend game library result; Err when the reply is not understood.
 fn friend_result(body: &str) -> Result<FriendResult, FetchError> {
     Ok(match parse_owned_games(body)? {
         Some(games) => FriendResult::Owned(games.into_iter().map(|g| g.appid).collect()),
@@ -16,12 +16,12 @@ fn friend_result(body: &str) -> Result<FriendResult, FetchError> {
 }
 
 impl Worker {
-    /// 抓好友遊戲庫的主機是否因限流暫停中。
+    /// Whether the host for friend game libraries is paused for rate limiting.
     pub(super) fn friend_host_paused(&self) -> bool {
         self.http.is_paused(&http::friend_games_url("", 0))
     }
 
-    /// 快取裡 1 天內的好友遊戲庫（或 1 天內的失敗）；要重抓時為 None。
+    /// A friend game library in the cache from within 1 day (or a failure within 1 day); None when it should be fetched again.
     pub(super) fn cached_friend(&mut self, accountid: u32) -> Option<FriendResult> {
         match self.cache.get_friend(accountid, now_secs()) {
             Ok(Cached::Fresh(body)) => friend_result(&body).ok(),
@@ -36,13 +36,13 @@ impl Worker {
         }
     }
 
-    /// 快取裡的舊好友遊戲庫（不論新舊與失敗紀錄）；沒有或看不懂時為 None。
+    /// The old friend game library in the cache (whatever its age and failure records); None when missing or not understood.
     fn stale_friend(&self, accountid: u32) -> Option<FriendResult> {
         let body = self.cache.friend_body(accountid).ok().flatten()?;
         friend_result(&body).ok()
     }
 
-    /// 抓佇列最前面的好友；被限流就排回隊尾，等暫停結束再試。
+    /// Fetches the first friend in the queue; when rate limited, puts it back at the end to try again after the pause.
     pub(super) fn next_friend(&mut self) {
         let Some(accountid) = self.friends.pop_front() else {
             return;
@@ -53,8 +53,8 @@ impl Worker {
         }
     }
 
-    /// 抓一位好友的遊戲庫並存進快取；限流（含暫停中）時為 None。
-    /// 網路錯誤與 key 無效不寫快取；抓不到時，有過期的舊資料就先用舊的。
+    /// Fetches one friend's game library and stores it in the cache; None when rate limited (including while paused).
+    /// Network errors and an invalid key are not written to the cache; when the fetch fails, old expired data is used for now if there is any.
     fn fetch_friend(&mut self, accountid: u32) -> Option<FriendResult> {
         let url = http::friend_games_url(&self.friend_key, accountid);
         if self.http.is_paused(&url) {
@@ -68,7 +68,7 @@ impl Worker {
             }
             let msg = scrub_key(&w.friend_key, &e.to_string());
             match w.stale_friend(accountid) {
-                // 有舊資料就用舊的，錯誤改放錯誤列提示。
+                // Use the old data when there is any, and show the error in the error bar instead.
                 Some(stale) => {
                     w.report_fetch(FetchKind::FriendLibrary, msg);
                     stale
@@ -85,7 +85,7 @@ impl Worker {
                     result
                 }
                 Err(FetchError::RateLimited) => return None,
-                // key 的問題：不記失敗，換了 key 就能重試。
+                // A key problem: no failure is recorded, so it can be fetched again with another key.
                 Err(FetchError::Http(401 | 403)) => match self.stale_friend(accountid) {
                     Some(stale) => {
                         self.report_fetch(FetchKind::FriendLibrary, ListError::InvalidKey);
@@ -115,7 +115,7 @@ mod tests {
     use super::*;
     use crate::fetch::http::testing::Reply;
 
-    /// 好友 FRIEND 對應的 SteamID64（不是真實帳號）。
+    /// The SteamID64 of the friend FRIEND (not a real account).
     const FRIEND_URL: &str = "steamid=76561197960265839&";
     const FRIEND_GAMES: &str =
         r#"{"response":{"game_count":2,"games":[{"appid":40,"playtime_forever":5},{"appid":60}]}}"#;
@@ -141,8 +141,11 @@ mod tests {
         let mut r = Rig::new();
         r.net.route(FRIEND_URL, Reply::ok(FRIEND_GAMES));
         ask_friend(&mut r);
-        assert_eq!(r.w.friends, [FRIEND], "同一位好友只排一次");
-        assert!(r.events().is_empty(), "快取沒有：排隊等抓");
+        assert_eq!(r.w.friends, [FRIEND], "the same friend is queued only once");
+        assert!(
+            r.events().is_empty(),
+            "not in the cache: queued for fetching"
+        );
         r.w.next_friend();
         assert_eq!(
             friend_events(&r.events()),
@@ -150,7 +153,7 @@ mod tests {
         );
         assert_eq!(r.net.calls_to("GetOwnedGames"), 1);
         assert!(r.net.calls.borrow()[0].contains("skip_unvetted_apps=0"));
-        // 1 天內再要：直接用快取，不重抓。
+        // Asked again within 1 day: the cache is used, no refetch.
         ask_friend(&mut r);
         assert!(r.w.friends.is_empty());
         assert_eq!(
@@ -160,7 +163,7 @@ mod tests {
         assert_eq!(r.net.calls_to("GetOwnedGames"), 1);
     }
 
-    /// 等著抓的期間換了 key：用新的抓。
+    /// The key changes while waiting to fetch: the new one is used.
     #[test]
     fn friend_games_use_latest_key() {
         let mut r = Rig::new();
@@ -202,14 +205,21 @@ mod tests {
         r.w.next_friend();
         assert!(
             friend_events(&r.events()).is_empty(),
-            "限流不是結果，稍後再試"
+            "rate limiting is not a result; try again later"
         );
         assert_eq!(r.w.friends, [FRIEND]);
         assert!(r.w.friend_host_paused());
         r.w.next_friend();
-        assert_eq!(r.net.calls_to("GetOwnedGames"), 1, "暫停中不該再送請求");
-        assert!(r.clock.sleeps.borrow().is_empty(), "暫停中不該睡著等");
-        // 暫停結束後再抓就成功。
+        assert_eq!(
+            r.net.calls_to("GetOwnedGames"),
+            1,
+            "no more requests while paused"
+        );
+        assert!(
+            r.clock.sleeps.borrow().is_empty(),
+            "no sleeping while paused"
+        );
+        // After the pause, fetching again succeeds.
         r.clock.advance(Duration::from_secs(61));
         r.net.route(FRIEND_URL, Reply::ok(FRIEND_GAMES));
         r.w.next_friend();
@@ -252,9 +262,9 @@ mod tests {
         ));
         assert!(
             !format!("{evs:?}").contains("SECRETKEY"),
-            "錯誤訊息不得含 key"
+            "the error message must not hold the key"
         );
-        // 有過期的舊資料：網路錯誤時先用舊的，錯誤列的訊息一樣不含 key。
+        // With old expired data: on a network error the old data is used first, and the error bar message holds no key either.
         r.w.cache.put_friend_ok(FRIEND, FRIEND_GAMES, 0).unwrap();
         ask_friend(&mut r);
         r.w.next_friend();
@@ -269,7 +279,7 @@ mod tests {
     #[test]
     fn friend_5xx_keeps_stale_library() {
         let mut r = Rig::new();
-        r.w.cache.put_friend_ok(FRIEND, FRIEND_GAMES, 0).unwrap(); // 過期的舊資料
+        r.w.cache.put_friend_ok(FRIEND, FRIEND_GAMES, 0).unwrap(); // old expired data
         r.net.route(FRIEND_URL, Reply::status(500));
         ask_friend(&mut r);
         r.w.next_friend();
@@ -283,7 +293,7 @@ mod tests {
     fn friend_parse_error_keeps_stale_library() {
         let mut r = Rig::new();
         r.w.cache.put_friend_ok(FRIEND, FRIEND_GAMES, 0).unwrap();
-        r.net.route(FRIEND_URL, Reply::ok("不是 JSON"));
+        r.net.route(FRIEND_URL, Reply::ok("not JSON"));
         ask_friend(&mut r);
         r.w.next_friend();
         assert_eq!(
@@ -309,7 +319,7 @@ mod tests {
                 Rig::errors_containing(&evs, &ListError::InvalidKey.to_string()),
                 1
             );
-            // 不記失敗：換了 key 馬上能再抓。
+            // No failure is recorded: it can be fetched again at once with another key.
             ask_friend(&mut r);
             assert_eq!(r.w.friends, [FRIEND]);
         }
@@ -342,7 +352,7 @@ mod tests {
         );
     }
 
-    /// 刪除 key 後，限流中排隊的好友與成就都不再用它查，worker 也不留著它。
+    /// After the key is deleted, friends and achievements queued during rate limiting are no longer asked with it, and the worker does not keep it.
     #[test]
     fn forgotten_key_is_never_used_again() {
         let mut r = Rig::new();
