@@ -188,7 +188,8 @@ function MoreFilters({ ui, run }: Props) {
                 t("filter.price_max", { value: ui.currency.before + SLOT + ui.currency.after }),
                 300,
                 0,
-                100_000,
+                // In whole units of any region's currency: a won price can be over ₩100,000.
+                10_000_000,
             )}
             <h3>{t("filter.languages")}</h3>
             <Items

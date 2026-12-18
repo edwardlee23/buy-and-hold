@@ -433,6 +433,7 @@
     "userdb.history.not_replaced": "Die Datei mit den Spielzeit- und Preisaufzeichnungen ist beschädigt und wurde als {path} gesichert. Auch eine neue Datei konnte nicht erstellt werden ({error}), daher können die Aufzeichnungen diesmal nicht gespeichert werden",
     "history.not_read": "Die Spielzeit- und Preisaufzeichnungen konnten nicht gelesen werden, daher wird diesmal nichts aufgezeichnet: {error}",
     "history.not_converted": "Die Preisaufzeichnungen konnten nicht für Shop-Regionen umgestellt werden, daher wird diesmal nichts gelesen oder aufgezeichnet: {error}",
+    "history.unknown_regions": "{count} Preisaufzeichnungen stammen aus Shop-Regionen, die diese Version nicht kennt (von einer neueren Version gespeichert). Sie bleiben in der Datei, werden aber weder angezeigt noch gesichert",
     "history.no_writer": "Das Speichern der Spielzeit- und Preisaufzeichnungen konnte nicht gestartet werden, daher werden sie diesmal nicht gespeichert: {error}",
     "history.not_saved": "Die Spielzeit- und Preisaufzeichnungen konnten nicht gespeichert werden; später folgt ein neuer Versuch: {error}",
     "history.unavailable": "Die Datei mit den Spielzeit- und Preisaufzeichnungen kann nicht verwendet werden",

@@ -829,6 +829,14 @@ mod tests {
             app.act(Action::Region { region });
         };
         let note = |app: &App| serde_json::to_value(app.ui()).unwrap()["note"].clone();
+        let currency = |app: &App| {
+            let ui = serde_json::to_value(app.ui()).unwrap();
+            (
+                ui["currency"]["before"].clone(),
+                ui["currency"]["after"].clone(),
+            )
+        };
+        assert_eq!(currency(&app), (json!("NT$ "), json!("")));
         app.act(Action::View {
             action: ViewAction::SaveAs("no limit".into()),
         });
@@ -854,6 +862,11 @@ mod tests {
         assert!(!app.settings.view_modified());
         let n = note(&app);
         assert!(n.as_str().unwrap().contains("New Taiwan dollars"), "{n}");
+        assert_eq!(
+            currency(&app),
+            (json!("NT$ "), json!("")),
+            "the limit's own currency"
+        );
         region(&mut app, Region::Tw);
         assert_eq!(note(&app), serde_json::Value::Null, "applied again");
         region(&mut app, Region::Us);
@@ -863,6 +876,7 @@ mod tests {
         );
         assert_eq!(app.settings.filter.price_region, Some(Region::Us));
         assert_eq!(note(&app), serde_json::Value::Null);
+        assert_eq!(currency(&app), (json!("$"), json!("")));
         // Other fields leave it alone, and the front end cannot set it.
         send(
             &mut app,
@@ -878,6 +892,12 @@ mod tests {
             json!({"type": "filter", "filter": {"price_max": null}}),
         );
         assert_eq!(app.settings.filter.price_region, None);
+        region(&mut app, Region::De);
+        assert_eq!(
+            currency(&app),
+            (json!(""), json!(" €")),
+            "no limit: the current region"
+        );
         send(
             &mut app,
             json!({"type": "filter", "filter": {"price_max": 5}}),

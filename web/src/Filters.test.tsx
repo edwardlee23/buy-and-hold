@@ -162,6 +162,8 @@ test("the price limit is in the currency of the store region", async () => {
         "Price: at most NT$",
         "Price: at most NT$",
     ]);
+    // Wide enough for the prices of every region, such as ₩150,000.
+    expect(price().getAttribute("max")).toBe("10000000");
     for (const [currency, label, text] of [
         [{ before: "$", after: "" }, "Price: at most $", "Price: at most $"],
         [{ before: "", after: " €" }, "Price: at most (€)", "Price: at most€"],

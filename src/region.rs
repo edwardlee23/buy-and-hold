@@ -35,10 +35,13 @@ pub enum Region {
     Au,
 }
 
-/// The countries and territories that pay in euros, other than Germany.
-const EURO: [&str; 24] = [
+/// The countries and territories that pay in euros, other than Germany: the euro area, the
+/// countries that use the euro by agreement or on their own (AD, MC, SM, VA, ME, XK), and the
+/// territories that Windows lists apart from their country (AX, the French ones).
+const EURO: [&str; 35] = [
     "AT", "BE", "BG", "CY", "EE", "ES", "FI", "FR", "GR", "HR", "IE", "IT", "LT", "LU", "LV", "MT",
-    "NL", "PT", "SI", "SK", "AD", "MC", "SM", "VA",
+    "NL", "PT", "SI", "SK", "AD", "MC", "SM", "VA", "ME", "XK", "AX", "GF", "GP", "MQ", "RE", "YT",
+    "PM", "BL", "MF",
 ];
 
 /// How a currency writes an amount.
@@ -289,7 +292,7 @@ mod tests {
     #[test]
     fn windows_regions_map_to_store_regions() {
         for code in [
-            "FR", "ES", "IT", "NL", "AT", "IE", "FI", "DE", "de", "BG", "HR",
+            "FR", "ES", "IT", "NL", "AT", "IE", "FI", "DE", "de", "BG", "HR", "ME", "XK", "RE",
         ] {
             assert_eq!(Region::from_geo(code), Region::De, "{code}");
         }

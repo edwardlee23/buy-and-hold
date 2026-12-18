@@ -162,7 +162,9 @@ pub struct Ui<'a> {
     filter: &'a Filter,
     /// 「更多篩選」裡生效的條件數。
     extra_count: usize,
-    /// Around the price limit, which is in the currency of the store region.
+    /// Around the price limit: in the currency of the region it was set in, which is not the
+    /// current one when it was set in another (it is never converted); without a limit, in the
+    /// currency of the current region.
     currency: Currency,
     tag_text: String,
     tag_options: Vec<Item>,
@@ -339,7 +341,8 @@ impl App {
             filter: &s.filter,
             extra_count: s.filter.extra_count(),
             currency: {
-                let (before, after) = s.region.around();
+                let region = s.filter.price_max_region().unwrap_or(s.region);
+                let (before, after) = region.around();
                 Currency { before, after }
             },
             tag_text: tag_filter_text(&s.filter, &self.tag_names),

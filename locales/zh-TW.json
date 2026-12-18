@@ -417,6 +417,7 @@
     "userdb.history.not_replaced": "歷史紀錄檔損毀，原檔已備份為 {path}；新檔也建不起來（{error}），本次無法儲存歷史紀錄",
     "history.not_read": "歷史紀錄讀取失敗，本次不記錄：{error}",
     "history.not_converted": "價格紀錄無法轉換成分地區的格式，本次不讀取也不記錄歷史紀錄：{error}",
+    "history.unknown_regions": "有 {count} 筆價格紀錄來自這個版本不認得的商店地區（由較新的版本記錄），留在檔案裡，但不會顯示，也不會放進備份",
     "history.no_writer": "無法建立歷史紀錄的寫入執行緒，本次不存檔：{error}",
     "history.not_saved": "歷史紀錄存檔失敗，稍後會重試：{error}",
     "history.unavailable": "歷史紀錄檔無法使用",

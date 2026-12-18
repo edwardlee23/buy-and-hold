@@ -213,6 +213,8 @@ impl Settings {
                 ids.sort_unstable();
             }
             f.hidden_statuses.sort_unstable_by_key(|s| *s as u8);
+            // A limit from before there were regions is from Taiwan, as one set there now.
+            f.price_region = f.price_max_region();
             v.score.tag_prefs.sort_unstable();
             v
         };
@@ -1257,6 +1259,24 @@ mod tests {
                 Err("找不到檢視「丙」".to_string())
             );
         });
+    }
+
+    /// A price limit saved before there were regions is from Taiwan: the same limit set in
+    /// Taiwan now is no change, one set in another region is.
+    #[test]
+    fn a_limit_without_a_region_is_one_from_taiwan() {
+        let mut s = sample_state();
+        s.view_action(ViewAction::SaveAs("甲".into())).unwrap();
+        let view = s.views.iter_mut().find(|v| v.name == "甲").unwrap();
+        view.filter.price_max = Some(400);
+        view.filter.price_region = None;
+        s.filter.price_max = Some(400);
+        s.filter.price_region = Some(Region::Tw);
+        assert!(!s.view_modified());
+        s.filter.price_region = Some(Region::Us);
+        assert!(s.view_modified());
+        s.filter.price_region = None;
+        assert!(!s.view_modified());
     }
 
     #[test]

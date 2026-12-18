@@ -417,6 +417,7 @@
     "userdb.history.not_replaced": "플레이 기록과 가격 기록 파일이 손상되어 원본 파일을 {path}(으)로 백업했습니다. 새 파일도 만들지 못해({error}) 이번에는 기록을 저장할 수 없습니다",
     "history.not_read": "플레이 기록과 가격 기록을 읽지 못해 이번에는 기록하지 않습니다: {error}",
     "history.not_converted": "가격 기록을 상점 지역별 형식으로 바꾸지 못해 이번에는 기록을 읽거나 저장하지 않습니다: {error}",
+    "history.unknown_regions": "이 버전이 모르는 상점 지역의 가격 기록이 {count}건 있습니다(더 새 버전에서 저장됨). 파일에는 남지만 표시되거나 백업되지 않습니다",
     "history.no_writer": "플레이 기록과 가격 기록 저장을 시작하지 못해 이번에는 저장하지 않습니다: {error}",
     "history.not_saved": "플레이 기록과 가격 기록을 저장하지 못했습니다. 나중에 다시 시도합니다: {error}",
     "history.unavailable": "플레이 기록과 가격 기록 파일을 사용할 수 없습니다",

@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 
 use chrono::{Datelike, Days, Months, NaiveDate};
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use crate::model::Price;
@@ -55,15 +55,16 @@ CREATE TABLE IF NOT EXISTS prices (
 /// Gives the prices table of a file from before there were store regions a region column, all
 /// its rows in Taiwan, where they are from. In one transaction: when any step fails, the old table
 /// stays as it was. A table that has the column (made by this version) is left alone. Returns
-/// whether it converted.
+/// whether it converted. The column is looked for inside the transaction, which takes the write
+/// lock first: another connection cannot convert, or add rows from other regions, in between.
 fn add_price_regions(conn: &mut Connection) -> rusqlite::Result<bool> {
-    let has_region = conn
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let has_region = tx
         .prepare("SELECT 1 FROM pragma_table_info('prices') WHERE name = 'region'")?
         .exists([])?;
     if has_region {
         return Ok(false);
     }
-    let tx = conn.transaction()?;
     tx.execute_batch(
         "CREATE TABLE prices_by_region (
             appid INTEGER NOT NULL,
@@ -567,6 +568,7 @@ pub struct ReadRow {
 pub struct PriceRow {
     pub appid: u32,
     /// Backups from before there were store regions have none: those are all from Taiwan.
+    #[serde(default)]
     pub region: Region,
     pub at: i64,
     pub final_cents: u64,
@@ -929,6 +931,21 @@ fn load_prices(conn: &Connection) -> rusqlite::Result<PriceLogs> {
     Ok(out)
 }
 
+/// The number of price records from store regions that this version does not know: written by a
+/// newer version, which has more regions. load_prices leaves them out, so they are not shown or
+/// put in backups, but they stay in the file, and the error bar says so.
+fn unknown_region_rows(conn: &Connection) -> rusqlite::Result<i64> {
+    let mut stmt = conn.prepare("SELECT region, COUNT(*) FROM prices GROUP BY region")?;
+    let mut rows = stmt.query([])?;
+    let mut count = 0;
+    while let Some(r) = rows.next()? {
+        if Region::from_code(&r.get::<_, String>(0)?).is_none() {
+            count += r.get::<_, i64>(1)?;
+        }
+    }
+    Ok(count)
+}
+
 /// 全部紀錄與寫入執行緒。檔案開不起來時只記在記憶體，本次執行仍可用。
 #[derive(Default)]
 pub struct History {
@@ -960,6 +977,11 @@ impl History {
                 return (Self::default(), problems);
             }
         };
+        match unknown_region_rows(&conn) {
+            Ok(0) => {}
+            Ok(count) => problems.push(t!("history.unknown_regions", count = count)),
+            Err(e) => problems.push(t!("history.not_read", error = e)),
+        }
         let writer = match spawn_writer(conn, notify) {
             Ok(w) => Some(w),
             Err(e) => {
@@ -1465,6 +1487,39 @@ mod tests {
         assert_eq!(h.prices(1, Region::Tw, 100).0.len(), 1);
         drop(h);
         assert_eq!(price_rows(&Connection::open(&path).unwrap()), converted);
+    }
+
+    /// Records of regions this version does not know (from a newer one) are kept and reported.
+    #[test]
+    fn records_of_unknown_regions_are_kept_and_reported() {
+        let dir = TempDir::new("regions-unknown");
+        let path = dir.0.join("history.sqlite");
+        let (mut h, _) = open(&path);
+        h.record_prices([(1, in_region(Region::Tw, 30, 999))], 30);
+        h.close();
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO prices VALUES (1, 'FR', 30, 9, 10, 10), (1, 'FR', 40, 9, 10, 10),
+                    (2, 'BR', 30, 9, 10, 10)",
+            )
+            .unwrap();
+        let (mut h, problems) = with_lang(Lang::En, || open(&path));
+        assert_eq!(
+            problems,
+            [
+                "3 price records are from store regions that this version does not know (saved by a \
+              newer version). They stay in the file, but are not shown or put in backups"
+            ]
+        );
+        assert_eq!(h.prices(1, Region::Tw, 100).0.len(), 1);
+        h.record_prices([(1, in_region(Region::Tw, 50, 900))], 50);
+        h.close();
+        let regions: Vec<String> = price_rows(&Connection::open(&path).unwrap())
+            .into_iter()
+            .map(|r| r.1)
+            .collect();
+        assert_eq!(regions, ["FR", "FR", "TW", "TW", "BR"]);
     }
 
     #[test]

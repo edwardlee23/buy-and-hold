@@ -745,7 +745,7 @@ mod tests {
                 ("half.json", text[..text.len() / 2].to_string()),
                 (
                     "newer.json",
-                    text.replacen("\"version\":3", "\"version\":4", 1),
+                    text.replacen("\"version\":2", "\"version\":3", 1),
                 ),
                 (
                     "row.json",
