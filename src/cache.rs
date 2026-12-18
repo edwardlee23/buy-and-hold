@@ -66,7 +66,8 @@ pub enum Source {
     Reviews(Lang),
     /// IStoreService/GetTagList；appid 固定為 0。英文的也用來轉換舊版設定的英文標籤篩選。
     TagList(Lang),
-    /// GetItems 只要價格的一款（願望清單上沒擁有的遊戲）。The same for every language.
+    /// GetItems for the price of one game only (a game on the wishlist that is not owned). The same
+    /// for every language.
     Price,
     /// IWishlistService/GetWishlist 的回應；appid 欄存帳號的 32 位元 accountid。
     Wishlist,
@@ -392,7 +393,8 @@ impl Cache {
         self.conn.execute_batch("DROP TABLE entries;").unwrap();
     }
 
-    /// 記下縮圖下載失敗的時間。A cover that failed says nothing about those of other languages.
+    /// Notes when the download of a cover failed. A cover that failed says nothing about those of
+    /// other languages.
     pub fn put_thumb_failed(&self, appid: u32, picture: Picture, now: i64) -> rusqlite::Result<()> {
         if let Some(source) = thumb_source(picture) {
             return self.put_failed_as(appid, &source, now);

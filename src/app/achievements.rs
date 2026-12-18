@@ -50,7 +50,7 @@ pub struct AchievementSource {
     root: PathBuf,
     account_id: u32,
     appid: u32,
-    /// 名稱與說明的語言。
+    /// The language of the names and descriptions.
     lang: Lang,
     /// 快取裡 API 查到的清單；本機沒有清單時才用。
     api: Option<Vec<Achievement>>,
@@ -173,7 +173,7 @@ impl App {
         };
         match cache.bodies(|l| CacheSource::Achievements(account.account_id, l)) {
             Ok(mut bodies) => {
-                // 同一款較新的後處理，蓋掉較舊的。
+                // The newer answer for a game is handled last and replaces the older one.
                 bodies.sort_by_key(|(.., fetched_at)| *fetched_at);
                 let newest: HashMap<u32, _> = bodies
                     .into_iter()

@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::report::ErrorKind;
-use super::source::{CoverSource, cover_source};
+use super::source::{cover_source, fallback_covers};
 use super::{Event, Worker, now_secs};
 use crate::fetch::FetchError;
 use crate::fetch::http::host_of;
@@ -137,10 +137,20 @@ impl Worker {
                 return ThumbStep::Done;
             }
         }
-        self.download_thumb(appid, lang, &source.url, picture)
+        self.download_thumb(appid, lang, &source.url, picture, true)
     }
 
-    fn download_thumb(&mut self, appid: u32, lang: Lang, url: &str, picture: Picture) -> ThumbStep {
+    /// Downloads one cover. When it is not there and no cover is on disk, the first try
+    /// (`first`) goes on with the covers that other languages use; a later try only notes that
+    /// its cover failed.
+    fn download_thumb(
+        &mut self,
+        appid: u32,
+        lang: Lang,
+        url: &str,
+        picture: Picture,
+        first: bool,
+    ) -> ThumbStep {
         if self.http.is_paused(url) {
             return ThumbStep::Deferred(host_of(url));
         }
@@ -171,11 +181,14 @@ impl Worker {
                 return ThumbStep::NetworkFailed;
             }
             Err(e) => {
+                if !first {
+                    self.note_thumb_failed(appid, picture);
+                    return ThumbStep::Done;
+                }
                 let any = self.thumb(appid, &Picture::order(lang)).is_some();
                 if picture != Picture::Shared && !any {
-                    // Nothing to show instead: the shared cover is better than none.
-                    let shared = CoverSource::fixed(appid);
-                    let step = self.download_thumb(appid, lang, &shared.url, shared.picture);
+                    // Nothing to show instead: a cover that other languages use is better than none.
+                    let step = self.download_fallback(appid, lang, picture);
                     if !matches!(step, ThumbStep::Done) {
                         return step;
                     }
@@ -186,12 +199,40 @@ impl Worker {
                     self.send(Event::ThumbFailed(appid));
                 }
                 self.thumb_failed.insert(appid);
-                if let Err(e) = self.cache.put_thumb_failed(appid, picture, now_secs()) {
-                    self.report_cache_write(&e);
-                }
+                self.note_thumb_failed(appid, picture);
             }
         }
         ThumbStep::Done
+    }
+
+    /// Tries the covers of fallback_covers() in turn, except the one that failed and those that
+    /// failed within a day, until one is saved. Tells the UI when none is.
+    fn download_fallback(&mut self, appid: u32, lang: Lang, failed: Picture) -> ThumbStep {
+        let now = now_secs();
+        for cover in fallback_covers(&self.cache, appid, lang) {
+            let tried = cover.picture == failed
+                || (self.cache.thumb_failed_recently(appid, cover.picture, now)).unwrap_or(false);
+            if tried {
+                continue;
+            }
+            let step = self.download_thumb(appid, lang, &cover.url, cover.picture, false);
+            if !matches!(step, ThumbStep::Done) {
+                return step;
+            }
+            // Saved, or it could not be saved and the UI was told so already.
+            if self.thumb_failed.contains(&appid) || self.thumb(appid, &[cover.picture]).is_some() {
+                return ThumbStep::Done;
+            }
+        }
+        self.send(Event::ThumbFailed(appid));
+        ThumbStep::Done
+    }
+
+    /// Notes for a day that this cover could not be downloaded.
+    fn note_thumb_failed(&mut self, appid: u32, picture: Picture) {
+        if let Err(e) = self.cache.put_thumb_failed(appid, picture, now_secs()) {
+            self.report_cache_write(&e);
+        }
     }
 }
 
@@ -483,6 +524,63 @@ mod tests {
         let failed = |p| r.w.cache.thumb_failed_recently(620, p, now_secs()).unwrap();
         assert!(failed(Picture::Of(Lang::De)) && !failed(Picture::Shared));
         assert!(!failed(Picture::Of(Lang::ZhTw)), "says nothing of Chinese");
+    }
+
+    /// A missing localized cover is replaced by one that the store data of another language
+    /// names: the shared one first, then the cover of another language. The fixed address is
+    /// not asked for while a language names a shared cover, and a cover that failed within a day
+    /// is not asked for again.
+    #[test]
+    fn a_missing_localized_cover_falls_back_to_one_that_another_language_names() {
+        let fixed = crate::fetch::http::thumb_url(620);
+        let rig = |failed: &[Picture]| {
+            let mut r = Rig::new();
+            serve_covers(&r);
+            r.net.route("header_german.jpg", Reply::status(404));
+            name_cover(&r, Lang::De, "header_german.jpg");
+            name_cover(&r, Lang::ZhTw, "header_tchinese.jpg");
+            name_cover(&r, Lang::Ko, "header.jpg");
+            for &picture in failed {
+                (r.w.cache)
+                    .put_thumb_failed(620, picture, now_secs())
+                    .unwrap();
+            }
+            update(&mut r, Lang::De);
+            r
+        };
+        let r = rig(&[]);
+        assert_eq!(files(&r), ["620_shared.jpg"]);
+        assert_eq!(r.net.calls_to(&format!("{COVER}header.jpg")), 1);
+        assert_eq!(r.net.calls_to("steamstatic"), 2);
+        let r = rig(&[Picture::Shared]);
+        assert_eq!(files(&r), ["620.jpg"]);
+        assert_eq!(r.net.calls_to(&format!("{COVER}header_tchinese.jpg")), 1);
+        assert_eq!(r.net.calls_to("steamstatic"), 2);
+        let r = rig(&[Picture::Shared, Picture::Of(Lang::ZhTw)]);
+        assert_eq!(files(&r), Vec::<String>::new());
+        assert_eq!(r.net.calls_to("steamstatic"), 1);
+        assert_eq!(r.events(), [Event::ThumbFailed(620)]);
+        assert_eq!(r.net.calls_to(&fixed), 0);
+    }
+
+    /// When every cover that is named fails, the fixed address is the last one asked for.
+    #[test]
+    fn the_fixed_address_is_the_last_resort() {
+        let mut r = Rig::new();
+        r.net.route("steamstatic", Reply::status(404));
+        r.net.route(
+            &crate::fetch::http::thumb_url(620),
+            Reply::Status(200, IMAGE.to_vec()),
+        );
+        name_cover(&r, Lang::De, "header_german.jpg");
+        name_cover(&r, Lang::Ja, "header_japanese.jpg");
+        update(&mut r, Lang::De);
+        assert_eq!(files(&r), ["620_shared.jpg"]);
+        assert_eq!(r.net.calls_to("steamstatic"), 3);
+        let failed = |p| r.w.cache.thumb_failed_recently(620, p, now_secs()).unwrap();
+        assert!(failed(Picture::Of(Lang::De)) && failed(Picture::Of(Lang::Ja)));
+        assert!(!failed(Picture::Shared));
+        assert_eq!(r.events().len(), 1, "only the cover that was saved");
     }
 
     /// When any cover is there already, a failed one is not replaced by another download.

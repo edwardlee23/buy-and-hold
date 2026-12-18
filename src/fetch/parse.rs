@@ -550,10 +550,11 @@ fn month_from_name(s: &str) -> Option<u32> {
     u32::try_from(i + 1).ok()
 }
 
-/// The date of a release in any language of the app: 「2020 年 3 月 5 日」「2020年3月5日」
-/// 「2020년 3월 5일」「5 Mar, 2020」「Mar 5, 2020」「5. März 2020」。回傳該日在時區 tz 的中午
-/// （Unix 秒）。篩選年份時以本機時區換回日期，用 UTC 午夜會讓 UTC 以西差一天；
-/// 有些時區換日光節約時間那天沒有午夜，所以取中午。
+/// The date of a release in any language of the app: "2020 年 3 月 5 日", "2020年3月5日",
+/// "2020년 3월 5일", "5 Mar, 2020", "Mar 5, 2020" or "5. März 2020". Returns noon of that day in
+/// the time zone tz (Unix seconds). The year filter turns it back into a date in the local time
+/// zone, and UTC midnight would be a day off west of UTC. Some time zones have no midnight on the
+/// day daylight saving time starts, so noon is used.
 pub fn parse_release_ts(s: &str, tz: &impl TimeZone) -> Option<i64> {
     let s = s.trim();
     let cleaned: String = s

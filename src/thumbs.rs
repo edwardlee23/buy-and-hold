@@ -31,7 +31,7 @@ impl Picture {
         }
     }
 
-    /// Steam 圖庫快取的檔名，例如 header_tchinese.jpg。
+    /// The file name in Steam's library cache, for example header_tchinese.jpg.
     fn steam_name(self, kind: &str) -> String {
         match self {
             Self::Of(lang) => format!("{kind}_{}.jpg", lang.steam()),
@@ -40,11 +40,11 @@ impl Picture {
     }
 }
 
-/// 找到的縮圖檔。
+/// A cover file that was found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Thumb {
     pub path: PathBuf,
-    /// 在 Steam 自己的圖庫快取（唯讀使用）；false 是本程式自己下載的。
+    /// In Steam's own library cache, which is only read; false for one that this app downloaded.
     pub in_steam: bool,
 }
 

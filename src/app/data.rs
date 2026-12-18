@@ -1348,6 +1348,32 @@ mod tests {
         assert_eq!(name(&app), "甲");
     }
 
+    /// The reverse: Traditional Chinese has no data yet, so English is shown until it arrives.
+    #[test]
+    fn rows_show_english_until_chinese_arrives() {
+        crate::i18n::with_lang(Lang::ZhTw, || {
+            let (mut app, jobs, _events) = app();
+            let item = |name: &str| format!(r#"{{"id":1,"success":1,"name":"{name}"}}"#);
+            let put = |app: &App, lang, name: &str| {
+                let src = CacheSource::StoreItems(lang);
+                let cache = app.cache.as_ref().unwrap();
+                cache.put_ok(1, src, &item(name), now_secs()).unwrap();
+            };
+            put(&app, Lang::En, "A");
+            let name = |app: &App| app.rows.iter().find(|r| r.appid == 1).unwrap().name.clone();
+            app.rebuild_all(true);
+            assert_eq!(name(&app), "A");
+            assert_eq!(app.pending[&1], Pending::default());
+            assert!(
+                jobs.try_iter()
+                    .any(|j| matches!(j, Job::Refresh(Lang::ZhTw, ids) if ids.contains(&1)))
+            );
+            put(&app, Lang::ZhTw, "甲");
+            app.update_rows(&HashSet::from([1]));
+            assert_eq!(name(&app), "甲");
+        });
+    }
+
     #[test]
     fn update_rows_clears_pending() {
         let (mut app, _jobs, _events) = app();

@@ -23,7 +23,7 @@ const ACCOUNT_DENIED: u32 = 0;
 pub(super) struct AchievementQueue {
     key: String,
     accountid: u32,
-    /// 名稱與說明的語言。
+    /// The language of the names and descriptions.
     lang: Lang,
     pending: VecDeque<u32>,
     /// 連續幾款回「不公開」。
@@ -133,7 +133,7 @@ impl Worker {
             Ok((body, Some(list))) => {
                 self.achievements.denied = 0;
                 let done = Achievements::of(&list);
-                // 先存再通知：介面收到後會從快取讀名稱與說明。
+                // Store first, then tell the UI: it reads the names and descriptions from the cache.
                 let stored = self.cache.put_ok(appid, src, &body, now_secs());
                 self.send(Event::Achievements {
                     accountid,

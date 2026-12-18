@@ -85,6 +85,26 @@ impl CoverSource {
 /// 縮圖下載網址：每種語言（lang 優先）依序找快取的 GetItems 圖片、appdetails 的 header_image，
 /// 指向 Steam 圖片主機就用它；都沒有（缺少、非 https、其他主機）則用舊的 CDN 網址。
 pub(super) fn cover_source(cache: &Cache, appid: u32, lang: Lang) -> CoverSource {
+    let named = named_covers(cache, appid, lang).into_iter().next();
+    named.unwrap_or_else(|| CoverSource::fixed(appid))
+}
+
+/// Where to look when the cover for lang is not on the image host: the covers that the store
+/// data of the other languages names, the shared one first, then the others in the order of
+/// lang.fallbacks(). The fixed address comes last, and only when no language names a shared cover.
+pub(super) fn fallback_covers(cache: &Cache, appid: u32, lang: Lang) -> Vec<CoverSource> {
+    let named = named_covers(cache, appid, lang);
+    let (mut covers, others): (Vec<_>, Vec<_>) = named
+        .into_iter()
+        .partition(|c| c.picture == Picture::Shared);
+    let fixed = covers.is_empty().then(|| CoverSource::fixed(appid));
+    covers.extend(others);
+    covers.extend(fixed);
+    covers
+}
+
+/// The cover that the store data of each language names, in the order of lang.fallbacks().
+fn named_covers(cache: &Cache, appid: u32, lang: Lang) -> Vec<CoverSource> {
     let images = |of: fn(Lang) -> Source, image: &dyn Fn(&str) -> Option<String>| {
         let stored = cache.in_langs(appid, of, lang).unwrap_or_default();
         let usable = stored.into_iter().filter_map(|s| {
@@ -99,18 +119,15 @@ pub(super) fn cover_source(cache: &Cache, appid: u32, lang: Lang) -> CoverSource
     found.extend(images(Source::AppDetails, &|b| {
         parse_appdetails(appid, b).ok()??.header_image
     }));
-    let named = lang
-        .fallbacks()
-        .into_iter()
-        .find_map(|l| found.iter().find(|(named_in, _)| *named_in == l));
-    match named {
-        Some((named_in, url)) => CoverSource {
+    let named = lang.fallbacks().into_iter().filter_map(|l| {
+        let (named_in, url) = found.iter().find(|(named_in, _)| *named_in == l)?;
+        Some(CoverSource {
             url: url.clone(),
             picture: picture_at(url, *named_in),
             named_in: Some(*named_in),
-        },
-        None => CoverSource::fixed(appid),
-    }
+        })
+    });
+    named.collect()
 }
 
 /// The cover at the address that the store gave for lang: header_<language>.jpg is made for that
