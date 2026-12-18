@@ -8,6 +8,7 @@ use std::ops::Range;
 use chrono::{Datelike, Local, NaiveDate, NaiveTime, TimeZone};
 
 use crate::model::{Filter, GameRow};
+use crate::region::Region;
 use crate::steam::appinfo::AppMetaMap;
 use crate::steam::collections::{Cond, GameFacts};
 use crate::t;
@@ -74,6 +75,8 @@ pub const LANGUAGE_OPTIONS: [(u32, Label); 31] = [
 pub struct FilterContext<'a> {
     pub meta: Option<&'a AppMetaMap>,
     pub installed: Option<&'a HashSet<u32>>,
+    /// The store region whose prices the rows have.
+    pub region: Region,
 }
 
 impl Filter {
@@ -117,14 +120,23 @@ impl Filter {
 }
 
 /// 因為讀不到資料而暫不套用的條件說明；都能套用時為 None。
+/// Also the price limit of another store region, which is kept as it is until that region
+/// comes back.
 pub fn unavailable_note(f: &Filter, ctx: &FilterContext) -> Option<String> {
     let no_appinfo = ctx.meta.is_none() && !(f.features.is_empty() && f.languages.is_empty());
     let no_install_data = ctx.installed.is_none() && f.installed_only;
-    match (no_appinfo, no_install_data) {
+    let data = match (no_appinfo, no_install_data) {
         (true, true) => Some(t!("filter.no_appinfo_or_install_data")),
         (true, false) => Some(t!("filter.no_appinfo")),
         (false, true) => Some(t!("filter.no_install_data")),
         (false, false) => None,
+    };
+    let price = (f.price_max_region())
+        .filter(|r| *r != ctx.region)
+        .map(|r| t!("filter.price_other_region", currency = r.currency_name()));
+    match (data, price) {
+        (Some(data), Some(price)) => Some(format!("{data} {price}")),
+        (data, price) => data.or(price),
     }
 }
 
@@ -250,11 +262,12 @@ pub(crate) fn extra_matches(
         && at_most(achieved, achievements_max.map(u32::from))
         && (!f.on_sale_only || r.price.is_some_and(|p| p.on_sale()))
         && (!f.at_low_only || r.price_trend.is_some_and(|t| t.at_low))
-        // 比售價（元換成分），含端點；免費是 0 元。
-        && at_most(
-            r.price.map(|p| p.final_cents),
-            f.price_max.map(|m| u64::from(m) * 100),
-        )
+        // 比售價（元換成分），含端點；免費是 0 元。Only in the region that the limit was set in.
+        && (f.price_max_region() != Some(ctx.region)
+            || at_most(
+                r.price.map(|p| p.final_cents),
+                f.price_max.map(|m| u64::from(m) * 100),
+            ))
 }
 
 #[cfg(test)]
@@ -317,6 +330,7 @@ mod tests {
     fn features_must_all_match() {
         let (rows, metas, inst) = sample();
         let ctx = FilterContext {
+            region: Region::Tw,
             meta: Some(&metas),
             installed: Some(&inst),
         };
@@ -335,6 +349,7 @@ mod tests {
     fn languages_match_any() {
         let (rows, metas, inst) = sample();
         let ctx = FilterContext {
+            region: Region::Tw,
             meta: Some(&metas),
             installed: Some(&inst),
         };
@@ -351,6 +366,7 @@ mod tests {
     fn installed_only() {
         let (rows, metas, inst) = sample();
         let ctx = FilterContext {
+            region: Region::Tw,
             meta: Some(&metas),
             installed: Some(&inst),
         };
@@ -365,6 +381,7 @@ mod tests {
     fn groups_combine_with_and() {
         let (rows, metas, inst) = sample();
         let ctx = FilterContext {
+            region: Region::Tw,
             meta: Some(&metas),
             installed: Some(&inst),
         };
@@ -382,6 +399,7 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let (rows, _, inst) = sample();
             let ctx = FilterContext {
+                region: Region::Tw,
                 meta: None,
                 installed: Some(&inst),
             };
@@ -409,6 +427,7 @@ mod tests {
                 assert!(unavailable_note(&f, &ctx).is_some(), "只設一種也要說明");
             }
             let ok = FilterContext {
+                region: Region::Tw,
                 meta: Some(&HashMap::new()),
                 installed: Some(&inst),
             };
@@ -426,6 +445,7 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let (rows, metas, _) = sample();
             let ctx = FilterContext {
+                region: Region::Tw,
                 meta: Some(&metas),
                 installed: None,
             };
@@ -927,6 +947,7 @@ mod tests {
         let priced = |appid, final_cents, discount_pct| GameRow {
             price_wanted: true,
             price: Some(Price {
+                region: Region::Tw,
                 original_cents: 50_000,
                 final_cents,
                 discount_pct,
@@ -962,10 +983,88 @@ mod tests {
         assert_eq!(ids(&rows, &Filter::default(), &ctx), [1, 2, 3, 4, 5]);
     }
 
+    /// A price limit applies only in the store region it was set in, and is not converted; in
+    /// another region the note says why it is not applied.
+    #[test]
+    fn price_limit_applies_only_in_its_region() {
+        use crate::model::Price;
+        let priced = |appid, final_cents| GameRow {
+            price_wanted: true,
+            price: Some(Price {
+                region: Region::Us,
+                original_cents: final_cents,
+                final_cents,
+                discount_pct: 0,
+                updated: None,
+            }),
+            ..row(appid)
+        };
+        let rows = vec![priced(1, 30_000), priced(2, 50_000), row(3)];
+        let tw = FilterContext::default();
+        let us = FilterContext {
+            region: Region::Us,
+            ..FilterContext::default()
+        };
+        // From before there were regions: set in Taiwan.
+        let old = Filter {
+            price_max: Some(400),
+            ..Filter::default()
+        };
+        assert_eq!(old.price_max_region(), Some(Region::Tw));
+        assert_eq!(ids(&rows, &old, &tw), [1]);
+        assert_eq!(ids(&rows, &old, &us), [1, 2, 3], "not applied");
+        assert_eq!(unavailable_note(&old, &tw), None);
+        let in_us = Filter {
+            price_region: Some(Region::Us),
+            ..old.clone()
+        };
+        assert_eq!(ids(&rows, &in_us, &us), [1]);
+        assert_eq!(unavailable_note(&in_us, &us), None);
+        assert_eq!(ids(&rows, &in_us, &tw), [1, 2, 3]);
+        with_lang(Lang::En, || {
+            assert_eq!(
+                unavailable_note(&old, &us).unwrap(),
+                "(The price limit was set in New Taiwan dollars, so it is not applied in another \
+                 store region)"
+            );
+            assert!(
+                unavailable_note(&in_us, &tw)
+                    .unwrap()
+                    .contains("US dollars")
+            );
+            // With another condition that cannot be applied: both are explained.
+            let both = Filter {
+                installed_only: true,
+                ..old.clone()
+            };
+            assert_eq!(
+                unavailable_note(&both, &us).unwrap(),
+                format!(
+                    "{} {}",
+                    t!("filter.no_install_data"),
+                    unavailable_note(&old, &us).unwrap()
+                )
+            );
+            assert_eq!(
+                unavailable_note(&both, &tw).unwrap(),
+                t!("filter.no_install_data")
+            );
+        });
+        // A region without a limit changes nothing.
+        let no_limit = Filter {
+            price_region: Some(Region::Us),
+            ..Filter::default()
+        };
+        assert_eq!(no_limit.price_max_region(), None);
+        assert_eq!(ids(&rows, &no_limit, &tw), [1, 2, 3]);
+        assert_eq!(unavailable_note(&no_limit, &tw), None);
+    }
+
     #[test]
     fn at_low_filter_needs_a_recorded_low() {
         let trend = |at_low| {
             Some(PriceTrend {
+                region: Region::Tw,
                 low_cents: 100,
                 low_at: 1,
                 since: 1,
@@ -1115,6 +1214,7 @@ mod tests {
             };
             let metas: AppMetaMap = HashMap::from([(1, all)]);
             let ctx = FilterContext {
+                region: Region::Tw,
                 meta: Some(&metas),
                 installed: None,
             };
@@ -1146,6 +1246,7 @@ mod tests {
             .collect();
         let inst: HashSet<u32> = (0..2000).collect();
         let ctx = FilterContext {
+            region: Region::Tw,
             meta: Some(&metas),
             installed: Some(&inst),
         };

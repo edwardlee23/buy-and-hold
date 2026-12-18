@@ -26,6 +26,7 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 };
 
 use crate::env::AppEnv;
+use crate::region::Region;
 use crate::secrets::{KeyStore, WindowsKeyStore};
 use crate::settings::backup_path;
 use crate::t;
@@ -567,22 +568,30 @@ fn keep_damaged(from: &Path, name: &str, temp: &Path, now: i64) -> Result<(), Mi
 
 /// False when the file is not a JSON object; it is then kept as .bak. Single values the app does
 /// not understand are handled when it loads the settings.
+///
+/// Without a usable file, the new one has only the store region: Taiwan, where all the old prices
+/// are from, and not the region of Windows that a new install gets.
 fn copy_settings(from: &Path, temp: &Path) -> Result<bool, MigrateError> {
     const NAME: &str = "settings.json";
     let target = temp.join(NAME);
     copy_parts(&from.join(NAME), &target, || {})?;
     let usable = || -> std::io::Result<bool> {
-        let Some(mut file) = open_if_there(&target)? else {
-            return Ok(true);
+        let usable = match open_if_there(&target)? {
+            None => true,
+            Some(mut file) => {
+                let mut json = Vec::new();
+                file.read_to_end(&mut json)?;
+                drop(file);
+                if serde_json::from_slice::<Map<String, Value>>(&json).is_ok() {
+                    return Ok(true);
+                }
+                std::fs::rename(&target, backup_path(&target))?;
+                false
+            }
         };
-        let mut json = Vec::new();
-        file.read_to_end(&mut json)?;
-        drop(file);
-        if serde_json::from_slice::<Map<String, Value>>(&json).is_ok() {
-            return Ok(true);
-        }
-        std::fs::rename(&target, backup_path(&target))?;
-        Ok(false)
+        let only_region = serde_json::json!({ "region": Region::Tw });
+        std::fs::write(&target, only_region.to_string())?;
+        Ok(usable)
     };
     usable().map_err(|e| failed(NAME, e))
 }
@@ -625,8 +634,10 @@ mod tests {
     use super::*;
     use crate::cache::{Cache, Source};
     use crate::env::Access;
+    use crate::history::History;
     use crate::i18n::{Lang, with_lang};
     use crate::notes::{Note, NoteStatus, NotesStore};
+    use crate::region::Region;
     use crate::settings::load_settings_report;
 
     const KEY: &str = "0123456789ABCDEF0123456789ABCDEF";
@@ -874,7 +885,17 @@ mod tests {
         let (settings, problems, ..) = load_settings_report(&pc.new_file("settings.json"));
         assert_eq!(settings.account_id, Some(1));
         assert_eq!(settings.column_widths, [("name".to_string(), 300)].into());
+        assert_eq!(
+            settings.region,
+            Region::Tw,
+            "the old app showed prices in Taiwan"
+        );
         assert!(problems.is_empty(), "{problems:?}");
+        let (mut history, problems) =
+            History::open(&pc.new_file("history.sqlite"), 5, Arc::new(|| {}));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(history.prices(620, Region::Tw, i64::MAX).0.len(), 1);
+        history.close();
         assert_eq!(
             std::fs::read(pc.new_file("thumbs/620.jpg")).unwrap(),
             b"picture"
@@ -1010,7 +1031,35 @@ mod tests {
     fn missing_files_are_not_damaged() {
         let pc = Pc::empty();
         assert_eq!(pc.run(), Ok(Report::default()));
-        assert!(names(&pc.env().data_dir()).is_empty());
+        assert_eq!(names(&pc.env().data_dir()), ["settings.json"]);
+    }
+
+    /// The new settings have only the store region, Taiwan, and get the views of a new install.
+    fn assert_only_region_taiwan(pc: &Pc) {
+        let path = pc.new_file("settings.json");
+        let json: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json, serde_json::json!({"region": "TW"}));
+        let (settings, problems, ..) = load_settings_report(&path);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(settings.region, Region::Tw);
+        let (new_install, ..) = load_settings_report(&pc.new_file("missing.json"));
+        assert_ne!(new_install.region, Region::Tw);
+        let names = |s: &crate::settings::Settings| -> Vec<String> {
+            s.views.iter().map(|v| v.name.clone()).collect()
+        };
+        assert_eq!(names(&settings), names(&new_install));
+        assert!(!settings.views.is_empty());
+    }
+
+    /// The old app showed prices from Taiwan only, also without a settings file.
+    #[test]
+    fn without_old_settings_the_region_is_taiwan() {
+        let pc = Pc::new();
+        std::fs::remove_file(pc.old("settings.json")).unwrap();
+        let report = pc.run().unwrap();
+        assert!(report.damaged.is_empty());
+        assert_only_region_taiwan(&pc);
+        assert!(kept(&pc).is_empty());
     }
 
     #[test]
@@ -1141,7 +1190,7 @@ mod tests {
             std::fs::write(pc.old("settings.json"), bad).unwrap();
             let report = pc.run().unwrap();
             assert_eq!(report.damaged, [Item::Settings]);
-            assert!(!pc.new_file("settings.json").exists());
+            assert_only_region_taiwan(&pc);
             assert_eq!(
                 kept(&pc),
                 [("settings.json.bak".to_string(), bad.as_bytes().to_vec())]

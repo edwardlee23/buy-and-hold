@@ -4,6 +4,7 @@ use chrono::NaiveDate;
 
 use super::format::format_date;
 use crate::model::{GameRow, SortField, SortKey};
+use crate::region::Region;
 use crate::t;
 
 /// 可排序欄位，依「+ 加一層」選單的順序。
@@ -112,8 +113,9 @@ pub fn default_key(field: SortField) -> SortKey {
 }
 
 /// 「價格」欄標題的滑鼠提示：價格多久更新一次，以及表格裡最新一筆的抓取時間。
-pub fn price_hint(rows: &[&GameRow]) -> String {
-    let base = t!("header.price");
+/// The prices are those of the store region.
+pub fn price_hint(rows: &[&GameRow], region: Region) -> String {
+    let base = t!("header.price", currency = region.currency_name());
     match rows.iter().filter_map(|r| r.price?.updated).max() {
         Some(at) => {
             let updated = t!("header.price_updated", date = format_date(at));
@@ -136,11 +138,16 @@ fn recent_hint(rows: &[&GameRow], since: Option<NaiveDate>) -> String {
     }
 }
 
-/// 欄標題的滑鼠提示；since 是開始記錄遊玩時數的日期。
-pub fn header_hint(field: SortField, rows: &[&GameRow], since: Option<NaiveDate>) -> String {
+/// 欄標題的滑鼠提示；since 是開始記錄遊玩時數的日期，region 是價格的商店地區。
+pub fn header_hint(
+    field: SortField,
+    rows: &[&GameRow],
+    since: Option<NaiveDate>,
+    region: Region,
+) -> String {
     let how = t!("header.sort");
     match field {
-        SortField::Price => format!("{}\n{how}", price_hint(rows)),
+        SortField::Price => format!("{}\n{how}", price_hint(rows, region)),
         SortField::Recent => format!("{}\n{how}", recent_hint(rows, since)),
         _ => how,
     }
@@ -192,6 +199,7 @@ mod tests {
                 achievements: None,
                 price_wanted: true,
                 price: Some(crate::model::Price {
+                    region: Region::Tw,
                     original_cents: 0,
                     final_cents: 0,
                     discount_pct: 0,
@@ -205,10 +213,10 @@ mod tests {
                 score: None,
             };
             let (a, b) = (row(Some(1_700_000_000)), row(Some(1_700_100_000)));
-            let hint = price_hint(&[&a, &b]);
+            let hint = price_hint(&[&a, &b], Region::Tw);
             assert!(hint.contains("每 6 小時更新"));
             assert!(hint.contains(&format_date(1_700_100_000)), "{hint}");
-            assert!(!price_hint(&[&row(None)]).contains("更新於"));
+            assert!(!price_hint(&[&row(None)], Region::Tw).contains("更新於"));
             let date = format_date(1_700_100_000);
             let mut earlier = row(None);
             earlier.recent_earlier = true;
@@ -220,10 +228,14 @@ mod tests {
             assert!(!recent_hint(&[&a], day).contains("含更早"));
             with_lang(Lang::En, || {
                 assert_eq!(
-                    price_hint(&[&a, &b]),
+                    price_hint(&[&a, &b], Region::Tw),
                     format!(
                         "Store price in New Taiwan dollars, updated every 6 hours\nPrices updated on {date}"
                     )
+                );
+                assert!(
+                    price_hint(&[], Region::De)
+                        .starts_with("Store price in euros, updated every 6 hours")
                 );
                 assert!(recent_hint(&[&earlier], day).ends_with("\n“incl. earlier”: there was a long gap between readings, so some of it may be from more than 30 days ago"));
                 assert!(!recent_hint(&[&a], day).contains("incl. earlier"));
@@ -310,10 +322,10 @@ mod tests {
         let day = "2026-12-01".parse().ok();
         let hints = || {
             [
-                header_hint(SortField::Name, &[], day),
-                header_hint(SortField::Price, &[], day),
-                header_hint(SortField::Recent, &[], day),
-                header_hint(SortField::Recent, &[], None),
+                header_hint(SortField::Name, &[], day, Region::Tw),
+                header_hint(SortField::Price, &[], day, Region::Tw),
+                header_hint(SortField::Recent, &[], day, Region::Tw),
+                header_hint(SortField::Recent, &[], None, Region::Tw),
             ]
         };
         let zh = "點擊：只依此欄排序（再點切換方向）\nShift+點擊：加為下一層";

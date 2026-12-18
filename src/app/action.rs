@@ -8,6 +8,7 @@ use super::columns::{COLUMNS, default_key, header_click};
 use crate::i18n::{self, LangChoice};
 use crate::model::{Filter, NoteStatus, SortField};
 use crate::notes::NoteChange;
+use crate::region::Region;
 use crate::score::{FACTORS, PRESETS, TAG_PREF_MAX, WEIGHT_MAX};
 use crate::settings::{CollectionChoice, Layout, ViewAction};
 use crate::t;
@@ -41,6 +42,10 @@ pub enum Action {
     },
     Language {
         choice: LangChoice,
+    },
+    /// The Steam store region whose prices are shown; the language stays as it is.
+    Region {
+        region: Region,
     },
     /// The widths that the user chose, in the order of Ui's columns; None has the default width.
     ColumnWidths {
@@ -136,8 +141,9 @@ pub enum FilterItem {
 fn merged(filter: &Filter, patch: Map<String, Value>) -> serde_json::Result<Filter> {
     let mut all = serde_json::to_value(filter)?;
     for (name, value) in patch {
-        // 舊版標籤由後端換成 ID，不採用前端帶回來的。
-        if name != "tags" {
+        // 舊版標籤由後端換成 ID，不採用前端帶回來的。The region of the price limit is the
+        // backend's too.
+        if name != "tags" && name != "price_region" {
             all[name] = value;
         }
     }
@@ -202,19 +208,36 @@ impl App {
                     self.language_changed();
                 }
             }
+            Action::Region { region } => {
+                if self.settings.region != region {
+                    self.settings.region = region;
+                    self.mark_dirty();
+                    // This region's prices as far as they are fetched; the worker fetches the rest
+                    // in it. The filter is kept as it is: a limit of another region waits.
+                    self.rebuild_all(false);
+                    self.send_prices();
+                }
+            }
             Action::ColumnWidths { widths } => {
                 self.settings.column_widths = (COLUMNS.iter().zip(widths))
                     .filter_map(|(c, width)| Some((c.id.to_string(), width?)))
                     .collect();
                 self.mark_dirty();
             }
-            Action::Filter { filter } => match merged(&self.settings.filter, filter) {
-                Ok(filter) => {
-                    self.settings.filter = filter;
-                    self.filter_changed();
+            Action::Filter { filter } => {
+                let limit_set = filter.contains_key("price_max");
+                match merged(&self.settings.filter, filter) {
+                    Ok(mut filter) => {
+                        // A limit is in the currency of the region that it is set in.
+                        if limit_set {
+                            filter.price_region = filter.price_max.map(|_| self.settings.region);
+                        }
+                        self.settings.filter = filter;
+                        self.filter_changed();
+                    }
+                    Err(e) => self.push_error(t!("filter.not_applied", error = e)),
                 }
-                Err(e) => self.push_error(t!("filter.not_applied", error = e)),
-            },
+            }
             Action::FilterItem { item, on } => {
                 let f = &mut self.settings.filter;
                 match item {
@@ -368,6 +391,7 @@ mod tests {
     use crate::model::SortKey;
     use crate::state::Source;
     use crate::steam::appinfo::AppMeta;
+    use serde_json::json;
 
     /// 前端送來的 JSON。
     fn send(app: &mut App, json: serde_json::Value) {
@@ -787,13 +811,105 @@ mod tests {
             } else {
                 assert!(matches!(
                     &sent[..],
-                    [Job::Prices(a, _), Job::Refresh(b, ids), Job::TagNames(c), Job::Achievements { lang: d, .. }]
+                    [Job::Prices(a, _, _), Job::Refresh(b, ids), Job::TagNames(c), Job::Achievements { lang: d, .. }]
                         if [a, b, c, d] == [&l; 4] && ids == &[1, 2]
                 ));
             }
         }
         let unknown = serde_json::json!({"type": "language", "choice": "fr"});
         assert!(serde_json::from_value::<Action>(unknown).is_err());
+    }
+
+    /// A price limit is in the currency of the store region it was set in: in another region it is
+    /// kept, not applied, and explained. A view without a limit is not changed by the region.
+    #[test]
+    fn the_price_limit_keeps_the_region_it_was_set_in() {
+        let (mut app, _jobs, _ev) = app();
+        let region = |app: &mut App, region| {
+            app.act(Action::Region { region });
+        };
+        let note = |app: &App| serde_json::to_value(app.ui()).unwrap()["note"].clone();
+        let currency = |app: &App| {
+            let ui = serde_json::to_value(app.ui()).unwrap();
+            (
+                ui["currency"]["before"].clone(),
+                ui["currency"]["after"].clone(),
+            )
+        };
+        assert_eq!(currency(&app), (json!("NT$ "), json!("")));
+        app.act(Action::View {
+            action: ViewAction::SaveAs("no limit".into()),
+        });
+        for r in [Region::Us, Region::Tw] {
+            region(&mut app, r);
+            assert!(!app.settings.view_modified(), "{r:?}");
+        }
+        send(
+            &mut app,
+            json!({"type": "filter", "filter": {"price_max": 400}}),
+        );
+        assert_eq!(app.settings.filter.price_region, Some(Region::Tw));
+        app.act(Action::View {
+            action: ViewAction::SaveAs("limit".into()),
+        });
+        region(&mut app, Region::Us);
+        assert_eq!(
+            app.settings.filter.price_max,
+            Some(400),
+            "kept, not converted"
+        );
+        assert_eq!(app.settings.filter.price_region, Some(Region::Tw));
+        assert!(!app.settings.view_modified());
+        let n = note(&app);
+        assert!(n.as_str().unwrap().contains("New Taiwan dollars"), "{n}");
+        assert_eq!(
+            currency(&app),
+            (json!("NT$ "), json!("")),
+            "the limit's own currency"
+        );
+        region(&mut app, Region::Tw);
+        assert_eq!(note(&app), serde_json::Value::Null, "applied again");
+        region(&mut app, Region::Us);
+        send(
+            &mut app,
+            json!({"type": "filter", "filter": {"price_max": 10}}),
+        );
+        assert_eq!(app.settings.filter.price_region, Some(Region::Us));
+        assert_eq!(note(&app), serde_json::Value::Null);
+        assert_eq!(currency(&app), (json!("$"), json!("")));
+        // Other fields leave it alone, and the front end cannot set it.
+        send(
+            &mut app,
+            json!({"type": "filter", "filter": {"name_query": "x"}}),
+        );
+        send(
+            &mut app,
+            json!({"type": "filter", "filter": {"price_region": "JP"}}),
+        );
+        assert_eq!(app.settings.filter.price_region, Some(Region::Us));
+        send(
+            &mut app,
+            json!({"type": "filter", "filter": {"price_max": null}}),
+        );
+        assert_eq!(app.settings.filter.price_region, None);
+        region(&mut app, Region::De);
+        assert_eq!(
+            currency(&app),
+            (json!(""), json!(" €")),
+            "no limit: the current region"
+        );
+        send(
+            &mut app,
+            json!({"type": "filter", "filter": {"price_max": 5}}),
+        );
+        app.act(Action::ClearExtra);
+        assert_eq!(
+            (
+                app.settings.filter.price_max,
+                app.settings.filter.price_region
+            ),
+            (None, None)
+        );
     }
 
     /// Nothing is opened: tests have no program for it (see OPENER).

@@ -4,6 +4,7 @@
 use super::parse::FetchError;
 use crate::env::APP_ID;
 use crate::i18n::Lang;
+use crate::region::Region;
 use crate::t;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -63,17 +64,19 @@ pub fn store_items_url(appids: &[u32], lang: Lang) -> String {
     )
 }
 
-/// GetItems 只要價格：data_request 不帶旗標時仍會回 best_purchase_option（依實驗結果），
-/// 幣別固定新台幣（country_code TW，同 appdetails 的 cc=tw）。
-/// The language is always the same: only the amounts are read, and they do not depend on it.
-pub fn price_items_url(appids: &[u32]) -> String {
+/// GetItems 只要價格：data_request 不帶旗標時仍會回 best_purchase_option（依實驗結果）。
+/// The amounts are in the currency of the store region, always in hundredths of its main unit
+/// (also for yen and won). The language is always the same: only the amounts are read, and they
+/// do not depend on it.
+pub fn price_items_url(appids: &[u32], region: Region) -> String {
     let ids: Vec<String> = appids
         .iter()
         .map(|id| format!(r#"{{"appid":{id}}}"#))
         .collect();
     let input = format!(
-        r#"{{"ids":[{}],"context":{{"language":"tchinese","country_code":"TW"}},"data_request":{{}}}}"#,
-        ids.join(",")
+        r#"{{"ids":[{}],"context":{{"language":"tchinese","country_code":"{}"}},"data_request":{{}}}}"#,
+        ids.join(","),
+        region.code()
     );
     format!(
         "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json={}",
@@ -558,9 +561,14 @@ mod tests {
 
     #[test]
     fn price_and_wishlist_urls() {
-        let u = price_items_url(&[10, 20]);
+        let u = price_items_url(&[10, 20], Region::Tw);
         assert!(u.starts_with("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/"));
         assert!(u.contains("%22country_code%22%3A%22TW%22"), "{u}");
+        for region in Region::ALL {
+            let u = price_items_url(&[10], region);
+            let code = format!("%22country_code%22%3A%22{}%22", region.code());
+            assert!(u.contains(&code), "{u}");
+        }
         assert!(u.contains("%22data_request%22%3A%7B%7D"), "只要價格：{u}");
         assert!(u.contains("%7B%22appid%22%3A10%7D%2C%7B%22appid%22%3A20%7D"));
         assert_eq!(

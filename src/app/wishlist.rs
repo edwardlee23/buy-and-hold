@@ -109,18 +109,21 @@ impl App {
         };
         row.price = self.cached_price(row.appid);
         pending.price = matches!(
-            c.get(row.appid, CacheSource::Price, now),
+            c.get(row.appid, CacheSource::Price(self.settings.region), now),
             Ok(Cached::Missing)
         );
     }
 
     /// 最近一次抓到的價格，附抓取時間；沒抓過或那次沒有價格時為 None。
     /// 顯示用：過期或近期失敗時仍用先前存下的價格；要不要重抓由 worker 判斷。
+    /// Only that of the current store region: another region's price is never shown.
     pub(super) fn cached_price(&self, appid: u32) -> Option<Price> {
         let c = self.cache.as_ref()?;
-        let body = c.body(appid, CacheSource::Price).ok()??;
-        let mut price = parse_price(&body).ok()??;
-        price.updated = c.fetched_at(appid, CacheSource::Price).ok().flatten();
+        let region = self.settings.region;
+        let src = CacheSource::Price(region);
+        let body = c.body(appid, src).ok()??;
+        let mut price = parse_price(&body, region).ok()??;
+        price.updated = c.fetched_at(appid, src).ok().flatten();
         Some(price)
     }
 
@@ -143,7 +146,7 @@ impl App {
             .filter(|r| r.price_wanted)
             .map(|r| r.appid)
             .collect();
-        self.send(Job::Prices(lang(), ids));
+        self.send(Job::Prices(lang(), self.settings.region, ids));
     }
 }
 
@@ -157,6 +160,7 @@ mod tests {
     use crate::fetch::parse::OwnedGame;
     use crate::i18n::{Lang, with_lang};
     use crate::model::{SortField, SortKey};
+    use crate::region::Region;
     use crate::steam::localconfig::LocalPlay;
     use crate::worker::Event;
     use std::collections::HashMap;
@@ -173,7 +177,7 @@ mod tests {
     fn prices(jobs: &Receiver<Job>) -> Vec<Vec<u32>> {
         jobs.try_iter()
             .filter_map(|j| match j {
-                Job::Prices(_, ids) => Some(ids),
+                Job::Prices(_, _, ids) => Some(ids),
                 _ => None,
             })
             .collect()
@@ -198,7 +202,7 @@ mod tests {
         let prices: Vec<&Vec<u32>> = sent
             .iter()
             .filter_map(|j| match j {
-                Job::Prices(_, ids) => Some(ids),
+                Job::Prices(_, _, ids) => Some(ids),
                 _ => None,
             })
             .collect();
@@ -272,12 +276,13 @@ mod tests {
         app.wishlist = Source::Ready(vec![item(7, None)]);
         let body = r#"{"success":1,"best_purchase_option":{"final_price_in_cents":"8000","original_price_in_cents":"26800","discount_pct":70}}"#;
         let c = app.cache.as_ref().unwrap();
-        c.put_ok(7, CacheSource::Price, body, 1_700_000_000)
+        c.put_ok(7, CacheSource::Price(Region::Tw), body, 1_700_000_000)
             .unwrap();
         app.rebuild_all(false);
         assert_eq!(
             app.rows[0].price,
             Some(Price {
+                region: Region::Tw,
                 original_cents: 26_800,
                 final_cents: 8_000,
                 discount_pct: 70,
@@ -298,7 +303,8 @@ mod tests {
                     r#"{{"success":1,"best_purchase_option":{{"final_price_in_cents":"{cents}"}}}}"#
                 );
                 let c = app.cache.as_ref().unwrap();
-                c.put_ok(7, CacheSource::Price, &body, at).unwrap();
+                c.put_ok(7, CacheSource::Price(Region::Tw), &body, at)
+                    .unwrap();
             };
             put(&app, 26_800, 1_700_000_000);
             app.rebuild_all(false);
@@ -308,7 +314,7 @@ mod tests {
 
             // 強制更新會先刪掉這一款的快取，再抓到新價格。
             let c = app.cache.as_ref().unwrap();
-            c.remove(7, CacheSource::Price).unwrap();
+            c.remove(7, CacheSource::Price(Region::Tw)).unwrap();
             put(&app, 8_000, 1_700_100_000);
             ev.send(Event::AppUpdated(7)).unwrap();
             app.handle_events();
@@ -326,7 +332,8 @@ mod tests {
             for failed in [false, true] {
                 if failed {
                     let c = app.cache.as_ref().unwrap();
-                    c.put_failed(7, CacheSource::Price, 1_700_200_000).unwrap();
+                    c.put_failed(7, CacheSource::Price(Region::Tw), 1_700_200_000)
+                        .unwrap();
                 }
                 ev.send(Event::AppUpdated(7)).unwrap();
                 app.handle_events();
@@ -335,6 +342,101 @@ mod tests {
                 assert_eq!(after.price_trend, before.price_trend);
             }
         });
+    }
+
+    /// The rows have the prices of the current store region only: a new region shows its own
+    /// prices, or no data while they are fetched, never another region's. Going back finds the
+    /// prices and records of the first region again. The language stays as it is.
+    #[test]
+    fn switching_the_region_switches_the_prices() {
+        let (mut app, jobs, ev) = app();
+        app.settings.collection = CollectionChoice::Wishlist;
+        app.wishlist = Source::Ready(vec![item(7, None), item(8, None)]);
+        let put = |app: &App, region, appid, cents: u64, at: i64| {
+            let body = format!(
+                r#"{{"success":1,"best_purchase_option":{{"final_price_in_cents":"{cents}","original_price_in_cents":"26800"}}}}"#
+            );
+            let c = app.cache.as_ref().unwrap();
+            c.put_ok(appid, CacheSource::Price(region), &body, at)
+                .unwrap();
+        };
+        let row = |app: &App, id| app.rows.iter().find(|r| r.appid == id).unwrap().clone();
+        let cell = |app: &App, id| {
+            let rows = serde_json::to_value(app.table()).unwrap();
+            let r = rows.as_array().unwrap().iter().find(|r| r["id"] == id);
+            let r = r.unwrap().clone();
+            (r["c"][12].as_str().unwrap().to_string(), r["s"].clone())
+        };
+        put(&app, Region::Tw, 7, 26_800, 1_700_000_000);
+        put(&app, Region::Tw, 8, 10_000, 1_700_000_000);
+        app.rebuild_all(false);
+        put(&app, Region::Tw, 7, 8_000, 1_700_100_000);
+        ev.send(Event::AppUpdated(7)).unwrap();
+        app.handle_events();
+        assert!(row(&app, 7).price_trend.unwrap().at_low);
+        jobs.try_iter().count();
+        let (lang, language) = (crate::i18n::lang(), app.settings.language);
+
+        app.settings_dirty = None;
+        app.act(Action::Region { region: Region::Us });
+        assert_eq!(app.settings.region, Region::Us);
+        assert!(app.settings_dirty.is_some(), "saved");
+        assert_eq!(
+            (crate::i18n::lang(), app.settings.language),
+            (lang, language)
+        );
+        for id in [7, 8] {
+            let r = row(&app, id);
+            assert_eq!((r.price, r.price_trend), (None, None), "{id}");
+            assert!(app.pending[&id].price, "{id}");
+        }
+        assert_eq!(cell(&app, 7).0, "…");
+        let sent: Vec<Job> = jobs.try_iter().collect();
+        assert!(matches!(&sent[..], [Job::Prices(_, Region::Us, ids)] if ids.len() == 2));
+
+        // The price in the United States arrives: in dollars, and no mark from Taiwan's records.
+        put(&app, Region::Us, 7, 999, 1_700_200_000);
+        ev.send(Event::AppUpdated(7)).unwrap();
+        app.handle_events();
+        let r = row(&app, 7);
+        assert_eq!(
+            r.price.map(|p| (p.region, p.final_cents)),
+            Some((Region::Us, 999))
+        );
+        let t = r.price_trend.unwrap();
+        assert_eq!((t.region, t.at_low, t.dropped), (Region::Us, false, false));
+        assert_eq!(cell(&app, 7), ("$9.99".into(), serde_json::Value::Null));
+        // No price in this region sorts last both ways.
+        for descending in [false, true] {
+            app.settings.sort = vec![SortKey {
+                field: SortField::Price,
+                descending,
+            }];
+            app.rebuild_all(false);
+            assert_eq!(shown_in_order(&app), [7, 8], "{descending}");
+        }
+
+        // Back to Taiwan: its prices and records are all there.
+        app.act(Action::Region { region: Region::Tw });
+        let r = row(&app, 7);
+        assert_eq!(
+            r.price.map(|p| (p.region, p.final_cents)),
+            Some((Region::Tw, 8_000))
+        );
+        assert!(r.price_trend.unwrap().at_low);
+        assert_eq!(cell(&app, 7).0, "NT$ 80");
+        assert_eq!(row(&app, 8).price.unwrap().final_cents, 10_000);
+        assert_eq!(app.history.prices(7, Region::Us, i64::MAX).0.len(), 1);
+        assert_eq!(app.history.prices(7, Region::Tw, i64::MAX).0.len(), 2);
+        // The same region again changes nothing.
+        jobs.try_iter().count();
+        app.settings_dirty = None;
+        app.act(Action::Region { region: Region::Tw });
+        assert!(app.settings_dirty.is_none() && jobs.try_iter().next().is_none());
+    }
+
+    fn shown_in_order(app: &App) -> Vec<u32> {
+        app.rows.iter().map(|r| r.appid).collect()
     }
 
     #[test]

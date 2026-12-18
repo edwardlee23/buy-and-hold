@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::i18n::Lang;
+use crate::region::Region;
 use crate::t;
 use crate::thumbs::Picture;
 
@@ -66,9 +67,9 @@ pub enum Source {
     Reviews(Lang),
     /// IStoreService/GetTagList；appid 固定為 0。英文的也用來轉換舊版設定的英文標籤篩選。
     TagList(Lang),
-    /// GetItems for the price of one game only (a game on the wishlist that is not owned). The same
-    /// for every language.
-    Price,
+    /// GetItems for the price of one game only (a game on the wishlist that is not owned), in a
+    /// store region. The same for every language.
+    Price(Region),
     /// IWishlistService/GetWishlist 的回應；appid 欄存帳號的 32 位元 accountid。
     Wishlist,
     /// 一個帳號（32 位元 accountid）的 GetPlayerAchievements 回應。
@@ -89,7 +90,7 @@ impl Source {
             | Source::Achievements(..)
             | Source::AchievementsPrivate(_) => 7 * 86_400,
             Source::Wishlist => 86_400,
-            Source::Price => 6 * 3_600,
+            Source::Price(_) => 6 * 3_600,
         }
     }
 
@@ -101,7 +102,9 @@ impl Source {
             // v2：舊的 appreviews 端點（2026-10-22 停用）留下的紀錄不再被讀到。
             Source::Reviews(lang) => with_language("reviews_v2", lang),
             Source::TagList(lang) => format!("tag_list_{}", lang.steam()).into(),
-            Source::Price => "price".into(),
+            // Taiwan has no suffix: before there were other regions every price was from there.
+            Source::Price(Region::Tw) => "price".into(),
+            Source::Price(region) => format!("price:{}", region.code()).into(),
             Source::Wishlist => "wishlist".into(),
             Source::Achievements(accountid, lang) => {
                 with_language(format!("achievements_{accountid}"), lang)
@@ -514,17 +517,47 @@ mod tests {
     const DAY: i64 = 86_400;
 
     #[test]
+    fn prices_are_kept_per_region_and_taiwan_keeps_the_old_key() {
+        let c = Cache::open_in_memory().unwrap();
+        // Stored before there were regions.
+        c.conn
+            .execute(
+                "INSERT INTO entries (appid, source, body, fetched_at) VALUES (10, 'price', 'tw', 1000)",
+                [],
+            )
+            .unwrap();
+        let get = |region| c.get(10, Source::Price(region), 1_000).unwrap();
+        assert_eq!(get(Region::Tw), Cached::Fresh("tw".into()));
+        for region in &Region::ALL[1..] {
+            assert_eq!(get(*region), Cached::Missing, "{region:?}");
+        }
+        c.put_ok(10, Source::Price(Region::Us), "us", 1_000)
+            .unwrap();
+        c.put_failed(10, Source::Price(Region::Jp), 1_000).unwrap();
+        assert_eq!(get(Region::Us), Cached::Fresh("us".into()));
+        assert_eq!(get(Region::Jp), Cached::FailedRecently);
+        assert_eq!(get(Region::Tw), Cached::Fresh("tw".into()));
+        let keys: std::collections::HashSet<_> =
+            Region::ALL.map(|r| Source::Price(r).as_str()).into();
+        assert_eq!(keys.len(), Region::ALL.len());
+        assert_eq!(Source::Price(Region::De).as_str(), "price:DE");
+        for region in Region::ALL {
+            assert_eq!(Source::Price(region).ttl_secs(), 6 * 3_600);
+        }
+    }
+
+    #[test]
     fn price_expires_after_six_hours_and_wishlist_after_a_day() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_ok(10, Source::Price, "p", 1_000).unwrap();
+        c.put_ok(10, Source::Price(Region::Tw), "p", 1_000).unwrap();
         c.put_ok(10, Source::Wishlist, "w", 1_000).unwrap();
         let at = |src, t| c.get(10, src, t).unwrap();
         assert!(matches!(
-            at(Source::Price, 1_000 + 6 * 3_600 - 1),
+            at(Source::Price(Region::Tw), 1_000 + 6 * 3_600 - 1),
             Cached::Fresh(_)
         ));
         assert!(matches!(
-            at(Source::Price, 1_000 + 6 * 3_600),
+            at(Source::Price(Region::Tw), 1_000 + 6 * 3_600),
             Cached::Stale(_)
         ));
         assert!(matches!(
@@ -535,11 +568,14 @@ mod tests {
             at(Source::Wishlist, 1_000 + DAY),
             Cached::Stale(_)
         ));
-        assert_eq!(c.fetched_at(10, Source::Price).unwrap(), Some(1_000));
-        assert_eq!(c.fetched_at(11, Source::Price).unwrap(), None);
-        c.put_failed(12, Source::Price, 1_000).unwrap();
         assert_eq!(
-            c.fetched_at(12, Source::Price).unwrap(),
+            c.fetched_at(10, Source::Price(Region::Tw)).unwrap(),
+            Some(1_000)
+        );
+        assert_eq!(c.fetched_at(11, Source::Price(Region::Tw)).unwrap(), None);
+        c.put_failed(12, Source::Price(Region::Tw), 1_000).unwrap();
+        assert_eq!(
+            c.fetched_at(12, Source::Price(Region::Tw)).unwrap(),
             None,
             "只有失敗紀錄"
         );
@@ -595,11 +631,11 @@ mod tests {
     #[test]
     fn force_update_keeps_wishlist_stored_under_same_number() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_ok(10, Source::Price, "p", 1_000).unwrap();
+        c.put_ok(10, Source::Price(Region::Tw), "p", 1_000).unwrap();
         c.put_ok(10, Source::Wishlist, "w", 1_000).unwrap();
         c.expire_app(10).unwrap();
         assert_eq!(
-            c.get(10, Source::Price, 1_000).unwrap(),
+            c.get(10, Source::Price(Region::Tw), 1_000).unwrap(),
             Cached::Stale("p".into())
         );
         assert_eq!(
@@ -781,19 +817,26 @@ mod tests {
     fn expire_app_keeps_fetched_at() {
         let c = Cache::open_in_memory().unwrap();
         let now = 1_700_000_000;
-        c.put_ok(50, Source::Price, "p", now).unwrap();
+        c.put_ok(50, Source::Price(Region::Tw), "p", now).unwrap();
         for _ in 0..2 {
             c.expire_app(50).unwrap();
             assert_eq!(
-                c.get(50, Source::Price, now).unwrap(),
+                c.get(50, Source::Price(Region::Tw), now).unwrap(),
                 Cached::Stale("p".into())
             );
-            assert_eq!(c.fetched_at(50, Source::Price).unwrap(), Some(now));
+            assert_eq!(
+                c.fetched_at(50, Source::Price(Region::Tw)).unwrap(),
+                Some(now)
+            );
         }
-        c.put_ok(50, Source::Price, "q", now + 1).unwrap();
-        assert_eq!(c.fetched_at(50, Source::Price).unwrap(), Some(now + 1));
+        c.put_ok(50, Source::Price(Region::Tw), "q", now + 1)
+            .unwrap();
         assert_eq!(
-            c.get(50, Source::Price, now + 1).unwrap(),
+            c.fetched_at(50, Source::Price(Region::Tw)).unwrap(),
+            Some(now + 1)
+        );
+        assert_eq!(
+            c.get(50, Source::Price(Region::Tw), now + 1).unwrap(),
             Cached::Fresh("q".into())
         );
     }

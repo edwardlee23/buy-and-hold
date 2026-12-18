@@ -431,7 +431,12 @@ mod perf {
                     )
                     .unwrap();
                 cache
-                    .put_ok(id, CacheSource::Price, &price_item(id), now)
+                    .put_ok(
+                        id,
+                        CacheSource::Price(crate::region::Region::Tw),
+                        &price_item(id),
+                        now,
+                    )
                     .unwrap();
             }
             for &id in &ids {
@@ -609,6 +614,7 @@ mod perf {
         }];
         let sort_name = best_sort(20, &shuffled, &by_name);
         let ctx = FilterContext {
+            region: crate::region::Region::Tw,
             meta: app.app_meta.value(),
             installed: app.installed.value(),
         };

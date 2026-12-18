@@ -111,7 +111,13 @@ function TagFilter({ tag, ui, run }: Props & { tag: Option }) {
 function MoreFilters({ ui, run }: Props) {
     const f = ui.filter;
     /** text is the whole condition, with SLOT in the place of the number. */
-    const number = (key: KeysOf<null>, text: string, initial: number, min: number, max: number) => (
+    const number = (
+        key: Exclude<KeysOf<null>, "price_region">,
+        text: string,
+        initial: number,
+        min: number,
+        max: number,
+    ) => (
         <OptionalNumber
             text={text}
             value={f[key]}
@@ -177,7 +183,14 @@ function MoreFilters({ ui, run }: Props) {
                 label={t("filter.at_low")}
                 title={t("filter.at_low_hint")}
             />
-            {number("price_max", t("filter.price_max", { value: SLOT }), 300, 0, 100_000)}
+            {number(
+                "price_max",
+                t("filter.price_max", { value: ui.currency.before + SLOT + ui.currency.after }),
+                300,
+                0,
+                // In whole units of any region's currency: a won price can be over ₩100,000.
+                10_000_000,
+            )}
             <h3>{t("filter.languages")}</h3>
             <Items
                 ui={ui}

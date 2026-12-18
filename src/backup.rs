@@ -16,6 +16,7 @@ use crate::settings::{Settings, upgrade_column_widths};
 use crate::t;
 
 const FORMAT: &str = "buy-and-hold-backup";
+/// Price records and settings may have a store region; without one they are from Taiwan.
 const VERSION: u32 = 2;
 /// Backups of the app under its earlier name: the same content, only ever in this version.
 const OLD_FORMAT: &str = "steam-collection-sorter-backup";
@@ -194,7 +195,7 @@ impl Backup {
                 prices: rows(
                     |number, e| t!("backup.bad_price_record", number = number, error = e),
                     prices,
-                    |p: &PriceRow| (p.appid, p.at),
+                    |p: &PriceRow| (p.appid, p.region, p.at),
                     |p| {
                         let too_big = |cents| i64::try_from(cents).is_err();
                         if !(0..=MAX_TIME).contains(&p.at) {
@@ -218,6 +219,7 @@ impl Backup {
 mod tests {
     use super::*;
     use crate::i18n::{Lang, with_lang};
+    use crate::region::Region;
     use serde_json::json;
 
     /// 自編的備份，每種資料各一筆。
@@ -230,9 +232,10 @@ mod tests {
                 "playtime": [{"account": 1, "appid": 620, "source": "local",
                               "day": "2026-12-16", "minutes": 90}],
                 "reads": [{"account": 1, "source": "local", "day": "2026-12-16"}],
-                "prices": [{"appid": 620, "at": 5, "final_cents": 8000,
+                "prices": [{"appid": 620, "region": "US", "at": 5, "final_cents": 8000,
                             "original_cents": 26800, "discount_pct": 70}],
-                "settings": {"account_id": 1, "views": [{"name": "我的檢視"}]}
+                "settings": {"account_id": 1, "views": [{"name": "我的檢視"}], "region": "JP",
+                             "filter": {"price_max": 300, "price_region": "KR"}}
             }
         })
     }
@@ -252,12 +255,49 @@ mod tests {
         assert_eq!(parse(&again).unwrap().to_json(), b.to_json());
     }
 
+    #[test]
+    fn regions_of_prices_and_settings_are_kept() {
+        let b = parse(&sample()).unwrap();
+        assert_eq!(b.history.prices[0].region, Region::Us);
+        assert_eq!(b.settings.region, Region::Jp);
+        assert_eq!(b.settings.filter.price_region, Some(Region::Kr));
+        // The same game at the same time in two regions is not a repeat.
+        let mut v = sample();
+        let mut tw = v["data"]["prices"][0].clone();
+        tw["region"] = json!("TW");
+        v["data"]["prices"].as_array_mut().unwrap().push(tw);
+        let regions: Vec<Region> = parse(&v)
+            .unwrap()
+            .history
+            .prices
+            .iter()
+            .map(|p| p.region)
+            .collect();
+        assert_eq!(regions, [Region::Us, Region::Tw]);
+    }
+
+    /// A sample from before store regions, in the old format or as version 2.
+    fn without_regions(format: &str, version: u32) -> Value {
+        let mut v = sample();
+        v["format"] = json!(format);
+        v["version"] = json!(version);
+        v["data"]["prices"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("region");
+        let settings = v["data"]["settings"].as_object_mut().unwrap();
+        settings.remove("region");
+        settings["filter"]
+            .as_object_mut()
+            .unwrap()
+            .remove("price_region");
+        v
+    }
+
     /// A backup of the app under its earlier name, written before columns had ids.
     #[test]
     fn version_1_is_read_and_written_back_as_version_2() {
-        let mut v = sample();
-        v["format"] = json!("steam-collection-sorter-backup");
-        v["version"] = json!(1);
+        let mut v = without_regions("steam-collection-sorter-backup", 1);
         v["data"]["settings"]["column_widths"] = json!({"名稱": 300, "price": 120, "x": 1});
         let b = parse(&v).unwrap();
         let want = [("name".to_string(), 300), ("price".to_string(), 120)];
@@ -266,9 +306,32 @@ mod tests {
         let again: Value = serde_json::from_str(&b.to_json().unwrap()).unwrap();
         assert_eq!(again["format"], "buy-and-hold-backup");
         assert_eq!(again["version"], 2);
-        for part in ["notes", "playtime", "reads", "prices"] {
+        for part in ["notes", "playtime", "reads"] {
             assert_eq!(again["data"][part], v["data"][part], "{part}");
         }
+        v["data"]["prices"][0]["region"] = json!("TW");
+        assert_eq!(again["data"]["prices"], v["data"]["prices"]);
+    }
+
+    /// Backups from before store regions are all from Taiwan: their prices, their region, and
+    /// the region of their price limit.
+    #[test]
+    fn backups_without_regions_are_from_taiwan() {
+        for (format, version) in [
+            ("steam-collection-sorter-backup", 1),
+            ("buy-and-hold-backup", 2),
+        ] {
+            let b = parse(&without_regions(format, version)).unwrap();
+            assert_eq!(b.history.prices[0].region, Region::Tw, "{version}");
+            assert_eq!(b.settings.region, Region::Tw, "{version}");
+            assert_eq!(b.settings.filter.price_region, None, "{version}");
+            assert_eq!(b.settings.filter.price_max_region(), Some(Region::Tw));
+        }
+        // Version 2 with regions keeps them.
+        assert_eq!(
+            parse(&sample()).unwrap().history.prices[0].region,
+            Region::Us
+        );
     }
 
     #[test]
@@ -320,6 +383,8 @@ mod tests {
                     "價格超出範圍",
                 ),
                 ("/data/prices/0/discount_pct", json!(101), "折扣"),
+                ("/data/prices/0/region", json!("EU"), "價格紀錄第 1 筆"),
+                ("/data/settings/region", json!("EU"), "設定不對"),
                 ("/data/settings/account_id", json!("一"), "設定不對"),
                 ("/data/settings/views", json!([{"sort": [1]}]), "設定不對"),
             ] {
@@ -356,7 +421,9 @@ mod tests {
                 for name in first.as_object().unwrap().keys() {
                     let mut v = sample();
                     v["data"][part][0].as_object_mut().unwrap().remove(name);
-                    assert!(parse(&v).is_err(), "{part} 少了 {name}");
+                    // A price without a region is from Taiwan (from before there were regions).
+                    let optional = (part, name.as_str()) == ("prices", "region");
+                    assert_eq!(parse(&v).is_err(), !optional, "{part} 少了 {name}");
                 }
                 let mut v = sample();
                 v["data"][part][0]["extra"] = json!(1);

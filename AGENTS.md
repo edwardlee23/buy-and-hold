@@ -28,6 +28,7 @@ cargo 通常在 `%USERPROFILE%\.cargo\bin\cargo.exe`，PATH 可能沒有：用�
 - 版本號只寫在 `Cargo.toml`；`package.json` 與 `tauri.conf.json` 不寫。
 - 節流：每個主機每秒最多 1 次請求，store.steampowered.com 每 1.5 秒 1 次；收到 HTTP 429（或商店回 403、appdetails 回 `null`）該主機暫停 60 秒。
 - Steam 資料的語言跟著介面語言：worker 的工作帶著語言，回應存在請求時的語言底下；沒有時用其他語言的（`Lang::fallbacks`：目前語言、英文、繁中、其餘）。繁中的快取鍵與縮圖檔名沒有後綴，不能改，舊資料才讀得到。商店地區與語言無關。
+- 價格依商店地區（`src/region.rs`，設定的 `region`，新安裝取 Windows 的地區）：worker 的價格工作帶著地區，回應存在請求時的地區底下；台灣的快取鍵 `price` 沒有後綴。價格紀錄、備份與價格上限都記地區，只和同地區比較，不換算；地區以前的資料都算台灣。價格文字（符號、位置、小數、千分位）只由地區決定，不隨介面語言。
 - 排序時無資料的值一律排在最後（不論遞增或遞減）。
 - 規則（排序、篩選、欄位文字、選單能不能選）都在 Rust 的 `src/app/`；前端只顯示與收集輸入。`src/app/snapshot.rs`、`src/app/action.rs` 與 `web/src/types.ts` 是同一份約定，要一起改。
 - API key 不傳回前端，只傳「有沒有設定」。新增 command 要同時改 `build.rs`、`src/shell/mod.rs` 與 `capabilities/main.json`。
@@ -67,7 +68,7 @@ web/src/useNoteDraft.ts    註記的輸入，每個欄位各自記錄有沒有�
 web/src/useFileJob.ts      備份視窗處理中的狀態與結果，關掉視窗也留著
 web/src/useTagPick.ts      一個標籤在篩選裡的狀態（包含、排除、不選）
 web/src/i18n.ts            前端的文字：t()，讀 locales/，規則同 src/i18n.rs
-web/src/SettingsDialog.tsx 設定視窗（語言選單）
+web/src/SettingsDialog.tsx 設定視窗（語言與商店地區選單）
 web/src/App.tsx            主畫面（有舊資料時先顯示 MigrateDialog）；其餘元件各一個檔案
 web/src/test/              前端測試用的假後端與設定
 src/main.rs                執行檔進入點
@@ -78,6 +79,7 @@ locales/                   介面文字，每種語言一個 JSON（en、zh-TW�
 src/lib.rs                 模組宣告（程式庫不依賴 Tauri；除了外殼的啟動測試，單元測試都在這裡）
 src/env.rs                 AppEnv：程式的名稱、資料位置、Steam 目錄、key 存放處與權限（Access）
 src/i18n.rs                介面語言（Lang、系統語言、目前語言）與取文字的 t!
+src/region.rs              商店地區（Region、Windows 的地區）與各幣別的價格寫法
 src/model.rs               GameRow、排序、篩選
 src/filter.rs              自訂篩選的額外條件（已安裝、功能、語言、數值門檻）
 src/score.rs               「下一款玩什麼」分數（自訂權重的加權平均）

@@ -78,14 +78,17 @@ impl App {
         })
     }
 
+    /// The records of the current store region only.
     fn game_prices(&self, appid: u32, now: i64) -> Option<Prices> {
-        let (past, future) = self.history.prices(appid, now);
+        let region = self.settings.region;
+        let (past, future) = self.history.prices(appid, region, now);
         let all = || past.iter().chain(future);
         // 同價時取最早的一筆，和價格欄的提示相同。
         let low = all().min_by_key(|p| p.final_cents)?;
         let varies = all().any(|p| p.final_cents > low.final_cents);
         let item = |p: &PricePoint| {
             let price = Price {
+                region,
                 original_cents: p.original_cents,
                 final_cents: p.final_cents,
                 discount_pct: p.discount_pct,
@@ -112,7 +115,7 @@ impl App {
             until_date: format_date(until),
             low: t!(
                 "price.low_on",
-                price = format_cents(low.final_cents),
+                price = format_cents(region, low.final_cents),
                 date = format_date(low.at)
             ),
         })
@@ -128,6 +131,7 @@ mod tests {
     use crate::cache::Source as CacheSource;
     use crate::history::{PlaySource, Total};
     use crate::i18n::{Lang, with_lang};
+    use crate::region::Region;
 
     const DAY: i64 = 86_400;
 
@@ -144,6 +148,7 @@ mod tests {
 
     fn price(app: &mut App, at: i64, final_cents: u64) {
         let price = Price {
+            region: Region::Tw,
             original_cents: 26_800,
             final_cents,
             discount_pct: if final_cents < 26_800 { 70 } else { 0 },
@@ -159,7 +164,9 @@ mod tests {
     /// 快取裡最近一次抓價格的回應。
     fn fetch(app: &App, body: &str, at: i64) {
         let cache = app.cache.as_ref().unwrap();
-        cache.put_ok(1, CacheSource::Price, body, at).unwrap();
+        cache
+            .put_ok(1, CacheSource::Price(Region::Tw), body, at)
+            .unwrap();
     }
 
     #[test]
@@ -246,6 +253,38 @@ mod tests {
         assert_eq!((p.points.len(), p.future.len()), (1, 1));
         assert!(p.future[0].low && p.low.starts_with("NT$ 80"), "仍算最低價");
         assert_eq!(p.until, now - DAY);
+    }
+
+    /// Only the records of the current store region, and the last fetch in it.
+    #[test]
+    fn prices_are_those_of_the_current_region() {
+        let (mut app, _jobs, _ev) = app();
+        let now = now_secs();
+        price(&mut app, now - 9 * DAY, 26_800);
+        fetch(&app, SOLD, now - DAY);
+        app.settings.region = Region::Us;
+        assert_eq!(
+            app.game_history(1).price,
+            None,
+            "none in the United States yet"
+        );
+        let us = Price {
+            region: Region::Us,
+            original_cents: 1_999,
+            final_cents: 999,
+            discount_pct: 50,
+            updated: Some(now - 2 * DAY),
+        };
+        app.history.record_prices([(1, us)], now);
+        let p = app.game_history(1).price.unwrap();
+        assert_eq!(p.points.len(), 1);
+        assert_eq!(p.points[0].price, "$9.99 (was $19.99)");
+        assert_eq!(p.low, format!("$9.99 ({})", format_date(now - 2 * DAY)));
+        assert_eq!(p.until, now - 2 * DAY, "not the fetch in Taiwan");
+        app.settings.region = Region::Tw;
+        let p = app.game_history(1).price.unwrap();
+        assert_eq!((p.points.len(), p.until), (1, now - DAY));
+        assert!(p.low.starts_with("NT$ 268"));
     }
 
     #[test]

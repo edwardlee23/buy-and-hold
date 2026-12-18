@@ -50,6 +50,25 @@ test("the language menu shows each language in its own name and sends the choice
     ]);
 });
 
+test("the store region menu sends the choice and leaves the language as it is", async () => {
+    const { backend, user } = await start();
+    await user.click(screen.getByRole("button", { name: "設定…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "設定" }));
+    const menu = dialog.getByRole<HTMLSelectElement>("combobox", { name: "商店地區" });
+    expect(menu.value).toBe("TW");
+    expect([...menu.options].map((o) => o.text)).toEqual([
+        "台灣（NT$）",
+        "美國（$）",
+        "歐元區（€）",
+    ]);
+    await user.selectOptions(menu, "美國（$）");
+    await act(() => backend.changed(true));
+    expect(menu.value).toBe("US");
+    const language = dialog.getByRole<HTMLSelectElement>("combobox", { name: "語言" });
+    expect(language.value).toBe("system");
+    expect(backend.actions()).toEqual([{ type: "region", region: "US" }]);
+});
+
 test("a new language changes the texts on screen but keeps a note being typed", async () => {
     const { backend, user } = await start(sampleUi(), sampleRows(200));
     await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));

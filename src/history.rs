@@ -9,10 +9,11 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 
 use chrono::{Datelike, Days, Months, NaiveDate};
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use crate::model::Price;
+use crate::region::Region;
 use crate::t;
 use crate::userdb::{self, UserData};
 use crate::worker::Notify;
@@ -43,12 +44,45 @@ CREATE TABLE IF NOT EXISTS reads (
 );
 CREATE TABLE IF NOT EXISTS prices (
     appid INTEGER NOT NULL,
+    region TEXT NOT NULL,
     at INTEGER NOT NULL,
     final_cents INTEGER NOT NULL,
     original_cents INTEGER NOT NULL,
     discount_pct INTEGER NOT NULL,
-    PRIMARY KEY (appid, at)
+    PRIMARY KEY (appid, region, at)
 );";
+
+/// Gives the prices table of a file from before there were store regions a region column, all
+/// its rows in Taiwan, where they are from. In one transaction: when any step fails, the old table
+/// stays as it was. A table that has the column (made by this version) is left alone. Returns
+/// whether it converted. The column is looked for inside the transaction, which takes the write
+/// lock first: another connection cannot convert, or add rows from other regions, in between.
+fn add_price_regions(conn: &mut Connection) -> rusqlite::Result<bool> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let has_region = tx
+        .prepare("SELECT 1 FROM pragma_table_info('prices') WHERE name = 'region'")?
+        .exists([])?;
+    if has_region {
+        return Ok(false);
+    }
+    tx.execute_batch(
+        "CREATE TABLE prices_by_region (
+            appid INTEGER NOT NULL,
+            region TEXT NOT NULL,
+            at INTEGER NOT NULL,
+            final_cents INTEGER NOT NULL,
+            original_cents INTEGER NOT NULL,
+            discount_pct INTEGER NOT NULL,
+            PRIMARY KEY (appid, region, at)
+        );
+        INSERT INTO prices_by_region (appid, region, at, final_cents, original_cents, discount_pct)
+            SELECT appid, 'TW', at, final_cents, original_cents, discount_pct FROM prices;
+        DROP TABLE prices;
+        ALTER TABLE prices_by_region RENAME TO prices;",
+    )?;
+    tx.commit()?;
+    Ok(true)
+}
 
 /// 累計時數的來源。兩者可能不同（擁有清單含其他電腦的時數），所以各記各的：
 /// 混在一起比，換來源時會多出沒玩過的時數。
@@ -429,8 +463,11 @@ pub struct PricePoint {
 }
 
 /// 目前價格和紀錄比較的結果。「最低」只代表開始記錄之後。
+/// Only records of one store region are compared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PriceTrend {
+    /// The store region of the price and of the records it was compared with.
+    pub region: Region,
     /// 記錄以來的最低售價，與第一次看到它的時間。
     pub low_cents: u64,
     pub low_at: i64,
@@ -480,8 +517,8 @@ impl PriceLog {
         Some(p)
     }
 
-    /// 在 at 抓到的目前價格（售價, 原價）和紀錄比較。
-    fn trend(&self, at: i64, current: (u64, u64)) -> Option<PriceTrend> {
+    /// 在 at 抓到的目前價格（售價, 原價）和紀錄比較。The log is that of region.
+    fn trend(&self, region: Region, at: i64, current: (u64, u64)) -> Option<PriceTrend> {
         let until = self.until(at);
         // 還原別台電腦的紀錄後，後面可能有比快取新的價格，不和它們比。
         let end = until.iter().rposition(|p| p.prices() == current)?;
@@ -492,6 +529,7 @@ impl PriceLog {
         // 合併兩台電腦的紀錄後，同一個價格可能連續出現。
         let before = until.iter().rev().find(|p| p.prices() != current);
         Some(PriceTrend {
+            region,
             low_cents: low.final_cents,
             low_at: low.at,
             since: first.at,
@@ -529,6 +567,9 @@ pub struct ReadRow {
 #[serde(deny_unknown_fields)]
 pub struct PriceRow {
     pub appid: u32,
+    /// Backups from before there were store regions have none: those are all from Taiwan.
+    #[serde(default)]
+    pub region: Region,
     pub at: i64,
     pub final_cents: u64,
     pub original_cents: u64,
@@ -593,16 +634,17 @@ fn export_rows(conn: &Connection) -> rusqlite::Result<HistoryRows> {
             });
         }
     }
-    for (appid, log) in load_prices(conn)? {
+    for ((appid, region), log) in load_prices(conn)? {
         out.prices.extend(log.0.into_iter().map(|p| PriceRow {
             appid,
+            region,
             at: p.at,
             final_cents: p.final_cents,
             original_cents: p.original_cents,
             discount_pct: p.discount_pct,
         }));
     }
-    out.prices.sort_by_key(|p| (p.appid, p.at));
+    out.prices.sort_by_key(|p| (p.appid, p.region, p.at));
     Ok(out)
 }
 
@@ -642,7 +684,10 @@ fn merge_reads(conn: &Connection, reads: &[ReadRow]) -> rusqlite::Result<()> {
 }
 
 /// 讀進記憶體的全部紀錄。
-type Loaded = (HashMap<u32, PlayLog>, HashMap<u32, PriceLog>);
+type Loaded = (HashMap<u32, PlayLog>, PriceLogs);
+
+/// The price records of each game in each store region.
+type PriceLogs = HashMap<(u32, Region), PriceLog>;
 
 fn load(conn: &Connection) -> rusqlite::Result<Loaded> {
     Ok((load_play(conn)?, load_prices(conn)?))
@@ -669,7 +714,7 @@ fn merge_rows(conn: &mut Connection, rows: &HistoryRows) -> rusqlite::Result<Loa
             original_cents: p.original_cents,
             discount_pct: p.discount_pct,
         };
-        (p.appid, point)
+        (p.appid, p.region, point)
     });
     insert_prices(&tx, prices)?;
     // 提交前先讀：讀不出來就整批退回。
@@ -678,19 +723,20 @@ fn merge_rows(conn: &mut Connection, rows: &HistoryRows) -> rusqlite::Result<Loa
     Ok(loaded)
 }
 
-/// 加入價格紀錄；同一款同一時間已經有的不動。
+/// 加入價格紀錄；同一款同一地區同一時間已經有的不動。
 fn insert_prices(
     conn: &Connection,
-    rows: impl IntoIterator<Item = (u32, PricePoint)>,
+    rows: impl IntoIterator<Item = (u32, Region, PricePoint)>,
 ) -> rusqlite::Result<()> {
     let mut stmt = conn.prepare(
         "INSERT OR IGNORE INTO prices
-         (appid, at, final_cents, original_cents, discount_pct)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+         (appid, region, at, final_cents, original_cents, discount_pct)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
-    for (appid, p) in rows {
+    for (appid, region, p) in rows {
         stmt.execute((
             appid,
+            region.code(),
             p.at,
             i64::try_from(p.final_cents).unwrap_or(i64::MAX),
             i64::try_from(p.original_cents).unwrap_or(i64::MAX),
@@ -732,7 +778,7 @@ enum Write {
         day: NaiveDate,
         rows: Vec<(u32, NaiveDate, u32)>,
     },
-    Prices(Vec<(u32, PricePoint)>),
+    Prices(Vec<(u32, Region, PricePoint)>),
 }
 
 impl Write {
@@ -859,23 +905,45 @@ fn load_play(conn: &Connection) -> rusqlite::Result<HashMap<u32, PlayLog>> {
     Ok(out)
 }
 
-/// 讀出全部價格紀錄。
-fn load_prices(conn: &Connection) -> rusqlite::Result<HashMap<u32, PriceLog>> {
+/// 讀出全部價格紀錄；不認得的地區略過。
+fn load_prices(conn: &Connection) -> rusqlite::Result<PriceLogs> {
     let mut stmt = conn.prepare(
-        "SELECT appid, at, final_cents, original_cents, discount_pct FROM prices ORDER BY at",
+        "SELECT appid, region, at, final_cents, original_cents, discount_pct FROM prices
+         ORDER BY at",
     )?;
     let mut rows = stmt.query([])?;
-    let mut out: HashMap<u32, PriceLog> = HashMap::new();
+    let mut out = PriceLogs::new();
     while let Some(r) = rows.next()? {
+        let Some(region) = Region::from_code(&r.get::<_, String>(1)?) else {
+            continue;
+        };
         let cents = |i| r.get::<_, i64>(i).map(|v| u64::try_from(v).unwrap_or(0));
-        out.entry(r.get(0)?).or_default().0.push(PricePoint {
-            at: r.get(1)?,
-            final_cents: cents(2)?,
-            original_cents: cents(3)?,
-            discount_pct: r.get(4)?,
-        });
+        out.entry((r.get(0)?, region))
+            .or_default()
+            .0
+            .push(PricePoint {
+                at: r.get(2)?,
+                final_cents: cents(3)?,
+                original_cents: cents(4)?,
+                discount_pct: r.get(5)?,
+            });
     }
     Ok(out)
+}
+
+/// The number of price records from store regions that this version does not know: written by a
+/// newer version, which has more regions. load_prices leaves them out, so they are not shown or
+/// put in backups, but they stay in the file, and the error bar says so.
+fn unknown_region_rows(conn: &Connection) -> rusqlite::Result<i64> {
+    let mut stmt = conn.prepare("SELECT region, COUNT(*) FROM prices GROUP BY region")?;
+    let mut rows = stmt.query([])?;
+    let mut count = 0;
+    while let Some(r) = rows.next()? {
+        if Region::from_code(&r.get::<_, String>(0)?).is_none() {
+            count += r.get::<_, i64>(1)?;
+        }
+    }
+    Ok(count)
 }
 
 /// 全部紀錄與寫入執行緒。檔案開不起來時只記在記憶體，本次執行仍可用。
@@ -883,8 +951,8 @@ fn load_prices(conn: &Connection) -> rusqlite::Result<HashMap<u32, PriceLog>> {
 pub struct History {
     /// accountid → 遊玩紀錄。
     play: HashMap<u32, PlayLog>,
-    /// appid → 價格紀錄（不分帳號）。
-    prices: HashMap<u32, PriceLog>,
+    /// (appid, store region) → 價格紀錄（不分帳號）。
+    prices: PriceLogs,
     writer: Option<Writer>,
 }
 
@@ -893,9 +961,14 @@ impl History {
     /// notify 在寫入失敗時呼叫，收到後用 take_errors 取出訊息。
     pub fn open(path: &Path, now: i64, notify: Notify) -> (Self, Vec<String>) {
         let (conn, mut problems) = userdb::open_or_recover(path, now, SCHEMA, UserData::History);
-        let Some(conn) = conn else {
+        let Some(mut conn) = conn else {
             return (Self::default(), problems);
         };
+        if let Err(e) = add_price_regions(&mut conn) {
+            // Not written either: in the old format, records would go to the wrong place.
+            problems.push(t!("history.not_converted", error = e));
+            return (Self::default(), problems);
+        }
         let (play, prices) = match load(&conn) {
             Ok(v) => v,
             Err(e) => {
@@ -904,6 +977,11 @@ impl History {
                 return (Self::default(), problems);
             }
         };
+        match unknown_region_rows(&conn) {
+            Ok(0) => {}
+            Ok(count) => problems.push(t!("history.unknown_regions", count = count)),
+            Err(e) => problems.push(t!("history.not_read", error = e)),
+        }
         let writer = match spawn_writer(conn, notify) {
             Ok(w) => Some(w),
             Err(e) => {
@@ -956,8 +1034,9 @@ impl History {
                 original_cents: p.original_cents,
                 discount_pct: p.discount_pct,
             };
-            if let Some(added) = self.prices.entry(appid).or_default().record(point, now) {
-                rows.push((appid, added));
+            let log = self.prices.entry((appid, p.region)).or_default();
+            if let Some(added) = log.record(point, now) {
+                rows.push((appid, p.region, added));
             }
         }
         if !rows.is_empty() {
@@ -966,15 +1045,17 @@ impl History {
     }
 
     /// 這一款目前價格和紀錄比較的結果；沒有抓取時間或沒有紀錄時為 None。
+    /// Compared only with the records of the price's store region.
     pub fn price_trend(&self, appid: u32, price: &Price) -> Option<PriceTrend> {
         let current = (price.final_cents, price.original_cents);
-        self.prices.get(&appid)?.trend(price.updated?, current)
+        let log = self.prices.get(&(appid, price.region))?;
+        log.trend(price.region, price.updated?, current)
     }
 
-    /// 這一款的全部價格紀錄，依時間遞增；第二部分是時鐘曾調快時記的，比現在晚。
-    pub fn prices(&self, appid: u32, now: i64) -> (&[PricePoint], &[PricePoint]) {
+    /// 這一款在一個商店地區的全部價格紀錄，依時間遞增；第二部分是時鐘曾調快時記的，比現在晚。
+    pub fn prices(&self, appid: u32, region: Region, now: i64) -> (&[PricePoint], &[PricePoint]) {
         self.prices
-            .get(&appid)
+            .get(&(appid, region))
             .map_or((&[], &[]), |log| log.0.split_at(log.until(now).len()))
     }
 
@@ -1311,7 +1392,227 @@ mod tests {
                 (day("2027-12-16"), 110)
             ]
         );
-        assert_eq!(h.prices[&1].0.len(), 1);
+        assert_eq!(h.prices[&(1, Region::Tw)].0.len(), 1);
+    }
+
+    /// The names of the columns of the prices table, and those of its primary key.
+    fn price_columns(conn: &Connection) -> (Vec<String>, Vec<String>) {
+        let names = |sql: &str| {
+            let mut stmt = conn.prepare(sql).unwrap();
+            let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+            rows.collect::<rusqlite::Result<Vec<String>>>().unwrap()
+        };
+        (
+            names("SELECT name FROM pragma_table_info('prices') ORDER BY cid"),
+            names("SELECT name FROM pragma_table_info('prices') WHERE pk > 0 ORDER BY pk"),
+        )
+    }
+
+    type PriceDbRow = (u32, String, i64, i64, i64, u8);
+
+    fn price_rows(conn: &Connection) -> Vec<PriceDbRow> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT appid, region, at, final_cents, original_cents, discount_pct FROM prices
+                 ORDER BY appid, region, at",
+            )
+            .unwrap();
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        });
+        rows.unwrap().collect::<rusqlite::Result<_>>().unwrap()
+    }
+
+    fn in_region(region: Region, at: i64, final_cents: u64) -> Price {
+        Price {
+            region,
+            original_cents: 1000,
+            final_cents,
+            discount_pct: 0,
+            updated: Some(at),
+        }
+    }
+
+    #[test]
+    fn old_price_records_become_taiwan_ones_once() {
+        let dir = TempDir::new("regions");
+        let path = dir.0.join("history.sqlite");
+        write_0_5_0(&path, &[("2026-12-01", 100)]);
+        Connection::open(&path)
+            .unwrap()
+            .execute("INSERT INTO prices VALUES (2, 20, 500, 1000, 50)", [])
+            .unwrap();
+        let (mut h, problems) = open(&path);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(h.play(7).is_some());
+        for appid in [1, 2] {
+            assert_eq!(h.prices(appid, Region::Tw, 100).0.len(), 1);
+            assert!(h.prices(appid, Region::Us, 100).0.is_empty());
+        }
+        h.record_prices([(1, in_region(Region::Us, 30, 999))], 30);
+        h.close();
+        let mut conn = Connection::open(&path).unwrap();
+        let (columns, key) = price_columns(&conn);
+        assert_eq!(
+            columns,
+            [
+                "appid",
+                "region",
+                "at",
+                "final_cents",
+                "original_cents",
+                "discount_pct"
+            ]
+        );
+        assert_eq!(key, ["appid", "region", "at"]);
+        let converted: Vec<PriceDbRow> = vec![
+            (1, "TW".into(), 10, 1000, 1000, 0),
+            (1, "US".into(), 30, 999, 1000, 0),
+            (2, "TW".into(), 20, 500, 1000, 50),
+        ];
+        assert_eq!(price_rows(&conn), converted);
+        // Written by this version: recognised, and not converted again.
+        assert!(!add_price_regions(&mut conn).unwrap());
+        drop(conn);
+        let (h, problems) = open(&path);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(h.prices(1, Region::Us, 100).0.len(), 1);
+        assert_eq!(h.prices(1, Region::Tw, 100).0.len(), 1);
+        drop(h);
+        assert_eq!(price_rows(&Connection::open(&path).unwrap()), converted);
+    }
+
+    /// Records of regions this version does not know (from a newer one) are kept and reported.
+    #[test]
+    fn records_of_unknown_regions_are_kept_and_reported() {
+        let dir = TempDir::new("regions-unknown");
+        let path = dir.0.join("history.sqlite");
+        let (mut h, _) = open(&path);
+        h.record_prices([(1, in_region(Region::Tw, 30, 999))], 30);
+        h.close();
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO prices VALUES (1, 'FR', 30, 9, 10, 10), (1, 'FR', 40, 9, 10, 10),
+                    (2, 'BR', 30, 9, 10, 10)",
+            )
+            .unwrap();
+        let (mut h, problems) = with_lang(Lang::En, || open(&path));
+        assert_eq!(
+            problems,
+            [
+                "3 price records are from store regions that this version does not know (saved by a \
+              newer version). They stay in the file, but are not shown or put in backups"
+            ]
+        );
+        assert_eq!(h.prices(1, Region::Tw, 100).0.len(), 1);
+        h.record_prices([(1, in_region(Region::Tw, 50, 900))], 50);
+        h.close();
+        let regions: Vec<String> = price_rows(&Connection::open(&path).unwrap())
+            .into_iter()
+            .map(|r| r.1)
+            .collect();
+        assert_eq!(regions, ["FR", "FR", "TW", "TW", "BR"]);
+    }
+
+    #[test]
+    fn a_new_file_has_regions_from_the_start() {
+        let dir = TempDir::new("regions-new");
+        let path = dir.0.join("history.sqlite");
+        let (mut h, problems) = open(&path);
+        assert!(problems.is_empty(), "{problems:?}");
+        h.record_prices([(1, in_region(Region::Jp, 30, 999))], 30);
+        h.close();
+        let mut conn = Connection::open(&path).unwrap();
+        assert_eq!(price_columns(&conn).1, ["appid", "region", "at"]);
+        assert!(!add_price_regions(&mut conn).unwrap());
+        assert_eq!(price_rows(&conn), [(1, "JP".into(), 30, 999, 1000, 0)]);
+    }
+
+    /// The records are irreplaceable: a conversion that fails part of the way leaves the old
+    /// table as it was, and nothing is read or written.
+    #[test]
+    fn failed_conversion_leaves_the_old_table() {
+        let dir = TempDir::new("regions-fail");
+        let path = dir.0.join("history.sqlite");
+        write_0_5_0(&path, &[("2026-12-01", 100)]);
+        // Renaming checks the views: this one is broken once the old table is dropped, so the
+        // conversion fails after copying the rows and dropping the old table.
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch("CREATE VIEW cheapest AS SELECT MIN(final_cents) FROM prices")
+            .unwrap();
+        let (mut h, problems) = open(&path);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].starts_with("Could not prepare the price records for store regions")
+                && problems[0].contains("cheapest"),
+            "{problems:?}"
+        );
+        assert!(h.play(7).is_none() && h.prices.is_empty(), "nothing read");
+        h.record_prices([(1, in_region(Region::Tw, 30, 999))], 30);
+        h.close();
+        let conn = Connection::open(&path).unwrap();
+        let (columns, key) = price_columns(&conn);
+        assert_eq!(
+            columns,
+            [
+                "appid",
+                "at",
+                "final_cents",
+                "original_cents",
+                "discount_pct"
+            ]
+        );
+        assert_eq!(key, ["appid", "at"]);
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM prices WHERE at = 10", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let all: i64 = conn
+            .query_row("SELECT COUNT(*) FROM prices", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!((rows, all), (1, 1));
+        let tables: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name = 'prices_by_region'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(tables, 0);
+    }
+
+    /// A price in one region is never the lowest or a drop because of another region's records.
+    #[test]
+    fn regions_are_compared_only_with_themselves() {
+        let mut h = History::default();
+        for (at, cents) in [(1, 1000), (2, 100), (3, 1000)] {
+            h.record_prices([(1, in_region(Region::Tw, at, cents))], at);
+        }
+        let us = in_region(Region::Us, 4, 50);
+        h.record_prices([(1, us)], 4);
+        let t = h.price_trend(1, &us).unwrap();
+        assert!(!t.at_low && !t.dropped, "{t:?}");
+        assert_eq!((t.region, t.low_cents, t.since), (Region::Us, 50, 4));
+        let tw = h.price_trend(1, &in_region(Region::Tw, 3, 1000)).unwrap();
+        assert_eq!((tw.region, tw.low_cents, tw.since), (Region::Tw, 100, 1));
+        assert!(!tw.at_low && !tw.dropped);
+        assert_eq!(h.price_trend(1, &in_region(Region::Jp, 4, 50)), None);
+        // Back and forth: every region keeps its records.
+        h.record_prices([(1, in_region(Region::Tw, 3, 1000))], 5);
+        h.record_prices([(1, us)], 6);
+        assert_eq!(h.prices(1, Region::Tw, 10).0.len(), 3);
+        assert_eq!(h.prices(1, Region::Us, 10).0.len(), 1);
+        assert!(h.prices(1, Region::Jp, 10).0.is_empty());
     }
 
     #[test]
@@ -1575,10 +1876,10 @@ mod tests {
             h.record_prices([(1, price(at, cents))], at);
         }
         let cents = |p: &[PricePoint]| p.iter().map(|p| p.final_cents).collect::<Vec<_>>();
-        let (past, future) = h.prices(1, 2);
+        let (past, future) = h.prices(1, Region::Tw, 2);
         assert_eq!((cents(past), cents(future)), (vec![268, 100], vec![80]));
-        assert_eq!(h.prices(1, YEAR).0.len(), 3);
-        assert!(h.prices(2, 2).0.is_empty());
+        assert_eq!(h.prices(1, Region::Tw, YEAR).0.len(), 3);
+        assert!(h.prices(2, Region::Tw, 2).0.is_empty());
     }
 
     struct TempDir(PathBuf);
@@ -1645,6 +1946,7 @@ mod tests {
 
     fn price(at: i64, final_cents: u64) -> Price {
         Price {
+            region: Region::Tw,
             original_cents: 1000,
             final_cents,
             discount_pct: 0,
@@ -1681,6 +1983,7 @@ mod tests {
         assert_eq!(
             trend(&[(1, 1000), (2, 500), (3, 1000), (4, 500)]),
             Some(PriceTrend {
+                region: Region::Tw,
                 low_cents: 500,
                 low_at: 2,
                 since: 1,
@@ -1725,7 +2028,11 @@ mod tests {
             let mut h = History::default();
             h.record_prices([(1, price(1000 + ahead, 268))], 1000 + ahead);
             h.record_prices([(1, price(1000, 80))], 1000);
-            h.prices[&1].0.iter().map(|p| p.at).collect::<Vec<_>>()
+            h.prices[&(1, Region::Tw)]
+                .0
+                .iter()
+                .map(|p| p.at)
+                .collect::<Vec<_>>()
         };
         assert_eq!(times(DAY_SECS), [1000, 1000 + DAY_SECS]);
         assert_eq!(
@@ -1740,6 +2047,7 @@ mod tests {
         let mut h = History::default();
         h.record_prices([(1, price(1, 900))], 1);
         let raised = Price {
+            region: Region::Tw,
             original_cents: 1200,
             ..price(2, 900)
         };
@@ -1752,7 +2060,7 @@ mod tests {
         let mut h = History::default();
         h.record_prices([(1, price(100, 1000))], 100);
         h.record_prices([(1, price(3600, 500))], 3600);
-        let count = |h: &History| h.prices(1, 3600).0.len();
+        let count = |h: &History| h.prices(1, Region::Tw, 3600).0.len();
         for at in [100, 200, 3600] {
             h.record_prices([(1, price(at, 800))], 4000);
             assert_eq!(count(&h), 2, "{at}");
@@ -1778,9 +2086,9 @@ mod tests {
             discount_pct: 0,
         };
         let log = PriceLog(vec![point(1, 268), point(10, 80), point(12, 80)]);
-        assert!(log.trend(12, (80, 268)).unwrap().dropped);
+        assert!(log.trend(Region::Tw, 12, (80, 268)).unwrap().dropped);
         let log = PriceLog(vec![point(1, 80), point(10, 268), point(12, 268)]);
-        assert!(!log.trend(12, (268, 268)).unwrap().dropped);
+        assert!(!log.trend(Region::Tw, 12, (268, 268)).unwrap().dropped);
     }
 
     #[test]
@@ -1790,6 +2098,7 @@ mod tests {
         // 原價 1000 的特價 500 變成常態價：要付的錢沒變。
         for (at, final_cents, original_cents) in [(1, 1000, 1000), (2, 500, 1000), (3, 500, 500)] {
             let price = Price {
+                region: Region::Tw,
                 original_cents,
                 ..price(at, final_cents)
             };
@@ -1809,8 +2118,11 @@ mod tests {
         }
         h.close();
         let saved = open(&path).0;
-        assert_eq!(saved.prices[&1].0, h.prices[&1].0);
-        assert_eq!(saved.prices[&1].0.len(), 4);
+        assert_eq!(
+            saved.prices[&(1, Region::Tw)].0,
+            h.prices[&(1, Region::Tw)].0
+        );
+        assert_eq!(saved.prices[&(1, Region::Tw)].0.len(), 4);
     }
 
     #[test]
@@ -1823,25 +2135,27 @@ mod tests {
             [(
                 1,
                 Price {
+                    region: Region::Tw,
                     updated: None,
                     ..price(0, 800)
                 },
             )],
             30,
         );
-        assert_eq!(h.prices[&1].0.len(), 1);
+        assert_eq!(h.prices[&(1, Region::Tw)].0.len(), 1);
         // 售價沒變、原價變了也要記。
         h.record_prices(
             [(
                 1,
                 Price {
+                    region: Region::Tw,
                     original_cents: 1200,
                     ..price(30, 1000)
                 },
             )],
             30,
         );
-        assert_eq!(h.prices[&1].0.len(), 2);
+        assert_eq!(h.prices[&(1, Region::Tw)].0.len(), 2);
     }
 
     #[test]
@@ -1975,7 +2289,7 @@ mod tests {
                 original_cents: 1,
                 discount_pct: 0,
             };
-            queue.push(Write::Prices(vec![(1, point)]));
+            queue.push(Write::Prices(vec![(1, Region::Tw, point)]));
         }
         assert_eq!(queue.0.len(), 1);
         assert!(matches!(&queue.0[0], Write::Prices(rows) if rows.len() == 3));

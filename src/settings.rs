@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::i18n::{self, LangChoice};
 use crate::model::{Filter, SortField, SortKey};
+use crate::region::Region;
 use crate::score::{PRESETS, ScoreSettings};
 use crate::t;
 
@@ -53,6 +54,21 @@ pub struct Settings {
     pub active_view: Option<String>,
     /// The language of the app; not part of a view either.
     pub language: LangChoice,
+    /// The Steam store region whose prices are shown; not part of a view, and independent of the
+    /// language. A settings file from before there were regions has none: its prices were all
+    /// from Taiwan. A new install takes the region of Windows.
+    pub region: Region,
+}
+
+/// The store region of a new install.
+#[cfg(not(test))]
+use crate::region::system_region as new_install_region;
+
+/// Unit tests must not depend on the computer they run on; a region that is neither the default
+/// nor the fallback of system_region.
+#[cfg(test)]
+fn new_install_region() -> Region {
+    Region::Kr
 }
 
 /// 具名的檢視：收藏、排序、篩選與分數設定的組合。
@@ -197,6 +213,8 @@ impl Settings {
                 ids.sort_unstable();
             }
             f.hidden_statuses.sort_unstable_by_key(|s| *s as u8);
+            // A limit from before there were regions is from Taiwan, as one set there now.
+            f.price_region = f.price_max_region();
             v.score.tag_prefs.sort_unstable();
             v
         };
@@ -309,7 +327,8 @@ fn load_report(
     let bytes = match read {
         Ok(b) => b,
         Err(e) if e.kind() == ErrorKind::NotFound => {
-            let settings = with_default_views(Settings::default());
+            let mut settings = with_default_views(Settings::default());
+            settings.region = new_install_region();
             return (settings, Vec::new(), false, None);
         }
         Err(e) => {
@@ -591,6 +610,36 @@ mod tests {
         assert!(!s.filter.on_sale_only);
         assert_eq!(s.filter.price_max, None);
         assert_eq!(s.score.weights.discount, 0);
+    }
+
+    #[test]
+    fn region_of_a_new_install_an_old_file_and_a_saved_one() {
+        let dir = TempDir::new("region");
+        let path = dir.0.join("settings.json");
+        assert_ne!(new_install_region(), Region::Tw);
+        assert_eq!(
+            load_settings(&path).region,
+            new_install_region(),
+            "new install"
+        );
+        std::fs::write(&path, r#"{"account_id": 1}"#).unwrap();
+        assert_eq!(
+            load_settings(&path).region,
+            Region::Tw,
+            "from before regions"
+        );
+        for region in Region::ALL {
+            let s = Settings {
+                region,
+                ..Settings::default()
+            };
+            save_settings(&path, &s).unwrap();
+            assert_eq!(load_settings(&path).region, region);
+        }
+        // An unknown region is dropped alone.
+        std::fs::write(&path, r#"{"account_id": 1, "region": "EU"}"#).unwrap();
+        let s = load_settings(&path);
+        assert_eq!((s.account_id, s.region), (Some(1), Region::Tw));
     }
 
     #[test]
@@ -1210,6 +1259,24 @@ mod tests {
                 Err("找不到檢視「丙」".to_string())
             );
         });
+    }
+
+    /// A price limit saved before there were regions is from Taiwan: the same limit set in
+    /// Taiwan now is no change, one set in another region is.
+    #[test]
+    fn a_limit_without_a_region_is_one_from_taiwan() {
+        let mut s = sample_state();
+        s.view_action(ViewAction::SaveAs("甲".into())).unwrap();
+        let view = s.views.iter_mut().find(|v| v.name == "甲").unwrap();
+        view.filter.price_max = Some(400);
+        view.filter.price_region = None;
+        s.filter.price_max = Some(400);
+        s.filter.price_region = Some(Region::Tw);
+        assert!(!s.view_modified());
+        s.filter.price_region = Some(Region::Us);
+        assert!(s.view_modified());
+        s.filter.price_region = None;
+        assert!(!s.view_modified());
     }
 
     #[test]

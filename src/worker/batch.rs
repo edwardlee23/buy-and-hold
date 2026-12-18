@@ -142,7 +142,7 @@ impl Worker {
                 BatchStep::RateLimited => {
                     block_on(
                         &mut blocked_hosts,
-                        &host_of(&source_url(Source::Price, appid)),
+                        &host_of(&source_url(Source::Price(self.price_region), appid)),
                     );
                 }
                 BatchStep::NetworkFailed => return Outcome::Finished,
@@ -178,7 +178,7 @@ impl Worker {
             }
             if batch.contains(&id)
                 || self.net_failed.contains_key(&id)
-                || (src == Source::Price && !self.price_ids.contains(&id))
+                || (matches!(src, Source::Price(_)) && !self.price_ids.contains(&id))
             {
                 continue;
             }
@@ -194,8 +194,9 @@ impl Worker {
 
     /// 價格：快取沒有或過期才抓（和其他款一起批次查）；主機暫停中延後。
     fn price_step(&mut self, appid: u32) -> BatchStep {
-        let url = source_url(Source::Price, appid);
-        let cached = match self.cache.get(appid, Source::Price, now_secs()) {
+        let src = Source::Price(self.price_region);
+        let url = source_url(src, appid);
+        let cached = match self.cache.get(appid, src, now_secs()) {
             Ok(c) => c,
             Err(e) => {
                 self.report_cache_read(&e);
@@ -206,7 +207,7 @@ impl Worker {
             Step::Skip => BatchStep::Done { progressed: false },
             Step::Defer => BatchStep::RateLimited,
             Step::Fetch if self.skip_down_host(&url, appid) => BatchStep::NetworkFailed,
-            Step::Fetch => self.fetch_batch(Source::Price, appid),
+            Step::Fetch => self.fetch_batch(src, appid),
         }
     }
 
@@ -228,7 +229,7 @@ impl Worker {
             old.filter(|b| matches!(validate(src, appid, b), Ok(true)))
         };
         match old {
-            Some(_) if src == Source::Price => self.cache.put_failed(appid, src, now),
+            Some(_) if matches!(src, Source::Price(_)) => self.cache.put_failed(appid, src, now),
             Some(old) => self.cache.put_ok(appid, src, &old, now),
             None => self.cache.put_ok(appid, src, body, now),
         }
@@ -241,7 +242,9 @@ impl Worker {
         let batch = self.batch_for(src, appid);
         let url = match src {
             Source::StoreItems(lang) => http::store_items_url(&batch, lang),
-            _ => http::price_items_url(&batch),
+            Source::Price(region) => http::price_items_url(&batch, region),
+            // Only the two above are asked for in batches.
+            _ => return BatchStep::Done { progressed: false },
         };
         let fetched = self.http.get_text(&url);
         self.note_response(&url, &fetched);
@@ -308,6 +311,7 @@ mod tests {
     use super::*;
     use crate::fetch::http::testing::Reply;
     use crate::i18n::with_lang;
+    use crate::region::Region;
     use crate::thumbs::Picture;
 
     #[test]
@@ -557,16 +561,16 @@ mod tests {
         r.net
             .route(PRICE_URL, Reply::ok(fx!("price_items_ok.json")));
         r.w.handle(Job::Refresh(Lang::ZhTw, vec![400, 620, 570, 730]));
-        r.w.handle(Job::Prices(Lang::ZhTw, vec![400, 620, 570]));
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, vec![400, 620, 570]));
         drain_queue(&mut r);
         assert_eq!(price_calls(&r), [vec![400, 620, 570]], "730 沒要價格");
         let now = now_secs();
         assert!(matches!(
-            r.w.cache.get(400, Source::Price, now).unwrap(),
+            r.w.cache.get(400, Source::Price(Region::Tw), now).unwrap(),
             Cached::Fresh(_)
         ));
         assert_eq!(
-            r.w.cache.get(730, Source::Price, now).unwrap(),
+            r.w.cache.get(730, Source::Price(Region::Tw), now).unwrap(),
             Cached::Missing
         );
         assert!(r.events().contains(&Event::AppUpdated(570)));
@@ -579,13 +583,25 @@ mod tests {
         r.net
             .route(PRICE_URL, Reply::ok(fx!("price_items_ok.json")));
         let now = now_secs();
-        put(&r.w.cache, 400, Source::Price, "{}", now - 3_600);
-        put(&r.w.cache, 620, Source::Price, "{}", now - 7 * 3_600);
-        r.w.handle(Job::Prices(Lang::ZhTw, vec![400, 620]));
+        put(
+            &r.w.cache,
+            400,
+            Source::Price(Region::Tw),
+            "{}",
+            now - 3_600,
+        );
+        put(
+            &r.w.cache,
+            620,
+            Source::Price(Region::Tw),
+            "{}",
+            now - 7 * 3_600,
+        );
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, vec![400, 620]));
         drain_queue(&mut r);
         assert_eq!(price_calls(&r), [vec![620]], "6 小時內的不重抓");
         // 改選其他清單：送空的一組，之後不再抓任何價格。
-        r.w.handle(Job::Prices(Lang::ZhTw, Vec::new()));
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, Vec::new()));
         r.w.handle(Job::Refresh(Lang::ZhTw, vec![570, 999]));
         drain_queue(&mut r);
         assert_eq!(price_calls(&r).len(), 1);
@@ -597,7 +613,7 @@ mod tests {
         r.serve_all_ok();
         r.net.route(PRICE_URL, Reply::status(500));
         for _ in 0..2 {
-            r.w.handle(Job::Prices(Lang::ZhTw, vec![400]));
+            r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, vec![400]));
             drain_queue(&mut r);
         }
         assert_eq!(price_calls(&r).len(), 1);
@@ -608,11 +624,13 @@ mod tests {
         let mut r = Rig::new();
         r.serve_all_ok();
         r.net.route(PRICE_URL, Reply::status(429));
-        r.w.handle(Job::Prices(Lang::ZhTw, vec![400]));
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, vec![400]));
         assert_eq!(r.w.queue.pop(), Some(400));
         assert!(matches!(r.w.process(400), Outcome::Deferred { .. }));
         assert_eq!(
-            r.w.cache.get(400, Source::Price, now_secs()).unwrap(),
+            r.w.cache
+                .get(400, Source::Price(Region::Tw), now_secs())
+                .unwrap(),
             Cached::Missing,
             "限流不記失敗"
         );
@@ -654,7 +672,7 @@ mod tests {
         let ids: Vec<u32> = (1..=120).collect();
         let mut r = rig_with_fresh_store_items(&ids);
         r.net.route("GetItems", Reply::Network);
-        r.w.handle(Job::Prices(Lang::ZhTw, ids));
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, ids));
         drain_queue(&mut r);
         assert_eq!(r.net.calls_to("GetItems"), 1);
     }
@@ -666,7 +684,7 @@ mod tests {
         let mut r = rig_with_fresh_store_items(&ids);
         r.net.route("steamstatic", Reply::Network);
         r.net.route(PRICE_URL, Reply::status(429));
-        r.w.handle(Job::Prices(Lang::ZhTw, ids.clone()));
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, ids.clone()));
         one_round(&mut r);
         assert_eq!(price_calls(&r).len(), 1);
 
@@ -680,7 +698,10 @@ mod tests {
         one_round(&mut r);
         assert_eq!(price_calls(&r).len(), 2, "一個批次補齊");
         for id in &ids {
-            let price = r.w.cache.get(*id, Source::Price, now_secs()).unwrap();
+            let price =
+                r.w.cache
+                    .get(*id, Source::Price(Region::Tw), now_secs())
+                    .unwrap();
             assert!(matches!(price, Cached::Fresh(_)), "{id}");
         }
         assert_eq!(r.w.net_failed.len(), 40, "縮圖仍等圖片主機恢復");
@@ -889,19 +910,27 @@ mod tests {
             r.net.route(PRICE_URL, only_code(400, code));
             let at = now_secs() - 7 * 3_600;
             let old = r#"{"id":400,"success":1,"is_free":true}"#;
-            put(&r.w.cache, 400, Source::Price, old, at);
-            r.w.handle(Job::Prices(Lang::ZhTw, vec![400]));
+            put(&r.w.cache, 400, Source::Price(Region::Tw), old, at);
+            r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, vec![400]));
             drain_queue(&mut r);
             assert_eq!(price_calls(&r).len(), 1);
             let cache = &r.w.cache;
             assert_eq!(
-                cache.body(400, Source::Price).unwrap().as_deref(),
+                cache
+                    .body(400, Source::Price(Region::Tw))
+                    .unwrap()
+                    .as_deref(),
                 Some(old),
                 "{code}"
             );
-            assert_eq!(cache.fetched_at(400, Source::Price).unwrap(), Some(at));
             assert_eq!(
-                cache.get(400, Source::Price, now_secs()).unwrap(),
+                cache.fetched_at(400, Source::Price(Region::Tw)).unwrap(),
+                Some(at)
+            );
+            assert_eq!(
+                cache
+                    .get(400, Source::Price(Region::Tw), now_secs())
+                    .unwrap(),
                 Cached::FailedRecently,
                 "{code}：1 天後再查"
             );
@@ -917,16 +946,22 @@ mod tests {
             r.net.route(PRICE_URL, fail);
             let at = now_secs() - 3_600;
             let old = r#"{"id":7,"success":1,"is_free":true}"#;
-            put(&r.w.cache, 7, Source::Price, old, at);
-            r.w.handle(Job::Prices(Lang::ZhTw, vec![7]));
+            put(&r.w.cache, 7, Source::Price(Region::Tw), old, at);
+            r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, vec![7]));
             drain_queue(&mut r);
             assert_eq!(price_calls(&r).len(), 0, "還新鮮");
             r.w.handle(Job::ForceOne(Lang::ZhTw, 7));
             drain_queue(&mut r);
             assert_eq!(price_calls(&r).len(), 1, "強制重抓");
             let cache = &r.w.cache;
-            assert_eq!(cache.body(7, Source::Price).unwrap().as_deref(), Some(old));
-            assert_eq!(cache.fetched_at(7, Source::Price).unwrap(), Some(at));
+            assert_eq!(
+                cache.body(7, Source::Price(Region::Tw)).unwrap().as_deref(),
+                Some(old)
+            );
+            assert_eq!(
+                cache.fetched_at(7, Source::Price(Region::Tw)).unwrap(),
+                Some(at)
+            );
         }
     }
 
@@ -1185,10 +1220,10 @@ mod tests {
         // The same language again drops nothing.
         r.w.thumb_failed.insert(6);
         r.w.handle(Job::ForceOne(Lang::De, 8));
-        r.w.handle(Job::Prices(Lang::De, vec![9]));
+        r.w.handle(Job::Prices(Lang::De, Region::Tw, vec![9]));
         assert_eq!(r.w.queue.iter().count(), 3);
         assert!(r.w.thumb_failed.contains(&6));
-        r.w.handle(Job::Prices(Lang::Ja, vec![10]));
+        r.w.handle(Job::Prices(Lang::Ja, Region::Tw, vec![10]));
         assert_eq!(r.w.queue.iter().collect::<Vec<_>>(), [10]);
         r.w.handle(Job::ForceOne(Lang::En, 11));
         assert_eq!(r.w.queue.iter().collect::<Vec<_>>(), [11]);
@@ -1207,9 +1242,61 @@ mod tests {
         r.net
             .route("GetItems", Reply::ok(fx!("price_items_ok.json")));
         for lang in [Lang::ZhTw, Lang::Ja, Lang::En] {
-            r.w.handle(Job::Prices(lang, vec![400]));
+            r.w.handle(Job::Prices(lang, Region::Tw, vec![400]));
             drain_queue(&mut r);
         }
-        assert_eq!(r.net.calls_to(&http::price_items_url(&[400])), 1);
+        assert_eq!(
+            r.net.calls_to(&http::price_items_url(&[400], Region::Tw)),
+            1
+        );
+    }
+
+    fn price_calls_in(r: &Rig, region: Region) -> Vec<Vec<u32>> {
+        let code = format!("%22country_code%22%3A%22{}%22", region.code());
+        let calls = r.net.calls.borrow();
+        let urls = calls
+            .iter()
+            .filter(|u| u.contains(PRICE_URL) && u.contains(&code));
+        urls.map(|u| ids_in(u)).collect()
+    }
+
+    /// Each region has its own prices: they are asked for in the region of the last job, and
+    /// stored under the region that they were asked for in. Going back to a region finds its
+    /// prices still fresh.
+    #[test]
+    fn prices_are_asked_for_and_kept_per_region() {
+        let mut r = Rig::new();
+        r.serve_all_ok();
+        r.net
+            .route(PRICE_URL, Reply::ok(fx!("price_items_ok.json")));
+        let fresh = |r: &Rig, id, region| {
+            let got =
+                r.w.cache
+                    .get(id, Source::Price(region), now_secs())
+                    .unwrap();
+            matches!(got, Cached::Fresh(_))
+        };
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Us, vec![400]));
+        drain_queue(&mut r);
+        assert_eq!(price_calls_in(&r, Region::Us), [vec![400]]);
+        assert!(fresh(&r, 400, Region::Us) && !fresh(&r, 400, Region::Tw));
+        // Waiting in the queue when another region comes: asked for in the new one.
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Us, vec![620]));
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Jp, vec![400, 620]));
+        drain_queue(&mut r);
+        assert_eq!(price_calls_in(&r, Region::Us), [vec![400]]);
+        assert_eq!(price_calls_in(&r, Region::Jp), [vec![620, 400]]);
+        assert!(fresh(&r, 400, Region::Jp) && fresh(&r, 620, Region::Jp));
+        assert!(
+            fresh(&r, 400, Region::Us),
+            "the earlier answer stays where it was"
+        );
+        assert!(!fresh(&r, 620, Region::Us));
+        // Back to the United States: only the one it does not have yet.
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Us, vec![400, 620]));
+        drain_queue(&mut r);
+        assert_eq!(price_calls_in(&r, Region::Us), [vec![400], vec![620]]);
+        assert_eq!(price_calls_in(&r, Region::Jp).len(), 1);
+        assert!(price_calls_in(&r, Region::Tw).is_empty());
     }
 }

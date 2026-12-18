@@ -6,6 +6,7 @@ use crate::history::PriceTrend;
 use crate::i18n::{Lang, join, lang};
 use crate::model::{Achievements, GameRow, Note, Price, Review, playtime_tenths};
 use crate::notes::stars;
+use crate::region::Region;
 use crate::t;
 use crate::tag_names::SHOWN_TAGS;
 
@@ -89,34 +90,24 @@ pub fn format_achievements(a: &Achievements) -> String {
     )
 }
 
-/// 新台幣金額（分）：`NT$ 1,599`；有零頭才顯示小數。
-pub fn format_twd(cents: u64) -> String {
-    let dollars = u32::try_from(cents / 100).unwrap_or(u32::MAX);
-    let (_, point) = number_marks();
-    match cents % 100 {
-        0 => format!("NT$ {}", group_thousands(dollars)),
-        c => format!("NT$ {}{point}{c:02}", group_thousands(dollars)),
-    }
-}
-
-/// A price without a discount; 0 is free.
-pub fn format_cents(cents: u64) -> String {
+/// A price without a discount, in the currency of region; 0 is free.
+pub fn format_cents(region: Region, cents: u64) -> String {
     match cents {
         0 => t!("price.free"),
-        _ => format_twd(cents),
+        _ => region.format(cents),
     }
 }
 
-/// 價格：免費顯示「免費」；特價時附原價。
+/// 價格：免費顯示「免費」；特價時附原價。In the currency of its store region.
 pub fn format_price(p: &Price) -> String {
     if p.final_cents > 0 && p.on_sale() {
         t!(
             "price.sale",
-            price = format_twd(p.final_cents),
-            original = format_twd(p.original_cents)
+            price = p.region.format(p.final_cents),
+            original = p.region.format(p.original_cents)
         )
     } else {
-        format_cents(p.final_cents)
+        format_cents(p.region, p.final_cents)
     }
 }
 
@@ -135,7 +126,7 @@ pub fn price_mark(t: &PriceTrend) -> String {
 pub fn price_record_hint(t: &PriceTrend) -> String {
     t!(
         "price.record",
-        price = format_cents(t.low_cents),
+        price = format_cents(t.region, t.low_cents),
         date = format_date(t.low_at),
         since = format_date(t.since)
     )
@@ -436,6 +427,7 @@ mod tests {
             assert_eq!(cell_texts(&r, Pending::default())[13], "無資料");
             let price = |original_cents, final_cents, discount_pct| {
                 Some(Price {
+                    region: Region::Tw,
                     original_cents,
                     final_cents,
                     discount_pct,
@@ -451,7 +443,22 @@ mod tests {
             assert_eq!((t[12].as_str(), t[13].as_str()), ("NT$ 398", "0%"));
             r.price = price(0, 0, 0);
             assert_eq!(cell_texts(&r, Pending::default())[12], "免費");
-            assert_eq!(format_twd(12_345), "NT$ 123.45");
+            assert_eq!(format_cents(Region::Tw, 12_345), "NT$ 123.45");
+            // In the currency of the price's region.
+            r.price = Some(Price {
+                region: Region::De,
+                ..price(1_999, 999, 50).unwrap()
+            });
+            let t = cell_texts(&r, Pending::default());
+            assert_eq!(
+                (t[12].as_str(), t[13].as_str()),
+                ("9,99 €（原價 19,99 €）", "-50%")
+            );
+            r.price = Some(Price {
+                region: Region::Us,
+                ..price(0, 0, 0).unwrap()
+            });
+            assert_eq!(cell_texts(&r, Pending::default())[12], "免費");
         });
     }
 
@@ -477,6 +484,7 @@ mod tests {
     fn price_marks_and_hint() {
         with_lang(Lang::ZhTw, || {
             let t = |at_low, dropped| PriceTrend {
+                region: Region::Tw,
                 low_cents: 8_000,
                 low_at: 1_303_128_000,
                 since: 1_303_041_600,
@@ -488,6 +496,11 @@ mod tests {
             assert_eq!(price_mark(&t(false, false)), "");
             let hint = price_record_hint(&t(false, false));
             assert!(hint.starts_with("記錄以來最低：NT$ 80（2011-04-18）\n從 2011-04-17 開始記錄"));
+            let jp = PriceTrend {
+                region: Region::Jp,
+                ..t(false, false)
+            };
+            assert!(price_record_hint(&jp).starts_with("記錄以來最低：¥ 80（"));
         });
     }
 
@@ -578,6 +591,7 @@ mod tests {
     fn prices_in_english() {
         let price = |original_cents, final_cents, discount_pct| {
             format_price(&Price {
+                region: Region::Tw,
                 original_cents,
                 final_cents,
                 discount_pct,
@@ -589,6 +603,7 @@ mod tests {
         assert_eq!(price(0, 0, 0), "Free");
         assert_eq!(price(47_900, 0, 100), "Free");
         let trend = |low_cents, at_low, dropped| PriceTrend {
+            region: Region::Tw,
             low_cents,
             low_at: 1_303_128_000,
             since: 1_303_041_600,
@@ -615,10 +630,13 @@ mod tests {
         with_lang(Lang::De, || {
             assert_eq!(format_playtime(750), "12,5 Std.");
             assert_eq!(group_thousands(1_234_567), "1.234.567");
-            assert_eq!(format_twd(123_456), "NT$ 1.234,56");
         });
-        for lang in [Lang::ZhTw, Lang::Ja, Lang::Ko] {
-            with_lang(lang, || assert_eq!(format_twd(123_456), "NT$ 1,234.56"));
+        // A price is written by its store region alone, whatever the language.
+        for lang in Lang::ALL {
+            with_lang(lang, || {
+                assert_eq!(format_cents(Region::Tw, 123_456), "NT$ 1,234.56");
+                assert_eq!(format_cents(Region::De, 123_456), "1.234,56 €");
+            });
         }
     }
 }
