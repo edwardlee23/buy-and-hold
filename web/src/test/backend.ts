@@ -1,6 +1,16 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import type { Achievement, Action, Details, GameHistory, Region, Row, Stats, Ui } from "../types";
+import type {
+    Achievement,
+    Action,
+    Details,
+    GameHistory,
+    Region,
+    Row,
+    Stats,
+    Ui,
+    UpdateEvent,
+} from "../types";
 
 const COLUMNS: [string, string, string | null][] = [
     ["thumbnail", "縮圖", null], // cjk-ok: zh-TW sample state
@@ -338,6 +348,8 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
         get_achievements: () => sampleAchievements(),
         finish_close: () => undefined,
         flushed: () => undefined,
+        check_update: () => undefined,
+        install_update: () => undefined,
         get_migration: () => "none",
         notes_path: () => "C:\\文件\\註記.json", // cjk-ok: non-ASCII path sample
     };
@@ -379,5 +391,6 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
         changed: (withRows: boolean) => emit("changed", withRows),
         closing: () => emit("closing"),
         flush: () => emit("flush"),
+        update: (event: UpdateEvent) => emit("update", event),
     };
 }

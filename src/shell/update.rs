@@ -1,0 +1,243 @@
+//! Looks for a new version and installs it with tauri-plugin-updater. The endpoint and the public
+//! key are only in tauri.conf.json; the front end can ask to check and to install the version
+//! found, never pass a URL. The rules (when to check, what to show, the order of the steps) are in
+//! the library's update module.
+
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use buy_and_hold::app::App;
+use buy_and_hold::t;
+use buy_and_hold::update::{
+    self, Busy, Checked, FLUSH_WAIT, Flushed, InstallSteps, Offer, UpdateEvent,
+};
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_updater::{Update, UpdaterExt};
+
+use super::Shell;
+
+/// The longest wait for an answer from GitHub; a download may take longer in total, but no
+/// single read.
+const TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The update state of the program, kept by Tauri.
+#[derive(Default)]
+pub struct Updates {
+    /// The version offered, until another check.
+    found: Mutex<Option<Update>>,
+    /// An installation is under way.
+    busy: Busy,
+    /// While the front end saves its input: where its answer goes.
+    flush: Mutex<Option<Sender<bool>>>,
+}
+
+fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn emit(handle: &AppHandle, event: UpdateEvent) {
+    let _ = handle.emit("update", event);
+}
+
+/// Whether this build has a real public key; while it has the placeholder nothing is checked.
+fn can_update(handle: &AppHandle) -> bool {
+    let config = handle.config();
+    let pubkey = config
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|u| u.get("pubkey"))
+        .and_then(serde_json::Value::as_str);
+    update::can_update(pubkey)
+}
+
+/// Checks in the background once the App exists (not while the decision about old data is
+/// pending), at most once a day and only when the user has not turned it off. Failures are not
+/// shown.
+pub fn auto_check(handle: &AppHandle) {
+    if !can_update(handle) {
+        return;
+    }
+    let shell = handle.state::<Shell>();
+    if shell.update(handle, App::begin_auto_check) == Ok(true) {
+        spawn_check(handle.clone(), false);
+    }
+}
+
+/// A check the user asked for; the result comes as an "update" event.
+pub fn manual_check(handle: &AppHandle) -> Result<(), String> {
+    // Not while the decision about old data is pending.
+    drop(handle.state::<Shell>().lock()?);
+    if handle.state::<Updates>().busy.running() {
+        return Ok(());
+    }
+    if !can_update(handle) {
+        emit(
+            handle,
+            UpdateEvent::Failed {
+                offer: None,
+                message: t!("update.cannot_update"),
+            },
+        );
+        return Ok(());
+    }
+    spawn_check(handle.clone(), true);
+    Ok(())
+}
+
+fn spawn_check(handle: AppHandle, manual: bool) {
+    tauri::async_runtime::spawn(async move {
+        let result = match handle.updater_builder().timeout(TIMEOUT).build() {
+            Ok(updater) => updater.check().await,
+            Err(e) => Err(e),
+        };
+        let checked = match &result {
+            Ok(Some(u)) => Checked::Found(offer_of(u)),
+            Ok(None) => Checked::Latest,
+            Err(e) => Checked::Failed(e.to_string()),
+        };
+        let Some(event) = handle
+            .state::<Shell>()
+            .try_lock()
+            .and_then(|app| app.after_update_check(checked, manual))
+        else {
+            return;
+        };
+        let updates = handle.state::<Updates>();
+        // A check during an installation changes nothing.
+        if updates.busy.running() {
+            return;
+        }
+        if let (UpdateEvent::Available(_), Ok(Some(u))) = (&event, result) {
+            *locked(&updates.found) = Some(u);
+        }
+        emit(&handle, event);
+    });
+}
+
+fn offer_of(u: &Update) -> Offer {
+    Offer {
+        version: u.version.clone(),
+        notes: u.body.clone().filter(|n| !n.trim().is_empty()),
+    }
+}
+
+/// Installs the version offered; a second press while one runs does nothing. The program ends
+/// when the installer starts; otherwise the offer is shown again with the reason.
+pub fn install(handle: &AppHandle) -> Result<(), String> {
+    drop(handle.state::<Shell>().lock()?);
+    let Some(found) = locked(&handle.state::<Updates>().found).clone() else {
+        return Ok(());
+    };
+    let handle = handle.clone();
+    std::thread::Builder::new()
+        .name("update".into())
+        .spawn(move || {
+            let updates = handle.state::<Updates>();
+            let Some(_busy) = updates.busy.start() else {
+                return;
+            };
+            let offer = offer_of(&found);
+            let mut steps = Steps {
+                handle: &handle,
+                update: found,
+            };
+            update::install(&offer, &mut steps, &|e| emit(&handle, e));
+        })
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// The front end's answer to "flush"; ignored when nothing waits for it.
+pub fn flushed(handle: &AppHandle, ok: bool) {
+    if let Some(tx) = locked(&handle.state::<Updates>().flush).take() {
+        let _ = tx.send(ok);
+    }
+}
+
+struct Steps<'a> {
+    handle: &'a AppHandle,
+    update: Update,
+}
+
+impl InstallSteps for Steps<'_> {
+    fn download(
+        &mut self,
+        on_chunk: &mut dyn FnMut(usize, Option<u64>),
+    ) -> Result<Vec<u8>, String> {
+        // The updater checks the signature before it returns the bytes.
+        tauri::async_runtime::block_on(self.update.download(on_chunk, || {}))
+            .map_err(|e| e.to_string())
+    }
+
+    fn flush(&mut self) -> Flushed {
+        let (tx, rx) = channel();
+        let slot = &self.handle.state::<Updates>().flush;
+        *locked(slot) = Some(tx);
+        let _ = self.handle.emit("flush", ());
+        let answer = rx.recv_timeout(FLUSH_WAIT);
+        locked(slot).take();
+        match answer {
+            Ok(true) => Flushed::Saved,
+            Ok(false) => Flushed::NotSaved,
+            Err(_) => Flushed::TimedOut,
+        }
+    }
+
+    fn prepare(&mut self) -> Result<(), String> {
+        self.handle
+            .state::<Shell>()
+            .update(self.handle, App::prepare_update)?
+    }
+
+    fn install(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.update.install(bytes).map_err(|e| e.to_string())
+    }
+
+    fn resume(&mut self) {
+        let _ = self
+            .handle
+            .state::<Shell>()
+            .update(self.handle, App::resume_after_update_failure);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use buy_and_hold::update::{PLACEHOLDER_PUBKEY, can_update};
+
+    /// The only place the endpoint is written; the release workflow changes it only for rc.1.
+    const ENDPOINT: &str =
+        "https://github.com/edwardlee23/buy-and-hold/releases/latest/download/latest.json";
+
+    fn config() -> serde_json::Value {
+        serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap()
+    }
+
+    #[test]
+    fn updates_come_only_from_the_latest_release_on_github() {
+        let config = config();
+        let updater = &config["plugins"]["updater"];
+        assert_eq!(updater["endpoints"], serde_json::json!([ENDPOINT]));
+        assert_eq!(config["bundle"]["createUpdaterArtifacts"], true);
+        assert_eq!(updater["requireSignedVersion"], true);
+        assert!(updater.get("dangerousInsecureTransportProtocol").is_none());
+        assert!(updater.get("allowDowngrades").is_none());
+    }
+
+    /// The release workflow refuses to build with the placeholder, through the same text.
+    #[test]
+    fn the_placeholder_key_is_known_to_the_release_check() {
+        let script = include_str!("../../scripts/latest-json.mjs");
+        assert!(script.contains(&format!("\"{PLACEHOLDER_PUBKEY}\"")));
+        let config = config();
+        let key = config["plugins"]["updater"]["pubkey"].as_str();
+        assert!(
+            key.is_some_and(|k| !k.is_empty()),
+            "a key or the placeholder"
+        );
+        // Until the real key is set (see AGENTS.md, Releases), the app checks nothing.
+        assert!(!can_update(Some(PLACEHOLDER_PUBKEY)));
+    }
+}

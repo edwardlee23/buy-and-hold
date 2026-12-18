@@ -24,6 +24,9 @@ const COMMANDS: &[&str] = &[
     "get_migration",
     "run_migration",
     "skip_migration",
+    "check_update",
+    "install_update",
+    "flushed",
 ];
 
 fn main() {

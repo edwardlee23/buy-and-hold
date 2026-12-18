@@ -1,0 +1,138 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { installUpdate, onUpdate } from "./api";
+import { t } from "./i18n";
+import type { Run, UpdateEvent } from "./types";
+
+const MIB = 1024 * 1024;
+
+/**
+ * A new version and its notes, with "Update now", "Later" and "Skip this version"; the progress of
+ * the download; and the reason when something failed. The backend decides what to show: an
+ * automatic check that fails sends nothing.
+ */
+export function UpdateBar({ run }: { run: Run }) {
+    const [event, setEvent] = useState<UpdateEvent | null>(null);
+    /** "Update now" was pressed and the backend has not answered yet. */
+    const [starting, setStarting] = useState(false);
+    useEffect(() => {
+        const off = onUpdate((e) => {
+            // At once, not at the next render: from now on the input is being saved.
+            if (e.state === "installing" && document.activeElement instanceof HTMLElement)
+                document.activeElement.blur();
+            setStarting(false);
+            setEvent(e);
+        });
+        return () => {
+            off.then(
+                (f) => f(),
+                () => {},
+            );
+        };
+    }, []);
+    if (!event) return null;
+    const close = () => setEvent(null);
+    if (event.state === "installing") return <Installing />;
+    if (event.state === "none")
+        return (
+            <p role="status">
+                {t("update.latest")}
+                <CloseButton close={close} />
+            </p>
+        );
+    const { version, notes } = event;
+    // Only a failed check has no version.
+    if (version === undefined)
+        return (
+            <p className="error" role="alert">
+                {event.state === "failed" && event.message}
+                <CloseButton close={close} />
+            </p>
+        );
+    const busy = starting || event.state === "downloading";
+    const update = () => {
+        setStarting(true);
+        installUpdate().catch((e) => {
+            setStarting(false);
+            setEvent({ state: "failed", version, notes, message: String(e) });
+        });
+    };
+    return (
+        <section className="update" aria-label={t("update.bar")}>
+            <p>
+                <strong>{t("update.available", { version })}</strong>
+            </p>
+            {notes && <p className="notes">{notes}</p>}
+            {event.state === "downloading" && <Progress done={event.done} total={event.total} />}
+            {event.state === "failed" && (
+                <p className="error" role="alert">
+                    {event.message}
+                </p>
+            )}
+            <p className="update-buttons">
+                <button type="button" disabled={busy} onClick={update}>
+                    {t("update.now")}
+                </button>
+                <button type="button" disabled={busy} onClick={close}>
+                    {t("update.later")}
+                </button>
+                <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                        run({ type: "skip_update", version });
+                        close();
+                    }}
+                >
+                    {t("update.skip")}
+                </button>
+            </p>
+        </section>
+    );
+}
+
+function Progress({ done, total }: { done: number; total?: number }) {
+    const text = total
+        ? t("update.progress", { percent: Math.floor((Math.min(done, total) * 100) / total) })
+        : t("update.progress_size", { size: (done / MIB).toFixed(1) });
+    return (
+        <p>
+            <progress value={total ? Math.min(done, total) : undefined} max={total} />
+            <span role="status">{text}</span>
+        </p>
+    );
+}
+
+/** Covers the window, so nothing can be typed while the input is saved and the app closes. */
+function Installing() {
+    const ref = useRef<HTMLDialogElement>(null);
+    useLayoutEffect(() => {
+        const dialog = ref.current;
+        dialog?.showModal();
+        return () => dialog?.close();
+    }, []);
+    return (
+        <dialog
+            ref={ref}
+            className="installing"
+            aria-label={t("update.bar")}
+            // Esc does not close it.
+            onCancel={(e) => e.preventDefault()}
+        >
+            <p role="status">{t("update.installing")}</p>
+        </dialog>
+    );
+}
+
+function CloseButton({ close }: { close: () => void }) {
+    return (
+        <button
+            type="button"
+            className="small"
+            title={t("button.close")}
+            aria-label={t("app.close_message")}
+            onClick={close}
+        >
+            ✕
+        </button>
+    );
+}

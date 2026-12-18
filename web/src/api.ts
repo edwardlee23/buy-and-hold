@@ -11,6 +11,7 @@ import type {
     Row,
     Stats,
     Ui,
+    UpdateEvent,
 } from "./types";
 
 export const getUi = () => invoke<Ui>("get_ui");
@@ -58,6 +59,13 @@ export const finishClose = () => invoke<void>("finish_close");
  */
 export const onFlush = (f: () => void) => listen("flush", f);
 export const flushed = (ok: boolean) => invoke<void>("flushed", { ok });
+
+/** Looks for a new version; the result comes with onUpdate. */
+export const checkUpdate = () => invoke<void>("check_update");
+/** Downloads and installs the version last offered; progress and failures come with onUpdate. */
+export const installUpdate = () => invoke<void>("install_update");
+export const onUpdate = (f: (e: UpdateEvent) => void) =>
+    listen<UpdateEvent>("update", (e) => f(e.payload));
 
 /** The thumbnail URL (the custom protocol of src/shell/thumb.rs). */
 export const thumbUrl = (id: number, version: number) =>

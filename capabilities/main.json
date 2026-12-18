@@ -28,6 +28,9 @@
         "allow-restore-backup",
         "allow-get-migration",
         "allow-run-migration",
-        "allow-skip-migration"
+        "allow-skip-migration",
+        "allow-check-update",
+        "allow-install-update",
+        "allow-flushed"
     ]
 }

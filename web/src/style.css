@@ -206,6 +206,20 @@ header + .center {
     overflow-y: auto;
 }
 
+.update .notes {
+    white-space: pre-wrap;
+}
+
+.update-buttons {
+    display: flex;
+    gap: 6px;
+}
+
+.update progress {
+    margin-right: 8px;
+    vertical-align: middle;
+}
+
 /* With no messages, Tab does not stop here. */
 .errors:empty {
     display: none;

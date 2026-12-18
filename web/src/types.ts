@@ -283,6 +283,21 @@ export type Action =
     /** Do not offer this version again after an automatic check. */
     | { type: "skip_update"; version: string };
 
+/** A version found by a check; notes are shown as plain text. */
+export type UpdateOffer = { version: string; notes?: string };
+
+/** The "update" event (UpdateEvent in src/update.rs). */
+export type UpdateEvent =
+    | ({ state: "available" } & UpdateOffer)
+    /** total is missing when the server does not say. */
+    | ({ state: "downloading"; done: number; total?: number } & UpdateOffer)
+    /** Input is blocked while the app gets ready and the installer starts. */
+    | ({ state: "installing" } & UpdateOffer)
+    /** Without a version, a check the user asked for failed; with one, it can be tried again. */
+    | { state: "failed"; version?: string; notes?: string; message: string }
+    /** A check the user asked for found no newer version. */
+    | { state: "none" };
+
 /**
  * When ok is false the action was not done (notes not saved, duplicate view name); the reason is in
  * the error bar.
