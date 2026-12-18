@@ -540,9 +540,16 @@ mod tests {
     fn cells_show_only_first_tags() {
         with_lang(Lang::ZhTw, || {
             let mut r = blank_row();
-            r.tags = tags(&[(1, "A"), (2, "B"), (3, "C"), (4, "D"), (5, "E"), (6, "F")]);
+            r.tags = tags(&[
+                (1, "Puzzle"),
+                (2, "Action"),
+                (3, "Strategy"),
+                (4, "Indie"),
+                (5, "Casual"),
+                (6, "RPG"),
+            ]);
             let t = cell_texts(&r, Pending::default());
-            assert_eq!(t[2], "A、B、C、D、E"); // cjk-ok: zh-TW wording
+            assert_eq!(t[2], "Puzzle、Action、Strategy、Indie、Casual"); // cjk-ok: zh-TW wording
         });
     }
 

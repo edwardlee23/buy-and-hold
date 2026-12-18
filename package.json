@@ -10,7 +10,7 @@
         "format": "biome check --write",
         "tauri": "tauri",
         "check:privacy": "node scripts/check-privacy.mjs && node --test scripts/check-privacy.test.mjs",
-        "check:cjk": "node scripts/check-cjk.mjs && node --test scripts/check-cjk.test.mjs",
+        "check:cjk": "node --test scripts/check-cjk.test.mjs && node scripts/check-cjk.mjs",
         "check:web": "npm run lint && npm run build && npm test",
         "check:rust": "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test",
         "check": "npm run check:privacy && npm run check:web && npm run check:rust",

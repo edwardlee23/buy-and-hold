@@ -2,11 +2,12 @@
 // Without arguments it scans every tracked file; with arguments, the files given (a folder
 // means the tracked files in it). Prints "file:line: rule" for each hit and exits with 1.
 // Some files may hold such text as a whole (ALLOWED_FILES, ALLOWED_FOLDERS). Elsewhere a line
-// may only hold it when it ends with "cjk-ok: <reason>"; an empty reason is a hit of its own.
+// may only hold it when it ends with a comment "cjk-ok: <reason>"; an empty reason is a hit of
+// its own, and the reason itself is scanned.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync, statSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** Files whose purpose is to hold such text. */
@@ -24,20 +25,29 @@ const RULES = [
     {
         name: "chinese",
         pattern:
-            /[\u{2e80}-\u{2fdf}\u{3100}-\u{312f}\u{31a0}-\u{31bf}\u{3400}-\u{4dbf}\u{4e00}-\u{9fff}\u{f900}-\u{faff}\u{20000}-\u{3134f}]/u,
+            /[\u{2e80}-\u{2fdf}\u{2ff0}-\u{2fff}\u{3100}-\u{312f}\u{31a0}-\u{31ef}\u{3400}-\u{4dbf}\u{4e00}-\u{9fff}\u{f900}-\u{faff}\u{20000}-\u{323af}]/u,
     },
-    { name: "kana", pattern: /[\u{3040}-\u{30ff}\u{31f0}-\u{31ff}\u{ff66}-\u{ff9f}]/u },
+    {
+        name: "kana",
+        pattern: /[\u{3040}-\u{30ff}\u{31f0}-\u{31ff}\u{ff66}-\u{ff9f}\u{1b000}-\u{1b16f}]/u,
+    },
     {
         name: "hangul",
         pattern:
             /[\u{1100}-\u{11ff}\u{3130}-\u{318f}\u{a960}-\u{a97f}\u{ac00}-\u{d7ff}\u{ffa0}-\u{ffdc}]/u,
     },
-    // CJK punctuation and symbols, and full-width forms such as a full-width comma.
-    { name: "full-width", pattern: /[\u{3000}-\u{303f}\u{ff00}-\u{ff65}\u{ffe0}-\u{ffef}]/u },
+    // CJK punctuation and symbols, enclosed letters and compatibility units, vertical, small
+    // and compatibility forms, and full-width forms such as a full-width comma.
+    {
+        name: "full-width",
+        pattern:
+            /[\u{3000}-\u{303f}\u{3200}-\u{33ff}\u{fe10}-\u{fe1f}\u{fe30}-\u{fe6f}\u{ff00}-\u{ff65}\u{ffe0}-\u{ffef}]/u,
+    },
 ];
 
-// The marker ends the line; a comment closer after it (*/, */}, -->) is still the end.
-const MARKER = /cjk-ok:(.*?)\s*(?:\*\/\}?|-->)?\s*$/;
+// The marker is in a comment (after //, /*, <!-- or #) and ends the line; a comment closer
+// after it (*/, */}, -->) is still the end. The reason is the rest of the line.
+const MARKER = /(?:\/\/|\/\*|<!--|#).*?cjk-ok:(.*?)\s*(?:\*\/\}?|-->)?\s*$/;
 
 /** Whether a repository-relative path may hold such text as a whole. */
 export function isAllowedPath(path) {
@@ -51,12 +61,14 @@ export function scanText(text, path) {
     return text.split("\n").flatMap((content, index) => {
         const line = index + 1;
         const marker = content.match(MARKER);
-        if (marker && marker[1].trim() !== "") return [];
-        const hits = RULES.filter(({ pattern }) => pattern.test(content)).map(({ name }) => ({
+        const reason = marker?.[1].trim() ?? "";
+        // With a reason, only the reason is scanned: the marker allows the rest of the line.
+        const scanned = reason !== "" ? reason : content;
+        const hits = RULES.filter(({ pattern }) => pattern.test(scanned)).map(({ name }) => ({
             line,
             rule: name,
         }));
-        if (marker) hits.push({ line, rule: "cjk-ok-without-reason" });
+        if (marker && reason === "") hits.push({ line, rule: "cjk-ok-without-reason" });
         return hits;
     });
 }
@@ -79,10 +91,15 @@ function filesToScan(root, args) {
             .filter(Boolean);
     if (args.length === 0) return [...new Set(tracked())];
     const paths = args.flatMap((arg) => {
-        const full = resolve(arg);
-        const path = relative(root, full).split(sep).join("/");
-        const stat = statSync(full, { throwIfNoEntry: false });
+        const stat = statSync(resolve(arg), { throwIfNoEntry: false });
         if (!stat) throw new Error(`check-cjk: no such file: ${arg}`);
+        // The real path, so a folder reached through a junction, a subst drive or a short
+        // name still lies under the (real) root.
+        const rel = relative(root, realpathSync(resolve(arg)));
+        if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+            throw new Error(`check-cjk: outside the repository: ${arg}`);
+        }
+        const path = rel.split(sep).join("/");
         return stat.isDirectory() ? tracked(path || ".") : [path];
     });
     return [...new Set(paths)];

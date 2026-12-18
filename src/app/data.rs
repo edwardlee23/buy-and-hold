@@ -158,7 +158,7 @@ fn take_result<T: PartialEq>(
 }
 
 /// Appids of the current selection (ascending, deduplicated); None means still loading (local files being read, or "whole library"
-/// and dynamic collections waiting for the owned games), and the table shows "loading". When fetching the owned games failed, all collections show.
+/// and dynamic collections waiting for the owned games), and the table shows "loading". When fetching the owned games failed, all collections show for now.
 /// facts is the data of the owned games for dynamic conditions, present only with the owned games;
 /// known tells whether the appinfo and install data facts uses were read (conditions on unread data cannot be evaluated).
 /// Like Steam, games in the "hidden" collection are not shown (except when "hidden" itself is selected).

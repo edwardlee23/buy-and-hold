@@ -2,7 +2,7 @@
 //!
 //! Restoring merges (except the settings) and deletes no existing record. See crate::backup for the format and checks. When both sides have the same entry:
 //! - Notes keep the newer `updated_at`, the existing one when equal; play time keeps the larger number of minutes.
-//! - Read days and prices are joined; for a price at the same time with different content the existing one stays.
+//! - Read days and prices are combined (union); for a price at the same time with different content the existing one stays.
 //! - The settings are replaced as a whole by the backup.
 //!
 //! The three files share no transaction, so the whole backup is checked first and the current data saved aside; then the notes are merged (not committed yet),
@@ -392,7 +392,7 @@ mod tests {
     /// A computer with data for two accounts, whose clock was ahead on one day.
     fn used(tag: &str) -> Pc {
         let mut pc = Pc::new(tag);
-        pc.note(1, 1, "  Great ending\nsecond line ", 100);
+        pc.note(1, 1, "  Great ending \u{e9}\u{2713}\nsecond line ", 100);
         pc.app.save_note(
             1,
             2,
@@ -438,7 +438,10 @@ mod tests {
             assert!(msg.contains(&new.saved()[0].display().to_string()), "{msg}");
             // What is in memory was replaced too.
             assert!(new.app.settings.filter.unplayed_only);
-            assert_eq!(new.app.note_of(1).text, "  Great ending\nsecond line ");
+            assert_eq!(
+                new.app.note_of(1).text,
+                "  Great ending \u{e9}\u{2713}\nsecond line "
+            );
             assert!(new.app.play_log().unwrap().since().is_some());
             let lowest = Price {
                 region: Region::Tw,
@@ -1247,7 +1250,10 @@ mod tests {
         let mut pc = Pc::new("account");
         pc.restore(&file).unwrap();
         assert_eq!(pc.app.settings.account_id, Some(1), "no account 2");
-        assert_eq!(pc.app.note_of(1).text, "  Great ending\nsecond line ");
+        assert_eq!(
+            pc.app.note_of(1).text,
+            "  Great ending \u{e9}\u{2713}\nsecond line "
+        );
         pc.app.accounts.push(second_account());
         assert!(!pc.app.rows.is_empty());
         pc.restore(&file).unwrap();
@@ -1330,8 +1336,9 @@ mod tests {
     /// Texts that end with a colon go on with the words of Windows or SQLite.
     fn assert_texts(shown: &[String], want: &[String]) {
         assert_eq!(shown.len(), want.len(), "{shown:#?}");
+        let colon = '：'; // cjk-ok: zh-TW separator
         for (text, want) in shown.iter().zip(want) {
-            if want.ends_with([' ', '\u{ff1a}']) {
+            if want.ends_with([' ', colon]) {
                 assert!(text.starts_with(want), "{text}\n{want}");
             } else {
                 assert_eq!(text, want);
