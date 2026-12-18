@@ -338,7 +338,7 @@
         "one": "{count} der appinfo-Dateien von Steam in appcache\\appinfo konnte nicht gelesen werden; für die Spiele darin fehlen Tags, letztes Update, Funktionen und Sprachen. Für einen neuen Versuch auf „Neu abrufen“ klicken",
         "other": "{count} der appinfo-Dateien von Steam in appcache\\appinfo konnten nicht gelesen werden; für die Spiele darin fehlen Tags, letztes Update, Funktionen und Sprachen. Für einen neuen Versuch auf „Neu abrufen“ klicken"
     },
-    "steam_files.appinfo_missing": "Die appinfo-Daten von Steam wurden nicht gefunden (weder appcache\\appinfo.vdf noch die Dateien in appcache\\appinfo); daher fehlen Tags, letztes Update, Funktionen und Sprachen, und dynamische Sammlungen, die sie brauchen, lassen sich nicht berechnen",
+    "steam_files.appinfo_missing": "Die appinfo-Daten von Steam wurden nicht gefunden (weder appcache\\appinfo.vdf noch die Dateien in appcache\\appinfo); daher fehlen Tags, letztes Update, Funktionen und Sprachen, und dynamische Kollektionen, die sie brauchen, lassen sich nicht berechnen",
     "steam_files.not_read": "{path} konnte nicht gelesen werden: {error}",
     "steam_files.not_parsed": "{path} konnte nicht ausgewertet werden: {error}",
     "steam_files.not_a_block": "die oberste Ebene ist kein Block",
