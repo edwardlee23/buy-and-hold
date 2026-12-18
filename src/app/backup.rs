@@ -1,17 +1,17 @@
-//! 備份與還原：一個檔案包含全部帳號的註記、歷史紀錄與設定。
+//! Backup and restore: one file holds the notes, records and settings of every account.
 //!
-//! 還原是合併（設定除外），不刪除現有的紀錄。格式與檢查見 crate::backup。兩邊都有同一筆時：
-//! - 註記留 `updated_at` 較新的，相同時留現有的；遊玩時數留分鐘數較大的。
-//! - 讀取日期與價格取聯集，同一時間的價格內容不同時留現有的。
-//! - 設定整份以備份檔取代。
+//! Restoring merges (except the settings) and deletes no existing record. See crate::backup for the format and checks. When both sides have the same entry:
+//! - Notes keep the newer `updated_at`, the existing one when equal; play time keeps the larger number of minutes.
+//! - Read days and prices are joined; for a price at the same time with different content the existing one stays.
+//! - The settings are replaced as a whole by the backup.
 //!
-//! 三個檔案沒有共同的交易，所以先檢查整份備份檔、另存現有資料，再依序合併註記（先不提交）、
-//! 合併並提交歷史紀錄、提交註記、取代設定並存檔。中途失敗時：
-//! - 到歷史紀錄為止的任何一步：全部退回，現有資料不變。
-//! - 提交註記：只有歷史紀錄已合併，註記與設定不變。
-//! - 設定存檔：全部已套用，稍後重試存檔。
+//! The three files share no transaction, so the whole backup is checked first and the current data saved aside; then the notes are merged (not committed yet),
+//! the records merged and committed, the notes committed, and the settings replaced and saved, in that order. On a failure part way:
+//! - Any step up to the records: everything goes back and the current data is unchanged.
+//! - Committing the notes: only the records were merged; the notes and settings are unchanged.
+//! - Saving the settings: everything was applied; saving is retried later.
 //!
-//! 重複還原的結果不變，所以再還原一次就能補完。
+//! Restoring again gives the same result, so a second restore completes it.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
@@ -28,13 +28,13 @@ use crate::settings::{Settings, SettingsLoss};
 use crate::t;
 use crate::worker::Job;
 
-/// 備份檔的預設路徑，在「文件」資料夾。
+/// Default path of a backup file, in the "Documents" folder.
 pub fn default_backup_path() -> PathBuf {
     default_path("backup")
 }
 
 impl App {
-    /// 現有的全部資料；有一個資料庫讀不到就不備份，免得看起來完整、其實少了資料。
+    /// All current data; when one database cannot be read there is no backup, so it never looks complete while data is missing.
     fn collect_backup(&self) -> Result<Backup, String> {
         let store = (self.note_store.as_ref()).ok_or_else(|| t!("notes.file_not_open"))?;
         Ok(Backup {
@@ -46,7 +46,7 @@ impl App {
         })
     }
 
-    /// 備份全部資料到 path；回傳給視窗顯示的結果。
+    /// Backs up all data to path; returns the result shown in the window.
     /// `installed_steam` is refused in addition to the App's own Steam folder.
     pub fn export_backup(
         &self,
@@ -74,7 +74,7 @@ impl App {
         Ok(done)
     }
 
-    /// 檢查備份檔並留著等確認；回傳內容的摘要，一行一項。
+    /// Checks a backup file and keeps it for the confirmation; returns a summary of its content, one item per line.
     /// `installed_steam` is refused in addition to the App's own Steam folder.
     pub fn check_backup(
         &mut self,
@@ -139,7 +139,7 @@ impl App {
         ])
     }
 
-    /// 還原剛才檢查過的備份；先另存現有資料，再依序寫入。回傳給視窗顯示的結果。
+    /// Restores the backup just checked; first saves the current data aside, then writes in order. Returns the result shown in the window.
     pub fn restore_backup(&mut self) -> Result<String, String> {
         let backup = self
             .pending_restore
@@ -166,7 +166,7 @@ impl App {
         })
     }
 
-    /// 把現有資料寫成備份檔，放在程式的資料夾；不會自動刪除。
+    /// Writes the current data as a backup file in the program's folder; it is never deleted automatically.
     fn save_before_restore(&self) -> Result<PathBuf, String> {
         let json = self.collect_backup()?.to_json()?;
         let now = chrono::Local::now().format("%Y%m%d-%H%M%S");
@@ -176,7 +176,7 @@ impl App {
         Ok(path)
     }
 
-    /// 合併註記與歷史紀錄。兩個檔案沒有共同的交易，所以註記等歷史紀錄成功後才提交。
+    /// Merges the notes and the records. The two files share no transaction, so the notes are committed only after the records succeed.
     fn merge_databases(&mut self, backup: &Backup) -> Result<(), String> {
         let unchanged = |e: String| t!("restore.nothing_changed", error = e);
         let store = (self.note_store.as_mut()).ok_or_else(|| t!("notes.file_not_open"))?;
@@ -193,8 +193,8 @@ impl App {
         Ok(())
     }
 
-    /// 還原的設定選的收藏不能用、已退回「所有收藏」時的說明；只回傳一次。
-    /// 收藏還沒讀到、不知道能不能用時先不說，下次 tick 再看。
+    /// Explains, only once, that the collection selected in the restored settings cannot be used and "all collections" shows instead.
+    /// While the collections are not read and it is unknown whether it can be used, say nothing yet; look again at the next tick.
     pub(super) fn restored_choice_problem(&mut self) -> Option<String> {
         let choice = self.restored_choice.take()?;
         if self.settings.collection == choice {
@@ -203,7 +203,7 @@ impl App {
             }
             return None;
         }
-        // 也可能是使用者自己改選的。
+        // The user may also have selected it.
         self.is_unusable(&choice)
             .then(|| match self.unusable_reason(&choice) {
                 Unusable::NeedsKey => t!("restore.needs_key"),
@@ -214,8 +214,8 @@ impl App {
             })
     }
 
-    /// 換成備份裡的設定並重新載入；備份裡的帳號不在這台電腦上時，留著目前的帳號。
-    /// 帳號清單還沒讀到時不知道在不在，先照備份的，讀到後由 accounts_loaded 判斷。
+    /// Switches to the settings in the backup and loads again; when the backup's account is not on this computer, the current account stays.
+    /// While the account list is not read it is unknown whether the account is there, so follow the backup; accounts_loaded decides once it is read.
     fn replace_settings(&mut self, settings: Settings) {
         let current = self.settings.account_id;
         self.settings = settings;
@@ -233,7 +233,7 @@ impl App {
         }
         if listed && self.settings.account_id != current {
             self.load_account();
-            // 沒有 key 這類原因不必等收藏讀完就知道。
+            // A reason such as a missing key is known without waiting for the collections.
             self.fix_choice();
         } else {
             self.load_notes();
@@ -280,12 +280,12 @@ mod tests {
     use crate::steam::loader::Loader;
     use crate::steam::paths::Account;
 
-    /// 加到註記資料庫後，新增註記要到提交時才失敗（延後檢查的外鍵）。
+    /// Once added to the notes database, inserting a note fails only on commit (a deferred foreign key).
     const COMMIT_FAILS: &str = "CREATE TABLE parent (id INTEGER PRIMARY KEY);
         CREATE TABLE child (id INTEGER REFERENCES parent DEFERRABLE INITIALLY DEFERRED);
         CREATE TRIGGER no AFTER INSERT ON notes BEGIN INSERT INTO child VALUES (1); END";
 
-    /// 一台電腦：資料都在自己的暫存資料夾；離開作用域時清除。
+    /// One computer: its data is in its own temporary folder; removed when it leaves scope.
     struct Pc {
         app: App,
         jobs: Receiver<Job>,
@@ -345,7 +345,7 @@ mod tests {
             self.app.history.record_prices([(1, price)], at);
         }
 
-        /// 這台電腦的備份，存成 name。
+        /// A backup of this computer, saved as name.
         fn back_up(&self, name: &str) -> PathBuf {
             let path = self.file(name);
             self.app.export_backup(&path, None).unwrap();
@@ -357,7 +357,7 @@ mod tests {
             self.app.restore_backup()
         }
 
-        /// 還原前自動另存的檔案。
+        /// The files saved aside automatically before restoring.
         fn saved(&self) -> Vec<PathBuf> {
             std::fs::read_dir(&self.dir)
                 .unwrap()
@@ -366,7 +366,7 @@ mod tests {
                 .collect()
         }
 
-        /// 三個檔案裡的全部內容（不含備份時間）。
+        /// Everything in the three files (without the backup time).
         fn content(&self) -> serde_json::Value {
             let mut b = self.app.collect_backup().unwrap();
             b.created_at = 0;
@@ -374,7 +374,7 @@ mod tests {
             serde_json::from_str(&b.to_json().unwrap()).unwrap()
         }
 
-        /// 用另一條連線在資料庫裡加上會讓寫入失敗的東西。
+        /// Adds something to the database through another connection that makes writes fail.
         fn sabotage(&self, db: &str, sql: &str) {
             let conn = Connection::open(self.file(db)).unwrap();
             conn.execute_batch(sql).unwrap();
@@ -389,10 +389,10 @@ mod tests {
         }
     }
 
-    /// 兩個帳號都有資料的電腦，其中一天的時鐘調快過。
+    /// A computer with data for two accounts, whose clock was ahead on one day.
     fn used(tag: &str) -> Pc {
         let mut pc = Pc::new(tag);
-        pc.note(1, 1, "  結局很好\n第二行 ", 100);
+        pc.note(1, 1, "  Great ending\nsecond line ", 100);
         pc.app.save_note(
             1,
             2,
@@ -402,14 +402,14 @@ mod tests {
                 text: String::new(),
             },
         );
-        pc.note(2, 1, "另一個帳號", 100);
+        pc.note(2, 1, "Another account", 100);
         pc.play(1, "2026-12-01", 100);
         pc.play(1, "2027-12-16", 110);
         pc.play(2, "2026-12-02", 50);
         pc.play(1, "2026-12-10", 160);
         pc.price(1_700_000_000, 1000);
         pc.price(1_700_100_000, 500);
-        let view = pc.app.settings.snapshot("我的檢視");
+        let view = pc.app.settings.snapshot("My view");
         pc.app.settings.views.push(view);
         pc.app.settings.filter.unplayed_only = true;
         pc.app.save_now();
@@ -424,21 +424,21 @@ mod tests {
             let mut new = Pc::new("full-new");
             let summary = new.app.check_backup(&file, None).unwrap();
             for want in [
-                "帳號：2 個",
-                "註記：3 款（新增 3 款，覆寫 0 款）",
-                "遊玩紀錄：4 筆",
-                "價格紀錄：2 筆",
-                "含 1 個檢視",
+                "帳號：2 個",                         // cjk-ok: zh-TW wording
+                "註記：3 款（新增 3 款，覆寫 0 款）", // cjk-ok: zh-TW wording
+                "遊玩紀錄：4 筆",                     // cjk-ok: zh-TW wording
+                "價格紀錄：2 筆",                     // cjk-ok: zh-TW wording
+                "含 1 個檢視",                        // cjk-ok: zh-TW wording
             ] {
                 assert!(summary.iter().any(|l| l.contains(want)), "{summary:?}");
             }
-            assert_eq!(new.saved().len(), 0, "檢查不寫入任何東西");
+            assert_eq!(new.saved().len(), 0, "checking writes nothing");
             let msg = new.app.restore_backup().unwrap();
             assert_eq!(new.content(), old.content());
             assert!(msg.contains(&new.saved()[0].display().to_string()), "{msg}");
-            // 記憶體裡的也換掉了。
+            // What is in memory was replaced too.
             assert!(new.app.settings.filter.unplayed_only);
-            assert_eq!(new.app.note_of(1).text, "  結局很好\n第二行 ");
+            assert_eq!(new.app.note_of(1).text, "  Great ending\nsecond line ");
             assert!(new.app.play_log().unwrap().since().is_some());
             let lowest = Price {
                 region: Region::Tw,
@@ -450,8 +450,15 @@ mod tests {
             assert!(new.app.history.price_trend(1, &lowest).unwrap().at_low);
 
             new.restore(&file).unwrap();
-            assert_eq!(new.content(), old.content(), "再還原一次，結果不變");
-            assert!(new.app.restore_backup().is_err(), "每次都要先檢查");
+            assert_eq!(
+                new.content(),
+                old.content(),
+                "restoring again changes nothing"
+            );
+            assert!(
+                new.app.restore_backup().is_err(),
+                "each restore needs a check first"
+            );
         });
     }
 
@@ -497,17 +504,19 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let mut old = Pc::new("merge-old");
             let mut new = Pc::new("merge-new");
-            // 註記：舊的、較新的、相同時間的、只有一邊有的。
-            for (pc, text, times) in [(&mut old, "備份", [1, 9, 5]), (&mut new, "現有", [2, 8, 5])]
-            {
+            // Notes: older, newer, same time, only on one side.
+            for (pc, text, times) in [
+                (&mut old, "backup", [1, 9, 5]),
+                (&mut new, "current", [2, 8, 5]),
+            ] {
                 for (appid, at) in (1..).zip(times) {
                     pc.note(1, appid, text, at);
                 }
-                // 較新的有兩款，摘要的款數才分得出比較的方向。
+                // Two games are newer, so the summary's count shows the direction of the comparison.
                 pc.note(1, 6, text, times[1]);
             }
-            old.note(1, 4, "備份", 1);
-            new.note(1, 5, "現有", 1);
+            old.note(1, 4, "backup", 1);
+            new.note(1, 5, "current", 1);
             old.play(1, "2026-12-01", 100);
             old.play(1, "2026-12-05", 130);
             old.play(1, "2026-12-10", 190);
@@ -525,7 +534,7 @@ mod tests {
 
             let summary = new.app.check_backup(&file, None).unwrap();
             assert!(
-                summary[2].contains("5 款（新增 1 款，覆寫 2 款）"),
+                summary[2].contains("5 款（新增 1 款，覆寫 2 款）"), // cjk-ok: zh-TW wording
                 "{summary:?}"
             );
             new.app.restore_backup().unwrap();
@@ -537,12 +546,12 @@ mod tests {
             assert_eq!(
                 list("notes", |n| format!("{}{}", n["appid"], n["note"])),
                 [
-                    "1\"現有\"",
-                    "2\"備份\"",
-                    "3\"現有\"",
-                    "4\"備份\"",
-                    "5\"現有\"",
-                    "6\"備份\""
+                    "1\"current\"",
+                    "2\"backup\"",
+                    "3\"current\"",
+                    "4\"backup\"",
+                    "5\"current\"",
+                    "6\"backup\""
                 ]
             );
             assert_eq!(
@@ -567,7 +576,7 @@ mod tests {
                     "1 \"2026-12-05\"",
                     "1 \"2026-12-10\"",
                 ],
-                "現有的最後一次讀取仍是最後一筆"
+                "the current last read is still the last record"
             );
             assert_eq!(
                 list("prices", |p| format!("{} {}", p["at"], p["final_cents"])),
@@ -575,7 +584,7 @@ mod tests {
             );
             assert_eq!(data["settings"]["filter"]["unplayed_only"], true);
             new.restore(&file).unwrap();
-            assert_eq!(new.content(), after, "再還原一次，結果不變");
+            assert_eq!(new.content(), after, "restoring again changes nothing");
         });
     }
 
@@ -689,7 +698,7 @@ mod tests {
         other.price(now - 480 * HOUR, 1000);
         other.price(now - HOUR, 500);
         let file = other.back_up("backup.json");
-        // 這台電腦 5 小時前抓到原價；這次抓取有記錄，或和更早的同價所以沒有記錄。
+        // This computer fetched the original price 5 hours ago; this fetch was recorded, or not because the price equals an earlier one.
         for (i, recorded) in [5, 48].into_iter().enumerate() {
             let mut pc = Pc::new(&format!("price-{i}"));
             pc.price(now - recorded * HOUR, 1000);
@@ -713,14 +722,17 @@ mod tests {
             let row = &pc.app.rows[0];
             assert_eq!(row.price.unwrap().final_cents, 1000);
             let trend = row.price_trend.unwrap();
-            assert!(!trend.at_low && !trend.dropped, "顯示的仍是原價");
+            assert!(
+                !trend.at_low && !trend.dropped,
+                "the original price still shows"
+            );
             assert_eq!(trend.low_cents, 500);
         }
     }
 
     #[test]
     fn read_order_is_kept_for_files_without_read_days() {
-        // v0.5.0 的紀錄沒有讀取日期，最後一次讀取就是最後一筆紀錄。
+        // Records of v0.5.0 have no read days, so the last read is the last record.
         let mut new = Pc::new("old-reads-new");
         new.play(1, "2026-12-10", 100);
         new.app.history.export().unwrap();
@@ -754,7 +766,7 @@ mod tests {
             ] {
                 assert_ne!(bad, text, "{name}");
                 std::fs::write(pc.file(name), bad).unwrap();
-                // 先檢查過好的檔案，再換成壞的：不能還原先前那一份。
+                // Check a good file first, then swap in a bad one: the earlier one must not be restored.
                 pc.app.check_backup(&good, None).unwrap();
                 assert!(pc.restore(&pc.file(name)).is_err(), "{name}");
                 assert!(pc.app.restore_backup().is_err(), "{name}");
@@ -771,7 +783,7 @@ mod tests {
                 .join("backup.json");
             for path in [&inside, &sneaky] {
                 let err = pc.app.check_backup(path, Some(&steam)).unwrap_err();
-                assert!(err.contains("Steam 資料夾"), "{err}");
+                assert!(err.contains("Steam 資料夾"), "{err}"); // cjk-ok: zh-TW wording
             }
             let target = steam.join("new.json");
             assert!(pc.app.export_backup(&target, Some(&steam)).is_err());
@@ -779,11 +791,17 @@ mod tests {
             // The App's own Steam folder is refused even when the caller passes none.
             pc.app.thumb_dirs.steam_root = Some(steam.clone());
             let err = pc.app.check_backup(&inside, None).unwrap_err();
-            assert!(err.contains("Steam 資料夾"), "{err}");
+            assert!(err.contains("Steam 資料夾"), "{err}"); // cjk-ok: zh-TW wording
             assert!(pc.app.export_backup(&target, None).is_err());
             assert!(!target.exists());
-            assert!(pc.app.export_backup(&good, None).is_err(), "不覆寫");
-            assert!(pc.app.import_notes(&good).is_err(), "註記匯入不收備份檔");
+            assert!(
+                pc.app.export_backup(&good, None).is_err(),
+                "not overwritten"
+            );
+            assert!(
+                pc.app.import_notes(&good).is_err(),
+                "notes import takes no backup file"
+            );
             assert_eq!(std::fs::read_to_string(&good).unwrap(), text);
             assert_eq!(pc.content(), before);
             assert_eq!(pc.saved().len(), 0);
@@ -798,7 +816,10 @@ mod tests {
             pc.play(1, "2026-12-01", minutes);
         }
         let text = std::fs::read_to_string(pc.back_up("backup.json")).unwrap();
-        assert!(text.contains("\"minutes\":200"), "排在前面的寫入都完成了");
+        assert!(
+            text.contains("\"minutes\":200"),
+            "the writes queued before are done"
+        );
         assert!(!text.contains("test-key"));
     }
 
@@ -809,10 +830,10 @@ mod tests {
             let path = pc.file("backup.json");
             pc.app.history.close();
             let err = pc.app.export_backup(&path, None).unwrap_err();
-            assert!(err.contains("歷史紀錄"), "{err}");
+            assert!(err.contains("歷史紀錄"), "{err}"); // cjk-ok: zh-TW wording
             pc.app.note_store = None;
             let err = pc.app.export_backup(&path, None).unwrap_err();
-            assert!(err.contains("註記"), "{err}");
+            assert!(err.contains("註記"), "{err}"); // cjk-ok: zh-TW wording
             assert!(!path.exists());
         });
     }
@@ -823,12 +844,12 @@ mod tests {
             let old = used("unread-old");
             let file = old.back_up("backup.json");
             let mut pc = Pc::new("unread");
-            let view = pc.app.settings.snapshot("另一個檢視");
+            let view = pc.app.settings.snapshot("Another view");
             pc.app.settings.views.push(view);
             pc.app.save_now();
             let path = pc.app.paths.settings.clone();
             let original = std::fs::read(&path).unwrap();
-            // 啟動時被其他程式鎖住。
+            // Locked by another program at startup.
             let lock = hold_for_test(&path, 0);
             let (settings, _, need_backup, loss) = load_settings_report(&path);
             drop(lock);
@@ -838,11 +859,11 @@ mod tests {
             let out = pc.file("out.json");
             for saved in [false, true] {
                 if saved {
-                    // 自動存檔會用預設設定蓋掉原檔，之後仍不是使用者的設定。
+                    // Autosave overwrites the original file with the default settings; they are still not the user's settings.
                     pc.app.save_now();
                 }
                 let err = pc.app.export_backup(&out, None).unwrap_err();
-                assert!(err.contains("設定檔"), "{err}");
+                assert!(err.contains("設定檔"), "{err}"); // cjk-ok: zh-TW wording
                 assert!(!out.exists());
             }
 
@@ -852,7 +873,7 @@ mod tests {
             pc.restore(&file).unwrap();
             assert_eq!(pc.content(), old.content());
             let kept = std::fs::read(backup_path(&path)).unwrap();
-            assert_eq!(kept, original, "原設定檔有留下來");
+            assert_eq!(kept, original, "the original settings file was kept");
             pc.app.export_backup(&out, None).unwrap();
         });
     }
@@ -863,8 +884,8 @@ mod tests {
             let mut pc = Pc::new("unread-bak2");
             let path = pc.app.paths.settings.clone();
             let original = std::fs::read(&path).unwrap();
-            // 以前留下的備份，內容不同。
-            std::fs::write(backup_path(&path), "很久以前").unwrap();
+            // An older backup left behind, with different content.
+            std::fs::write(backup_path(&path), "long ago").unwrap();
             let lock = hold_for_test(&path, 0);
             let (settings, _, need_backup, loss) = load_settings_report(&path);
             drop(lock);
@@ -873,8 +894,11 @@ mod tests {
             pc.app.settings_loss = loss;
             let out = pc.file("out.json");
             let err = pc.app.export_backup(&out, None).unwrap_err();
-            assert!(!err.contains(".bak"), "原檔還在，重新開啟就好：{err}");
-            assert!(err.contains("重新開啟"), "{err}");
+            assert!(
+                !err.contains(".bak"),
+                "the original file is still there, so reopening is enough: {err}"
+            );
+            assert!(err.contains("重新開啟"), "{err}"); // cjk-ok: zh-TW wording
 
             pc.app.save_now();
             let made = pc.file("settings.json.bak2");
@@ -885,7 +909,7 @@ mod tests {
         });
     }
 
-    /// 以 content 當設定檔重新啟動。
+    /// Restarts with content as the settings file.
     fn restart_with_settings(pc: &mut Pc, content: &str) {
         std::fs::write(&pc.app.paths.settings, content).unwrap();
         let (settings, _, need_backup, loss) = load_settings_report(&pc.app.paths.settings);
@@ -899,7 +923,7 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let old = used("corrupt-old");
             let file = old.back_up("backup.json");
-            for (i, bad) in [r#"{"views":[{"name":"我的檢視"}"#, "[1]"]
+            for (i, bad) in [r#"{"views":[{"name":"My view"}"#, "[1]"]
                 .into_iter()
                 .enumerate()
             {
@@ -909,10 +933,10 @@ mod tests {
                 let bak = backup_path(&pc.app.paths.settings);
                 for _ in 0..2 {
                     let err = pc.app.export_backup(&out, None).unwrap_err();
-                    assert!(err.contains("內容壞掉"), "{err}");
+                    assert!(err.contains("內容壞掉"), "{err}"); // cjk-ok: zh-TW wording
                     assert!(err.contains(&bak.display().to_string()), "{err}");
                     assert!(!out.exists());
-                    // 用預設設定蓋掉原檔之後也一樣。
+                    // The same after the default settings overwrote the original file.
                     pc.app.save_now();
                 }
                 assert_eq!(std::fs::read_to_string(&bak).unwrap(), bad);
@@ -925,14 +949,14 @@ mod tests {
     #[test]
     fn corrupt_settings_message_names_the_backup_made_later() {
         let mut pc = Pc::new("corrupt-late");
-        // 備份位置被同名資料夾占住，啟動時備份失敗。
+        // A folder of the same name holds the backup's place, so the backup at startup fails.
         let bak = backup_path(&pc.app.paths.settings);
         std::fs::create_dir(&bak).unwrap();
         restart_with_settings(&mut pc, "{");
         let out = pc.file("out.json");
         let err = pc.app.export_backup(&out, None).unwrap_err();
         assert!(err.contains("settings.json"), "{err}");
-        assert!(!err.contains(".bak"), "還沒有備份：{err}");
+        assert!(!err.contains(".bak"), "no backup yet: {err}");
         std::fs::remove_dir(&bak).unwrap();
         pc.app.save_now();
         let err = pc.app.export_backup(&out, None).unwrap_err();
@@ -942,18 +966,18 @@ mod tests {
     #[test]
     fn partly_unreadable_settings_are_backed_up_with_a_note() {
         with_lang(Lang::ZhTw, || {
-            let note = "設定有部分內容讀不懂，沒有備份到";
+            let note = "設定有部分內容讀不懂，沒有備份到"; // cjk-ok: zh-TW wording
             for bak_fails in [false, true] {
                 let mut pc = Pc::new(&format!("partial-{bak_fails}"));
                 if bak_fails {
                     std::fs::create_dir(backup_path(&pc.app.paths.settings)).unwrap();
                 }
-                restart_with_settings(&mut pc, r#"{"views": [{"name": "我的檢視"}, 5]}"#);
+                restart_with_settings(&mut pc, r#"{"views": [{"name": "My view"}, 5]}"#);
                 let out = pc.file("out.json");
                 let msg = pc.app.export_backup(&out, None).unwrap();
                 assert!(msg.contains(note), "{msg}");
                 let text = std::fs::read_to_string(&out).unwrap();
-                assert!(text.contains("我的檢視"));
+                assert!(text.contains("My view"));
                 pc.restore(&out).unwrap();
                 let msg = pc.app.export_backup(&pc.file("again.json"), None).unwrap();
                 assert!(!msg.contains(note), "{msg}");
@@ -961,7 +985,7 @@ mod tests {
         });
     }
 
-    /// 選了 choice、目前帳號是 account 的電腦的備份。
+    /// A backup from a computer where choice is selected and the current account is account.
     fn chosen(tag: &str, choice: &CollectionChoice, account: u32) -> (Pc, PathBuf) {
         let mut old = used(tag);
         old.app.settings.collection = choice.clone();
@@ -984,8 +1008,8 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let gone = CollectionChoice::One("uc-gone".into());
             for (i, (choice, has_key, reason)) in [
-                (CollectionChoice::Library, false, Some("需要 API key")),
-                (gone.clone(), true, Some("已不存在")),
+                (CollectionChoice::Library, false, Some("需要 API key")), // cjk-ok: zh-TW wording
+                (gone.clone(), true, Some("已不存在")),                   // cjk-ok: zh-TW wording
                 (CollectionChoice::Library, true, None),
             ]
             .into_iter()
@@ -1000,18 +1024,18 @@ mod tests {
                 let saved = load_settings(&pc.app.paths.settings).collection;
                 match reason {
                     Some(reason) => {
-                        assert!(msg.contains(reason) && msg.contains("所有收藏"), "{msg}");
+                        assert!(msg.contains(reason) && msg.contains("所有收藏"), "{msg}"); // cjk-ok: zh-TW wording
                         assert_eq!(saved, CollectionChoice::AllCollections);
                     }
                     None => {
-                        assert!(!msg.contains("所有收藏"), "{msg}");
+                        assert!(!msg.contains("所有收藏"), "{msg}"); // cjk-ok: zh-TW wording
                         assert_eq!(saved, choice);
                     }
                 }
                 pc.app.tick();
-                assert!(pc.app.errors.lines().is_empty(), "只說一次");
+                assert!(pc.app.errors.lines().is_empty(), "said only once");
             }
-            // 換了帳號、又沒有 key：不必等收藏讀完。
+            // Switched accounts and no key: no need to wait for the collections.
             let (_old, file) = chosen("choice-old-key", &CollectionChoice::Library, 2);
             let mut pc = Pc::new("choice-key");
             let hour = std::time::Duration::from_secs(3600);
@@ -1019,13 +1043,13 @@ mod tests {
             pc.app.accounts.push(second_account());
             pc.app.key = Source::Unavailable(Reason::NoKey);
             let msg = pc.restore(&file).unwrap();
-            assert!(msg.contains("需要 API key"), "{msg}");
-            // 換了帳號：收藏讀完才知道在不在。
+            assert!(msg.contains("需要 API key"), "{msg}"); // cjk-ok: zh-TW wording
+            // Switched accounts: whether it exists is known only once the collections are read.
             let (_old, file) = chosen("choice-old-switch", &gone, 2);
             let mut pc = Pc::new("choice-switch");
             pc.app.accounts.push(second_account());
             let msg = pc.restore(&file).unwrap();
-            assert!(!msg.contains("所有收藏"), "還不知道：{msg}");
+            assert!(!msg.contains("所有收藏"), "not known yet: {msg}"); // cjk-ok: zh-TW wording
             pc.app.tick();
             assert!(pc.app.errors.lines().is_empty());
             pc.app.collections = Source::Ready(Vec::new());
@@ -1034,7 +1058,7 @@ mod tests {
             pc.app.tick();
             let lines = pc.app.errors.lines();
             assert_eq!(lines.len(), 1, "{lines:?}");
-            assert!(lines[0].contains("已不存在"), "{lines:?}");
+            assert!(lines[0].contains("已不存在"), "{lines:?}"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -1046,13 +1070,13 @@ mod tests {
         pc.app.accounts.clear();
         pc.restore(&file).unwrap();
         let saved = load_settings(&pc.app.paths.settings).account_id;
-        assert_eq!(saved, Some(2), "不知道有哪些帳號");
+        assert_eq!(saved, Some(2), "the accounts are not known");
         pc.app.accounts_loaded(accounts);
         assert_eq!(pc.app.settings.account_id, Some(2));
-        assert_eq!(pc.app.note_of(1).text, "另一個帳號");
+        assert_eq!(pc.app.note_of(1).text, "Another account");
     }
 
-    /// 還原 used 的備份到另一台有資料的電腦，中途失敗；回傳（還原前, 還原後, 訊息）。
+    /// Restores the backup of used to another computer with data and fails part way; returns (before restoring, after restoring, message).
     fn fail_restore(
         tag: &str,
         sabotage: impl FnOnce(&mut Pc),
@@ -1060,7 +1084,7 @@ mod tests {
         let old = used(&format!("{tag}-old"));
         let file = old.back_up("backup.json");
         let mut pc = Pc::new(tag);
-        pc.note(1, 1, "現有", 1);
+        pc.note(1, 1, "current", 1);
         pc.play(1, "2026-12-05", 1);
         let before = pc.content();
         sabotage(&mut pc);
@@ -1070,7 +1094,11 @@ mod tests {
             assert!(msg.contains(&saved.display().to_string()), "{msg}");
             let mut empty = Pc::new(&format!("{tag}-empty"));
             empty.restore(&saved).unwrap();
-            assert_eq!(empty.content(), before, "另存的檔案能還原");
+            assert_eq!(
+                empty.content(),
+                before,
+                "the file saved aside can be restored"
+            );
         }
         (before, after, msg)
     }
@@ -1081,7 +1109,7 @@ mod tests {
             let block = |table: &str| {
                 format!(
                     "CREATE TRIGGER no BEFORE INSERT ON {table}
-                 BEGIN SELECT RAISE(ABORT, '磁碟已滿'); END"
+                 BEGIN SELECT RAISE(ABORT, 'disk full'); END"
                 )
             };
             for (tag, db, table) in [
@@ -1091,7 +1119,7 @@ mod tests {
                 let (before, after, msg) = fail_restore(tag, |pc| pc.sabotage(db, &block(table)));
                 assert_eq!(after, before, "{tag}");
                 assert!(
-                    msg.contains("現有資料不變") && msg.contains("磁碟已滿"),
+                    msg.contains("現有資料不變") && msg.contains("disk full"), // cjk-ok: zh-TW wording
                     "{msg}"
                 );
             }
@@ -1104,13 +1132,13 @@ mod tests {
             let old = used("fail-save-old");
             let file = old.back_up("backup.json");
             let mut pc = Pc::new("fail-save");
-            pc.note(1, 1, "現有", 1);
+            pc.note(1, 1, "current", 1);
             let before = pc.content();
             let settings = pc.app.paths.settings.clone();
             pc.app.check_backup(&file, None).unwrap();
-            pc.app.paths.settings = pc.file("沒有這個資料夾").join("settings.json");
+            pc.app.paths.settings = pc.file("no-such-folder").join("settings.json");
             let msg = pc.app.restore_backup().unwrap_err();
-            assert!(msg.contains("沒有還原"), "{msg}");
+            assert!(msg.contains("沒有還原"), "{msg}"); // cjk-ok: zh-TW wording
             pc.app.paths.settings = settings;
             assert_eq!(pc.content(), before);
         });
@@ -1122,7 +1150,7 @@ mod tests {
             let (before, after, msg) = fail_restore("fail-commit", |pc| {
                 pc.sabotage("notes.sqlite", COMMIT_FAILS)
             });
-            assert!(msg.contains("只還原了遊玩與價格紀錄"), "{msg}");
+            assert!(msg.contains("只還原了遊玩與價格紀錄"), "{msg}"); // cjk-ok: zh-TW wording
             for part in ["notes", "settings"] {
                 assert_eq!(after["data"][part], before["data"][part], "{part}");
             }
@@ -1146,8 +1174,8 @@ mod tests {
             pc.app.rebuild_all(false);
             assert_eq!(pc.app.rows[0].recent_min, None);
             if fail {
-                pc.note(1, 1, "現有", 1);
-                old.note(1, 1, "備份", 2);
+                pc.note(1, 1, "current", 1);
+                old.note(1, 1, "backup", 2);
                 let file = old.back_up("with-note.json");
                 pc.sabotage(
                     "notes.sqlite",
@@ -1160,12 +1188,16 @@ mod tests {
             let ids: Vec<u32> = pc.app.rows.iter().map(|r| r.appid).collect();
             let sent = refreshed(&pc.jobs);
             if fail {
-                assert_eq!(ids, [1, 2, 3], "設定不變");
+                assert_eq!(ids, [1, 2, 3], "the settings are unchanged");
             } else {
                 assert_eq!(ids, [1, 3]);
-                assert_eq!(sent, [[1, 3]], "新出現的遊戲要抓資料");
+                assert_eq!(sent, [[1, 3]], "games that newly appear are fetched");
             }
-            assert_eq!(pc.app.rows[0].recent_min, Some(60), "紀錄已還原");
+            assert_eq!(
+                pc.app.rows[0].recent_min,
+                Some(60),
+                "the records were restored"
+            );
         }
     }
 
@@ -1177,7 +1209,7 @@ mod tests {
             let mut pc = Pc::new("fail-settings");
             let lock = hold_for_test(&pc.app.paths.settings, 1);
             let msg = pc.restore(&file).unwrap();
-            assert!(msg.contains("設定已套用，但存檔失敗"), "{msg}");
+            assert!(msg.contains("設定已套用，但存檔失敗"), "{msg}"); // cjk-ok: zh-TW wording
             assert!(pc.app.settings.filter.unplayed_only);
             assert_eq!(
                 pc.content()["data"]["notes"],
@@ -1214,16 +1246,19 @@ mod tests {
         let file = old.back_up("backup.json");
         let mut pc = Pc::new("account");
         pc.restore(&file).unwrap();
-        assert_eq!(pc.app.settings.account_id, Some(1), "沒有帳號 2");
-        assert_eq!(pc.app.note_of(1).text, "  結局很好\n第二行 ");
+        assert_eq!(pc.app.settings.account_id, Some(1), "no account 2");
+        assert_eq!(pc.app.note_of(1).text, "  Great ending\nsecond line ");
         pc.app.accounts.push(second_account());
         assert!(!pc.app.rows.is_empty());
         pc.restore(&file).unwrap();
-        assert!(pc.app.rows.is_empty(), "不留著前一個帳號的列");
+        assert!(
+            pc.app.rows.is_empty(),
+            "no rows of the previous account stay"
+        );
         assert_eq!(pc.app.settings.account_id, Some(2));
-        assert_eq!(pc.app.note_of(1).text, "另一個帳號");
+        assert_eq!(pc.app.note_of(1).text, "Another account");
         let saved = load_settings(&pc.app.paths.settings);
-        assert_eq!(saved.account_id, Some(2), "已存檔");
+        assert_eq!(saved.account_id, Some(2), "saved");
     }
 
     #[test]
@@ -1281,12 +1316,12 @@ mod tests {
                 &mut new,
                 &old.file("2.json"),
                 [
-                    "備份日期：<date>（<version> 版）",
-                    "帳號：1 個",
-                    "註記：2 款（新增 1 款，覆寫 1 款）",
-                    "遊玩紀錄：2 筆",
-                    "價格紀錄：2 筆",
-                    "設定：整份取代現有的，含 2 個檢視",
+                    "備份日期：<date>（<version> 版）",   // cjk-ok: zh-TW wording
+                    "帳號：1 個",                         // cjk-ok: zh-TW wording
+                    "註記：2 款（新增 1 款，覆寫 1 款）", // cjk-ok: zh-TW wording
+                    "遊玩紀錄：2 筆",                     // cjk-ok: zh-TW wording
+                    "價格紀錄：2 筆",                     // cjk-ok: zh-TW wording
+                    "設定：整份取代現有的，含 2 個檢視",  // cjk-ok: zh-TW wording
                 ],
             );
         });
@@ -1296,7 +1331,7 @@ mod tests {
     fn assert_texts(shown: &[String], want: &[String]) {
         assert_eq!(shown.len(), want.len(), "{shown:#?}");
         for (text, want) in shown.iter().zip(want) {
-            if want.ends_with([' ', '：']) {
+            if want.ends_with([' ', '\u{ff1a}']) {
                 assert!(text.starts_with(want), "{text}\n{want}");
             } else {
                 assert_eq!(text, want);
@@ -1335,19 +1370,19 @@ mod tests {
             (
                 Lang::ZhTw,
                 [
-                    "已備份到 <0>",
-                    "已備份到 <1>。設定有部分內容讀不懂，沒有備份到",
-                    "啟動時沒有讀到設定檔，目前不是你的設定，所以沒有備份。請關閉程式，重新開啟後再備份",
-                    "啟動時沒有讀到設定檔，目前不是你的設定，所以沒有備份。請關閉程式，用 old.bak 換回 settings.json，再開啟程式備份",
-                    "啟動時設定檔的內容壞掉，目前不是你的設定，所以沒有備份。原檔在 old.bak；可以還原以前的備份，或關閉程式，把原檔修好後換回 settings.json，再開啟程式備份",
-                    "請先檢查要還原的備份檔",
-                    "找不到備份檔：",
-                    "不能從 Steam 資料夾裡還原",
-                    "讀取備份檔失敗：",
-                    "註記檔無法開啟",
-                    "註記檔無法開啟",
-                    "讀取註記失敗：",
-                    "讀取註記失敗：",
+                    "已備份到 <0>",                                   // cjk-ok: zh-TW wording
+                    "已備份到 <1>。設定有部分內容讀不懂，沒有備份到", // cjk-ok: zh-TW wording
+                    "啟動時沒有讀到設定檔，目前不是你的設定，所以沒有備份。請關閉程式，重新開啟後再備份", // cjk-ok: zh-TW wording
+                    "啟動時沒有讀到設定檔，目前不是你的設定，所以沒有備份。請關閉程式，用 old.bak 換回 settings.json，再開啟程式備份", // cjk-ok: zh-TW wording
+                    "啟動時設定檔的內容壞掉，目前不是你的設定，所以沒有備份。原檔在 old.bak；可以還原以前的備份，或關閉程式，把原檔修好後換回 settings.json，再開啟程式備份", // cjk-ok: zh-TW wording
+                    "請先檢查要還原的備份檔",    // cjk-ok: zh-TW wording
+                    "找不到備份檔：",            // cjk-ok: zh-TW wording
+                    "不能從 Steam 資料夾裡還原", // cjk-ok: zh-TW wording
+                    "讀取備份檔失敗：",          // cjk-ok: zh-TW wording
+                    "註記檔無法開啟",            // cjk-ok: zh-TW wording
+                    "註記檔無法開啟",            // cjk-ok: zh-TW wording
+                    "讀取註記失敗：",            // cjk-ok: zh-TW wording
+                    "讀取註記失敗：",            // cjk-ok: zh-TW wording
                 ],
             ),
         ] {
@@ -1418,11 +1453,11 @@ mod tests {
             (
                 Lang::ZhTw,
                 [
-                    "已還原。還原前的資料另存在 <saved>",
-                    "已還原。備份裡選的收藏已不存在；改顯示所有收藏。還原前的資料另存在 <saved>",
-                    "註記與紀錄已還原；設定已套用，但存檔失敗，稍後會重試。還原前的資料另存在 <saved>",
-                    "註記與紀錄已還原；設定已套用，但存檔失敗，稍後會重試。備份裡選的收藏需要 API key，請先設定；改顯示所有收藏。還原前的資料另存在 <saved>",
-                    "已還原。備份裡選的收藏含不支援的條件（filterSpec 沒有格式版本、filterSpec 沒有 filterGroups）；改顯示所有收藏。還原前的資料另存在 <saved>",
+                    "已還原。還原前的資料另存在 <saved>", // cjk-ok: zh-TW wording
+                    "已還原。備份裡選的收藏已不存在；改顯示所有收藏。還原前的資料另存在 <saved>", // cjk-ok: zh-TW wording
+                    "註記與紀錄已還原；設定已套用，但存檔失敗，稍後會重試。還原前的資料另存在 <saved>", // cjk-ok: zh-TW wording
+                    "註記與紀錄已還原；設定已套用，但存檔失敗，稍後會重試。備份裡選的收藏需要 API key，請先設定；改顯示所有收藏。還原前的資料另存在 <saved>", // cjk-ok: zh-TW wording
+                    "已還原。備份裡選的收藏含不支援的條件（filterSpec 沒有格式版本、filterSpec 沒有 filterGroups）；改顯示所有收藏。還原前的資料另存在 <saved>", // cjk-ok: zh-TW wording
                 ],
             ),
         ] {
@@ -1474,10 +1509,10 @@ mod tests {
             ),
             (
                 Lang::ZhTw,
-                "還原失敗，現有資料不變：合併註記失敗：disk full。還原前的資料另存在 ",
-                "只還原了遊玩與價格紀錄，註記與設定不變；再還原一次就能補完：",
-                "現有資料另存失敗，沒有還原：",
-                "。還原前的資料另存在 ",
+                "還原失敗，現有資料不變：合併註記失敗：disk full。還原前的資料另存在 ", // cjk-ok: zh-TW wording
+                "只還原了遊玩與價格紀錄，註記與設定不變；再還原一次就能補完：", // cjk-ok: zh-TW wording
+                "現有資料另存失敗，沒有還原：", // cjk-ok: zh-TW wording
+                "。還原前的資料另存在 ",        // cjk-ok: zh-TW wording
             ),
         ] {
             with_lang(lang, || {

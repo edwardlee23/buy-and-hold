@@ -1,4 +1,4 @@
-//! 檢視的切換與管理：把「檢視」選單的動作套用到 App。
+//! Switching and managing views: applies the actions of the "views" menu to App.
 
 use super::App;
 use crate::settings::{CollectionChoice, ViewAction};
@@ -13,9 +13,9 @@ pub(super) enum Unusable {
 }
 
 impl App {
-    /// 執行檢視動作；狀態有變時重建清單（只補沒有或過期的快取）。
-    /// 檢視選的收藏已不存在、含不支援的條件，或沒有它需要的 API key 時，退回「所有收藏」
-    /// 並說明原因，但不改寫檢視本身。動作被拒絕（例如名稱重複）時回傳 false。
+    /// Runs a view action; rebuilds the list when the state changed (filling only missing or expired cache entries).
+    /// When the view's collection no longer exists, has unsupported conditions, or needs an API key that is missing, falls back to "all collections"
+    /// and says why, but does not rewrite the view itself. Returns false when the action is refused (a duplicate name, say).
     pub(super) fn apply_view(&mut self, action: ViewAction) -> bool {
         let before = self.settings.collection.clone();
         match self.settings.view_action(action) {
@@ -29,7 +29,7 @@ impl App {
                     return true;
                 }
                 let reason = self.unusable_reason(&self.settings.collection);
-                // fix_choice 只改目前狀態；收藏暫時讀不到時它不動選擇。
+                // fix_choice changes only the current state; it keeps the selection when the collections cannot be read for now.
                 if self.fix_choice() {
                     let name = self.settings.active_view.clone().unwrap_or_default();
                     self.push_error(match reason {
@@ -42,7 +42,7 @@ impl App {
                         Unusable::Gone => t!("view.collection_gone", name = name),
                     });
                 }
-                // 收藏變了才請 worker 補新的 appid（只抓沒有或過期的快取）。
+                // Ask the worker for new appids only when the collection changed (fetching only missing or expired cache entries).
                 let refresh = self.settings.collection != before;
                 self.rebuild_all(refresh);
                 true
@@ -94,34 +94,38 @@ mod tests {
         let mut cols = app.cols().to_vec();
         cols.push(col("uc-b", &[3], false));
         app.collections = Source::Ready(cols);
-        app.settings.views = vec![view("甲", "uc-b")];
+        app.settings.views = vec![view("A", "uc-b")];
         app.act(Action::View {
-            action: ViewAction::Switch("甲".into()),
+            action: ViewAction::Switch("A".into()),
         });
         assert_eq!(
             app.settings.collection,
             CollectionChoice::One("uc-b".into())
         );
-        assert_eq!(app.settings.active_view.as_deref(), Some("甲"));
+        assert_eq!(app.settings.active_view.as_deref(), Some("A"));
         assert_eq!(app.rows.iter().map(|r| r.appid).collect::<Vec<_>>(), [3]);
         assert_eq!(refreshed(&jobs), [vec![3]]);
-        assert!(app.settings_dirty.is_some(), "要存檔");
+        assert!(app.settings_dirty.is_some(), "saves");
     }
 
     #[test]
     fn view_with_deleted_collection_falls_back_without_rewriting_view() {
         with_lang(Lang::ZhTw, || {
             let (mut app, _jobs, _ev) = app();
-            app.settings.views = vec![view("甲", "uc-gone")];
+            app.settings.views = vec![view("A", "uc-gone")];
             app.act(Action::View {
-                action: ViewAction::Switch("甲".into()),
+                action: ViewAction::Switch("A".into()),
             });
             assert_eq!(app.settings.collection, CollectionChoice::AllCollections);
-            assert_eq!(app.settings.views[0], view("甲", "uc-gone"), "檢視不改寫");
+            assert_eq!(
+                app.settings.views[0],
+                view("A", "uc-gone"),
+                "the view is not rewritten"
+            );
             assert!(
                 errors(&app)
                     .iter()
-                    .any(|l| l.contains("檢視「甲」") && l.contains("所有收藏")),
+                    .any(|l| l.contains("檢視「A」") && l.contains("所有收藏")), // cjk-ok: zh-TW wording
                 "{:?}",
                 errors(&app)
             );
@@ -132,7 +136,7 @@ mod tests {
     #[test]
     fn view_needing_missing_key_says_so() {
         with_lang(Lang::ZhTw, || {
-            // 整個收藏庫與動態收藏都要有 API key 才拿得到擁有清單。
+            // The whole library and dynamic collections need an API key to get the owned games.
             for collection in [
                 CollectionChoice::Library,
                 CollectionChoice::One("uc-d".into()),
@@ -141,26 +145,29 @@ mod tests {
                 app.key = Source::Unavailable(Reason::NoKey);
                 app.settings.views = vec![View {
                     collection: collection.clone(),
-                    ..view("甲", "")
+                    ..view("A", "")
                 }];
                 app.settings.collection = CollectionChoice::One("uc-a".into());
                 app.act(Action::View {
-                    action: ViewAction::Switch("甲".into()),
+                    action: ViewAction::Switch("A".into()),
                 });
                 assert_eq!(app.settings.collection, CollectionChoice::AllCollections);
-                assert_eq!(app.settings.views[0].collection, collection, "檢視不改寫");
+                assert_eq!(
+                    app.settings.views[0].collection, collection,
+                    "the view is not rewritten"
+                );
                 let lines = errors(&app);
                 assert_eq!(lines.len(), 1, "{lines:?}");
                 assert!(
-                    lines[0].contains("檢視「甲」") && lines[0].contains("需要 API key"),
+                    lines[0].contains("檢視「A」") && lines[0].contains("需要 API key"), // cjk-ok: zh-TW wording
                     "{lines:?}"
                 );
-                assert!(!lines[0].contains("不存在"), "{lines:?}");
+                assert!(!lines[0].contains("不存在"), "{lines:?}"); // cjk-ok: zh-TW wording
             }
         });
     }
 
-    /// 收藏還在，只是含有算不出來的條件，不能說成「已不存在」。
+    /// The collection is still there, only with conditions that cannot be evaluated; it must not be called "no longer exists".
     #[test]
     fn view_with_unsupported_collection_says_which_condition() {
         with_lang(Lang::ZhTw, || {
@@ -173,15 +180,15 @@ mod tests {
             vr.filter = Some(parse_filter_spec(&spec));
             let what = vr.filter.as_ref().unwrap().unsupported_text();
             add_collection(&mut app, vr);
-            app.settings.views = vec![view("甲", "uc-v")];
+            app.settings.views = vec![view("A", "uc-v")];
             app.act(Action::View {
-                action: ViewAction::Switch("甲".into()),
+                action: ViewAction::Switch("A".into()),
             });
             assert_eq!(app.settings.collection, CollectionChoice::AllCollections);
             assert_eq!(
                 errors(&app),
                 [format!(
-                    "檢視「甲」選的收藏含不支援的條件（{what}）；改顯示所有收藏（檢視本身不變）"
+                    "檢視「A」選的收藏含不支援的條件（{what}）；改顯示所有收藏（檢視本身不變）" // cjk-ok: zh-TW wording
                 )]
             );
         });
@@ -190,17 +197,17 @@ mod tests {
     #[test]
     fn unread_collections_keep_view_choice() {
         let (mut app, _jobs, _ev) = app();
-        // 收藏暫時讀不到：不知道收藏在不在，不改寫選擇，也不改寫檢視。
-        app.collections = Source::failed("被鎖住");
-        app.settings.views = vec![view("甲", "uc-gone")];
+        // The collections cannot be read for now: whether the collection exists is unknown, so neither the selection nor the view is rewritten.
+        app.collections = Source::failed("locked");
+        app.settings.views = vec![view("A", "uc-gone")];
         app.act(Action::View {
-            action: ViewAction::Switch("甲".into()),
+            action: ViewAction::Switch("A".into()),
         });
         assert_eq!(
             app.settings.collection,
             CollectionChoice::One("uc-gone".into())
         );
-        assert_eq!(app.settings.views[0], view("甲", "uc-gone"));
+        assert_eq!(app.settings.views[0], view("A", "uc-gone"));
         assert!(errors(&app).is_empty(), "{:?}", errors(&app));
     }
 
@@ -214,7 +221,7 @@ mod tests {
             assert!(!result.ok);
             assert!(app.settings.views.is_empty());
             assert!(app.settings_dirty.is_none());
-            assert!(errors(&app).iter().any(|l| l.contains("檢視名稱不能空白")));
+            assert!(errors(&app).iter().any(|l| l.contains("檢視名稱不能空白"))); // cjk-ok: zh-TW wording
         });
     }
 
@@ -222,14 +229,17 @@ mod tests {
     fn saving_view_marks_dirty_without_rebuild() {
         let (mut app, jobs, _ev) = app();
         let mut save = || {
-            let action = ViewAction::SaveAs("甲".into());
+            let action = ViewAction::SaveAs("A".into());
             app.act(Action::View { action }).ok
         };
         assert!(save());
-        assert!(!save(), "名稱重複");
+        assert!(!save(), "duplicate name");
         assert_eq!(app.settings.views.len(), 1);
         assert!(app.settings_dirty.is_some());
-        assert!(refreshed(&jobs).is_empty(), "狀態沒變，不重建");
+        assert!(
+            refreshed(&jobs).is_empty(),
+            "the state did not change, so no rebuild"
+        );
     }
 
     #[test]
@@ -255,9 +265,9 @@ mod tests {
             (
                 Lang::ZhTw,
                 [
-                    "檢視「A」選的收藏需要 API key，請先設定；改顯示所有收藏（檢視本身不變）",
-                    "檢視「A」選的收藏含不支援的條件（filterSpec 沒有格式版本、filterSpec 沒有 filterGroups）；改顯示所有收藏（檢視本身不變）",
-                    "檢視「A」選的收藏已不存在；改顯示所有收藏（檢視本身不變）",
+                    "檢視「A」選的收藏需要 API key，請先設定；改顯示所有收藏（檢視本身不變）", // cjk-ok: zh-TW wording
+                    "檢視「A」選的收藏含不支援的條件（filterSpec 沒有格式版本、filterSpec 沒有 filterGroups）；改顯示所有收藏（檢視本身不變）", // cjk-ok: zh-TW wording
+                    "檢視「A」選的收藏已不存在；改顯示所有收藏（檢視本身不變）", // cjk-ok: zh-TW wording
                 ],
             ),
         ] {

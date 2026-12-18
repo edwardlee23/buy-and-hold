@@ -1,4 +1,4 @@
-//! 前端送來的使用者動作（對應 web/src/types.ts 的 Action，兩邊要一起改）。
+//! User actions sent by the front end (matches Action in web/src/types.ts; change both together).
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -14,12 +14,12 @@ use crate::settings::{CollectionChoice, Layout, ViewAction};
 use crate::t;
 use crate::worker::Job;
 
-/// act 的結果（對應 web/src/types.ts 的 Acted）。
+/// The result of act (matches Acted in web/src/types.ts).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Acted {
-    /// 包含這次結果的狀態版本。
+    /// The state version that includes this result.
     pub version: u64,
-    /// 存註記或檢視的動作沒有做到時是 false，前端要留著使用者的輸入；原因在錯誤列。
+    /// false when saving a note or a view did not happen; the front end keeps the user's input, and the reason is in the error bar.
     pub ok: bool,
 }
 
@@ -36,7 +36,7 @@ pub enum Action {
         action: ViewAction,
     },
     Refresh,
-    /// 換顯示方式（表格或卡片）。
+    /// Change the layout (table or cards).
     Layout {
         layout: Layout,
     },
@@ -51,48 +51,48 @@ pub enum Action {
     ColumnWidths {
         widths: Vec<Option<u16>>,
     },
-    /// 篩選條件裡要改的欄位，其餘不變。
+    /// Fields of the filter to change; the rest stay.
     Filter {
         filter: Map<String, Value>,
     },
-    /// 勾選或取消篩選清單裡的一項。
+    /// Check or uncheck one item of a filter list.
     FilterItem {
         item: FilterItem,
         on: bool,
     },
-    /// 清掉「更多篩選」的條件。
+    /// Clear the conditions of "more filters".
     ClearExtra,
-    /// 這一層排序往前或往後移一層。
+    /// Move this sort level one level up or down.
     MoveSort {
         field: SortField,
         forward: bool,
     },
-    /// 切換這一層排序的方向。
+    /// Toggle the direction of this sort level.
     FlipSort {
         field: SortField,
     },
     RemoveSort {
         field: SortField,
     },
-    /// 依預設方向加一層排序。
+    /// Add a sort level in the default direction.
     AddSort {
         field: SortField,
     },
-    /// 點欄標題。
+    /// Click a column header.
     Header {
         field: SortField,
         shift: bool,
     },
-    /// 第 index 個因子的權重。
+    /// The weight of factor number index.
     Weight {
         index: usize,
         value: u8,
     },
-    /// 第 index 個預設組。
+    /// Preset number index.
     Preset {
         index: usize,
     },
-    /// 標籤偏好；pref 為 None 時移除。
+    /// A tag preference; removed when pref is None.
     TagPref {
         id: u32,
         pref: Option<i8>,
@@ -102,21 +102,21 @@ pub enum Action {
         id: u32,
         change: NoteChange,
     },
-    /// 一次改多款；全部存成功才算數。
+    /// Change many games at once; counts only when all saves succeed.
     BulkNote {
         account: u32,
         ids: Vec<u32>,
         change: NoteChange,
     },
-    /// 強制更新這一款。
+    /// Force an update of this game.
     Force {
         id: u32,
     },
-    /// 在 Steam 應用程式開啟商店頁。
+    /// Open the store page in the Steam app.
     OpenSteam {
         id: u32,
     },
-    /// 在瀏覽器開啟商店頁。
+    /// Open the store page in the browser.
     OpenStore {
         id: u32,
     },
@@ -129,7 +129,7 @@ pub enum Action {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FilterItem {
-    /// 同一個標籤只會在其中一邊：加入時取代另一邊，取消任一邊就是不選。
+    /// A tag is on one side only: adding it replaces the other side, and removing either side unselects it.
     TagIds(u32),
     TagExcluded(u32),
     Features(u32),
@@ -137,11 +137,11 @@ pub enum FilterItem {
     HiddenStatuses(NoteStatus),
 }
 
-/// 把要改的欄位套進目前的篩選條件。
+/// Applies the fields to change to the current filter.
 fn merged(filter: &Filter, patch: Map<String, Value>) -> serde_json::Result<Filter> {
     let mut all = serde_json::to_value(filter)?;
     for (name, value) in patch {
-        // 舊版標籤由後端換成 ID，不採用前端帶回來的。The region of the price limit is the
+        // The backend turns old tags into IDs; the ones the front end sends back are not used. The region of the price limit is the
         // backend's too.
         if name != "tags" && name != "price_region" {
             all[name] = value;
@@ -157,7 +157,7 @@ fn set_item<T: PartialEq>(list: &mut Vec<T>, item: T, on: bool) {
     }
 }
 
-/// Steam 應用程式的商店頁網址；交給 Windows 開啟時由 Steam 處理。
+/// The store page address for the Steam app; when Windows opens it, Steam handles it.
 fn steam_uri(appid: u32) -> String {
     format!("steam://store/{appid}")
 }
@@ -181,8 +181,8 @@ impl App {
                 }
             }
             Action::Collection { choice } => {
-                // 和存起來的選擇比，不是和畫面上顯示的比：存的是「整個收藏庫」但暫時退回時，
-                // 選「所有收藏」仍要生效。
+                // Compare with the saved selection, not the one shown: when "whole library" is saved but falls back for now,
+                // selecting "all collections" must still take effect.
                 if self.settings.collection != choice {
                     self.settings.collection = choice;
                     self.mark_dirty();
@@ -393,7 +393,7 @@ mod tests {
     use crate::steam::appinfo::AppMeta;
     use serde_json::json;
 
-    /// 前端送來的 JSON。
+    /// The JSON the front end sends.
     fn send(app: &mut App, json: serde_json::Value) {
         app.act(serde_json::from_value(json).unwrap());
     }
@@ -438,18 +438,22 @@ mod tests {
             }),
         );
         assert_eq!(shown(&app), [2]);
-        assert!(app.settings.filter.unplayed_only, "沒帶的欄位不變");
+        assert!(app.settings.filter.unplayed_only, "fields not sent stay");
         assert!(app.settings.filter.legacy_tags.is_empty());
         assert!(app.settings_dirty.is_some());
         assert_eq!(app.take_changes(), Some(true));
-        assert!(refreshed(&jobs).is_empty(), "篩選不重抓");
+        assert!(refreshed(&jobs).is_empty(), "filtering fetches nothing");
 
         app.settings.filter.installed_only = true;
         app.settings.filter.legacy_tags = vec!["Indie".into()];
         send(&mut app, serde_json::json!({"type": "clear_extra"}));
         assert!(!app.settings.filter.installed_only);
         assert_eq!(app.settings.filter.name_query, "App 2");
-        assert_eq!(app.settings.filter.legacy_tags, ["Indie"], "還沒轉換的留著");
+        assert_eq!(
+            app.settings.filter.legacy_tags,
+            ["Indie"],
+            "not yet converted ones stay"
+        );
     }
 
     #[test]
@@ -463,7 +467,7 @@ mod tests {
             );
             assert_eq!(app.settings.filter, before);
             assert!(app.settings_dirty.is_none());
-            assert!(app.errors.lines()[0].contains("篩選條件無法套用"));
+            assert!(app.errors.lines()[0].contains("篩選條件無法套用")); // cjk-ok: zh-TW wording
         });
     }
 
@@ -544,7 +548,7 @@ mod tests {
             app.act(Action::TagPref { id, pref: Some(2) });
         }
         app.act(Action::View {
-            action: ViewAction::SaveAs("甲".into()),
+            action: ViewAction::SaveAs("A".into()),
         });
         for (name, values) in &lists {
             item(&mut app, name, &values[0], false);
@@ -554,9 +558,13 @@ mod tests {
         }
         for (pref, modified) in [(None, true), (Some(2), false)] {
             app.act(Action::TagPref { id: 19, pref });
-            assert_eq!(app.settings.view_modified(), modified, "標籤偏好 {pref:?}");
+            assert_eq!(
+                app.settings.view_modified(),
+                modified,
+                "tag preference {pref:?}"
+            );
         }
-        // 排序層的順序有意義。
+        // The order of sort levels matters.
         for field in [SortField::Name, SortField::Rating] {
             app.act(Action::AddSort { field });
         }
@@ -586,8 +594,12 @@ mod tests {
         ] {
             send(&mut app, action);
         }
-        assert_eq!(app.settings.sort[0].field, SortField::Rating, "已在最前面");
-        assert_eq!(app.settings.sort[2].field, SortField::Score, "已在最後面");
+        assert_eq!(
+            app.settings.sort[0].field,
+            SortField::Rating,
+            "already first"
+        );
+        assert_eq!(app.settings.sort[2].field, SortField::Score, "already last");
         for action in [
             serde_json::json!({"type": "move_sort", "field": "Rating", "forward": false}),
             serde_json::json!({"type": "move_sort", "field": "Score", "forward": true}),
@@ -618,7 +630,7 @@ mod tests {
         let back: crate::settings::Settings = serde_json::from_str(&saved).unwrap();
         assert_eq!(back.layout, Layout::Cards);
         assert!(app.settings_dirty.is_some());
-        assert_eq!(app.take_changes(), Some(false), "列沒有變");
+        assert_eq!(app.take_changes(), Some(false), "the rows did not change");
         assert_eq!(shown(&app), before);
         assert!(jobs.try_iter().next().is_none());
     }
@@ -630,7 +642,7 @@ mod tests {
         let columns = |app: &App| serde_json::to_value(app.ui()).unwrap()["columns"].clone();
         assert!(columns(&app)[1]["width"].is_null());
         app.act(Action::View {
-            action: ViewAction::SaveAs("甲".into()),
+            action: ViewAction::SaveAs("A".into()),
         });
         app.take_changes();
         app.settings_dirty = None;
@@ -640,13 +652,13 @@ mod tests {
             serde_json::json!({"type": "column_widths", "widths": widths}),
         );
         assert!(app.settings_dirty.is_some());
-        assert_eq!(app.take_changes(), Some(false), "列沒有變");
-        assert!(!app.settings.view_modified(), "不屬於檢視");
+        assert_eq!(app.take_changes(), Some(false), "the rows did not change");
+        assert!(!app.settings.view_modified(), "not part of the view");
         assert_eq!(app.settings.column_widths.get("name"), Some(&101));
         let saved = serde_json::to_string(&app.settings).unwrap();
         app.settings = serde_json::from_str(&saved).unwrap();
         app.act(Action::View {
-            action: ViewAction::Switch("甲".into()),
+            action: ViewAction::Switch("A".into()),
         });
         app.act(Action::Account { id: 2 });
         for (i, width) in widths.into_iter().enumerate() {
@@ -679,7 +691,7 @@ mod tests {
                 key(SortField::WishlistAdded, true),
                 key(SortField::Playtime, true)
             ],
-            "同一欄不重複加"
+            "the same column is not added twice"
         );
         app.rows[0].playtime_min = 10;
         app.rows[1].playtime_min = 20;
@@ -695,7 +707,10 @@ mod tests {
     fn score_actions_update_weights_and_ignore_bad_index() {
         let (mut app, _jobs, _ev) = app();
         app.rebuild_all(false);
-        assert!(app.rows[0].score.is_some(), "沒玩過的因子一定有值");
+        assert!(
+            app.rows[0].score.is_some(),
+            "the unplayed factor always has a value"
+        );
         send(
             &mut app,
             serde_json::json!({"type": "weight", "index": 0, "value": 200}),
@@ -710,7 +725,10 @@ mod tests {
         assert_eq!(app.settings.score, before);
         send(&mut app, serde_json::json!({"type": "preset", "index": 1}));
         assert_eq!(app.settings.score.weights, PRESETS[1].1);
-        assert_eq!(app.rows[0].score, None, "改用「口碑優先」後重算分數");
+        assert_eq!(
+            app.rows[0].score, None,
+            "the score is recomputed after switching to \"acclaimed\""
+        );
         for pref in [1, 9] {
             send(
                 &mut app,
@@ -754,11 +772,11 @@ mod tests {
     fn dismissing_errors() {
         let (mut app, _jobs, _ev) = app();
         for i in 0..6 {
-            app.push_error(format!("錯誤 {i}"));
+            app.push_error(format!("error {i}"));
         }
         send(
             &mut app,
-            serde_json::json!({"type": "dismiss_error", "line": "錯誤 3"}),
+            serde_json::json!({"type": "dismiss_error", "line": "error 3"}),
         );
         send(&mut app, serde_json::json!({"type": "dismiss_dropped"}));
         assert_eq!(app.errors.lines().len(), 4);
@@ -927,9 +945,9 @@ mod tests {
             (
                 Lang::ZhTw,
                 [
-                    "無法在Steam 應用程式開啟商店頁：",
-                    "無法在瀏覽器開啟商店頁：",
-                    "篩選條件無法套用：",
+                    "無法在Steam 應用程式開啟商店頁：", // cjk-ok: zh-TW wording
+                    "無法在瀏覽器開啟商店頁：",         // cjk-ok: zh-TW wording
+                    "篩選條件無法套用：",               // cjk-ok: zh-TW wording
                 ],
             ),
         ] {

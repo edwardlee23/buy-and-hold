@@ -1,4 +1,4 @@
-//! 縮圖的版本與下載狀態，以及依 appid 讀出圖檔。
+//! Thumbnail versions and download state, and reading an image file by appid.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -7,16 +7,16 @@ use super::App;
 use crate::i18n::lang;
 use crate::thumbs::{Picture, find_thumb};
 
-/// 找縮圖的兩個位置；圖檔在畫面要顯示時才找、才讀（唯讀）。
+/// The two places to look for thumbnails; an image is found and read (read-only) only when it is shown.
 #[derive(Clone)]
 pub struct ThumbDirs {
-    /// 找不到 Steam 時為 None，只找自己的縮圖目錄。
+    /// None when Steam is not found; then only our own thumbnail folder is searched.
     pub steam_root: Option<PathBuf>,
     pub own_dir: PathBuf,
 }
 
 impl ThumbDirs {
-    /// 這一款的縮圖內容，目前語言的優先；兩處都沒有或讀不到時為 None。
+    /// The thumbnail of this game, the current language first; None when neither place has it or it cannot be read.
     pub fn read(&self, appid: u32) -> Option<Vec<u8>> {
         let pictures = Picture::order(lang());
         let thumb = find_thumb(self.steam_root.as_deref(), &self.own_dir, appid, &pictures)?;
@@ -24,14 +24,14 @@ impl ThumbDirs {
     }
 }
 
-/// 各縮圖的版本與失敗紀錄；前端靠版本知道要重新載入圖片。
+/// Version and failure record of each thumbnail; the front end reloads an image when its version changes.
 #[derive(Default)]
 pub(super) struct Thumbs {
-    /// 下載過幾次；沒有下載過的不在裡面（版本 0）。
+    /// How many times it was downloaded; one never downloaded is not in here (version 0).
     versions: HashMap<u32, u32>,
     /// How often the language changed: each time, all covers can be others.
     languages: u32,
-    /// worker 回報下載失敗的 appid：載入不到圖時顯示「無資料」而不是「…」。
+    /// Appids whose download the worker reported as failed: an image that cannot load shows "no data" instead of "…".
     failed: HashSet<u32>,
 }
 
@@ -50,18 +50,18 @@ impl Thumbs {
         self.failed.contains(&appid)
     }
 
-    /// worker 下載好縮圖：強制更新後檔名不變，要換版本才會重新載入。
+    /// The worker downloaded a thumbnail: after a forced refresh the file name stays, so only a new version reloads it.
     pub(super) fn ready(&mut self, appid: u32) {
         self.failed.remove(&appid);
         *self.versions.entry(appid).or_default() += 1;
     }
 
-    /// worker 下載縮圖失敗；已經顯示的舊圖不受影響。
+    /// The worker failed to download a thumbnail; an old image already shown is not affected.
     pub(super) fn failed(&mut self, appid: u32) {
         self.failed.insert(appid);
     }
 
-    /// 強制更新：忘掉失敗紀錄，重新等待下載。
+    /// Forced refresh: forget the failures and wait for the download again.
     pub(super) fn retry(&mut self, appid: u32) {
         self.failed.remove(&appid);
     }
@@ -86,7 +86,11 @@ mod tests {
         assert_eq!((th.version(7), th.is_failed(7)), (0, true));
         assert!(!th.is_failed(8));
         th.retry(7);
-        assert_eq!((th.version(7), th.is_failed(7)), (0, false), "重新等待下載");
+        assert_eq!(
+            (th.version(7), th.is_failed(7)),
+            (0, false),
+            "waits for the download again"
+        );
         th.failed(7);
         th.ready(7);
         assert_eq!((th.version(7), th.is_failed(7)), (1, false));
@@ -130,6 +134,6 @@ mod tests {
         let got = (dirs.read(7), dirs.read(8));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(got, (Some(b"old".to_vec()), None));
-        assert_eq!(dirs.read(7), None, "檔案已經不在");
+        assert_eq!(dirs.read(7), None, "the file is gone");
     }
 }

@@ -1,7 +1,7 @@
-//! 程式的狀態與規則：不依賴介面框架，由 src/shell 交給前端顯示。
+//! The program's state and rules: independent of the UI framework; src/shell hands them to the front end.
 //!
-//! 背景執行緒送來的事件由 tick 處理，使用者動作由 act 處理；兩者之後用 take_changes
-//! 得知要不要通知前端重新取得狀態。
+//! Events from background threads are handled by tick, user actions by act; after either, take_changes
+//! tells whether to notify the front end to fetch the state again.
 
 pub mod achievements;
 pub mod action;
@@ -61,24 +61,24 @@ pub use notes::{NoteEdit, default_port_path};
 pub use thumbs::ThumbDirs;
 use thumbs::Thumbs;
 
-/// 設定變更後等這麼久沒有新變更才存檔。
+/// After a settings change, wait this long without new changes before saving.
 const SAVE_DEBOUNCE: Duration = Duration::from_secs(1);
-/// 上次存檔失敗時，等這麼久再試。
+/// After a failed save, wait this long before trying again.
 const SAVE_RETRY: Duration = Duration::from_secs(5);
-/// 關閉程式時設定檔被鎖住，最多重試這麼久、每次間隔多久。
+/// When the settings file is locked at close, retry for at most this long, at this interval.
 const CLOSE_RETRY_FOR: Duration = Duration::from_secs(1);
 const CLOSE_RETRY_DELAY: Duration = Duration::from_millis(50);
-/// 每隔多久比對一次 Steam 檔案的修改時間，變了就自動重讀。
+/// How often to compare the modified times of the Steam files; when they change, read them again automatically.
 const WATCH_INTERVAL: Duration = Duration::from_secs(5);
 
-/// 程式自己的資料位置。
+/// Where the program keeps its own data.
 struct DataPaths {
     settings: PathBuf,
     cache: PathBuf,
     thumbs: PathBuf,
-    /// 個人註記；和快取分開，刪快取不會刪到。
+    /// Personal notes; separate from the cache, so deleting the cache does not delete them.
     notes: PathBuf,
-    /// 遊玩紀錄；同樣抓不回來，不是快取。
+    /// Play records; they cannot be fetched again either, so they are not a cache.
     history: PathBuf,
 }
 
@@ -95,93 +95,93 @@ fn data_paths(dir: &Path, errors: &mut Vec<String>) -> DataPaths {
     }
 }
 
-/// 擁有遊戲的結果只在仍有 key、且屬於目前帳號時採用。
+/// Owned games are taken only while there is still a key and they belong to the current account.
 fn accept_owned(current_steamid64: Option<u64>, from: u64, has_key: bool) -> bool {
     has_key && current_steamid64 == Some(from)
 }
 
-/// 刻意不 derive Debug：key 只在記憶體中，不得被印出。
+/// Deliberately no derive Debug: the key lives only in memory and must never be printed.
 pub struct App {
     paths: DataPaths,
     settings: Settings,
-    /// 最後一次變更設定的時間；None 表示已存檔。
+    /// When the settings last changed; None means saved.
     settings_dirty: Option<Instant>,
-    /// 啟動時沒能讀到或備份 settings.json：存檔前要先備份成功，備份不了就不覆寫。
+    /// settings.json could not be read or backed up at startup: a backup must succeed before saving, and without one it is not overwritten.
     settings_need_backup: bool,
-    /// 啟動時 settings.json 讀不到或有壞掉的內容：不能備份成看起來完整的檔案。還原後為 None。
+    /// settings.json could not be read or had broken content at startup: it must not be backed up as if complete. None after a restore.
     settings_loss: Option<SettingsLoss>,
-    /// 上次存檔失敗的訊息；None 表示上次成功。相同的失敗只提示一次。
+    /// The message of the last failed save; None means the last save succeeded. The same failure is reported only once.
     save_error: Option<String>,
-    /// 背景讀取 Steam 檔案；找不到 Steam 時為 None。
+    /// Reads Steam files in the background; None when Steam is not found.
     loader: Option<Loader>,
-    /// 每次切換帳號加一，用來丟掉舊帳號的讀取結果。
+    /// Goes up by one on each account switch, to drop read results of the old account.
     load_gen: u64,
-    /// 表格顯示「載入中」而不是清單。
+    /// The table shows "loading" instead of the list.
     loading: bool,
     accounts: Vec<Account>,
-    /// 目前帳號的收藏；讀取中（含讀帳號清單）為 Loading，重讀失敗時沿用上次的資料。
-    /// 沒讀到時不知道所選的收藏在不在，不改寫選擇。
+    /// The current account's collections; Loading while reading (the account list too); a failed reread keeps the last data.
+    /// While not read, whether the selected collection exists is unknown, so the selection is not rewritten.
     collections: Source<Vec<Collection>>,
-    /// 目前帳號的遊玩資料（localconfig.vdf），和收藏一起讀。
+    /// The current account's play data (localconfig.vdf), read together with the collections.
     local: Source<HashMap<u32, LocalPlay>>,
-    /// Steam appinfo.vdf 的資料；沒有可用的資料時相關條件無法計算。
+    /// Data of Steam's appinfo.vdf; without usable data the conditions on it cannot be evaluated.
     app_meta: Source<AppMetaMap>,
-    /// 本機已安裝的 appid；沒有可用的資料時「已安裝」條件無法計算。
+    /// Appids installed locally; without usable data the "installed" condition cannot be evaluated.
     installed: Source<HashSet<u32>>,
-    /// 目前帳號在本機統計檔的成就完成度；沒有統計檔的遊戲不在裡面。
-    /// 和收藏一起讀，重讀失敗時沿用上次的資料。
+    /// The current account's achievement completion from the local stats files; games without a stats file are not in it.
+    /// Read together with the collections; a failed reread keeps the last data.
     achievements: Source<AchievementMap>,
-    /// 目前帳號用 API 查到的完成度；本機沒有資料時才用。沒有 key 時是空的。
+    /// Completion the API returned for the current account; used only when there is no local data. Empty without a key.
     api_achievements: AchievementMap,
-    /// 擁有的遊戲（GetOwnedGames）；取得失敗時沿用上次的清單。
+    /// Owned games (GetOwnedGames); a failed fetch keeps the last list.
     owned: Source<HashMap<u32, OwnedGame>>,
-    /// 目前帳號的願望清單（不需 key）；空的或不公開時是沒有舊資料的 Failed。
+    /// The current account's wishlist (no key needed); empty or private is a Failed without old data.
     wishlist: Source<Vec<WishlistItem>>,
-    /// 動態收藏「好友」條件用的好友遊戲庫（依 accountid）。
+    /// Friends' libraries for the "friend" condition of dynamic collections (by accountid).
     friends: FriendLibraries,
     key_store: Box<dyn KeyStore + Send>,
-    /// API key：Ready 為有 key，Unavailable 為確定沒有；讀取認證管理員失敗時為 Failed，
-    /// 這時不知道有沒有 key，不因此改寫所選的收藏。
+    /// API key: Ready when there is a key, Unavailable when there surely is none; Failed when reading Credential Manager failed,
+    /// when whether there is a key is unknown, and the selected collection is not rewritten because of it.
     key: Source<String>,
-    /// UI 自己的讀取連線（WAL，worker 可同時寫入）。
+    /// The UI's own read connection (WAL, so the worker can write at the same time).
     cache: Option<Cache>,
     /// None when the environment does not allow network: there is no worker.
     jobs: Option<Sender<Job>>,
     key_version: KeyVersion,
     events: Receiver<Event>,
-    /// 目前選擇的集合，已排序。
+    /// The set of the current selection, sorted.
     rows: Vec<GameRow>,
     pending: HashMap<u32, Pending>,
     thumbs: Thumbs,
     thumb_dirs: ThumbDirs,
-    /// 目前清單中出現過的標籤（依名稱排序、不重複）。
+    /// Tags that appear in the current list (sorted by name, unique).
     all_tags: Vec<Tag>,
-    /// 標籤 ID 對名稱；標籤清單拿到前是空的。
+    /// Tag ID to name; empty until the tag list arrives.
     tag_names: TagNames,
     progress: Option<(usize, usize)>,
     errors: ErrorLog,
-    /// 目前帳號的個人註記；切換帳號時重讀。
+    /// The current account's personal notes; read again when switching accounts.
     notes: Source<NoteMap>,
-    /// 註記的資料庫；None 表示開不起來，本次不能編輯。
+    /// The notes database; None means it could not be opened, so no editing this run.
     note_store: Option<NotesStore>,
-    /// 每天的遊玩時數紀錄。
+    /// Records of daily play time.
     history: History,
-    /// 檢查過、等使用者確認還原的備份。
+    /// A checked backup waiting for the user to confirm the restore.
     pending_restore: Option<Backup>,
-    /// 還原的設定選的收藏；還不知道能不能用時留著，收藏讀到後再說明。
+    /// The collection selected in the restored settings; kept while it is unknown whether it can be used, and explained once the collections are read.
     restored_choice: Option<CollectionChoice>,
-    /// 上次 tick 是哪一天；「近 30 天」跟著日期變，換日要重建清單。
+    /// The day of the last tick; "last 30 days" moves with the date, so a new day rebuilds the list.
     today: NaiveDate,
-    /// 上次 take_changes 之後的變更：None 沒有，Some(true) 表示表格的列也變了。
+    /// Changes since the last take_changes: None for none, Some(true) when the table rows changed too.
     changes: Option<bool>,
-    /// 已處理的使用者動作數，也是給前端的狀態版本：前端用它分辨收到的狀態是否已包含
-    /// 某次動作的結果。
+    /// Number of user actions handled, which is also the state version for the front end: the front end uses it to tell whether a state it received
+    /// already includes the result of an action.
     version: u64,
 }
 
 impl App {
-    /// 啟動：讀設定、開快取、啟動 worker 與背景讀取；帳號與收藏讀完後再送出第一批工作。
-    /// notify 在背景有新事件時呼叫（可能來自任何執行緒），收到後要呼叫 tick。
+    /// Startup: reads the settings, opens the cache, starts the worker and the background reading; the first jobs are sent once the accounts and collections are read.
+    /// notify is called when the background has a new event (possibly from any thread); tick must be called after it.
     ///
     /// Without network access there is no worker, and nothing is asked of it.
     pub fn new(env: AppEnv, notify: Notify) -> Self {
@@ -192,8 +192,8 @@ impl App {
             load_settings_report(&paths.settings);
         errors.extend(settings_problems);
         let root = env.steam_root;
-        // 先由 UI 建好資料表，再讓 worker 開第二條連線。檔案開不起來時改用
-        // 具名的共享記憶體資料庫，並把同一個位置交給 worker，兩邊才讀寫同一份資料。
+        // The UI creates the tables first, then the worker opens a second connection. When the file cannot be opened, use
+        // a named shared in-memory database and give the worker the same location, so both read and write the same data.
         let file = CacheLocation::File(paths.cache.clone());
         let (cache, location) = match file.open() {
             Ok(c) => (Some(c), file),
@@ -305,19 +305,19 @@ impl App {
         app
     }
 
-    /// 請背景讀帳號清單；沒有 Steam 讀取執行緒時不做事。
+    /// Asks the background to read the account list; does nothing without a Steam reading thread.
     fn request_accounts(&mut self) {
         let Some(loader) = &self.loader else {
             return;
         };
         loader.list_accounts();
-        // 帳號清單讀完才會讀收藏與遊玩資料：先標成讀取中。
+        // Collections and play data are read only after the account list: mark it as reading first.
         self.collections.start_loading();
         self.local.start_loading();
         self.loading = true;
     }
 
-    /// 帳號清單讀完：沿用上次的帳號，否則選最近登入的，再讀該帳號的資料。
+    /// The account list is read: keep the last account, else pick the most recently logged in, then read that account's data.
     fn accounts_loaded(&mut self, accounts: Vec<Account>) {
         self.accounts = accounts;
         let remembered = self
@@ -338,7 +338,7 @@ impl App {
         self.load_account();
     }
 
-    /// 處理背景送來的所有事件，並存檔到期的設定。
+    /// Handles every event from the background and saves settings that are due.
     pub fn tick(&mut self) {
         self.handle_new_day();
         self.handle_loader();
@@ -352,43 +352,43 @@ impl App {
         self.save_if_due();
     }
 
-    /// 換日了：「近 30 天」往後移一天，重建清單。
+    /// A new day: "last 30 days" moves on by a day and the list is rebuilt.
     fn handle_new_day(&mut self) {
         let today = data::local_day(data::now_secs());
         if self.today == today {
             return;
         }
         self.today = today;
-        // 檔案沒變就不會重讀，但背景一直在比對，等於今天也讀過，時數沒變。
+        // An unchanged file is not read again, but the background keeps comparing, so it counts as read today with unchanged hours.
         if matches!(self.local, Source::Ready(_)) {
             self.record_play(PlaySource::Local);
         }
         self.rebuild_all(false);
     }
 
-    /// 記下有變更；rows 為 true 表示表格的列也變了。
+    /// Records a change; rows true means the table rows changed too.
     fn touch(&mut self, rows: bool) {
         self.changes = Some(rows || self.changes == Some(true));
     }
 
-    /// 上次呼叫之後有沒有變更；Some(true) 表示表格的列也變了。
+    /// Whether anything changed since the last call; Some(true) means the table rows changed too.
     pub fn take_changes(&mut self) -> Option<bool> {
         self.changes.take()
     }
 
-    /// 找縮圖的位置；讀圖檔不必鎖住 App。
+    /// Where to look for thumbnails; reading image files needs no lock on App.
     pub fn thumb_dirs(&self) -> ThumbDirs {
         self.thumb_dirs.clone()
     }
 
-    /// 收背景讀取 Steam 檔案的結果。
+    /// Takes the results of reading Steam files in the background.
     fn handle_loader(&mut self) {
         while let Some(ev) = self.loader.as_ref().and_then(Loader::try_recv) {
             self.touch(false);
             match ev {
                 LoaderEvent::Accounts(Ok(accounts)) => self.accounts_loaded(accounts),
                 LoaderEvent::Accounts(Err(e)) => {
-                    // 可能只是暫時讀不到：記住的帳號不改寫，「重新抓取」時再讀一次。
+                    // It may only be unreadable for now: the remembered account is not rewritten; "refresh" reads it again.
                     self.push_error(e.to_string());
                     self.load_account();
                 }
@@ -412,7 +412,7 @@ impl App {
         self.request_achievements(false);
     }
 
-    /// 標籤名稱清單到了：舊版的英文標籤篩選換成 ID（對不上的丟掉並提示），再重建清單。
+    /// The tag name list arrived: old English tag filters become IDs (unmatched ones are dropped with a message), then the list is rebuilt.
     fn tag_names_loaded(&mut self, lists: Vec<(Lang, Vec<(u32, String)>)>) {
         let mut en = Vec::new();
         for (lang, names) in lists {
@@ -426,7 +426,7 @@ impl App {
         }
         let en = en.as_slice();
         if !en.is_empty() {
-            // 存起來的檢視也可能帶舊版標籤；和目前的篩選一起換，切換後才不會顯示「已修改」。
+            // Saved views may carry old tags too; convert them with the current filter, so switching does not show "modified".
             let mut dropped_by_view = Vec::new();
             for v in &mut self.settings.views {
                 if !v.filter.legacy_tags.is_empty() {
@@ -441,7 +441,7 @@ impl App {
                     self.settings_dirty = Some(Instant::now());
                 }
             }
-            // 合成一則：錯誤列只留最近幾則，檢視多時分開提示會互相擠掉。
+            // Combine into one message: the error bar keeps only the latest few, and with many views separate messages would push each other out.
             if !dropped_by_view.is_empty() {
                 // Each part can contain a list of its own.
                 let views = dropped_by_view.join(&t!("list.group_separator"));
@@ -474,7 +474,7 @@ impl App {
                 self.save_error = None;
             }
             Err(msg) => {
-                // 保留待存標記：稍後由 save_if_due 重試，關閉程式時也會補存。
+                // Keep the pending mark: save_if_due retries later, and closing the program saves too.
                 self.mark_dirty();
                 if self.save_error.as_ref() != Some(&msg) {
                     self.push_error(msg.clone());
@@ -484,7 +484,7 @@ impl App {
         }
     }
 
-    /// 存檔；啟動時沒能讀到或備份原檔的話，先備份成功才覆寫。
+    /// Saves; when the original could not be read or backed up at startup, a backup must succeed before overwriting.
     fn try_save(&mut self) -> Result<(), String> {
         if self.settings_need_backup {
             let bak = back_up(&self.paths.settings)
@@ -503,7 +503,7 @@ impl App {
             .map_err(|e| t!("settings.save_failed", error = e))
     }
 
-    /// 距離下次存檔還有多久；沒有要存的就是 None。
+    /// How long until the next save; None when there is nothing to save.
     pub fn save_wait(&self) -> Option<Duration> {
         let wait = match self.save_error {
             Some(_) => SAVE_RETRY,
@@ -518,12 +518,12 @@ impl App {
         }
     }
 
-    /// 關閉程式前呼叫：存下還沒存的設定，並關閉註記與紀錄的資料庫。
+    /// Called before the program closes: saves unsaved settings and closes the notes and records databases.
     ///
-    /// 程序結束時不會自動關閉資料庫，註記會留在 notes.sqlite-wal 裡；使用者只複製
-    /// notes.sqlite 備份時就會少資料。
+    /// Databases are not closed automatically when the process ends, and notes would stay in notes.sqlite-wal; a user copying only
+    /// notes.sqlite as a backup would then miss data.
     pub fn close(&mut self) {
-        // 防毒或備份軟體可能剛好鎖住設定檔；關閉後沒有下次，所以在這裡短暫重試。
+        // Antivirus or backup software may lock the settings file just then; after closing there is no next time, so retry briefly here.
         let start = Instant::now();
         while self.settings_dirty.is_some() {
             self.save_now();
@@ -544,12 +544,12 @@ impl App {
         }
     }
 
-    /// 目前可用的收藏（沒有時為空）。
+    /// The collections available now (empty when none).
     fn cols(&self) -> &[Collection] {
         self.collections.value().map_or(&[], Vec::as_slice)
     }
 
-    /// 正在背景讀取帳號清單或目前帳號的收藏與遊玩資料。
+    /// The account list or the current account's collections and play data are being read in the background.
     fn local_loading(&self) -> bool {
         self.collections.is_loading()
     }
@@ -578,8 +578,8 @@ impl App {
         }
     }
 
-    /// 請 worker 抓動態收藏「好友」條件裡的好友遊戲庫（只抓條件裡出現的好友；
-    /// 快取 1 天內的不重抓）。refresh 時連已有結果的也再問一次，抓取失敗的會改回等待中。
+    /// Asks the worker for friends' libraries in the "friend" conditions of dynamic collections (only friends in the conditions;
+    /// not fetched again within 1 day of the cache). With refresh, those with results are asked again too, and failed ones go back to waiting.
     fn request_friends(&mut self, refresh: bool) {
         if self.jobs.is_none() {
             return;
@@ -601,7 +601,7 @@ impl App {
         }
         for a in &ids {
             let state = self.friends.entry(*a).or_default();
-            // 已有結果（含失敗但留著上次結果）的照常顯示；沒有的改成抓取中。
+            // Those with a result (a failure that keeps the last result too) show as usual; those without become fetching.
             if state.value().is_none() {
                 state.start_loading();
             }
@@ -638,7 +638,7 @@ impl App {
                         self.key.value().is_some(),
                     ) =>
                 {
-                    // 切換帳號前送出的請求，或 key 已刪除：丟掉。
+                    // A request sent before switching accounts, or after the key was deleted: drop it.
                 }
                 Event::Owned {
                     result: Ok(games), ..
@@ -647,8 +647,8 @@ impl App {
                         games.into_iter().map(|g| (g.appid, g)).collect(),
                     ));
                     self.record_play(PlaySource::Owned);
-                    // 動態收藏的成員此時才算得出來，可能多出新的 appid，一律請 worker 補齊
-                    // （只抓沒有或過期的快取）。
+                    // Only now can the members of dynamic collections be computed, and there may be new appids; always ask the worker to fill them in
+                    // (fetching only missing or expired cache entries).
                     self.rebuild_all(true);
                     self.request_achievements(false);
                     updated.clear();
@@ -658,9 +658,9 @@ impl App {
                 } => {
                     self.push_error(msg.clone());
                     self.owned.apply(Err(msg));
-                    // 有上次的清單就沿用，顯示的列不變。沒有時選擇保持「整個收藏庫」或動態收藏
-                    // （不存檔覆寫），本次執行先顯示所有收藏；等擁有清單期間沒送過抓取工作，
-                    // 這時要為顯示的列補送。
+                    // With a last list it stays, and the rows shown do not change. Without one the selection stays "whole library" or the dynamic collection
+                    // (not overwritten by a save), and this run shows all collections for now; no fetch jobs were sent while waiting for the owned games,
+                    // so send them for the rows shown now.
                     let refresh = match self.owned.value() {
                         Some(_) => false,
                         None => data::needs_owned(&self.settings.collection, self.cols()),
@@ -669,7 +669,7 @@ impl App {
                     updated.clear();
                 }
                 Event::FriendGames { .. } if self.key.value().is_none() => {
-                    // key 已刪除：丟掉。
+                    // The key was deleted: drop it.
                 }
                 Event::FriendGames { accountid, result } => {
                     let result = match result {
@@ -682,12 +682,12 @@ impl App {
                             Err(msg)
                         }
                     };
-                    // 失敗時沿用上次的結果（Failed 帶著它），成員不變就不重建。
+                    // On failure the last result stays (Failed carries it); unchanged members mean no rebuild.
                     let state = self.friends.entry(accountid).or_default();
                     let before = state.clone();
                     state.apply(result);
                     if !state.same_data(&before) {
-                        // 動態收藏的成員可能變了，補齊新的 appid（只抓沒有或過期的快取）。
+                        // The members of dynamic collections may have changed; fill in new appids (fetching only missing or expired cache entries).
                         self.rebuild_all(true);
                         updated.clear();
                     }
@@ -711,10 +711,10 @@ impl App {
         }
     }
 
-    /// 「重新抓取」：只補沒有或過期的資料。
+    /// "Refresh": fills in only missing or expired data.
     fn refresh(&mut self) {
-        // 順便重讀本機的收藏與遊玩資料；有變時 apply_load 會再補新的 appid。
-        // 沒有帳號（例如帳號清單沒讀到）時改為重讀帳號清單。
+        // Also reread the local collections and play data; when they change, apply_load fills in new appids.
+        // Without an account (the account list was not read, say), reread the account list instead.
         if !self.local_loading() {
             if self.accounts.is_empty() {
                 self.request_accounts();
@@ -726,13 +726,13 @@ impl App {
         if let Some(ids) = self.visible_appids().filter(|ids| !ids.is_empty()) {
             self.send(Job::Refresh(lang(), ids));
         }
-        // 放在上面的 Refresh 之後：沒有舊清單時，等擁有清單期間算不出顯示的 appid。
+        // After the Refresh above: without an old list, the appids shown cannot be computed while waiting for the owned games.
         if !self.owned.is_loading() {
             self.request_owned();
         }
         self.request_wishlist();
         self.request_achievements(true);
-        // 目前語言的標籤清單沒拿到，或英文清單沒拿到而舊版標籤篩選（含檢視裡的）還沒轉換：再要一次。
+        // The tag list of the current language did not arrive, or the English list did not and old tag filters (in views too) are not converted yet: ask again.
         let s = &self.settings;
         let unconverted = std::iter::once(&s.filter)
             .chain(s.views.iter().map(|v| &v.filter))
@@ -764,7 +764,10 @@ mod tests {
             app.settings.collection = choice.clone();
             app.owned.start_loading();
             app.rebuild_all(true);
-            assert!(app.loading, "等擁有清單時顯示載入中：{choice:?}");
+            assert!(
+                app.loading,
+                "shows loading while waiting for the owned games: {choice:?}"
+            );
             ev_tx
                 .send(Event::Owned {
                     steamid64: 1,
@@ -774,7 +777,7 @@ mod tests {
             app.handle_events();
             assert_eq!(app.rows.iter().map(|r| r.appid).collect::<Vec<_>>(), [1, 2]);
             assert_eq!(refreshed(&job_rx), [vec![1, 2]], "{choice:?}");
-            assert_eq!(app.settings.collection, choice, "不改設定");
+            assert_eq!(app.settings.collection, choice, "the setting is unchanged");
         }
     }
 
@@ -786,20 +789,23 @@ mod tests {
         app.request_owned();
         assert!(app.owned.is_loading());
         app.rebuild_all(false);
-        assert!(!app.loading, "有上次的清單就不顯示載入中");
+        assert!(!app.loading, "no loading with a last list");
         assert_eq!(shown(&app), [5]);
         deliver(
             &mut app,
             &ev_tx,
             vec![Event::Owned {
                 steamid64: 1,
-                result: Err("HTTP 錯誤：500".into()),
+                result: Err("HTTP error: 500".into()),
             }],
         );
-        assert_eq!(shown(&app), [5], "沿用上次的清單");
-        assert_eq!(app.owned.error().as_deref(), Some("HTTP 錯誤：500"));
-        assert!(has_error(&app, "HTTP 錯誤：500"), "仍提示使用者");
-        assert!(refreshed(&jobs).is_empty(), "顯示的列沒變，不重送");
+        assert_eq!(shown(&app), [5], "keeps the last list");
+        assert_eq!(app.owned.error().as_deref(), Some("HTTP error: 500"));
+        assert!(has_error(&app, "HTTP error: 500"), "still tells the user");
+        assert!(
+            refreshed(&jobs).is_empty(),
+            "the rows shown did not change, so nothing is sent again"
+        );
         assert_eq!(app.settings.collection, CollectionChoice::Library);
     }
 
@@ -817,14 +823,17 @@ mod tests {
             })
             .unwrap();
         app.handle_events();
-        assert!(refreshed(&job_rx).is_empty(), "清單沒變，不重送");
+        assert!(
+            refreshed(&job_rx).is_empty(),
+            "the list did not change, so nothing is sent again"
+        );
     }
 
     fn shown(app: &App) -> Vec<u32> {
         app.rows.iter().map(|r| r.appid).collect()
     }
 
-    /// 送出事件後讓 App 處理一輪。
+    /// Lets App handle one round after sending events.
     fn deliver(app: &mut App, ev_tx: &Sender<Event>, events: Vec<Event>) {
         for ev in events {
             ev_tx.send(ev).unwrap();
@@ -876,7 +885,7 @@ mod tests {
         deliver(&mut app, &ev_tx, vec![Event::AppUpdated(1)]);
         let names: Vec<&str> = app.rows.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names[0], "Alpha");
-        assert_ne!(names[1], "Beta", "沒收到更新的列不重建");
+        assert_ne!(names[1], "Beta", "rows without an update are not rebuilt");
     }
 
     #[test]
@@ -908,10 +917,10 @@ mod tests {
             result: Ok(vec![owned_game(5)]),
         };
         deliver(&mut app, &ev_tx, vec![owned(2)]);
-        assert!(app.owned.is_waiting(), "別的帳號");
+        assert!(app.owned.is_waiting(), "another account");
         app.key = Source::Unavailable(Reason::NoKey);
         deliver(&mut app, &ev_tx, vec![owned(1)]);
-        assert!(app.owned.is_waiting(), "key 已刪除");
+        assert!(app.owned.is_waiting(), "the key was deleted");
         assert!(refreshed(&jobs).is_empty());
     }
 
@@ -921,14 +930,17 @@ mod tests {
             let (mut app, jobs, ev_tx) = app();
             let failed = || Event::FriendGames {
                 accountid: 9,
-                result: FriendResult::Failed("逾時".into()),
+                result: FriendResult::Failed("timed out".into()),
             };
             deliver(&mut app, &ev_tx, vec![failed()]);
             assert!(app.friends[&9].error().is_some() && app.friends[&9].value().is_none());
-            assert!(has_error(&app, "抓取好友的遊戲庫失敗：逾時"));
+            assert!(has_error(&app, "抓取好友的遊戲庫失敗：timed out")); // cjk-ok: zh-TW wording
             assert_eq!(refreshed(&jobs), [vec![1, 2]]);
             deliver(&mut app, &ev_tx, vec![failed()]);
-            assert!(refreshed(&jobs).is_empty(), "狀態沒變不重建");
+            assert!(
+                refreshed(&jobs).is_empty(),
+                "the state did not change, so no rebuild"
+            );
             deliver(
                 &mut app,
                 &ev_tx,
@@ -969,12 +981,12 @@ mod tests {
             &mut app,
             &ev_tx,
             vec![
-                Event::TagNames(vec![(Lang::ZhTw, vec![(19, "動作".into())])]),
-                Event::Error("測試錯誤".into()),
+                Event::TagNames(vec![(Lang::ZhTw, vec![(19, "動作".into())])]), // cjk-ok: zh-TW sample tag
+                Event::Error("test error".into()),
             ],
         );
         assert!(app.tag_names.has(Lang::ZhTw));
-        assert!(has_error(&app, "測試錯誤"));
+        assert!(has_error(&app, "test error"));
     }
 
     /// A list that could not be fetched is empty: it does not replace one that is there.
@@ -983,15 +995,15 @@ mod tests {
         let (mut app, _jobs, ev_tx) = app();
         let list = |name: &str| vec![(19, name.to_owned())];
         for lists in [
-            vec![(Lang::ZhTw, list("動作")), (Lang::En, list("Action"))],
-            vec![(Lang::Ja, list("アクション")), (Lang::En, vec![])],
+            vec![(Lang::ZhTw, list("動作")), (Lang::En, list("Action"))], // cjk-ok: names in the stored language
+            vec![(Lang::Ja, list("アクション")), (Lang::En, vec![])], // cjk-ok: names in the stored language
         ] {
             deliver(&mut app, &ev_tx, vec![Event::TagNames(lists)]);
         }
         let name = |lang| with_lang(lang, || app.tag_names.name(19));
         assert_eq!(name(Lang::En), "Action");
-        assert_eq!(name(Lang::ZhTw), "動作");
-        assert_eq!(name(Lang::Ja), "アクション");
+        assert_eq!(name(Lang::ZhTw), "動作"); // cjk-ok: a name in the stored language
+        assert_eq!(name(Lang::Ja), "アクション"); // cjk-ok: a name in the stored language
     }
 
     #[test]
@@ -1004,9 +1016,9 @@ mod tests {
                 v
             };
             app.settings.views = vec![
-                view("甲", &["Action", "Gone", "Lost"]),
-                view("乙", &["Action"]),
-                view("丙", &["Old"]),
+                view("A", &["Action", "Gone", "Lost"]),
+                view("B", &["Action"]),
+                view("C", &["Old"]),
             ];
             deliver(
                 &mut app,
@@ -1017,12 +1029,12 @@ mod tests {
                 )])],
             );
             assert_eq!(app.settings.views[0].filter.tag_ids, [19]);
-            assert!(app.settings_dirty.is_some(), "要存檔");
+            assert!(app.settings_dirty.is_some(), "saves");
             let lines = app.errors.lines();
             assert_eq!(lines.len(), 1, "{lines:?}");
-            assert!(lines[0].contains("檢視「甲」少了 Gone、Lost"), "{lines:?}");
-            assert!(lines[0].contains("檢視「丙」少了 Old"), "{lines:?}");
-            assert!(!lines[0].contains("「乙」"), "{lines:?}");
+            assert!(lines[0].contains("檢視「A」少了 Gone、Lost"), "{lines:?}"); // cjk-ok: zh-TW wording
+            assert!(lines[0].contains("檢視「C」少了 Old"), "{lines:?}"); // cjk-ok: zh-TW wording
+            assert!(!lines[0].contains("「B」"), "{lines:?}"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -1037,12 +1049,12 @@ mod tests {
             choice: choice.clone(),
         });
         assert_eq!(app.settings.collection, choice);
-        assert!(app.settings_dirty.is_some(), "要存檔");
+        assert!(app.settings_dirty.is_some(), "saves");
         assert_eq!(shown(&app), [3]);
         assert_eq!(refreshed(&jobs), [vec![3]]);
     }
 
-    /// 設定檔放在自己的暫存資料夾的 App；測試結束時要自行刪掉資料夾。
+    /// An App with the settings file in its own temporary folder; the test must delete the folder at the end.
     fn app_with_settings_file(tag: &str, content: &str) -> (App, PathBuf) {
         let dir = std::env::temp_dir().join(format!("scs-save-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1056,7 +1068,7 @@ mod tests {
     #[test]
     fn settings_unreadable_at_start_are_backed_up_before_first_save() {
         with_lang(Lang::ZhTw, || {
-            let original = r#"{"account_id":7,"views":[{"name":"我的檢視"}]}"#;
+            let original = r#"{"account_id":7,"views":[{"name":"My view"}]}"#;
             let (mut app, dir) = app_with_settings_file("unreadable", original);
             let path = app.paths.settings.clone();
             let lock = hold_for_test(&path, 0);
@@ -1064,15 +1076,15 @@ mod tests {
             drop(lock);
             app.settings = settings;
             app.settings_need_backup = need_backup;
-            // 帳號和預設值不同，自動排定存檔。
+            // The account differs from the default, so a save is scheduled automatically.
             app.accounts_loaded(app.accounts.clone());
             assert!(app.settings_dirty.is_some());
             app.save_now();
             assert!(app.settings_dirty.is_none());
             let bak = backup_path(&path);
             assert_eq!(std::fs::read_to_string(&bak).unwrap(), original);
-            assert!(has_error(&app, "已備份為"));
-            // 之後的存檔不再備份。
+            assert!(has_error(&app, "已備份為")); // cjk-ok: zh-TW wording
+            // Later saves make no backup.
             app.save_now();
             assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
             std::fs::remove_dir_all(dir).unwrap();
@@ -1082,17 +1094,17 @@ mod tests {
     #[test]
     fn settings_are_not_overwritten_when_backup_fails() {
         with_lang(Lang::ZhTw, || {
-            let (mut app, dir) = app_with_settings_file("nobak", "原檔");
+            let (mut app, dir) = app_with_settings_file("nobak", "original");
             let path = app.paths.settings.clone();
             app.settings_need_backup = true;
             app.mark_dirty();
-            // 讀不到原檔（不能備份），但改名覆寫會成功。
+            // The original cannot be read (no backup possible), but overwriting by rename would succeed.
             let lock = hold_for_test(&path, 4);
             app.save_now();
             drop(lock);
-            assert_eq!(std::fs::read_to_string(&path).unwrap(), "原檔");
-            assert!(app.settings_dirty.is_some(), "留待重試");
-            assert!(has_error(&app, "備份失敗"), "{:?}", app.errors.lines());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "original");
+            assert!(app.settings_dirty.is_some(), "left for a retry");
+            assert!(has_error(&app, "備份失敗"), "{:?}", app.errors.lines()); // cjk-ok: zh-TW wording
             std::fs::remove_dir_all(dir).unwrap();
         });
     }
@@ -1105,23 +1117,23 @@ mod tests {
             let lock = hold_for_test(&path, 1);
             app.mark_dirty();
             app.save_now();
-            assert!(app.settings_dirty.is_some(), "保留待存標記");
+            assert!(app.settings_dirty.is_some(), "keeps the pending mark");
             assert!(
                 app.save_wait().is_some_and(|w| w > SAVE_DEBOUNCE),
-                "失敗後隔久一點再試"
+                "after a failure, wait longer before trying again"
             );
             app.save_now();
             let lines = app.errors.lines();
             assert_eq!(lines.len(), 1, "{lines:?}");
             assert!(
-                lines[0].contains("設定存檔失敗") && !lines[0].contains('×'),
-                "相同的失敗只提示一次：{lines:?}"
+                lines[0].contains("設定存檔失敗") && !lines[0].contains('×'), // cjk-ok: zh-TW wording
+                "the same failure is reported only once: {lines:?}"
             );
             drop(lock);
             app.close();
             assert!(app.settings_dirty.is_none());
             let saved = load_settings_report(&path).0;
-            assert_eq!(saved.account_id, Some(1), "關閉時補存");
+            assert_eq!(saved.account_id, Some(1), "saved at close");
             std::fs::remove_dir_all(dir).unwrap();
         });
     }
@@ -1145,7 +1157,7 @@ mod tests {
 
     #[test]
     fn close_gives_up_on_settings_that_stay_locked() {
-        let (mut app, dir) = app_with_settings_file("close-locked", "原檔");
+        let (mut app, dir) = app_with_settings_file("close-locked", "original");
         let path = app.paths.settings.clone();
         let lock = hold_for_test(&path, 1);
         app.mark_dirty();
@@ -1153,14 +1165,17 @@ mod tests {
         app.close();
         let took = start.elapsed();
         drop(lock);
-        assert!(took >= CLOSE_RETRY_FOR, "太早放棄：{took:?}");
-        // 上限放寬：只要不是一直重試就好，機器忙碌時才不會誤報。
-        assert!(took < CLOSE_RETRY_FOR * 15, "關閉太久：{took:?}");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "原檔");
+        assert!(took >= CLOSE_RETRY_FOR, "gave up too early: {took:?}");
+        // A loose upper limit: it only must not retry forever, so a busy machine gives no false failure.
+        assert!(
+            took < CLOSE_RETRY_FOR * 15,
+            "closing took too long: {took:?}"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "original");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// 沒有記住的帳號時選最近登入的，不是清單上的第一個。
+    /// Without a remembered account, pick the most recently logged in, not the first in the list.
     #[test]
     fn first_start_picks_most_recent_account() {
         let (mut app, _jobs, _ev_tx) = app();
@@ -1188,8 +1203,12 @@ mod tests {
         let g = app.load_gen;
         app.act(Action::Account { id: 2 });
         assert_eq!(app.settings.account_id, Some(2));
-        assert!(app.settings_dirty.is_some(), "要存檔");
-        assert_eq!(app.load_gen, g + 1, "舊帳號的讀取結果之後會被丟掉");
+        assert!(app.settings_dirty.is_some(), "saves");
+        assert_eq!(
+            app.load_gen,
+            g + 1,
+            "later read results of the old account are dropped"
+        );
         assert!(app.cols().is_empty() && app.owned.value().is_none());
     }
 
@@ -1204,10 +1223,10 @@ mod tests {
         );
         assert!(
             sent.iter().any(|j| matches!(j, Job::TagNames(_))),
-            "沒有標籤清單"
+            "no tag list"
         );
 
-        app.tag_names = TagNames::new(&[(19, "動作".into())], &[]);
+        app.tag_names = TagNames::new(&[(19, "動作".into())], &[]); // cjk-ok: zh-TW sample tag
         app.act(Action::Refresh);
         assert!(
             jobs.try_iter()
@@ -1218,17 +1237,17 @@ mod tests {
         app.act(Action::Refresh);
         assert!(
             !jobs.try_iter().any(|j| matches!(j, Job::TagNames(_))),
-            "已有標籤清單就不再要"
+            "no new request once there is a tag list"
         );
     }
 
-    /// 目前的篩選或任一檢視還有沒轉換的舊標籤：重新抓取要再要標籤清單，拿到後轉換並存檔。
+    /// The current filter or any view still has unconverted old tags: refresh asks for the tag list again, then converts and saves.
     #[test]
     fn refresh_retries_tag_names_until_legacy_tags_are_converted() {
         for in_view in [false, true] {
             let (mut app, jobs, ev_tx) = app();
-            app.tag_names = TagNames::new(&[(492, "獨立".into())], &[]);
-            app.settings.views = vec![app.settings.snapshot("甲")];
+            app.tag_names = TagNames::new(&[(492, "獨立".into())], &[]); // cjk-ok: zh-TW sample tag
+            app.settings.views = vec![app.settings.snapshot("A")];
             let legacy = vec!["Indie".to_string()];
             if in_view {
                 app.settings.views[0].filter.legacy_tags = legacy;
@@ -1255,16 +1274,19 @@ mod tests {
                 &app.settings.filter
             };
             assert_eq!(filter.tag_ids, [492], "in_view={in_view}");
-            assert!(app.settings_dirty.is_some(), "要存檔：in_view={in_view}");
+            assert!(app.settings_dirty.is_some(), "saves: in_view={in_view}");
         }
     }
 
-    /// 所選的清單先前取不到、退回顯示所有收藏；重新抓取後要等新資料，不能留著退回的列。
+    /// The selected list could not be fetched before and fell back to all collections; after a refresh it waits for new data and must not keep the fallback rows.
     #[test]
     fn refresh_shows_loading_instead_of_the_fallback_list() {
         for (choice, owned) in [
-            (CollectionChoice::Library, Source::failed("逾時")),
-            (CollectionChoice::One("uc-d".into()), Source::failed("逾時")),
+            (CollectionChoice::Library, Source::failed("timed out")),
+            (
+                CollectionChoice::One("uc-d".into()),
+                Source::failed("timed out"),
+            ),
             (CollectionChoice::Wishlist, Source::Ready(HashMap::new())),
             (
                 CollectionChoice::One("uc-f".into()),
@@ -1275,17 +1297,21 @@ mod tests {
             add_collection(&mut app, friend_col("uc-f"));
             app.settings.collection = choice.clone();
             app.owned = owned;
-            app.wishlist = Source::failed("逾時");
-            app.friends.insert(111, Source::failed("逾時"));
+            app.wishlist = Source::failed("timed out");
+            app.friends.insert(111, Source::failed("timed out"));
             app.rebuild_all(false);
             assert!(!app.loading, "{choice:?}");
-            assert_eq!(shown(&app), [1, 2], "{choice:?}：退回所有收藏");
+            assert_eq!(
+                shown(&app),
+                [1, 2],
+                "{choice:?}: falls back to all collections"
+            );
             app.act(Action::Refresh);
             assert!(app.loading && app.rows.is_empty(), "{choice:?}");
             assert_eq!(
                 refreshed(&jobs),
                 [vec![1, 2]],
-                "{choice:?}：原本顯示的列仍補抓"
+                "{choice:?}: the rows shown before are still fetched"
             );
         }
     }
@@ -1306,7 +1332,7 @@ mod tests {
             &ev_tx,
             vec![Event::Owned {
                 steamid64: 1,
-                result: Err("HTTP 錯誤：500".into()),
+                result: Err("HTTP error: 500".into()),
             }],
         );
         jobs.try_iter().for_each(drop);
@@ -1317,15 +1343,19 @@ mod tests {
                 .filter(|j| matches!(j, Job::OwnedGames { .. }))
                 .count(),
             1,
-            "重新抓取要再要一次"
+            "a refresh asks again"
         );
         assert!(
             sent.iter()
                 .any(|j| matches!(j, Job::Refresh(_, ids) if ids == &[1, 2])),
-            "顯示中的列仍要補抓"
+            "the rows shown are still fetched"
         );
         app.act(Action::Refresh);
-        assert_eq!(owned_requests(&jobs), 0, "還在等結果時不重複要");
+        assert_eq!(
+            owned_requests(&jobs),
+            0,
+            "no repeated request while waiting for the result"
+        );
         deliver(
             &mut app,
             &ev_tx,
@@ -1346,7 +1376,7 @@ mod tests {
         app.act(Action::Refresh);
         assert_eq!(owned_requests(&jobs), 1);
         app.rebuild_all(false);
-        assert!(!app.loading, "期間沿用舊清單");
+        assert!(!app.loading, "the old list stays meanwhile");
         assert_eq!(shown(&app), [5]);
         deliver(
             &mut app,
@@ -1356,10 +1386,10 @@ mod tests {
                 result: Ok(vec![owned_game(5), owned_game(6)]),
             }],
         );
-        assert_eq!(shown(&app), [5, 6], "新買的遊戲出現");
+        assert_eq!(shown(&app), [5, 6], "the newly bought game appears");
     }
 
-    /// 假的 Steam 根目錄；離開作用域（含 panic）時清除。
+    /// A fake Steam root folder; removed when it leaves scope (on panic too).
     struct TempRoot(PathBuf);
     impl Drop for TempRoot {
         fn drop(&mut self) {
@@ -1367,11 +1397,14 @@ mod tests {
         }
     }
 
-    /// 處理背景讀檔的結果，直到條件成立。
+    /// Handles the results of background file reads until the condition holds.
     fn wait_loader(app: &mut App, done: impl Fn(&App) -> bool) {
         let start = Instant::now();
         while !done(app) {
-            assert!(start.elapsed() < Duration::from_secs(10), "等背景讀檔逾時");
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "timed out waiting for the background read"
+            );
             app.handle_loader();
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -1386,7 +1419,7 @@ mod tests {
             std::fs::create_dir_all(root.0.join(dir)).unwrap();
         }
         let (mut app, _jobs, _ev_tx) = app();
-        // 樣本裡最近登入的是帳號 2；記住的是帳號 1。
+        // In the sample the most recently logged in is account 2; the remembered one is account 1.
         app.accounts.clear();
         let loader = Loader::spawn(root.0.clone(), Duration::from_secs(3600), || {}).unwrap();
         loader.list_accounts();
@@ -1398,9 +1431,19 @@ mod tests {
             "{:?}",
             app.errors.lines()
         );
-        assert!(!app.loading, "讀不到帳號清單時不停在載入中");
-        assert_eq!(app.settings.account_id, Some(1), "記住的帳號不變");
-        assert!(app.settings_dirty.is_none(), "不改寫設定");
+        assert!(
+            !app.loading,
+            "no endless loading when the account list cannot be read"
+        );
+        assert_eq!(
+            app.settings.account_id,
+            Some(1),
+            "the remembered account is unchanged"
+        );
+        assert!(
+            app.settings_dirty.is_none(),
+            "the settings are not rewritten"
+        );
 
         std::fs::write(
             root.0.join("config/loginusers.vdf"),
@@ -1411,7 +1454,10 @@ mod tests {
         )
         .unwrap();
         app.act(Action::Refresh);
-        assert!(app.local_loading(), "重讀帳號清單時是讀取中");
+        assert!(
+            app.local_loading(),
+            "reading while the account list is read again"
+        );
         wait_loader(&mut app, |a| !a.accounts.is_empty());
         assert_eq!(app.accounts.len(), 2);
         assert_eq!(app.current_account().map(|a| a.account_id), Some(1));
@@ -1427,13 +1473,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let put = |appid: u32| {
             let json = format!(
-                r#"[["user-collections.uc-a", {{"value": "{{\"id\":\"uc-a\",\"name\":\"甲\",\"added\":[{appid}]}}"}}]]"#
+                r#"[["user-collections.uc-a", {{"value": "{{\"id\":\"uc-a\",\"name\":\"A\",\"added\":[{appid}]}}"}}]]"#
             );
             std::fs::write(dir.join("cloud-storage-namespace-1.json"), json).unwrap();
         };
         put(1);
         let (mut app, _jobs, _ev_tx) = app();
-        // 監看間隔很長：只有「重新抓取」會重讀。
+        // A long watch interval: only "refresh" reads again.
         app.loader = Some(Loader::spawn(root.0.clone(), Duration::from_secs(3600), || {}).unwrap());
         app.load_account();
         wait_loader(&mut app, |a| !a.local_loading());
@@ -1454,11 +1500,15 @@ mod tests {
                 result: Ok(vec![owned_game(1)]),
             }],
         );
-        assert_eq!(app.rows[0].recent_min, Some(0), "第一筆是基準");
-        assert_eq!(app.rows[1].recent_min, None, "沒有紀錄");
+        assert_eq!(
+            app.rows[0].recent_min,
+            Some(0),
+            "the first record is the baseline"
+        );
+        assert_eq!(app.rows[1].recent_min, None, "no record");
     }
 
-    /// 紀錄存在檔案裡的 App；資料夾在 TempRoot 離開作用域時刪掉，所以要比 App 晚丟掉。
+    /// An App with records in files; the folder is deleted when TempRoot leaves scope, so it must be dropped after App.
     fn app_with_history_file(tag: &str) -> (TempRoot, App) {
         let root =
             TempRoot(std::env::temp_dir().join(format!("scs-ui-{tag}-{}", std::process::id())));
@@ -1480,7 +1530,7 @@ mod tests {
         app.close();
         assert!(
             !root.0.join("history.sqlite-wal").exists(),
-            "內容都在主檔裡"
+            "everything is in the main file"
         );
         let (mut saved, _) = History::open(&app.paths.history, 5, std::sync::Arc::new(|| {}));
         assert!(saved.play(1).is_some());
@@ -1497,8 +1547,14 @@ mod tests {
                 .unwrap();
             app.record_play(PlaySource::Owned);
             let start = Instant::now();
-            while !has_error(&app, "歷史紀錄存檔失敗") {
-                assert!(start.elapsed() < Duration::from_secs(10), "等寫入失敗逾時");
+            while !has_error(
+                &app,
+                "歷史紀錄存檔失敗", // cjk-ok: zh-TW wording
+            ) {
+                assert!(
+                    start.elapsed() < Duration::from_secs(10),
+                    "timed out waiting for the write to fail"
+                );
                 app.tick();
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -1524,7 +1580,7 @@ mod tests {
         app.wishlist = Source::Ready(Vec::new());
         app.rebuild_all(false);
         app.act(Action::Account { id: 2 });
-        // 新帳號的資料還在讀：不能沿用上一個帳號的，也不能當成「讀過但沒有」。
+        // The new account's data is still being read: neither keep the previous account's nor treat it as "read but empty".
         assert_eq!(app.collections, Source::Loading { last: None });
         assert_eq!(app.local, Source::Loading { last: None });
         assert_eq!(app.achievements, Source::Loading { last: None });
@@ -1538,7 +1594,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(asked, [2], "要的是新帳號的擁有清單");
+        assert_eq!(asked, [2], "asks for the new account's owned games");
     }
 
     #[test]
@@ -1546,14 +1602,18 @@ mod tests {
         let (mut app, _jobs, ev_tx) = app();
         app.take_changes();
         app.tick();
-        assert_eq!(app.take_changes(), None, "沒有事件就不通知");
+        assert_eq!(app.take_changes(), None, "no event, no notice");
         ev_tx.send(Event::Progress { done: 1, total: 3 }).unwrap();
         app.tick();
-        assert_eq!(app.take_changes(), Some(false), "只有進度變了");
+        assert_eq!(app.take_changes(), Some(false), "only the progress changed");
         assert_eq!(app.take_changes(), None);
         app.rebuild_all(false);
-        app.push_error("錯誤".into());
-        assert_eq!(app.take_changes(), Some(true), "列的變更不會被後面的蓋掉");
+        app.push_error("error".into());
+        assert_eq!(
+            app.take_changes(),
+            Some(true),
+            "a row change is not overwritten by later ones"
+        );
     }
 
     #[test]
@@ -1577,7 +1637,7 @@ mod tests {
         app.mark_dirty();
         app.tick();
         assert!(app.save_wait().is_some_and(|w| w > Duration::ZERO));
-        assert!(app.settings_dirty.is_some(), "還沒到時間不存");
+        assert!(app.settings_dirty.is_some(), "not saved before it is due");
         app.settings_dirty = Instant::now().checked_sub(SAVE_DEBOUNCE);
         app.tick();
         assert_eq!(app.save_wait(), None);
@@ -1657,7 +1717,7 @@ mod tests {
         for row in rows.as_array().unwrap() {
             // Tags, reviews, release date.
             for column in [2, 3, 5] {
-                assert_eq!(row["c"][column], "無資料", "{row}");
+                assert_eq!(row["c"][column], "無資料", "{row}"); // cjk-ok: zh-TW wording
             }
             assert_eq!(row["x"], true, "no picture will come: {row}");
             assert!(!row.to_string().contains('…'), "{row}");
@@ -1696,8 +1756,8 @@ mod tests {
                     assert_nothing_pending(&app);
                 }
                 let reason = app.wishlist_menu().unwrap().unwrap_err();
-                assert!(reason.contains("沒有網路"), "{reason}");
-                assert!(!reason.contains("重新抓取"), "{reason}");
+                assert!(reason.contains("沒有網路"), "{reason}"); // cjk-ok: zh-TW wording
+                assert!(!reason.contains("重新抓取"), "{reason}"); // cjk-ok: zh-TW wording
                 // A wishlist that came with the data: its prices cannot be fetched either.
                 app.wishlist = Source::Ready(vec![WishlistItem {
                     appid: 7,
@@ -1720,8 +1780,8 @@ mod tests {
     #[test]
     fn owned_result_needs_key_and_current_account() {
         assert!(accept_owned(Some(7), 7, true));
-        assert!(!accept_owned(Some(7), 7, false), "key 已刪除");
-        assert!(!accept_owned(Some(8), 7, true), "別的帳號");
+        assert!(!accept_owned(Some(7), 7, false), "the key was deleted");
+        assert!(!accept_owned(Some(8), 7, true), "another account");
         assert!(!accept_owned(None, 7, true));
     }
 
@@ -1741,9 +1801,9 @@ mod tests {
             (
                 Lang::ZhTw,
                 [
-                    "無法建立資料夾 <data>：",
-                    "快取開啟失敗，改用暫時快取（關閉程式後清空）：",
-                    "讀取 API key 失敗：broken",
+                    "無法建立資料夾 <data>：",                        // cjk-ok: zh-TW wording
+                    "快取開啟失敗，改用暫時快取（關閉程式後清空）：", // cjk-ok: zh-TW wording
+                    "讀取 API key 失敗：broken",                      // cjk-ok: zh-TW wording
                 ],
             ),
         ] {
@@ -1796,7 +1856,7 @@ mod tests {
                     "Fetching in the background has stopped",
                 ],
             ),
-            (Lang::ZhTw, ["抓取好友的遊戲庫失敗：x", "背景抓取已停止"]),
+            (Lang::ZhTw, ["抓取好友的遊戲庫失敗：x", "背景抓取已停止"]), // cjk-ok: zh-TW wording
         ] {
             with_lang(lang, || {
                 let (mut app, jobs, ev_tx) = app();
@@ -1827,9 +1887,9 @@ mod tests {
             (
                 Lang::ZhTw,
                 [
-                    "檢視的標籤篩選有舊標籤找不到，已移除：檢視「A」少了 Gone、Lost；檢視「B」少了 Old",
-                    "標籤篩選有 1 個舊標籤找不到，已移除：X",
-                    "標籤篩選有 2 個舊標籤找不到，已移除：X、Y",
+                    "檢視的標籤篩選有舊標籤找不到，已移除：檢視「A」少了 Gone、Lost；檢視「B」少了 Old", // cjk-ok: zh-TW wording
+                    "標籤篩選有 1 個舊標籤找不到，已移除：X", // cjk-ok: zh-TW wording
+                    "標籤篩選有 2 個舊標籤找不到，已移除：X、Y", // cjk-ok: zh-TW wording
                 ],
             ),
         ] {
@@ -1867,9 +1927,9 @@ mod tests {
             (
                 Lang::ZhTw,
                 [
-                    "原設定檔備份失敗，先不存檔以免覆寫它，稍後會重試：",
-                    "原設定檔已備份為 <bak>",
-                    "設定存檔失敗，稍後會重試：",
+                    "原設定檔備份失敗，先不存檔以免覆寫它，稍後會重試：", // cjk-ok: zh-TW wording
+                    "原設定檔已備份為 <bak>",                             // cjk-ok: zh-TW wording
+                    "設定存檔失敗，稍後會重試：",                         // cjk-ok: zh-TW wording
                 ],
             ),
         ] {

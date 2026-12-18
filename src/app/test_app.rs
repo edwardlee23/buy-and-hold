@@ -1,4 +1,4 @@
-//! 測試用的 App：不碰 Steam、視窗與 Windows 認證管理員。
+//! An App for tests: it touches no Steam, no window and no Windows Credential Manager.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -16,7 +16,7 @@ use crate::steam::paths::Account;
 use crate::tag_names::TagNames;
 use crate::worker::{Event, Job};
 
-/// 自編的收藏；dynamic 為 true 時是條件全空的動態收藏。
+/// An invented collection; with dynamic true it is a dynamic collection with no conditions.
 pub(super) fn col(id: &str, apps: &[u32], dynamic: bool) -> Collection {
     Collection {
         id: id.into(),
@@ -27,7 +27,7 @@ pub(super) fn col(id: &str, apps: &[u32], dynamic: bool) -> Collection {
     }
 }
 
-/// 自編的動態收藏：條件是「好友 111 擁有」（自編的 accountid，不是真實帳號）。
+/// An invented dynamic collection: its condition is "owned by friend 111" (an invented accountid, not a real account).
 pub(super) fn friend_col(id: &str) -> Collection {
     let spec = serde_json::json!({
         "nFormatVersion": 2,
@@ -42,16 +42,16 @@ pub(super) fn friend_col(id: &str) -> Collection {
     }
 }
 
-/// 在目前的收藏後面加一個。
+/// Adds one after the current collections.
 pub(super) fn add_collection(app: &mut App, c: Collection) {
     let mut cols = app.cols().to_vec();
     cols.push(c);
     app.collections = Source::Ready(cols);
 }
 
-/// 一個帳號（自編的 SteamID）、in-memory 快取、假的 key，收藏 uc-a = [1, 2] 與空的動態收藏 uc-d。
-/// 沒有 Steam 讀取執行緒與 worker：回傳送給 worker 的工作，以及可送事件給 App 的通道。
-/// 設定檔路徑指向不存在的暫存位置；測試不呼叫 save_now，不會寫檔。
+/// One account (an invented SteamID), an in-memory cache, a fake key, collection uc-a = [1, 2] and an empty dynamic collection uc-d.
+/// No Steam reading thread and no worker: returns the jobs sent to the worker and a channel that sends events to App.
+/// The settings path points to a temporary place that does not exist; tests do not call save_now, so nothing is written.
 pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
     let (jobs, job_rx) = channel();
     let (ev_tx, events) = channel();
@@ -90,10 +90,10 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         owned: Source::NotLoaded,
         wishlist: Source::NotLoaded,
         friends: FriendLibraries::new(),
-        // 只建立物件，不讀寫認證管理員。
+        // Only create the object; nothing reads or writes Credential Manager.
         key_store: Box::new(WindowsKeyStore::for_user("test-unused")),
         key: Source::Ready("test-key".into()),
-        cache: Some(Cache::open_in_memory().expect("in-memory 快取")),
+        cache: Some(Cache::open_in_memory().expect("in-memory cache")),
         jobs: Some(jobs),
         key_version: Default::default(),
         events,
@@ -109,7 +109,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         progress: None,
         errors: ErrorLog::default(),
         notes: Source::NotLoaded,
-        note_store: Some(crate::notes::NotesStore::open_in_memory().expect("in-memory 註記")),
+        note_store: Some(crate::notes::NotesStore::open_in_memory().expect("in-memory notes")),
         history: crate::history::History::default(),
         pending_restore: None,
         restored_choice: None,
@@ -120,7 +120,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
     (app, job_rx, ev_tx)
 }
 
-/// 記憶體中的假金鑰保存處；複本共用同一份內容。fail 之後寫入與刪除都失敗。
+/// A fake key store in memory; copies share the same content. After fail, writing and deleting fail.
 #[derive(Clone, Default)]
 pub(super) struct FakeKeyStore(Arc<Mutex<(Option<String>, bool)>>);
 
@@ -142,7 +142,7 @@ impl FakeKeyStore {
     fn put(&self, key: Option<String>) -> Result<(), String> {
         let mut state = self.0.lock().unwrap();
         if state.1 {
-            return Err("認證管理員發生錯誤".into());
+            return Err("Credential Manager error".into());
         }
         state.0 = key;
         Ok(())
@@ -161,7 +161,7 @@ impl KeyStore for FakeKeyStore {
     }
 }
 
-/// 取出目前為止送出的 Job::Refresh（每批的 appid）。
+/// Takes the Job::Refresh sent so far (the appids of each batch).
 pub(super) fn refreshed(rx: &Receiver<Job>) -> Vec<Vec<u32>> {
     rx.try_iter()
         .filter_map(|j| match j {
@@ -171,7 +171,7 @@ pub(super) fn refreshed(rx: &Receiver<Job>) -> Vec<Vec<u32>> {
         .collect()
 }
 
-/// 資料來源讀取失敗或還在等的情境：用 Source 的狀態轉換重現，確保換成明確的狀態後仍然正確。
+/// Cases where a data source failed to read or is still waiting: reproduced with Source state changes, so they stay right with explicit states.
 #[cfg(test)]
 mod regressions {
     use std::collections::{HashMap, HashSet};
@@ -191,7 +191,7 @@ mod regressions {
     }
 
     fn io_err() -> SteamError {
-        SteamError::Io("x.json".into(), std::io::Error::other("被鎖住"))
+        SteamError::Io("x.json".into(), std::io::Error::other("locked"))
     }
 
     fn load(g: u64, kind: LoadKind, cols: Result<Vec<Collection>, SteamError>) -> LocalLoad {
@@ -223,7 +223,7 @@ mod regressions {
             .collect()
     }
 
-    /// 擁有清單取得失敗（沒有上次的清單）不能當成「還在等」：要為改顯示的列送抓取工作。
+    /// Failing to fetch the owned games (with no earlier list) must not count as "still waiting": fetch jobs are sent for the rows shown instead.
     #[test]
     fn owned_failure_is_not_waiting() {
         let (mut app, jobs, ev_tx) = app();
@@ -231,24 +231,27 @@ mod regressions {
         app.request_owned();
         assert_eq!(app.owned, Source::Loading { last: None });
         app.rebuild_all(true);
-        assert!(app.loading && refreshed(&jobs).is_empty(), "等擁有清單");
+        assert!(
+            app.loading && refreshed(&jobs).is_empty(),
+            "waits for the owned games"
+        );
         ev_tx
             .send(Event::Owned {
                 steamid64: 1,
-                result: Err("HTTP 錯誤：500".into()),
+                result: Err("HTTP error: 500".into()),
             })
             .unwrap();
         app.handle_events();
         assert!(matches!(app.owned, Source::Failed { last: None, .. }));
         assert!(!app.loading);
-        assert_eq!(refreshed(&jobs), [vec![1, 2]], "補送顯示的列");
+        assert_eq!(refreshed(&jobs), [vec![1, 2]], "sends the rows shown");
         assert_eq!(
             app.settings.collection,
             CollectionChoice::One("uc-d".into())
         );
     }
 
-    /// 啟動時收藏或 key 暫時讀不到（Failed、沒有舊資料），不改寫所選的收藏。
+    /// When the collections or the key cannot be read at startup for now (Failed, no old data), the selected collection is not rewritten.
     #[test]
     fn temporary_read_failure_keeps_choice() {
         let (mut app, _jobs, _ev_tx) = app();
@@ -261,15 +264,15 @@ mod regressions {
             app.settings.collection,
             CollectionChoice::One("uc-a".into())
         );
-        assert!(app.settings_dirty.is_none(), "不存檔");
+        assert!(app.settings_dirty.is_none(), "not saved");
 
         app.settings.collection = CollectionChoice::Library;
-        app.key = Source::failed("認證管理員讀取失敗");
-        assert!(!app.fix_choice(), "不知道有沒有 key");
+        app.key = Source::failed("Credential Manager read failed");
+        assert!(!app.fix_choice(), "unknown whether there is a key");
         assert_eq!(app.settings.collection, CollectionChoice::Library);
     }
 
-    /// 好友的遊戲庫重抓一次失敗，沿用上次的結果，不丟掉好資料，但仍提示。
+    /// When fetching a friend's library again fails once, the last result stays and good data is not dropped, but it is still reported.
     #[test]
     fn friend_failure_keeps_last_library() {
         with_lang(Lang::ZhTw, || {
@@ -288,24 +291,27 @@ mod regressions {
             send(FriendResult::Owned(vec![6]));
             app.handle_events();
             assert_eq!(shown(&app), [6]);
-            send(FriendResult::Failed("HTTP 錯誤：500".into()));
+            send(FriendResult::Failed("HTTP error: 500".into()));
             app.handle_events();
-            assert_eq!(shown(&app), [6], "沿用上次的結果");
+            assert_eq!(shown(&app), [6], "keeps the last result");
             assert_eq!(
                 app.friends[&111].value(),
                 Some(&FriendLibrary::Owned(HashSet::from([6])))
             );
-            assert_eq!(app.friends[&111].error().as_deref(), Some("HTTP 錯誤：500"));
+            assert_eq!(
+                app.friends[&111].error().as_deref(),
+                Some("HTTP error: 500")
+            );
             assert!(
                 app.errors
                     .lines()
                     .iter()
-                    .any(|l| l.contains("抓取好友的遊戲庫失敗"))
+                    .any(|l| l.contains("抓取好友的遊戲庫失敗")) // cjk-ok: zh-TW wording
             );
         });
     }
 
-    /// Steam 檔案一直讀不到時，重讀失敗沿用上次的資料，不重建、不重送抓取，錯誤只留一則。
+    /// When Steam files keep failing to read, a failed reload keeps the last data, rebuilds nothing, sends no fetch, and leaves only one error.
     #[test]
     fn repeated_reload_failure_keeps_data_quietly() {
         with_lang(Lang::ZhTw, || {
@@ -317,16 +323,19 @@ mod regressions {
                 l.local = Err(io_err());
                 app.apply_load(l);
             }
-            assert_eq!(shown(&app), [1, 2], "沿用上次的收藏");
+            assert_eq!(shown(&app), [1, 2], "keeps the last collections");
             assert!(app.collections.error().is_some() && app.collections.value().is_some());
-            assert!(refreshed(&jobs).is_empty(), "資料沒變不重抓");
+            assert!(
+                refreshed(&jobs).is_empty(),
+                "unchanged data is not fetched again"
+            );
             let lines = app.errors.lines();
             assert_eq!(lines.len(), 1, "{lines:?}");
-            assert!(lines[0].contains("沿用上次的資料"));
+            assert!(lines[0].contains("沿用上次的資料")); // cjk-ok: zh-TW wording
         });
     }
 
-    /// 算不出成員的動態收藏（擁有清單失敗、含不支援的條件），手動加入的遊戲仍要顯示。
+    /// A dynamic collection whose members cannot be computed (the owned games failed, unsupported conditions) still shows games added by hand.
     #[test]
     fn uncomputable_dynamic_keeps_added_apps() {
         let (mut app, _jobs, _ev_tx) = app();
@@ -339,20 +348,24 @@ mod regressions {
         assert!(!dynamic.filter.as_ref().unwrap().is_supported());
         add_collection(&mut app, dynamic);
         app.settings.collection = CollectionChoice::AllCollections;
-        app.owned = Source::failed("HTTP 錯誤：500");
+        app.owned = Source::failed("HTTP error: 500");
         app.rebuild_all(false);
-        assert_eq!(shown(&app), [1, 2, 77], "擁有清單失敗");
+        assert_eq!(shown(&app), [1, 2, 77], "the owned games failed");
         app.owned = Source::Ready(owned(&[77, 78]));
         app.rebuild_all(false);
-        assert_eq!(shown(&app), [1, 2, 77], "有擁有清單但條件不支援");
+        assert_eq!(
+            shown(&app),
+            [1, 2, 77],
+            "owned games but unsupported conditions"
+        );
     }
 }
 
-/// 效能量測：5,000 款、快取全滿（GetItems、appdetails、評價）、appinfo 全有，
-/// 另有 5,000 款沒擁有、價格已在快取的願望清單。
-/// 預算：單幀的工作 8 ms 內（120 Hz 不掉幀），整批重建 200 ms 內；取多次中最短的一次，超出就失敗。
-/// 預算只在 release 建置下有意義。
-/// 執行：cargo test --release --lib -- --ignored perf_large_library --nocapture
+/// Performance: 5,000 games, a full cache (GetItems, appdetails, reviews), appinfo for all,
+/// plus a wishlist of 5,000 unowned games whose prices are in the cache.
+/// Budget: the work of one frame within 8 ms (no dropped frame at 120 Hz), a whole rebuild within 200 ms; the shortest of several runs, failing when over.
+/// The budget means something only in a release build.
+/// Run: cargo test --release --lib -- --ignored perf_large_library --nocapture
 #[cfg(test)]
 mod perf {
     use std::collections::HashSet;
@@ -378,21 +391,21 @@ mod perf {
     const N: u32 = 5000;
     const FIRST: u32 = 10;
 
-    /// 自編的一款 GetItems 內容（名稱、評價、發行日、5 個標籤）。
+    /// Invented GetItems content of one game (name, rating, release date, 5 tags).
     fn store_item(appid: u32) -> String {
         serde_json::json!({
             "item_type": 0, "id": appid, "success": 1, "visible": true,
             "name": format!("Sample Game {appid}"), "appid": appid, "type": 0,
             "reviews": {"summary_filtered": {
                 "review_count": 10 + appid % 5000, "percent_positive": appid % 101,
-                "review_score": 8, "review_score_label": "極度好評"}},
+                "review_score": 8, "review_score_label": "Very Positive"}},
             "release": {"steam_release_date": 1_000_000_000 + i64::from(appid) * 1000},
             "tagids": (0..5).map(|k| (appid + k) % 400).collect::<Vec<_>>(),
         })
         .to_string()
     }
 
-    /// 自編的一款價格（GetItems 的 best_purchase_option）。
+    /// An invented price of one game (best_purchase_option of GetItems).
     fn price_item(appid: u32) -> String {
         serde_json::json!({
             "item_type": 0, "id": appid, "success": 1, "visible": true,
@@ -405,7 +418,7 @@ mod perf {
         .to_string()
     }
 
-    /// 5,000 款的 App：快取放在暫存資料夾的檔案（同正式環境用 WAL），回傳暫存資料夾以便清掉。
+    /// An App with 5,000 games: the cache is a file in a temporary folder (WAL as in production); returns the temporary folder so it can be removed.
     fn big_app() -> (App, std::path::PathBuf) {
         let (mut app, _jobs, _events) = app();
         let dir = std::env::temp_dir().join(format!("scs-perf-{}", std::process::id()));
@@ -418,7 +431,7 @@ mod perf {
             .as_secs() as i64;
         let details = include_str!("../../tests/fixtures/api/appdetails_ok.json");
         let reviews = include_str!("../../tests/fixtures/api/reviews_ok.json");
-        // 願望清單：另外 5,000 款沒擁有的遊戲，價格也在快取裡。
+        // Wishlist: another 5,000 unowned games, with their prices in the cache too.
         let wished: Vec<u32> = (FIRST + N..FIRST + 2 * N).collect();
         cache.batch_for_test(|| {
             for &id in &wished {
@@ -505,7 +518,7 @@ mod perf {
                 })
                 .collect(),
         );
-        let zh: Vec<(u32, String)> = (0..400).map(|i| (i, format!("標籤{i}"))).collect();
+        let zh: Vec<(u32, String)> = (0..400).map(|i| (i, format!("Tag {i}"))).collect();
         app.tag_names = TagNames::new(&zh, &[]);
         app.settings.sort = vec![
             SortKey {
@@ -524,7 +537,7 @@ mod perf {
         (app, dir)
     }
 
-    /// 跑 n 次，回傳最短的一次（機器同時有其他工作時，平均值會被拉高好幾倍）。
+    /// Runs n times and returns the shortest run (when the machine has other work, the average goes up several times).
     fn best(n: u32, mut f: impl FnMut()) -> Duration {
         (0..n)
             .map(|_| {
@@ -536,7 +549,7 @@ mod perf {
             .unwrap_or_default()
     }
 
-    /// 打亂後的列依 keys 排序 n 次，回傳最短的一次（只計排序本身）。
+    /// Sorts the shuffled rows by keys n times and returns the shortest run (timing the sort only).
     fn best_sort(n: u32, shuffled: &[GameRow], keys: &[SortKey]) -> Duration {
         (0..n)
             .map(|_| {
@@ -549,13 +562,13 @@ mod perf {
             .unwrap_or_default()
     }
 
-    /// 5,000 款、各 365 天都有玩的紀錄。
-    /// 執行：cargo test --release --lib -- --ignored perf_history --nocapture
+    /// 5,000 games, each with play records on all 365 days.
+    /// Run: cargo test --release --lib -- --ignored perf_history --nocapture
     #[test]
     #[ignore]
     fn perf_history() {
         let (mut app, _jobs, _ev) = app();
-        // 日期寫死：紀錄不收 2026 年以前的日期。
+        // Fixed dates: records do not take dates before 2026.
         let first: NaiveDate = "2026-01-01".parse().unwrap();
         let days: Vec<NaiveDate> = first.iter_days().take(365).collect();
         for source in [PlaySource::Local, PlaySource::Owned] {
@@ -577,15 +590,15 @@ mod perf {
         let details = best(20, || {
             std::hint::black_box(app.game_history(FIRST));
         });
-        println!("stats（{N} 款，開始記錄以來）：{stats:?}");
-        println!("game_history：{details:?}");
+        println!("stats ({N} games, since recording started): {stats:?}");
+        println!("game_history: {details:?}");
         assert!(
             stats < Duration::from_millis(200),
-            "stats 超出預算：{stats:?}"
+            "stats over budget: {stats:?}"
         );
         assert!(
             details < Duration::from_millis(8),
-            "game_history 超出單幀預算：{details:?}"
+            "game_history over the one-frame budget: {details:?}"
         );
     }
 
@@ -603,11 +616,11 @@ mod perf {
         let batch: HashSet<u32> = (FIRST..FIRST + N).step_by(100).collect();
         assert_eq!(batch.len(), 50);
         let update = best(20, || app.update_rows(&batch));
-        // 打亂順序（固定的排列）再排序；只計排序本身。
+        // Shuffle the order (a fixed permutation) and sort again; time only the sort.
         let mut shuffled = app.rows.clone();
         shuffled.sort_by_key(|r| r.appid.wrapping_mul(2_654_435_761));
         let sort = best_sort(20, &shuffled, &app.settings.sort);
-        // 名稱放第一層：每次比較都要轉小寫。
+        // Name as the first level: every comparison lowercases.
         let by_name = [SortKey {
             field: SortField::Name,
             descending: false,
@@ -629,7 +642,7 @@ mod perf {
         let filter_search = best(50, || {
             std::hint::black_box(filter_rows(&app.rows, &search, &ctx));
         });
-        // 每一款都符合的搜尋：每列都要轉小寫比對。
+        // A search every game matches: every row is lowercased and compared.
         let search_all = Filter {
             name_query: "sample".into(),
             ..Filter::default()
@@ -638,17 +651,17 @@ mod perf {
             assert_eq!(filter_rows(&app.rows, &search_all, &ctx).len(), N as usize);
         });
         let tags = best(20, || app.update_tags());
-        // 選「願望清單」：每列另外查價格。
+        // Select "wishlist": each row also looks up a price.
         app.settings.collection = CollectionChoice::Wishlist;
         let rebuild_wish = best(5, || app.rebuild_all(false));
         assert_eq!(app.rows.len(), N as usize);
         assert!(app.rows.iter().all(|r| r.price_wanted && r.price.is_some()));
-        // 傳給前端：狀態與整張表格轉成 JSON。
+        // Sent to the front end: the state and the whole table as JSON.
         let snapshot = best(5, || {
             std::hint::black_box(serde_json::to_vec(&app.ui()).unwrap());
             std::hint::black_box(serde_json::to_vec(&app.table()).unwrap());
         });
-        // 一次改全部的註記：第一次是新增，之後每次都換成另一個狀態；含存檔、建列與排序。
+        // Change all notes at once: first an insert, then each time another status; includes saving, building rows and sorting.
         app.settings.collection = CollectionChoice::AllCollections;
         app.rebuild_all(false);
         app.note_store = Some(NotesStore::open(&dir.join("notes.sqlite")).unwrap());
@@ -668,45 +681,48 @@ mod perf {
         let bulk_insert = best(1, &mut bulk_note);
         let bulk_update = best(5, &mut bulk_note);
         assert!(app.rows.iter().all(|r| r.note.status.is_some()));
-        println!("ui 與 table（{N} 款）：{snapshot:?}");
-        println!("BulkNote（{N} 款，新增）：{bulk_insert:?}");
-        println!("BulkNote（{N} 款，修改）：{bulk_update:?}");
-        println!("rebuild_all（{N} 款）：{rebuild:?}");
-        println!("rebuild_all（願望清單 {N} 款，含價格）：{rebuild_wish:?}");
-        println!("update_rows（50 款，含排序與標籤）：{update:?}");
-        println!("sort_rows（3 層）：{sort:?}");
-        println!("sort_rows（名稱）：{sort_name:?}");
-        println!("filter_rows（無條件）：{filter:?}");
-        println!("filter_rows（名稱搜尋，部分符合）：{filter_search:?}");
-        println!("filter_rows（名稱搜尋，全部符合）：{filter_search_all:?}");
-        println!("update_tags：{tags:?}");
+        println!("ui and table ({N} games): {snapshot:?}");
+        println!("BulkNote ({N} games, insert): {bulk_insert:?}");
+        println!("BulkNote ({N} games, update): {bulk_update:?}");
+        println!("rebuild_all ({N} games): {rebuild:?}");
+        println!("rebuild_all (wishlist of {N} games, with prices): {rebuild_wish:?}");
+        println!("update_rows (50 games, with sorting and tags): {update:?}");
+        println!("sort_rows (3 levels): {sort:?}");
+        println!("sort_rows (name): {sort_name:?}");
+        println!("filter_rows (no conditions): {filter:?}");
+        println!("filter_rows (name search, some match): {filter_search:?}");
+        println!("filter_rows (name search, all match): {filter_search_all:?}");
+        println!("update_tags: {tags:?}");
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
-        // 預算：單幀的工作 8 ms 內，整批重建 200 ms 內。
+        // Budget: the work of one frame within 8 ms, a whole rebuild within 200 ms.
         let frame = Duration::from_millis(8);
         let batch_budget = Duration::from_millis(200);
-        assert!(rebuild < batch_budget, "rebuild_all 超出預算：{rebuild:?}");
+        assert!(
+            rebuild < batch_budget,
+            "rebuild_all over budget: {rebuild:?}"
+        );
         assert!(
             rebuild_wish < batch_budget,
-            "rebuild_all（願望清單）超出預算：{rebuild_wish:?}"
+            "rebuild_all (wishlist) over budget: {rebuild_wish:?}"
         );
-        for (name, d) in [("新增", bulk_insert), ("修改", bulk_update)] {
-            assert!(d < batch_budget, "BulkNote（{name}）超出預算：{d:?}");
+        for (name, d) in [("insert", bulk_insert), ("update", bulk_update)] {
+            assert!(d < batch_budget, "BulkNote ({name}) over budget: {d:?}");
         }
-        // 每次動作都會重傳；前端還要時間處理，整個動作要在 200 ms 內。
+        // Every action sends it again; the front end needs time too, so the whole action must take less than 200 ms.
         assert!(
             snapshot < Duration::from_millis(50),
-            "ui 與 table 超出預算：{snapshot:?}"
+            "ui and table over budget: {snapshot:?}"
         );
         for (name, d) in [
             ("update_rows", update),
             ("sort_rows", sort),
-            ("sort_rows（名稱）", sort_name),
+            ("sort_rows (name)", sort_name),
             ("filter_rows", filter),
-            ("filter_rows（名稱搜尋）", filter_search_all),
+            ("filter_rows (name search)", filter_search_all),
             ("update_tags", tags),
         ] {
-            assert!(d < frame, "{name} 超出單幀預算：{d:?}");
+            assert!(d < frame, "{name} over the one-frame budget: {d:?}");
         }
     }
 }

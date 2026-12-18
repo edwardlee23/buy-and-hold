@@ -1,4 +1,4 @@
-//! 詳細面板的內容：一款遊戲目前手上的全部資料，文字格式和表格相同。
+//! Contents of the details panel: everything known about a game, in the same text format as the table.
 
 use serde::Serialize;
 
@@ -22,31 +22,31 @@ pub struct Field {
     value: String,
 }
 
-/// 對應 web/src/types.ts 的 Details。
+/// Matches Details in web/src/types.ts.
 #[derive(Serialize)]
 pub struct Details {
     id: u32,
     name: String,
-    /// 縮圖版本與是否確定沒有，同表格的列。
+    /// Thumbnail version and whether it is known to be missing, as in a table row.
     t: u32,
     x: bool,
-    /// 全部標籤（表格只顯示前幾個）。
+    /// All tags (the table shows only the first few).
     tags: Vec<Item>,
     fields: Vec<Field>,
     /// The language of the achievement names that came from the API; the list is read again when
     /// it changes.
     achievement_lang: Option<Lang>,
-    /// 分數各因子的值與權重，一行一個。
+    /// The value and weight of each score factor, one per line.
     score: String,
     pub(super) history: GameHistory,
-    /// 註記；沒讀到時為 None，原因在 note_problem。
+    /// The note; None when it was not read, with the reason in note_problem.
     note: Option<NoteEdit>,
     note_problem: Option<String>,
-    /// 同 Ui。
+    /// Same as Ui.
     version: u64,
 }
 
-/// Steam Deck 相容等級的顯示文字；0（未知）與其他值算沒有資料。
+/// Display text of the Steam Deck compatibility level; 0 (unknown) and other values count as no data.
 fn deck_text(meta: &AppMeta) -> Option<String> {
     match meta.deck {
         1 => Some(t!("deck.unsupported")),
@@ -66,20 +66,20 @@ fn languages_text(meta: &AppMeta) -> Option<String> {
 }
 
 impl App {
-    /// 清單裡一款遊戲的詳細資料；不在目前的清單裡（換了收藏或帳號）時為 None。
+    /// Details of a game in the list; None when it is not in the current list (the collection or account changed).
     pub fn details(&self, appid: u32) -> Option<Details> {
         let r = self.rows.iter().find(|r| r.appid == appid)?;
         let cells = cell_texts(r, self.pending.get(&appid).copied().unwrap_or_default());
         let mut fields = Vec::new();
         for (column, text) in COLUMNS.into_iter().skip(1).zip(cells) {
             match column.field {
-                // 面板裡另外顯示，或在註記區編輯。
+                // Shown separately in the panel, or edited in the note section.
                 Some(
                     SortField::Name | SortField::Tag | SortField::Status | SortField::MyRating,
                 ) => {
                     continue;
                 }
-                // 已擁有的遊戲沒有價格可看。
+                // An owned game has no price to show.
                 Some(SortField::Price | SortField::Discount) if !r.price_wanted => continue,
                 _ => {}
             }
@@ -169,12 +169,15 @@ mod tests {
                 "languages",
                 "steam_deck",
             ] {
-                assert_eq!(value(&d, id), Some("無資料"), "{id}");
+                assert_eq!(value(&d, id), Some("無資料"), "{id}"); // cjk-ok: zh-TW wording
             }
-            assert_eq!(value(&d, "playtime"), Some("沒玩過"));
-            assert_eq!(value(&d, "price"), None, "已擁有的不列價格");
-            assert!(d.note.is_none() && d.note_problem.is_some(), "註記還沒讀到");
-            assert!(app.details(99).is_none(), "不在清單裡");
+            assert_eq!(value(&d, "playtime"), Some("沒玩過")); // cjk-ok: zh-TW wording
+            assert_eq!(value(&d, "price"), None, "an owned game lists no price");
+            assert!(
+                d.note.is_none() && d.note_problem.is_some(),
+                "the notes are not read yet"
+            );
+            assert!(app.details(99).is_none(), "not in the list");
         });
     }
 
@@ -195,7 +198,7 @@ mod tests {
                 .into(),
             );
             let note = Note {
-                text: "第二章".into(),
+                text: "Chapter two".into(),
                 ..Note::default()
             };
             app.notes = Source::Ready([(1, note.clone())].into());
@@ -203,7 +206,7 @@ mod tests {
             r.tags = (1..=20)
                 .map(|id| Tag {
                     id,
-                    name: format!("標籤 {id}"),
+                    name: format!("Tag {id}"),
                 })
                 .collect();
             r.price_wanted = true;
@@ -215,10 +218,10 @@ mod tests {
                 updated: None,
             });
             let d = app.details(1).unwrap();
-            assert_eq!(d.tags.len(), 20, "全部標籤");
-            assert_eq!(value(&d, "languages"), Some("繁體中文、日文"));
-            assert_eq!(value(&d, "steam_deck"), Some("已驗證"));
-            assert_eq!(value(&d, "price"), Some("NT$ 80（原價 NT$ 100）"));
+            assert_eq!(d.tags.len(), 20, "all tags");
+            assert_eq!(value(&d, "languages"), Some("繁體中文、日文")); // cjk-ok: zh-TW wording
+            assert_eq!(value(&d, "steam_deck"), Some("已驗證")); // cjk-ok: zh-TW wording
+            assert_eq!(value(&d, "price"), Some("NT$ 80（原價 NT$ 100）")); // cjk-ok: zh-TW wording
             assert_eq!(value(&d, "discount"), Some("-20%"));
             assert_eq!(d.note.unwrap().note, note);
             assert_eq!(d.score, app.explain(1));
@@ -246,18 +249,18 @@ mod tests {
             assert_eq!(
                 fields,
                 [
-                    ("score", "分數"),
-                    ("rating", "評價"),
-                    ("updated", "最近更新"),
-                    ("released", "發行日"),
-                    ("playtime", "時數"),
-                    ("recent", "近 30 天"),
-                    ("last_played", "最後玩"),
-                    ("achievements", "成就"),
-                    ("price", "價格"),
-                    ("discount", "折扣"),
-                    ("price_history", "價格紀錄"),
-                    ("languages", "語言"),
+                    ("score", "分數"),             // cjk-ok: zh-TW wording
+                    ("rating", "評價"),            // cjk-ok: zh-TW wording
+                    ("updated", "最近更新"),       // cjk-ok: zh-TW wording
+                    ("released", "發行日"),        // cjk-ok: zh-TW wording
+                    ("playtime", "時數"),          // cjk-ok: zh-TW wording
+                    ("recent", "近 30 天"),        // cjk-ok: zh-TW wording
+                    ("last_played", "最後玩"),     // cjk-ok: zh-TW wording
+                    ("achievements", "成就"),      // cjk-ok: zh-TW wording
+                    ("price", "價格"),             // cjk-ok: zh-TW wording
+                    ("discount", "折扣"),          // cjk-ok: zh-TW wording
+                    ("price_history", "價格紀錄"), // cjk-ok: zh-TW wording
+                    ("languages", "語言"),         // cjk-ok: zh-TW wording
                     ("steam_deck", "Steam Deck"),
                 ]
             );
@@ -275,7 +278,7 @@ mod tests {
             };
             assert_eq!(
                 [0, 1, 2, 3, 9].map(text).each_ref().map(Option::as_deref),
-                [None, Some("不支援"), Some("可遊玩"), Some("已驗證"), None]
+                [None, Some("不支援"), Some("可遊玩"), Some("已驗證"), None] // cjk-ok: zh-TW wording
             );
         });
     }

@@ -1,10 +1,10 @@
-//! 「分數設定」的選項：目前的預設組與還能加入的標籤偏好。
+//! Options of the score settings: the preset the weights match and the tags that can still get a preference.
 
 use crate::model::Tag;
 use crate::score::{PRESETS, ScoreSettings, Weights};
 use crate::t;
 
-/// 目前的權重等於哪一個預設組（代碼）；都不是時為 None。
+/// Which preset (id) the current weights equal; None when they equal none.
 pub fn preset_id(w: &Weights) -> Option<&'static str> {
     PRESETS.iter().find(|(_, p)| p == w).map(|(id, _)| *id)
 }
@@ -20,7 +20,8 @@ pub fn preset_label(id: &'static str) -> String {
     }
 }
 
-/// 還沒設偏好的標籤（給「加入標籤」選單）；只過濾，順序沿用 all_tags（呼叫端已依名稱排序）。
+/// Tags without a preference yet (for the "add tag" menu); this only filters and keeps the order of all_tags
+/// (the caller sorted it by name).
 pub fn addable_tags<'a>(all_tags: &'a [Tag], s: &ScoreSettings) -> Vec<&'a Tag> {
     all_tags
         .iter()
@@ -46,11 +47,11 @@ mod tests {
         let all = [
             Tag {
                 id: 19,
-                name: "動作".into(),
+                name: "Action".into(),
             },
             Tag {
                 id: 21,
-                name: "冒險".into(),
+                name: "Adventure".into(),
             },
         ];
         let s = ScoreSettings {

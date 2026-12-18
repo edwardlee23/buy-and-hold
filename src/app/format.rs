@@ -1,4 +1,4 @@
-//! 表格各欄的文字格式。
+//! Text format of each table column.
 
 use chrono::{Local, Offset, TimeZone};
 
@@ -20,7 +20,7 @@ fn number_marks() -> (char, char) {
     }
 }
 
-/// 遊玩時數：0 顯示「沒玩過」，其餘以小時、一位小數顯示。
+/// Play time: 0 shows "never played", anything else is in hours with one decimal.
 pub fn format_playtime(min: u32) -> String {
     if min == 0 {
         t!("playtime.never")
@@ -34,8 +34,8 @@ pub fn format_playtime(min: u32) -> String {
     }
 }
 
-/// 近 30 天的遊玩時數：0 顯示「沒玩」，不到 0.1 小時顯示分鐘；earlier 為 true 時
-/// 標明可能含更早的時數。
+/// Play time over the last 30 days: 0 shows "not played", less than 0.1 hours shows minutes; when earlier is true
+/// it says the hours may include earlier ones.
 pub fn format_recent(min: u32, earlier: bool) -> String {
     let time = match min {
         0 => t!("recent.none"),
@@ -63,7 +63,7 @@ fn group_thousands(n: u32) -> String {
     out
 }
 
-/// 評價：`desc（92%，1,234 則）`；評論少於 10 則不顯示百分比。
+/// Rating: `desc (92%, 1,234 reviews)`; with fewer than 10 reviews there is no percentage.
 pub fn format_review(r: &Review) -> String {
     let text = if r.total >= 10 {
         let total = group_thousands(r.total);
@@ -80,7 +80,7 @@ pub fn format_review(r: &Review) -> String {
     text.trim_start().to_string()
 }
 
-/// 成就：`12/40（30%）`；百分比無條件捨去。
+/// Achievements: `12/40 (30%)`; the percentage is rounded down.
 pub fn format_achievements(a: &Achievements) -> String {
     t!(
         "achievements.progress",
@@ -98,7 +98,7 @@ pub fn format_cents(region: Region, cents: u64) -> String {
     }
 }
 
-/// 價格：免費顯示「免費」；特價時附原價。In the currency of its store region.
+/// Price: free shows "free"; on sale the original price is added. In the currency of its store region.
 pub fn format_price(p: &Price) -> String {
     if p.final_cents > 0 && p.on_sale() {
         t!(
@@ -111,7 +111,7 @@ pub fn format_price(p: &Price) -> String {
     }
 }
 
-/// 價格的標示：記錄以來最低、比上次便宜；都不是時為空字串。
+/// Price mark: the lowest since recording started, or cheaper than last time; an empty string when neither.
 pub fn price_mark(t: &PriceTrend) -> String {
     if t.at_low {
         t!("price.at_low")
@@ -122,7 +122,7 @@ pub fn price_mark(t: &PriceTrend) -> String {
     }
 }
 
-/// 價格欄的滑鼠提示：記錄以來的最低價與開始記錄的日期。
+/// Tooltip of the price column: the lowest price since recording started and the date recording started.
 pub fn price_record_hint(t: &PriceTrend) -> String {
     t!(
         "price.record",
@@ -132,7 +132,7 @@ pub fn price_record_hint(t: &PriceTrend) -> String {
     )
 }
 
-/// 折扣：`-60%`；沒有特價是 `0%`。
+/// Discount: `-60%`; `0%` when not on sale.
 pub fn format_discount(p: &Price) -> String {
     if p.on_sale() {
         format!("-{}%", p.discount_pct)
@@ -141,7 +141,7 @@ pub fn format_discount(p: &Price) -> String {
     }
 }
 
-/// Unix 秒轉本地時區的 YYYY-MM-DD。
+/// Unix seconds to YYYY-MM-DD in the local time zone.
 pub fn format_date(ts: i64) -> String {
     let offset = Local
         .timestamp_opt(ts, 0)
@@ -150,9 +150,9 @@ pub fn format_date(ts: i64) -> String {
     format_date_with_offset(ts, offset)
 }
 
-/// Unix 秒加上時區偏移（秒）後轉 YYYY-MM-DD。
+/// Unix seconds plus a time zone offset (seconds) to YYYY-MM-DD.
 pub fn format_date_with_offset(ts: i64, offset_secs: i32) -> String {
-    // Howard Hinnant 的 civil_from_days。
+    // Howard Hinnant's civil_from_days.
     let local = ts.saturating_add(i64::from(offset_secs));
     let z = local.div_euclid(86_400) + 719_468;
     let era = z.div_euclid(146_097);
@@ -166,13 +166,13 @@ pub fn format_date_with_offset(ts: i64, offset_secs: i32) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-/// 各來源是否尚未抓到（快取裡完全沒有紀錄）；尚未抓到顯示「…」，否則顯示「無資料」。
+/// Whether each source is not fetched yet (no record at all in the cache); not fetched yet shows "…", else "no data".
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Pending {
     pub details: bool,
     pub reviews: bool,
     pub tags: bool,
-    /// 價格（只有 price_wanted 的列）。
+    /// Price (only for rows with price_wanted).
     pub price: bool,
 }
 
@@ -186,7 +186,8 @@ fn or_status(value: Option<String>, pending: bool) -> String {
     })
 }
 
-/// 註記的狀態欄：狀態名稱，有備註時加「＊」（備註在滑鼠提示）；都沒有時空白。
+/// The note status column: the status name, with a full-width asterisk when there is a comment (the comment is in the tooltip);
+/// blank when neither.
 pub fn format_status(n: &Note) -> String {
     let mut s = n.status.map(|s| s.label()).unwrap_or_default();
     if !n.text.trim().is_empty() {
@@ -195,9 +196,9 @@ pub fn format_status(n: &Note) -> String {
     s
 }
 
-/// 各欄顯示文字：縮圖以外的 14 欄。
+/// Text of each column: the 14 columns other than the thumbnail.
 pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 14] {
-    // 已擁有（沒有要價格）的列：價格與折扣欄空白。
+    // Owned rows (no price wanted): the price and discount columns are blank.
     let price = |f: fn(&Price) -> String| {
         if r.price_wanted {
             or_status(r.price.as_ref().map(f), p.price)
@@ -205,7 +206,7 @@ pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 14] {
             String::new()
         }
     };
-    // 只顯示權重最高的幾個；篩選仍看全部標籤。
+    // Show only the tags with the highest weight; the filter still checks all tags.
     let tags = (!r.tags.is_empty()).then(|| {
         let shown: Vec<_> = r
             .tags
@@ -220,9 +221,9 @@ pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 14] {
         or_status(r.score.map(|s| format!("{s:.0}")), false),
         or_status(tags, p.tags),
         or_status(r.review.as_ref().map(format_review), p.reviews),
-        // 最近更新來自本機 appinfo，不必等網路。
+        // Last updated comes from the local appinfo, so it need not wait for the network.
         or_status(r.last_update.map(format_date), false),
-        // 商店有自訂文字（例如預定的季度）就用它，否則顯示發行日。
+        // Use the store's own text when it has one (a planned quarter, say), else the release date.
         or_status(
             r.release_date
                 .clone()
@@ -235,9 +236,9 @@ pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 14] {
             false,
         ),
         r.last_played.map(format_date).unwrap_or_default(),
-        // 成就來自本機統計檔，沒有就是無資料。
+        // Achievements come from the local stats file; without it there is no data.
         or_status(r.achievements.as_ref().map(format_achievements), false),
-        // 註記是使用者自己填的，沒填就空白，不顯示「無資料」。
+        // The note is what the user typed; without one it is blank, not "no data".
         format_status(&r.note),
         r.note.rating.map(stars).unwrap_or_default(),
         price(format_price),
@@ -254,28 +255,28 @@ mod tests {
     #[test]
     fn playtime_format() {
         with_lang(Lang::ZhTw, || {
-            assert_eq!(format_playtime(0), "沒玩過");
-            assert_eq!(format_playtime(750), "12.5 小時");
-            assert_eq!(format_playtime(60), "1.0 小時");
-            assert_eq!(format_playtime(63), "1.1 小時", "0.05 進位");
-            assert_eq!(format_playtime(62), "1.0 小時");
-            assert_eq!(format_playtime(u32::MAX), "71582788.3 小時");
+            assert_eq!(format_playtime(0), "沒玩過"); // cjk-ok: zh-TW wording
+            assert_eq!(format_playtime(750), "12.5 小時"); // cjk-ok: zh-TW wording
+            assert_eq!(format_playtime(60), "1.0 小時"); // cjk-ok: zh-TW wording
+            assert_eq!(format_playtime(63), "1.1 小時", "0.05 進位"); // cjk-ok: zh-TW wording
+            assert_eq!(format_playtime(62), "1.0 小時"); // cjk-ok: zh-TW wording
+            assert_eq!(format_playtime(u32::MAX), "71582788.3 小時"); // cjk-ok: zh-TW wording
         });
     }
 
     #[test]
     fn review_format() {
         with_lang(Lang::ZhTw, || {
-            let r = Review::from_counts("極度好評", 1135, 1234);
-            assert_eq!(format_review(&r), "極度好評（92%，1,234 則）");
+            let r = Review::from_counts("極度好評", 1135, 1234); // cjk-ok: zh-TW sample review
+            assert_eq!(format_review(&r), "極度好評（92%，1,234 則）"); // cjk-ok: zh-TW wording
         });
     }
 
     #[test]
     fn review_with_few_reviews_has_no_percentage() {
         with_lang(Lang::ZhTw, || {
-            let r = Review::from_counts("評論不足", 3, 4);
-            assert_eq!(format_review(&r), "評論不足（4 則）");
+            let r = Review::from_counts("評論不足", 3, 4); // cjk-ok: zh-TW sample review
+            assert_eq!(format_review(&r), "評論不足（4 則）"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -298,16 +299,16 @@ mod tests {
             format_date_with_offset(1_700_000_000, -10 * 3600),
             "2023-11-14"
         );
-        // 2011-04-18 00:00 UTC 的前一秒
+        // One second before 2011-04-18 00:00 UTC
         assert_eq!(format_date_with_offset(1_303_084_799, 0), "2011-04-17");
         assert_eq!(format_date_with_offset(0, 0), "1970-01-01");
-        // 2024-02-29 12:00 UTC（閏日）
+        // 2024-02-29 12:00 UTC (a leap day)
         assert_eq!(format_date_with_offset(1_709_208_000, 0), "2024-02-29");
     }
 
     #[test]
     fn local_date_is_well_formed() {
-        // 正午 UTC：UTC-11 到 UTC+11 之間都是同一天。
+        // Noon UTC: the same day from UTC-11 to UTC+11.
         let s = format_date(1_303_128_000);
         assert_eq!(s.len(), 10);
         assert!(s.starts_with("2011-04-1"));
@@ -357,13 +358,13 @@ mod tests {
                 price: true,
             };
             let t = cell_texts(&r, all_pending);
-            // 最近更新來自本機 appinfo，沒有就是無資料，不顯示「…」。
-            assert_eq!(t[2..6], ["…", "…", "無資料", "…"]);
+            // Last updated comes from the local appinfo; without it there is no data, not "…".
+            assert_eq!(t[2..6], ["…", "…", "無資料", "…"]); // cjk-ok: zh-TW wording
             let t = cell_texts(&r, Pending::default());
-            assert_eq!(t[2..6], ["無資料", "無資料", "無資料", "無資料"]);
-            assert_eq!(t[1], "無資料", "沒有分數");
-            assert_eq!(t[6], "沒玩過");
-            assert_eq!((t[7].as_str(), t[8].as_str()), ("無資料", ""));
+            assert_eq!(t[2..6], ["無資料", "無資料", "無資料", "無資料"]); // cjk-ok: zh-TW wording
+            assert_eq!(t[1], "無資料", "沒有分數"); // cjk-ok: zh-TW wording
+            assert_eq!(t[6], "沒玩過"); // cjk-ok: zh-TW wording
+            assert_eq!((t[7].as_str(), t[8].as_str()), ("無資料", "")); // cjk-ok: zh-TW wording
         });
     }
 
@@ -371,14 +372,14 @@ mod tests {
     fn cells_join_tags_and_format_dates() {
         with_lang(Lang::ZhTw, || {
             let mut r = blank_row();
-            r.tags = tags(&[(1716, "類 Rogue"), (492, "獨立")]);
+            r.tags = tags(&[(1716, "類 Rogue"), (492, "獨立")]); // cjk-ok: zh-TW sample tags
             r.last_update = Some(1_303_128_000);
             r.last_played = Some(1_303_128_000);
-            r.release_date = Some("2011 年 4 月 18 日".into());
+            r.release_date = Some("2011 年 4 月 18 日".into()); // cjk-ok: zh-TW store sample
             let t = cell_texts(&r, Pending::default());
-            assert_eq!(t[2], "類 Rogue、獨立");
+            assert_eq!(t[2], "類 Rogue、獨立"); // cjk-ok: zh-TW wording
             assert_eq!(t[4], "2011-04-18");
-            assert_eq!(t[5], "2011 年 4 月 18 日");
+            assert_eq!(t[5], "2011 年 4 月 18 日"); // cjk-ok: zh-TW wording
             assert_eq!(t[8], "2011-04-18");
         });
     }
@@ -388,10 +389,14 @@ mod tests {
         let mut r = blank_row();
         r.release_ts = Some(1_303_128_000);
         let t = cell_texts(&r, Pending::default());
-        assert_eq!(t[5], format_date(1_303_128_000), "沒有文字時顯示發行日");
-        r.release_date = Some("2028 年第 1 季".into());
+        assert_eq!(
+            t[5],
+            format_date(1_303_128_000),
+            "the release date without a text"
+        );
+        r.release_date = Some("Q1 2028".into());
         let t = cell_texts(&r, Pending::default());
-        assert_eq!(t[5], "2028 年第 1 季", "商店的自訂文字優先");
+        assert_eq!(t[5], "Q1 2028", "the store's own text wins");
     }
 
     #[test]
@@ -400,15 +405,19 @@ mod tests {
             use crate::notes::NoteStatus;
             let mut r = blank_row();
             let t = cell_texts(&r, Pending::default());
-            assert_eq!((t[10].as_str(), t[11].as_str()), ("", ""), "沒設定的欄空白");
+            assert_eq!(
+                (t[10].as_str(), t[11].as_str()),
+                ("", ""),
+                "unset columns are blank"
+            );
             r.note.status = Some(NoteStatus::Playing);
             r.note.rating = Some(4);
             let t = cell_texts(&r, Pending::default());
-            assert_eq!((t[10].as_str(), t[11].as_str()), ("玩到一半", "★★★★☆"));
-            r.note.text = "第二章".into();
-            assert_eq!(cell_texts(&r, Pending::default())[10], "玩到一半＊");
+            assert_eq!((t[10].as_str(), t[11].as_str()), ("玩到一半", "★★★★☆")); // cjk-ok: zh-TW wording
+            r.note.text = "Chapter two".into();
+            assert_eq!(cell_texts(&r, Pending::default())[10], "玩到一半＊"); // cjk-ok: zh-TW wording
             r.note.status = None;
-            assert_eq!(cell_texts(&r, Pending::default())[10], "＊", "只有備註");
+            assert_eq!(cell_texts(&r, Pending::default())[10], "＊", "只有備註"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -417,14 +426,14 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let mut r = blank_row();
             let t = cell_texts(&r, Pending::default());
-            assert_eq!((t[12].as_str(), t[13].as_str()), ("", ""), "已擁有：空白");
+            assert_eq!((t[12].as_str(), t[13].as_str()), ("", ""), "owned: blank");
             r.price_wanted = true;
             let pending = Pending {
                 price: true,
                 ..Pending::default()
             };
             assert_eq!(cell_texts(&r, pending)[12], "…");
-            assert_eq!(cell_texts(&r, Pending::default())[13], "無資料");
+            assert_eq!(cell_texts(&r, Pending::default())[13], "無資料"); // cjk-ok: zh-TW wording
             let price = |original_cents, final_cents, discount_pct| {
                 Some(Price {
                     region: Region::Tw,
@@ -436,13 +445,13 @@ mod tests {
             };
             r.price = price(159_900, 47_900, 70);
             let t = cell_texts(&r, Pending::default());
-            assert_eq!(t[12], "NT$ 479（原價 NT$ 1,599）");
+            assert_eq!(t[12], "NT$ 479（原價 NT$ 1,599）"); // cjk-ok: zh-TW wording
             assert_eq!(t[13], "-70%");
             r.price = price(39_800, 39_800, 0);
             let t = cell_texts(&r, Pending::default());
             assert_eq!((t[12].as_str(), t[13].as_str()), ("NT$ 398", "0%"));
             r.price = price(0, 0, 0);
-            assert_eq!(cell_texts(&r, Pending::default())[12], "免費");
+            assert_eq!(cell_texts(&r, Pending::default())[12], "免費"); // cjk-ok: zh-TW wording
             assert_eq!(format_cents(Region::Tw, 12_345), "NT$ 123.45");
             // In the currency of the price's region.
             r.price = Some(Price {
@@ -452,13 +461,13 @@ mod tests {
             let t = cell_texts(&r, Pending::default());
             assert_eq!(
                 (t[12].as_str(), t[13].as_str()),
-                ("9,99 €（原價 19,99 €）", "-50%")
+                ("9,99 €（原價 19,99 €）", "-50%") // cjk-ok: zh-TW wording
             );
             r.price = Some(Price {
                 region: Region::Us,
                 ..price(0, 0, 0).unwrap()
             });
-            assert_eq!(cell_texts(&r, Pending::default())[12], "免費");
+            assert_eq!(cell_texts(&r, Pending::default())[12], "免費"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -466,17 +475,17 @@ mod tests {
     fn achievements_cell() {
         with_lang(Lang::ZhTw, || {
             let mut r = blank_row();
-            assert_eq!(cell_texts(&r, Pending::default())[9], "無資料");
+            assert_eq!(cell_texts(&r, Pending::default())[9], "無資料"); // cjk-ok: zh-TW wording
             r.achievements = Some(Achievements {
                 unlocked: 12,
                 total: 40,
             });
-            assert_eq!(cell_texts(&r, Pending::default())[9], "12/40（30%）");
+            assert_eq!(cell_texts(&r, Pending::default())[9], "12/40（30%）"); // cjk-ok: zh-TW wording
             r.achievements = Some(Achievements {
                 unlocked: 199,
                 total: 200,
             });
-            assert_eq!(cell_texts(&r, Pending::default())[9], "199/200（99%）");
+            assert_eq!(cell_texts(&r, Pending::default())[9], "199/200（99%）"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -491,16 +500,16 @@ mod tests {
                 at_low,
                 dropped,
             };
-            assert_eq!(price_mark(&t(true, true)), "史低（記錄以來）");
-            assert_eq!(price_mark(&t(false, true)), "降價");
+            assert_eq!(price_mark(&t(true, true)), "史低（記錄以來）"); // cjk-ok: zh-TW wording
+            assert_eq!(price_mark(&t(false, true)), "降價"); // cjk-ok: zh-TW wording
             assert_eq!(price_mark(&t(false, false)), "");
             let hint = price_record_hint(&t(false, false));
-            assert!(hint.starts_with("記錄以來最低：NT$ 80（2011-04-18）\n從 2011-04-17 開始記錄"));
+            assert!(hint.starts_with("記錄以來最低：NT$ 80（2011-04-18）\n從 2011-04-17 開始記錄")); // cjk-ok: zh-TW wording
             let jp = PriceTrend {
                 region: Region::Jp,
                 ..t(false, false)
             };
-            assert!(price_record_hint(&jp).starts_with("記錄以來最低：¥ 80（"));
+            assert!(price_record_hint(&jp).starts_with("記錄以來最低：¥ 80（")); // cjk-ok: zh-TW wording
         });
     }
 
@@ -509,10 +518,10 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let mut r = blank_row();
             for (min, want) in [
-                (0, "沒玩"),
-                (2, "2 分鐘"),
-                (6, "0.1 小時"),
-                (90, "1.5 小時"),
+                (0, "沒玩"),      // cjk-ok: zh-TW wording
+                (2, "2 分鐘"),    // cjk-ok: zh-TW wording
+                (6, "0.1 小時"),  // cjk-ok: zh-TW wording
+                (90, "1.5 小時"), // cjk-ok: zh-TW wording
             ] {
                 r.recent_min = Some(min);
                 assert_eq!(cell_texts(&r, Pending::default())[7], want);
@@ -531,16 +540,9 @@ mod tests {
     fn cells_show_only_first_tags() {
         with_lang(Lang::ZhTw, || {
             let mut r = blank_row();
-            r.tags = tags(&[
-                (1, "一"),
-                (2, "二"),
-                (3, "三"),
-                (4, "四"),
-                (5, "五"),
-                (6, "六"),
-            ]);
+            r.tags = tags(&[(1, "A"), (2, "B"), (3, "C"), (4, "D"), (5, "E"), (6, "F")]);
             let t = cell_texts(&r, Pending::default());
-            assert_eq!(t[2], "一、二、三、四、五");
+            assert_eq!(t[2], "A、B、C、D、E"); // cjk-ok: zh-TW wording
         });
     }
 

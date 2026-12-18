@@ -1,4 +1,4 @@
-//! 願望清單：取得、選單狀態、要抓價格的 appid，以及列上的價格與加入時間。
+//! Wishlist: fetching it, its menu state, the appids to price, and the price and date added on the rows.
 
 use super::App;
 use super::data::now_secs;
@@ -13,7 +13,7 @@ use crate::t;
 use crate::worker::{Job, ListError};
 
 impl App {
-    /// 請 worker 取得目前帳號的願望清單（快取 1 天內不重抓）；取得期間留著上次的清單。
+    /// Asks the worker for the current account's wishlist (not fetched again within 1 day of the cache); the last list stays while fetching.
     pub(super) fn request_wishlist(&mut self) {
         match self.current_account().map(|a| a.steamid64) {
             // Without a worker no answer comes: do not show the list as loading.
@@ -26,8 +26,8 @@ impl App {
         }
     }
 
-    /// worker 回報願望清單；切換帳號前送出的請求丟掉。空的／不公開時清掉舊清單；
-    /// 取得失敗時沿用上次的清單。所選的清單一律不改寫。
+    /// The worker reports the wishlist; a request sent before switching accounts is dropped. An empty or private list clears the old one;
+    /// a failed fetch keeps the last list. The selected list is never rewritten.
     pub(super) fn wishlist_loaded(
         &mut self,
         steamid64: u64,
@@ -48,12 +48,12 @@ impl App {
         if self.settings.collection == CollectionChoice::Wishlist {
             self.rebuild_all(true);
         } else if self.wishlist.value() != before.as_ref() {
-            // 其他清單裡的遊戲也可能在願望清單上：更新加入時間；顯示的遊戲沒變，不補抓。
+            // Games in other lists can be on the wishlist too: update the date added; the shown games did not change, so fetch nothing more.
             self.rebuild_all(false);
         }
     }
 
-    /// 收藏選單的「願望清單」：None 表示沒有帳號（不顯示）；Err 是不能選的原因。
+    /// "Wishlist" in the collection menu: None means no account (not shown); Err is the reason it cannot be selected.
     pub(super) fn wishlist_menu(&self) -> Option<Result<(), String>> {
         self.current_account()?;
         if self.wishlist.value().is_some() || self.wishlist.is_loading() {
@@ -68,8 +68,8 @@ impl App {
         }))
     }
 
-    /// 選「願望清單」時的 appid：Some(None) 表示還在取得（表格顯示「載入中」）；
-    /// None 表示沒選或取不到（照一般清單處理，暫時顯示所有收藏）。
+    /// Appids when "wishlist" is selected: Some(None) means still fetching (the table shows "loading");
+    /// None means not selected or not available (handled like any list, showing all collections for now).
     pub(super) fn wishlist_ids(&self) -> Option<Option<Vec<u32>>> {
         if self.settings.collection != CollectionChoice::Wishlist {
             return None;
@@ -83,20 +83,20 @@ impl App {
         Some(Some(ids))
     }
 
-    /// 已擁有：擁有清單、本機遊玩紀錄或任一收藏裡有它。
+    /// Owned: in the owned games, the local play records or any collection.
     fn owns(&self, appid: u32) -> bool {
         self.owned.value().is_some_and(|m| m.contains_key(&appid))
             || self.local.value().is_some_and(|m| m.contains_key(&appid))
             || self.cols().iter().any(|c| c.apps.contains(&appid))
     }
 
-    /// 願望清單上的這一款。
+    /// This game on the wishlist.
     fn wishlist_item(&self, appid: u32) -> Option<&WishlistItem> {
         self.wishlist.value()?.iter().find(|i| i.appid == appid)
     }
 
-    /// 填入加入願望清單的時間與價格。只有選「願望清單」時、沒擁有的遊戲才要價格；
-    /// 其餘的列價格欄空白，也不會去抓。
+    /// Fills in the date added to the wishlist and the price. Only when "wishlist" is selected do unowned games need a price;
+    /// other rows leave the price column blank and fetch nothing.
     pub(super) fn fill_wishlist(&self, row: &mut GameRow, pending: &mut Pending, now: i64) {
         let Some(item) = self.wishlist_item(row.appid) else {
             return;
@@ -114,8 +114,8 @@ impl App {
         );
     }
 
-    /// 最近一次抓到的價格，附抓取時間；沒抓過或那次沒有價格時為 None。
-    /// 顯示用：過期或近期失敗時仍用先前存下的價格；要不要重抓由 worker 判斷。
+    /// The last fetched price, with the fetch time; None when never fetched or that fetch had no price.
+    /// For display: an expired or recently failed fetch still shows the price saved before; the worker decides whether to fetch again.
     /// Only that of the current store region: another region's price is never shown.
     pub(super) fn cached_price(&self, appid: u32) -> Option<Price> {
         let c = self.cache.as_ref()?;
@@ -127,7 +127,7 @@ impl App {
         Some(price)
     }
 
-    /// 記下各列的價格（有變的才寫入），再填入和紀錄比較的結果。
+    /// Records each row's price (writing only changes), then fills in the comparison with the records.
     pub(super) fn record_prices(&mut self) {
         let prices = self.rows.iter().filter_map(|r| Some((r.appid, r.price?)));
         self.history.record_prices(prices, now_secs());
@@ -138,7 +138,7 @@ impl App {
         }
     }
 
-    /// 請 worker 只替目前要價格的列抓價格（整組取代上一次；沒有就送空的，停止抓價格）。
+    /// Asks the worker to fetch prices only for the rows that need them now (replacing the last set; an empty one stops fetching prices).
     pub(super) fn send_prices(&mut self) {
         let ids: Vec<u32> = self
             .rows
@@ -192,7 +192,7 @@ mod tests {
     #[test]
     fn wishlist_lists_its_apps_and_prices_only_unowned() {
         let (mut app, jobs, _ev) = app();
-        // 收藏 uc-a = [1, 2]：2 已擁有。
+        // Collection uc-a = [1, 2]: 2 is owned.
         app.wishlist = Source::Ready(vec![item(2, Some(100)), item(7, Some(200)), item(9, None)]);
         app.act(Action::Collection {
             choice: CollectionChoice::Wishlist,
@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(prices.len(), 1);
         let mut p = prices[0].clone();
         p.sort_unstable();
-        assert_eq!(p, [7, 9], "已擁有的不抓價格");
+        assert_eq!(p, [7, 9], "owned games are not priced");
         assert!(
             sent.iter()
                 .any(|j| matches!(j, Job::Refresh(_, ids) if ids == &[2, 7, 9]))
@@ -217,7 +217,7 @@ mod tests {
         let row = |id| app.rows.iter().find(|r| r.appid == id).unwrap();
         assert!(!row(2).price_wanted && row(7).price_wanted);
         assert_eq!(row(7).wishlist_added, Some(200));
-        assert!(app.pending[&7].price, "還沒抓到價格");
+        assert!(app.pending[&7].price, "no price fetched yet");
     }
 
     #[test]
@@ -228,13 +228,16 @@ mod tests {
         app.act(Action::Refresh);
         let p = prices(&jobs);
         assert!(!p.is_empty());
-        assert!(p.iter().all(Vec::is_empty), "所有收藏：不抓任何價格 {p:?}");
+        assert!(
+            p.iter().all(Vec::is_empty),
+            "all collections: no prices fetched {p:?}"
+        );
         assert!(
             app.rows
                 .iter()
                 .all(|r| !r.price_wanted && r.price.is_none())
         );
-        // 擁有清單上的也不抓。
+        // Games in the owned games are not priced either.
         app.owned = Source::Ready(HashMap::from([(
             7,
             OwnedGame {
@@ -250,7 +253,7 @@ mod tests {
         assert_eq!(prices(&jobs), [Vec::<u32>::new()]);
     }
 
-    /// 本機有遊玩紀錄的也算已擁有，不抓價格。
+    /// Games with local play records count as owned too and are not priced.
     #[test]
     fn locally_played_games_send_no_price_requests() {
         let (mut app, jobs, _ev) = app();
@@ -309,10 +312,13 @@ mod tests {
             put(&app, 26_800, 1_700_000_000);
             app.rebuild_all(false);
             let row = |app: &App, id| app.rows.iter().find(|r| r.appid == id).unwrap().clone();
-            assert!(!row(&app, 7).price_trend.unwrap().at_low, "第一筆");
-            assert_eq!(row(&app, 8).price_trend, None, "沒有價格");
+            assert!(
+                !row(&app, 7).price_trend.unwrap().at_low,
+                "the first record"
+            );
+            assert_eq!(row(&app, 8).price_trend, None, "no price");
 
-            // 強制更新會先刪掉這一款的快取，再抓到新價格。
+            // A forced refresh first deletes this game's cache, then fetches the new price.
             let c = app.cache.as_ref().unwrap();
             c.remove(7, CacheSource::Price(Region::Tw)).unwrap();
             put(&app, 8_000, 1_700_100_000);
@@ -323,9 +329,9 @@ mod tests {
             assert_eq!((t.low_cents, t.since), (8_000, 1_700_000_000));
             let rows = serde_json::to_value(app.table()).unwrap();
             let r = rows.as_array().unwrap().iter().find(|r| r["id"] == 7);
-            assert_eq!(r.unwrap()["s"], "史低（記錄以來）");
+            assert_eq!(r.unwrap()["s"], "史低（記錄以來）"); // cjk-ok: zh-TW wording
 
-            // 強制更新失敗，價格、更新時間與標示都不變。
+            // A failed forced refresh keeps the price, the update time and the mark.
             let before = row(&app, 7);
             let c = app.cache.as_ref().unwrap();
             c.expire_app(7).unwrap();
@@ -450,7 +456,11 @@ mod tests {
         );
         app.rebuild_all(true);
         assert!(app.loading);
-        assert_eq!(app.wishlist_menu(), Some(Ok(())), "取得中也能選");
+        assert_eq!(
+            app.wishlist_menu(),
+            Some(Ok(())),
+            "selectable while fetching"
+        );
         ev.send(Event::Wishlist {
             steamid64: 1,
             result: Ok(Some(vec![item(5, None)])),
@@ -472,16 +482,16 @@ mod tests {
             assert_eq!(
                 app.settings.collection,
                 CollectionChoice::Wishlist,
-                "不改寫"
+                "not rewritten"
             );
-            assert_eq!(shown(&app), [1, 2], "暫時顯示所有收藏");
+            assert_eq!(shown(&app), [1, 2], "shows all collections for now");
             assert_eq!(
                 app.wishlist_menu(),
                 Some(Err(
-                    "願望清單是空的，或 Steam 個人檔案的「遊戲詳細資料」不是公開的".to_string()
+                    "願望清單是空的，或 Steam 個人檔案的「遊戲詳細資料」不是公開的".to_string() // cjk-ok: zh-TW wording
                 ))
             );
-            assert!(!app.fix_choice(), "選擇仍有效");
+            assert!(!app.fix_choice(), "the selection is still valid");
         });
     }
 
@@ -501,10 +511,21 @@ mod tests {
         };
         assert_eq!(added(&app), [(1, None), (2, None)]);
         app.wishlist_loaded(1, Ok(Some(vec![item(2, Some(100))])));
-        assert_eq!(added(&app), [(2, Some(100)), (1, None)], "填入並重新排序");
+        assert_eq!(
+            added(&app),
+            [(2, Some(100)), (1, None)],
+            "filled in and sorted again"
+        );
         app.wishlist_loaded(1, Ok(None));
-        assert_eq!(added(&app), [(1, None), (2, None)], "清單清空後也更新");
-        assert!(jobs.try_iter().next().is_none(), "顯示的遊戲沒變，不送工作");
+        assert_eq!(
+            added(&app),
+            [(1, None), (2, None)],
+            "updated after the list is emptied too"
+        );
+        assert!(
+            jobs.try_iter().next().is_none(),
+            "the shown games did not change, so no job is sent"
+        );
     }
 
     #[test]
@@ -513,14 +534,14 @@ mod tests {
             let (mut app, _jobs, _ev) = app();
             app.settings.collection = CollectionChoice::Wishlist;
             app.wishlist_loaded(1, Err(ListError::Fetch(FetchError::Http(500))));
-            assert_eq!(app.wishlist_menu(), Some(Err("HTTP 錯誤：500".into())));
+            assert_eq!(app.wishlist_menu(), Some(Err("HTTP 錯誤：500".into()))); // cjk-ok: zh-TW wording
             assert_eq!(shown(&app), [1, 2]);
             app.wishlist_loaded(1, Ok(Some(vec![item(5, None)])));
             app.wishlist_loaded(1, Err(ListError::RateLimited));
-            assert_eq!(shown(&app), [5], "沿用上次的清單");
+            assert_eq!(shown(&app), [5], "keeps the last list");
             assert_eq!(app.wishlist_menu(), Some(Ok(())));
             app.wishlist_loaded(99, Ok(Some(vec![item(6, None)])));
-            assert_eq!(shown(&app), [5], "別的帳號的結果丟掉");
+            assert_eq!(shown(&app), [5], "a result of another account is dropped");
             assert_eq!(app.settings.collection, CollectionChoice::Wishlist);
         });
     }
@@ -546,7 +567,7 @@ mod tests {
             reasons(&app),
             [
                 "The wishlist has not been fetched yet. Click “Refresh”",
-                "還沒取得願望清單，請按「重新抓取」",
+                "還沒取得願望清單，請按「重新抓取」", // cjk-ok: zh-TW wording
             ]
         );
         app.wishlist_loaded(1, Ok(None));
@@ -555,7 +576,7 @@ mod tests {
             private,
             [
                 "The wishlist is empty, or “Game details” in the Steam profile is not public",
-                "願望清單是空的，或 Steam 個人檔案的「遊戲詳細資料」不是公開的",
+                "願望清單是空的，或 Steam 個人檔案的「遊戲詳細資料」不是公開的", // cjk-ok: zh-TW wording
             ]
         );
         app.jobs = None;
@@ -565,7 +586,7 @@ mod tests {
             reasons(&app),
             [
                 "This mode has no network access, so the wishlist cannot be fetched",
-                "目前的模式沒有網路，無法取得願望清單",
+                "目前的模式沒有網路，無法取得願望清單", // cjk-ok: zh-TW wording
             ]
         );
     }
@@ -574,7 +595,7 @@ mod tests {
     fn failure_in_both_languages() {
         for (lang, want) in [
             (Lang::En, "Could not fetch the wishlist: Network error: x"),
-            (Lang::ZhTw, "取得願望清單失敗：網路錯誤：x"),
+            (Lang::ZhTw, "取得願望清單失敗：網路錯誤：x"), // cjk-ok: zh-TW wording
         ] {
             with_lang(lang, || {
                 let (mut app, _jobs, _ev) = app();
@@ -597,7 +618,7 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             assert_eq!(
                 app.wishlist_menu(),
-                Some(Err("願望清單先前抓取失敗，1 天內不重試".into()))
+                Some(Err("願望清單先前抓取失敗，1 天內不重試".into())) // cjk-ok: zh-TW wording
             );
             assert_eq!(app.errors.lines(), lines);
         });

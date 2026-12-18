@@ -1,4 +1,4 @@
-//! 統計視窗的內容：一段期間的總時數與玩最多的遊戲。長條的文字和詳細面板共用。
+//! Contents of the statistics window: total hours over a period and the most played games. The bar texts are shared with the details panel.
 
 use chrono::{Datelike, NaiveDate};
 use serde::Serialize;
@@ -9,15 +9,15 @@ use super::format::format_recent;
 use crate::history::{self, Period, PlayStats, Recent, Unit};
 use crate::t;
 
-/// 列出玩最多的幾款。
+/// How many of the most played games are listed.
 const TOP_GAMES: usize = 10;
 
-/// 圖上的一根長條。
+/// One bar of the chart.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Bar {
-    /// 完整的日期（YYYY-MM-DD）、月份或起訖日期。
+    /// The full date (YYYY-MM-DD), the month, or the first and last dates.
     label: String,
-    /// 圖上用的短日期。
+    /// The short date used on the chart.
     short: String,
     minutes: u32,
     text: String,
@@ -31,7 +31,7 @@ impl Bar {
             false => t!("date.range", first = text(first), last = text(last)),
         };
         let part = |format: &str| first.format(format).to_string();
-        // 頭尾的月份可能不完整，這時寫出日期。
+        // The first and last months may be partial; then the dates are written out.
         let whole_month = unit == Unit::Month && first.day() == 1 && unit.last_day(first) == last;
         Self {
             label: if whole_month {
@@ -64,13 +64,13 @@ pub struct Game {
     text: String,
 }
 
-/// 對應 web/src/types.ts 的 Stats。
+/// Matches Stats in web/src/types.ts.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Stats {
-    /// 從哪天開始記錄；還沒有紀錄時為 None。
+    /// The day recording started; None when there is no record yet.
     since: Option<String>,
     total: String,
-    /// 有時數可能含這段期間以前的。
+    /// Some hours may be from before this period.
     earlier: bool,
     /// How long one bar is; the front end has the words.
     unit: Unit,
@@ -104,7 +104,7 @@ impl App {
                 .take(TOP_GAMES)
                 .map(|(id, r)| Game {
                     id,
-                    // 不一定在目前的清單裡，所以重新組一列來取名稱。
+                    // It may not be in the current list, so a row is built again to get the name.
                     name: self.build_row(id, now_secs()).0.name,
                     minutes: r.minutes,
                     text: format_recent(r.minutes, r.earlier),
@@ -130,7 +130,7 @@ mod tests {
     use crate::steam::loader::{LoadKind, LocalLoad};
     use crate::steam::localconfig::LocalPlay;
 
-    /// 先前讀到的一款遊戲。
+    /// A game read before.
     fn total(appid: u32, minutes: u32) -> [Total; 1] {
         [Total {
             appid,
@@ -139,7 +139,7 @@ mod tests {
         }]
     }
 
-    /// 讀到的遊玩資料：（appid, 累計分鐘數, 最後遊玩時間）。
+    /// The play data read: (appid, total minutes, last played).
     fn load(app: &App, plays: Result<Vec<(u32, u32, Option<i64>)>, SteamError>) -> LocalLoad {
         let play = |(appid, playtime_min, last_played)| {
             let play = LocalPlay {
@@ -175,21 +175,21 @@ mod tests {
                 .record_play(1, PlaySource::Local, total(1, 60), before);
             read(&mut app, Ok(150));
             assert_eq!(app.rows[0].recent_min, Some(90));
-            assert_eq!(app.rows[1].recent_min, None, "沒有這一款的紀錄");
+            assert_eq!(app.rows[1].recent_min, None, "no record of this game");
             let rows = serde_json::to_value(app.table()).unwrap();
             assert_eq!(
                 (&rows[0]["c"][7], &rows[1]["c"][7]),
-                (&"1.5 小時".into(), &"無資料".into())
+                (&"1.5 小時".into(), &"無資料".into()) // cjk-ok: zh-TW wording
             );
 
-            // 讀檔失敗時沿用上次的資料，不是新的紀錄。
+            // A failed read keeps the last data and is not a new record.
             read(
                 &mut app,
-                Err(SteamError::Io("x".into(), std::io::Error::other("被鎖住"))),
+                Err(SteamError::Io("x".into(), std::io::Error::other("locked"))),
             );
             let stats = app.stats(Period::Days30);
             assert_eq!(stats.since, Some(before.to_string()));
-            assert_eq!(stats.total, "1.5 小時");
+            assert_eq!(stats.total, "1.5 小時"); // cjk-ok: zh-TW wording
             assert_eq!((stats.bars.len(), stats.bars[29].minutes), (30, 90));
             assert_eq!(stats.games.len(), 1);
             assert_eq!(
@@ -199,10 +199,10 @@ mod tests {
 
             app.settings.sort = vec![super::super::columns::default_key(SortField::Recent)];
             app.resort();
-            assert_eq!(app.rows[0].appid, 1, "無資料排最後");
+            assert_eq!(app.rows[0].appid, 1, "no data sorts last");
             app.settings.sort[0].descending = false;
             app.resort();
-            assert_eq!(app.rows[0].appid, 1, "遞增時也排最後");
+            assert_eq!(app.rows[0].appid, 1, "last when ascending too");
         });
     }
 
@@ -226,17 +226,17 @@ mod tests {
         assert_eq!(
             recent(Some(now), None),
             (Some(0), Some(0)),
-            "這個來源第一次記錄：不知道是什麼時候玩的"
+            "the first record of this source: when it was played is unknown"
         );
         assert_eq!(
             recent(Some(now - 40 * day_secs), Some(3)),
             (Some(0), Some(0)),
-            "以前玩的，只是剛出現（例如取消隱藏）"
+            "played before and only just appeared (unhidden, say)"
         );
         assert_eq!(recent(None, Some(3)), (Some(0), Some(0)));
     }
 
-    /// 最近 days_ago 列出的日子都讀過，每次多 60 分鐘，最後今天讀到 5000 分鐘。
+    /// Every day listed by days_ago was read, each time 60 minutes more, and today 5000 minutes were read.
     fn read_on(days_ago: impl Iterator<Item = u64>) -> App {
         let (mut app, _jobs, _ev) = app();
         let today = local_day(now_secs());
@@ -257,26 +257,26 @@ mod tests {
                 rows[0]["c"][7].as_str().unwrap().to_string()
             };
             let app = read_on([76].into_iter());
-            assert_eq!(recent(&app), "81.7 小時（含更早）");
+            assert_eq!(recent(&app), "81.7 小時（含更早）"); // cjk-ok: zh-TW wording
             let stats = serde_json::to_value(app.stats(Period::Days30)).unwrap();
             assert_eq!(stats["earlier"], true);
-            assert_eq!(stats["total"], "81.7 小時（含更早）");
-            assert_eq!(stats["bars"][29]["text"], "81.7 小時（含更早）");
-            assert_eq!(stats["bars"][28]["text"], "沒玩");
-            assert_eq!(stats["games"][0]["text"], "81.7 小時（含更早）");
+            assert_eq!(stats["total"], "81.7 小時（含更早）"); // cjk-ok: zh-TW wording
+            assert_eq!(stats["bars"][29]["text"], "81.7 小時（含更早）"); // cjk-ok: zh-TW wording
+            assert_eq!(stats["bars"][28]["text"], "沒玩"); // cjk-ok: zh-TW wording
+            assert_eq!(stats["games"][0]["text"], "81.7 小時（含更早）"); // cjk-ok: zh-TW wording
             let hints = serde_json::to_string(&app.ui()).unwrap();
-            assert!(hints.contains("「含更早」：隔了很久才讀取"), "欄標題的提示");
+            assert!(hints.contains("「含更早」：隔了很久才讀取"), "欄標題的提示"); // cjk-ok: zh-TW wording
 
-            // 每天都開程式，或隔幾天但還在 30 天以內：不標示。
+            // The program opened every day, or every few days but within 30 days: no mark.
             for app in [read_on((1..=76).rev()), read_on([40, 30, 5].into_iter())] {
-                assert!(!recent(&app).contains("含更早"));
+                assert!(!recent(&app).contains("含更早")); // cjk-ok: zh-TW wording
                 let stats = serde_json::to_value(app.stats(Period::Days30)).unwrap();
                 assert_eq!(stats["earlier"], false);
-                assert!(!stats.to_string().contains("含更早"));
-                assert!(!serde_json::to_string(&app.ui()).unwrap().contains("含更早"));
+                assert!(!stats.to_string().contains("含更早")); // cjk-ok: zh-TW wording
+                assert!(!serde_json::to_string(&app.ui()).unwrap().contains("含更早")); // cjk-ok: zh-TW wording
             }
-            // 30 天前那天沒讀，之後第一次讀到的增加量可能是那之前玩的。
-            assert!(recent(&read_on([40, 29].into_iter())).contains("含更早"));
+            // The day 30 days ago was not read, so the first gain read after it may be from before.
+            assert!(recent(&read_on([40, 29].into_iter())).contains("含更早")); // cjk-ok: zh-TW wording
         });
     }
 
@@ -286,25 +286,33 @@ mod tests {
             let (mut app, _jobs, _ev) = app();
             let today = local_day(now_secs());
             let ago = |days| today.checked_sub_days(Days::new(days)).unwrap();
-            // 30 天前那天玩了 90 分鐘：昨天還在近 30 天裡，今天不在。
+            // 90 minutes played on the day 30 days ago: yesterday it was in the last 30 days, today it is not.
             for (minutes, days) in [(60, 31), (150, 30)] {
                 app.history
                     .record_play(1, PlaySource::Local, total(1, minutes), ago(days));
             }
             read(&mut app, Ok(150));
-            // 換成昨天建好的列。
+            // Use the rows built yesterday.
             app.today = ago(1);
             app.rows = vec![app.build_row(1, now_secs() - 86_400).0];
             assert_eq!(app.rows[0].recent_min, Some(90));
             read(&mut app, Ok(150));
-            assert_eq!(app.rows[0].recent_min, Some(90), "資料沒變不重建");
+            assert_eq!(
+                app.rows[0].recent_min,
+                Some(90),
+                "unchanged data is not rebuilt"
+            );
             app.take_changes();
             app.tick();
             assert_eq!(app.rows[0].recent_min, Some(0));
-            assert_eq!(app.stats(Period::Days30).total, "沒玩");
+            assert_eq!(app.stats(Period::Days30).total, "沒玩"); // cjk-ok: zh-TW wording
             assert_eq!(app.take_changes(), Some(true));
             app.tick();
-            assert_eq!(app.take_changes(), None, "同一天不再重建");
+            assert_eq!(
+                app.take_changes(),
+                None,
+                "no second rebuild on the same day"
+            );
         });
     }
 
@@ -319,8 +327,8 @@ mod tests {
             };
             app.local = Source::Ready(HashMap::from([(1, play)]));
             if failed {
-                // 手上是以前的資料。
-                app.local.apply(Err("被鎖住"));
+                // What is in hand is older data.
+                app.local.apply(Err("locked"));
             }
             app.today = today.pred_opt().unwrap();
             app.tick();
@@ -339,7 +347,7 @@ mod tests {
         app.history
             .record_play(1, PlaySource::Local, games(|id| id * 10), today);
         let stats = app.stats(Period::Days30);
-        assert_eq!(stats.total, format_recent(780, false), "12 款都算");
+        assert_eq!(stats.total, format_recent(780, false), "all 12 games count");
         let ids: Vec<u32> = stats.games.iter().map(|g| g.id).collect();
         assert_eq!(ids, [12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
     }
@@ -354,8 +362,8 @@ mod tests {
                     Unit::Week,
                     "2026-12-28",
                     "2027-01-03",
-                    "2026-12-28～2027-01-03",
-                    "12/28～01/03",
+                    "2026-12-28～2027-01-03", // cjk-ok: zh-TW wording
+                    "12/28～01/03",           // cjk-ok: zh-TW wording
                 ),
                 (
                     Unit::Week,
@@ -375,14 +383,14 @@ mod tests {
                     Unit::Month,
                     "2025-12-17",
                     "2025-12-31",
-                    "2025-12-17～2025-12-31",
+                    "2025-12-17～2025-12-31", // cjk-ok: zh-TW wording
                     "2025/12",
                 ),
                 (
                     Unit::Month,
                     "2026-12-01",
                     "2026-12-16",
-                    "2026-12-01～2026-12-16",
+                    "2026-12-01～2026-12-16", // cjk-ok: zh-TW wording
                     "2026/12",
                 ),
             ] {
@@ -393,7 +401,7 @@ mod tests {
                 let (first, last) = (day(first), day(last));
                 let bar = Bar::new(history::Bar { first, last, gain }, unit);
                 assert_eq!((bar.label.as_str(), bar.short.as_str()), (label, short));
-                assert_eq!(bar.text, "1.5 小時（含更早）");
+                assert_eq!(bar.text, "1.5 小時（含更早）"); // cjk-ok: zh-TW wording
             }
         });
     }
@@ -409,11 +417,18 @@ mod tests {
                     .record_play(1, PlaySource::Local, total(1, minutes), day);
             }
             let since = app.play_log().unwrap().since().unwrap();
-            for (period, text) in [("days30", "0.5 小時"), ("days90", "2.5 小時")] {
+            for (period, text) in [
+                ("days30", "0.5 小時"), // cjk-ok: zh-TW wording
+                ("days90", "2.5 小時"), // cjk-ok: zh-TW wording
+            ] {
                 let s = app.stats(serde_json::from_str(&format!("{period:?}")).unwrap());
-                assert_eq!(s.total.replace("（含更早）", ""), text, "{period}");
+                assert_eq!(s.total.replace("（含更早）", ""), text, "{period}"); // cjk-ok: zh-TW wording
                 assert_eq!(s.games[0].text, s.total);
-                assert_eq!(s.since, Some(since.to_string()), "不隨期間變");
+                assert_eq!(
+                    s.since,
+                    Some(since.to_string()),
+                    "does not change with the period"
+                );
             }
             let units = [Period::Days30, Period::Days90].map(|p| app.stats(p).unit);
             assert_eq!(units, [Unit::Day, Unit::Week]);
@@ -430,7 +445,7 @@ mod tests {
                 last_played: None,
             },
         )]));
-        let err = SteamError::Io("x".into(), std::io::Error::other("被鎖住"));
+        let err = SteamError::Io("x".into(), std::io::Error::other("locked"));
         read(&mut app, Err(err));
         assert_eq!(app.stats(Period::Days30).since, None);
     }
@@ -476,8 +491,8 @@ mod tests {
             );
         });
         let label = |lang| with_lang(lang, || month().0);
-        assert_eq!(label(Lang::Ja), "2026年12月");
-        assert_eq!(label(Lang::Ko), "2026년 12월");
+        assert_eq!(label(Lang::Ja), "2026年12月"); // cjk-ok: ja wording
+        assert_eq!(label(Lang::Ko), "2026년 12월"); // cjk-ok: ko wording
         // The front end words the units itself.
         let units = serde_json::to_value([Unit::Day, Unit::Week, Unit::Month]).unwrap();
         assert_eq!(units, serde_json::json!(["day", "week", "month"]));

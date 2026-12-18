@@ -1,6 +1,6 @@
-//! 個人註記的介面：讀目前帳號的註記、編輯視窗、匯出與匯入。
+//! The personal notes interface: reading the current account's notes, the edit window, export and import.
 //!
-//! 註記存在 notes.sqlite（見 crate::notes）；每次改動立刻存檔，再重建那一列（分數與排序跟著更新）。
+//! Notes live in notes.sqlite (see crate::notes); each change is saved at once, then that row is rebuilt (the score and sorting follow).
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -14,23 +14,23 @@ use crate::notes::{Note, NoteChange, NoteMap, NotesStore, RATING_MAX};
 use crate::state::{Reason, Source};
 use crate::t;
 
-/// 編輯視窗要的資料：開視窗時的帳號、遊戲與註記。
+/// Data for the edit window: the account, game and note when the window opened.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct NoteEdit {
-    /// 存檔時要帶回來：編輯中切換帳號時，內容不會存到別的帳號。
+    /// Sent back on save: when the account switches during editing, the content is not saved to the other account.
     pub account: u32,
     pub id: u32,
     pub name: String,
     pub note: Note,
 }
 
-/// 匯出檔的預設路徑：「文件」資料夾（找不到時用目前資料夾）下的 `buy-and-hold-notes-<日期>.json`；
-/// 已有同名的檔案時加上序號。
+/// Default export path: `buy-and-hold-notes-<date>.json` in the "Documents" folder (the current folder when not found);
+/// a number is added when a file of that name exists.
 pub fn default_port_path() -> PathBuf {
     default_path("notes")
 }
 
-/// 「文件」資料夾下的 `buy-and-hold-<kind>-<日期>.json`，避開已有的檔案。
+/// `buy-and-hold-<kind>-<date>.json` in the "Documents" folder, avoiding existing files.
 pub(super) fn default_path(kind: &str) -> PathBuf {
     let dir = directories::UserDirs::new()
         .and_then(|u| u.document_dir().map(Path::to_path_buf))
@@ -41,12 +41,12 @@ pub(super) fn default_path(kind: &str) -> PathBuf {
     )))
 }
 
-/// 路徑上是否已有東西（含指向不存在目標的連結）。
+/// Whether something is already at the path (a link to a missing target too).
 fn is_taken(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
-/// 還沒有檔案的路徑：path 本身，否則在副檔名前依序加上 `-2`、`-3`…。
+/// A path without a file yet: path itself, else `-2`, `-3`… added before the extension in turn.
 pub(super) fn free_path(path: &Path) -> PathBuf {
     if !is_taken(path) {
         return path.to_path_buf();
@@ -62,8 +62,8 @@ pub(super) fn free_path(path: &Path) -> PathBuf {
         .unwrap_or_else(|| path.to_path_buf())
 }
 
-/// 建立新檔 target：先用 fill 寫同一個資料夾裡的暫存檔，寫完才改名。
-/// target 已存在時回傳 AlreadyExists，不覆寫；失敗時刪掉暫存檔。
+/// Creates the new file target: fill first writes a temporary file in the same folder, which is renamed when done.
+/// Returns AlreadyExists without overwriting when target exists; deletes the temporary file on failure.
 pub(super) fn write_new(
     target: &Path,
     fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
@@ -71,13 +71,13 @@ pub(super) fn write_new(
     let mut tmp = target.as_os_str().to_owned();
     tmp.push(format!(".{}.tmp", std::process::id()));
     let tmp = PathBuf::from(tmp);
-    // create_new：不碰別人的同名檔案；建立失敗時也就沒有暫存檔要刪。
+    // create_new: never touch someone else's file of the same name; when creating fails there is no temporary file to delete.
     let mut file = std::fs::File::create_new(&tmp)?;
     let written = fill(&mut file).and_then(|()| file.sync_all());
-    // Windows 上要先關檔才能改名或刪除。
+    // On Windows a file must be closed before it can be renamed or deleted.
     drop(file);
     let result = written.and_then(|()| {
-        // rename 會蓋掉已存在的檔案，改名前再看一次。
+        // rename overwrites an existing file, so look again before renaming.
         if is_taken(target) {
             return Err(std::io::ErrorKind::AlreadyExists.into());
         }
@@ -89,7 +89,7 @@ pub(super) fn write_new(
     result
 }
 
-/// path 是否在 dir 底下（Windows 路徑不分大小寫，斜線方向不拘）。
+/// Whether path is under dir (Windows paths ignore case and slash direction).
 pub fn is_inside(path: &Path, dir: &Path) -> bool {
     let norm = |p: &Path| {
         p.to_string_lossy()
@@ -101,8 +101,8 @@ pub fn is_inside(path: &Path, dir: &Path) -> bool {
     !d.is_empty() && (p == d || p.starts_with(&format!("{d}\\")))
 }
 
-/// 匯出目標實際的位置：上層資料夾（與已存在的目標檔）解析 `..`、相對路徑與連結後的路徑。
-/// 上層資料夾不存在時回傳錯誤，不另外建立。
+/// Where the export target really is: the path after resolving `..`, relative paths and links in the parent folder (and in an existing target).
+/// Returns an error when the parent folder does not exist; it is not created.
 fn resolved_target(path: &Path) -> Result<PathBuf, String> {
     let name = path.file_name().ok_or_else(|| t!("export.no_file_name"))?;
     let parent = match path.parent() {
@@ -112,11 +112,11 @@ fn resolved_target(path: &Path) -> Result<PathBuf, String> {
     let dir = std::fs::canonicalize(parent)
         .map_err(|e| t!("export.no_folder", path = parent.display(), error = e))?;
     let target = dir.join(name);
-    // 目標檔已存在而且是連結時，看它實際指向哪裡。
+    // When the target exists and is a link, see where it really points.
     Ok(std::fs::canonicalize(&target).unwrap_or(target))
 }
 
-/// path 或它實際指向的 target 是否在 Steam 資料夾裡。
+/// Whether path, or the target it really points to, is in a Steam folder.
 pub(super) fn in_steam(path: &Path, target: &Path, steam_roots: &[&Path]) -> bool {
     steam_roots.iter().any(|root| {
         let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
@@ -124,7 +124,7 @@ pub(super) fn in_steam(path: &Path, target: &Path, steam_roots: &[&Path]) -> boo
     })
 }
 
-/// 把 content 的內容匯出到 path。已有的檔案不覆寫：它可能是唯一的備份。
+/// Exports content to path. An existing file is never overwritten: it may be the only backup.
 pub(super) fn export_file(
     path: &Path,
     steam_roots: &[&Path],
@@ -139,7 +139,7 @@ pub(super) fn export_file(
         return Err(exists());
     }
     let content = content()?;
-    // 暫存檔和 target 在同一個資料夾，上面已確認不在 Steam 資料夾裡。
+    // The temporary file is in the same folder as target, which was checked above to be outside the Steam folders.
     write_new(&target, |f| f.write_all(content.as_bytes())).map_err(|e| match e.kind() {
         std::io::ErrorKind::AlreadyExists => exists(),
         _ => t!("export.failed", error = e),
@@ -155,7 +155,7 @@ impl App {
         own.into_iter().chain(installed).collect()
     }
 
-    /// 一款的註記；沒有時是空的。
+    /// A game's note; empty when there is none.
     pub(super) fn note_of(&self, appid: u32) -> Note {
         self.notes
             .value()
@@ -168,14 +168,14 @@ impl App {
         self.current_account().map(|a| a.account_id)
     }
 
-    /// 讀目前帳號的註記（切換帳號時呼叫）。
+    /// Reads the current account's notes (called when switching accounts).
     pub(super) fn load_notes(&mut self) {
         let Some(account) = self.current_account_id() else {
             self.notes = Source::Unavailable(Reason::NoAccount);
             return;
         };
         let Some(store) = &self.note_store else {
-            // 開檔失敗的原因啟動時已經顯示過。
+            // Why opening the file failed was already shown at startup.
             // Never shown, so it is not translated.
             self.notes = Source::failed("no note store");
             return;
@@ -188,7 +188,7 @@ impl App {
         self.notes = notes;
     }
 
-    /// 編輯視窗要的資料；註記沒讀到時不能編輯。
+    /// Data for the edit window; it cannot edit when the notes were not read.
     pub fn note_edit(&self, appid: u32) -> Result<NoteEdit, String> {
         let (Some(account), Source::Ready(_)) = (self.current_account_id(), &self.notes) else {
             return Err(t!("notes.cannot_edit"));
@@ -206,7 +206,7 @@ impl App {
         })
     }
 
-    /// 要寫入 account 這個帳號時用的註記資料庫；沒有這個帳號，或目前帳號的註記沒讀到時不能寫。
+    /// The notes database for writing to account; it cannot write without that account, or when the current account's notes were not read.
     fn store_for(&mut self, account: u32) -> Result<&mut NotesStore, String> {
         let current = self.current_account_id() == Some(account);
         let known = self.accounts.iter().any(|a| a.account_id == account);
@@ -217,9 +217,9 @@ impl App {
             .ok_or_else(|| t!("notes.cannot_save"))
     }
 
-    /// 改 account 這個帳號一款或多款註記的部分欄位，全部存成功才更新畫面。是目前帳號時再重建
-    /// 那幾列（重算分數、重新排序）。編輯視窗在切換帳號之後才送出最後的內容時，仍存到原本的
-    /// 帳號。回傳是否存成功。
+    /// Changes some fields of one or more notes of account, updating the screen only when all saves succeed. For the current account it rebuilds
+    /// those rows (recomputing scores, sorting again). When the edit window sends its last content after the account switched, it still saves to the
+    /// original account. Returns whether the save succeeded.
     pub(super) fn change_notes(&mut self, account: u32, ids: &[u32], change: NoteChange) -> bool {
         if let Some(Some(r)) = change.rating
             && !(1..=RATING_MAX).contains(&r)
@@ -249,7 +249,7 @@ impl App {
         true
     }
 
-    /// 測試用：三個欄位一起換掉。
+    /// For tests: replaces all three fields together.
     #[cfg(test)]
     pub(super) fn save_note(&mut self, account: u32, appid: u32, note: Note) -> bool {
         let change = NoteChange {
@@ -260,7 +260,7 @@ impl App {
         self.change_notes(account, &[appid], change)
     }
 
-    /// 匯出目前帳號的註記；回傳給視窗顯示的結果。
+    /// Exports the current account's notes; returns the result shown in the window.
     /// `installed_steam` is refused in addition to the App's own Steam folder.
     pub fn export_notes(
         &self,
@@ -278,7 +278,7 @@ impl App {
         Ok(t!("notes.exported", count = count, path = path.display()))
     }
 
-    /// 從檔案匯入到目前帳號，再重讀註記、重建清單。
+    /// Imports from a file into the current account, then reads the notes again and rebuilds the list.
     pub fn import_notes(&mut self, path: &Path) -> Result<String, String> {
         let json =
             std::fs::read_to_string(path).map_err(|e| t!("notes.import.unreadable", error = e))?;
@@ -307,7 +307,7 @@ mod tests {
         Note {
             status: Some(NoteStatus::Finished),
             rating: Some(4),
-            text: "結局很好".into(),
+            text: "Great ending".into(),
         }
     }
 
@@ -327,13 +327,16 @@ mod tests {
         app.rebuild_all(false);
         assert_eq!(row_note(&app, 1), Note::default());
         assert!(app.save_note(1, 1, finished()));
-        assert_eq!(row_note(&app, 1), finished(), "列跟著更新");
+        assert_eq!(row_note(&app, 1), finished(), "the row follows");
         let edit = app.note_edit(1).unwrap();
         assert_eq!((edit.account, edit.note), (1, finished()));
         let stored = app.note_store.as_ref().unwrap().load(1).unwrap();
-        assert_eq!(stored[&1], finished(), "已存進資料庫");
+        assert_eq!(stored[&1], finished(), "saved in the database");
         assert!(app.save_note(1, 1, Note::default()));
-        assert!(app.notes.value().unwrap().is_empty(), "清空即刪除");
+        assert!(
+            app.notes.value().unwrap().is_empty(),
+            "emptied means deleted"
+        );
     }
 
     #[test]
@@ -377,16 +380,20 @@ mod tests {
         app.load_notes();
         app.save_note(1, 1, finished());
         app.act(Action::Account { id: 2 });
-        assert_eq!(app.notes, Source::Ready(NoteMap::new()), "帳號 2 沒有註記");
+        assert_eq!(
+            app.notes,
+            Source::Ready(NoteMap::new()),
+            "account 2 has no notes"
+        );
         let want = Note {
             status: Some(NoteStatus::Want),
             ..Note::default()
         };
         app.save_note(2, 1, want.clone());
-        // 編輯中切換帳號，視窗關閉時才送出：存到原本的帳號，目前帳號的不變。
+        // Switching accounts during editing, sent when the window closes: saved to the original account, the current one is unchanged.
         assert!(app.save_note(1, 2, finished()));
         assert_eq!(app.note_of(2), Note::default());
-        assert!(!app.save_note(99, 1, finished()), "沒有這個帳號");
+        assert!(!app.save_note(99, 1, finished()), "no such account");
         app.act(Action::Account { id: 1 });
         assert_eq!(app.note_of(1), finished());
         assert_eq!(app.note_of(2), finished());
@@ -394,7 +401,7 @@ mod tests {
         assert_eq!(app.note_of(1), want);
     }
 
-    /// 前端送來的 BulkNote。
+    /// The BulkNote the front end sends.
     fn bulk(app: &mut App, account: u32, ids: &[u32], change: serde_json::Value) -> bool {
         let json = serde_json::json!({
             "type": "bulk_note", "account": account, "ids": ids, "change": change
@@ -418,27 +425,27 @@ mod tests {
             text: text.into(),
         };
         let want = Some(NoteStatus::Want);
-        // （要改的欄位, 1 的結果, 2 的結果）；1 原本三項都有，2 原本沒有註記。
+        // (fields to change, result for 1, result for 2); 1 had all three fields, 2 had no note.
         for (change, one, two) in [
             (serde_json::json!({}), finished(), Note::default()),
             (
                 serde_json::json!({"status": "want"}),
-                with(want, Some(4), "結局很好"),
+                with(want, Some(4), "Great ending"),
                 with(want, None, ""),
             ),
             (
                 serde_json::json!({"rating": 2}),
-                with(want, Some(2), "結局很好"),
+                with(want, Some(2), "Great ending"),
                 with(want, Some(2), ""),
             ),
             (
                 serde_json::json!({"status": null}),
-                with(None, Some(2), "結局很好"),
+                with(None, Some(2), "Great ending"),
                 with(None, Some(2), ""),
             ),
             (
                 serde_json::json!({"rating": null}),
-                with(None, None, "結局很好"),
+                with(None, None, "Great ending"),
                 Note::default(),
             ),
         ] {
@@ -447,11 +454,11 @@ mod tests {
             assert_eq!(row_note(&app, 2), two, "{change}");
             assert_eq!(app.notes.value(), Some(&stored(&app, 1)), "{change}");
         }
-        assert_eq!(stored(&app, 1).len(), 1, "清空即刪除");
+        assert_eq!(stored(&app, 1).len(), 1, "emptied means deleted");
         assert!(app.errors.lines().is_empty());
     }
 
-    /// 編輯視窗與詳細面板只送改過的欄位。
+    /// The edit window and the details panel send only the changed fields.
     #[test]
     fn saving_one_note_changes_only_given_fields() {
         let (mut app, _jobs, _ev) = app();
@@ -467,8 +474,8 @@ mod tests {
             row_note(&app, 1)
         };
         let mut want = finished();
-        want.text = "重玩一次".into();
-        assert_eq!(save(serde_json::json!({"text": "重玩一次"})), want);
+        want.text = "Play it again".into();
+        assert_eq!(save(serde_json::json!({"text": "Play it again"})), want);
         want.status = Some(NoteStatus::Playing);
         assert_eq!(save(serde_json::json!({"status": "playing"})), want);
         want.text = String::new();
@@ -476,7 +483,10 @@ mod tests {
         want.rating = None;
         assert_eq!(save(serde_json::json!({"rating": null})), want);
         assert_eq!(save(serde_json::json!({"status": null})), Note::default());
-        assert!(stored(&app, 1).is_empty(), "三項都清空時刪掉那一筆");
+        assert!(
+            stored(&app, 1).is_empty(),
+            "the record is deleted when all three are emptied"
+        );
     }
 
     #[test]
@@ -488,18 +498,18 @@ mod tests {
         app.load_notes();
         app.rebuild_all(false);
         app.save_note(1, 1, finished());
-        // 寫到第二款時失敗。
+        // Fails while writing the second game.
         rusqlite::Connection::open(&path)
             .unwrap()
             .execute_batch(
                 "CREATE TRIGGER fail BEFORE INSERT ON notes WHEN NEW.appid = 2
-                 BEGIN SELECT RAISE(ABORT, '磁碟已滿'); END",
+                 BEGIN SELECT RAISE(ABORT, 'disk full'); END",
             )
             .unwrap();
         let before = stored(&app, 1);
         bulk(&mut app, 1, &[1, 2], serde_json::json!({"status": "want"}));
-        assert!(app.errors.lines()[0].contains("磁碟已滿"));
-        // 自評超出範圍：整批不存，不當成清除。
+        assert!(app.errors.lines()[0].contains("disk full"));
+        // A self rating out of range: nothing in the batch is saved, and it does not count as clearing.
         let rating = serde_json::json!({"rating": 6});
         assert!(!bulk(&mut app, 1, &[1], rating));
         assert_eq!(app.errors.lines().len(), 2, "{:?}", app.errors.lines());
@@ -521,19 +531,22 @@ mod tests {
         app.save_note(1, 1, finished());
         app.act(Action::Account { id: 2 });
         bulk(&mut app, 1, &[1, 2], serde_json::json!({"rating": 1}));
-        assert!(app.notes.value().unwrap().is_empty(), "目前帳號的不變");
+        assert!(
+            app.notes.value().unwrap().is_empty(),
+            "the current account is unchanged"
+        );
         assert!(stored(&app, 2).is_empty());
         let saved = stored(&app, 1);
         assert_eq!((saved[&1].rating, saved[&2].rating), (Some(1), Some(1)));
-        assert_eq!(saved[&1].text, "結局很好");
+        assert_eq!(saved[&1].text, "Great ending");
         bulk(&mut app, 99, &[1], serde_json::json!({"rating": 1}));
-        assert!(stored(&app, 99).is_empty(), "沒有這個帳號");
+        assert!(stored(&app, 99).is_empty(), "no such account");
         assert_eq!(app.errors.lines().len(), 1);
     }
 
     #[test]
     fn saved_notes_carry_the_current_time() {
-        // 合併備份時取時間較新的：時間記錯，舊備份會蓋掉之後的修改。
+        // Merging a backup keeps the newer time: with a wrong time, an old backup would overwrite later changes.
         let (mut app, _jobs, _ev) = app();
         app.load_notes();
         let start = now_secs();
@@ -546,7 +559,7 @@ mod tests {
         }
     }
 
-    /// 前端靠 ok 決定要不要留著輸入。
+    /// The front end keeps the input or not based on ok.
     #[test]
     fn locked_database_is_reported_to_the_caller() {
         let dir = TempDir::new("locked");
@@ -582,8 +595,8 @@ mod tests {
         for (i, act) in [save, bulk].into_iter().enumerate() {
             let result = act(&mut app);
             assert!(!result.ok);
-            assert_eq!(result.version, app.version, "版本仍往前");
-            assert_eq!(app.errors.lines().len(), i + 1, "各提示一次");
+            assert_eq!(result.version, app.version, "the version still moves on");
+            assert_eq!(app.errors.lines().len(), i + 1, "each reported once");
             assert!(app.errors.lines()[i].contains("database is locked"));
         }
         assert_eq!(row_note(&app, 1), Note::default());
@@ -600,7 +613,7 @@ mod tests {
         let (mut app, _jobs, _ev) = app();
         app.load_notes();
         app.save_note(1, 1, finished());
-        app.notes = Source::failed("讀不到");
+        app.notes = Source::failed("cannot read");
         assert!(!app.save_note(1, 1, Note::default()));
         bulk(&mut app, 1, &[1], serde_json::json!({"status": null}));
         assert_eq!(stored(&app, 1)[&1], finished());
@@ -629,7 +642,7 @@ mod tests {
             assert!(!app.save_note(1, 1, finished()));
             assert!(app.note_edit(1).is_err());
             assert!(
-                app.errors.lines().iter().any(|l| l.contains("無法")),
+                app.errors.lines().iter().any(|l| l.contains("無法")), // cjk-ok: zh-TW wording
                 "{:?}",
                 app.errors.lines()
             );
@@ -653,42 +666,42 @@ mod tests {
                     .is_err()
             );
             assert!(!steam.join("x.json").exists());
-            // 繞過字面比對的寫法（`..`）也要擋下。
+            // A form that gets around a literal comparison (`..`) must be refused too.
             std::fs::create_dir_all(&steam).unwrap();
             std::fs::create_dir_all(dir.join("other")).unwrap();
             let sneaky = dir.join("other").join("..").join("Steam").join("y.json");
             assert_eq!(
                 app.export_notes(&sneaky, Some(&steam)),
-                Err("不能匯出到 Steam 資料夾裡".to_string())
+                Err("不能匯出到 Steam 資料夾裡".to_string()) // cjk-ok: zh-TW wording
             );
             assert!(!steam.join("y.json").exists());
             // The App's own Steam folder is refused as well, whatever the caller passes.
             app.thumb_dirs.steam_root = Some(steam.clone());
             for other in [None, Some(dir.join("other"))] {
                 let refused = app.export_notes(&steam.join("x.json"), other.as_deref());
-                assert_eq!(refused, Err("不能匯出到 Steam 資料夾裡".to_string()));
+                assert_eq!(refused, Err("不能匯出到 Steam 資料夾裡".to_string())); // cjk-ok: zh-TW wording
             }
             assert!(
                 app.export_notes(&dir.join("other").join("x.json"), Some(&dir.join("other")))
                     .is_err(),
                 "the caller's folder is refused too"
             );
-            // 上層資料夾不存在：不匯出。
+            // The parent folder does not exist: no export.
             assert!(
                 app.export_notes(&dir.join("nope").join("z.json"), Some(&steam))
                     .is_err()
             );
             let msg = app.export_notes(&file, Some(&steam)).unwrap();
-            assert!(msg.contains("1 款"), "{msg}");
+            assert!(msg.contains("1 款"), "{msg}"); // cjk-ok: zh-TW wording
             app.save_note(1, 1, Note::default());
             let msg = app.import_notes(&file).unwrap();
-            assert!(msg.contains("1 款"), "{msg}");
+            assert!(msg.contains("1 款"), "{msg}"); // cjk-ok: zh-TW wording
             assert_eq!(row_note(&app, 1), finished());
             let _ = std::fs::remove_dir_all(&dir);
         });
     }
 
-    /// 測試用暫存資料夾；離開作用域（含 panic）時清除。
+    /// A temporary folder for tests; removed when it leaves scope (on panic too).
     struct TempDir(PathBuf);
     impl TempDir {
         fn new(tag: &str) -> Self {
@@ -717,7 +730,7 @@ mod tests {
     #[test]
     fn export_for_second_account_keeps_first_backup() {
         with_lang(Lang::ZhTw, || {
-            // 帳號 1 匯出後切到沒有註記的帳號 2，用同一個路徑再匯出。
+            // Account 1 exports, then switches to account 2 without notes and exports to the same path again.
             let dir = TempDir::new("two-accounts");
             let file = dir.0.join("notes.json");
             let (mut app, _jobs, _ev) = app();
@@ -733,9 +746,13 @@ mod tests {
             let first = std::fs::read_to_string(&file).unwrap();
             app.act(Action::Account { id: 2 });
             let err = app.export_notes(&file, None).unwrap_err();
-            assert!(err.contains("已存在"), "{err}");
-            assert_eq!(std::fs::read_to_string(&file).unwrap(), first, "第一份保留");
-            assert_eq!(dir.names(), ["notes.json"], "不留下暫存檔");
+            assert!(err.contains("已存在"), "{err}"); // cjk-ok: zh-TW wording
+            assert_eq!(
+                std::fs::read_to_string(&file).unwrap(),
+                first,
+                "the first copy stays"
+            );
+            assert_eq!(dir.names(), ["notes.json"], "no temporary file is left");
         });
     }
 
@@ -757,9 +774,9 @@ mod tests {
         let file = dir.0.join("notes.json");
         let r = write_new(&file, |f| {
             f.write_all(b"{\"notes\":")?;
-            Err(std::io::Error::other("磁碟已滿"))
+            Err(std::io::Error::other("disk full"))
         });
-        assert_eq!(r.unwrap_err().to_string(), "磁碟已滿");
+        assert_eq!(r.unwrap_err().to_string(), "disk full");
         assert!(dir.names().is_empty(), "{:?}", dir.names());
     }
 
@@ -768,11 +785,11 @@ mod tests {
         let dir = TempDir::new("race");
         let file = dir.0.join("notes.json");
         let r = write_new(&file, |f| {
-            std::fs::write(&file, "別人的")?;
+            std::fs::write(&file, "someone else's")?;
             f.write_all(b"new")
         });
         assert_eq!(r.unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "別人的");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "someone else's");
         assert_eq!(dir.names(), ["notes.json"]);
     }
 
@@ -854,16 +871,16 @@ mod tests {
         round(
             Lang::ZhTw,
             [
-                "已匯出 0 款到 <0>",
-                "已匯出 1 款到 <1>",
-                "已匯出 2 款到 <2>",
-                "已匯入 0 款",
-                "已匯入 1 款",
-                "已匯入 2 款",
-                "檔案已存在，沒有匯出，以免蓋掉原本的內容。請換一個檔名，例如 <free>",
-                "請輸入檔名",
-                "不能匯出到 Steam 資料夾裡",
-                "自評不在 1–5 之間，沒有存檔",
+                "已匯出 0 款到 <0>", // cjk-ok: zh-TW wording
+                "已匯出 1 款到 <1>", // cjk-ok: zh-TW wording
+                "已匯出 2 款到 <2>", // cjk-ok: zh-TW wording
+                "已匯入 0 款",       // cjk-ok: zh-TW wording
+                "已匯入 1 款",       // cjk-ok: zh-TW wording
+                "已匯入 2 款",       // cjk-ok: zh-TW wording
+                "檔案已存在，沒有匯出，以免蓋掉原本的內容。請換一個檔名，例如 <free>", // cjk-ok: zh-TW wording
+                "請輸入檔名",                  // cjk-ok: zh-TW wording
+                "不能匯出到 Steam 資料夾裡",   // cjk-ok: zh-TW wording
+                "自評不在 1–5 之間，沒有存檔", // cjk-ok: zh-TW wording
             ],
         );
     }
@@ -931,17 +948,17 @@ mod tests {
         check(
             with_lang(Lang::ZhTw, problems),
             [
-                "註記存檔失敗：no such table",
-                "註記存檔失敗，2 款都沒有改：no such table",
-                "讀取註記失敗：no such table",
-                "註記沒有讀到，無法存檔",
-                "註記沒有讀到，無法編輯",
-                "找不到資料夾 <folder>：",
-                "讀取匯入檔失敗：",
-                "註記檔無法開啟",
-                "註記檔無法開啟",
-                "沒有選帳號",
-                "沒有選帳號",
+                "註記存檔失敗：no such table",               // cjk-ok: zh-TW wording
+                "註記存檔失敗，2 款都沒有改：no such table", // cjk-ok: zh-TW wording
+                "讀取註記失敗：no such table",               // cjk-ok: zh-TW wording
+                "註記沒有讀到，無法存檔",                    // cjk-ok: zh-TW wording
+                "註記沒有讀到，無法編輯",                    // cjk-ok: zh-TW wording
+                "找不到資料夾 <folder>：",                   // cjk-ok: zh-TW wording
+                "讀取匯入檔失敗：",                          // cjk-ok: zh-TW wording
+                "註記檔無法開啟",                            // cjk-ok: zh-TW wording
+                "註記檔無法開啟",                            // cjk-ok: zh-TW wording
+                "沒有選帳號",                                // cjk-ok: zh-TW wording
+                "沒有選帳號",                                // cjk-ok: zh-TW wording
             ],
         );
     }
