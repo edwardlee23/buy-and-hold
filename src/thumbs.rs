@@ -1,4 +1,4 @@
-//! 縮圖來源解析：只做路徑判斷，不建立、不寫入任何檔案。
+//! Thumbnail source lookup: only decides paths, never creates or writes any file.
 
 use std::cell::LazyCell;
 use std::path::{Path, PathBuf};
@@ -48,16 +48,17 @@ pub struct Thumb {
     pub in_steam: bool,
 }
 
-/// 檔案修改時間；讀不到時當成最舊。只讀不寫。
+/// Modification time of a file; when it cannot be read, it counts as the oldest. Read-only.
 fn modified(path: &Path) -> SystemTime {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
         .unwrap_or(UNIX_EPOCH)
 }
 
-/// 較新的遊戲在 Steam 圖庫快取放在 `<appid>\<雜湊>\` 底下。遊戲換過美術圖後 Steam 可能
-/// 留下舊的雜湊目錄，所以挑最新的一個：比較各雜湊目錄裡 library_header 圖檔最新的修改時間，
-/// 同時間取名稱較小的目錄。只讀不寫。
+/// Newer games are in the Steam library cache under `<appid>\<hash>\`. After a game changes its
+/// art, Steam may leave the old hash folder, so the newest one is chosen: the newest modification
+/// time of the library_header images in each hash folder is compared, and on equal times the folder
+/// with the smaller name wins. Read-only.
 fn newest_hashed_dir(app_dir: &Path) -> Option<PathBuf> {
     let mut best: Option<(SystemTime, PathBuf)> = None;
     for dir in list_subdirs(app_dir) {
@@ -77,7 +78,7 @@ fn newest_hashed_dir(app_dir: &Path) -> Option<PathBuf> {
     best.map(|(_, dir)| dir)
 }
 
-/// `dir` 底下的子目錄（依名稱排序，結果固定）；列舉失敗回空。
+/// The subfolders of `dir` (sorted by name, so the result is fixed); empty when listing fails.
 fn list_subdirs(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -91,11 +92,12 @@ fn list_subdirs(dir: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// 這一款第一個找得到的縮圖，依 pictures 的順序；每一種先找 Steam 圖庫快取，再找本程式的
-/// 縮圖目錄。都沒有則為 None。找不到 Steam（steam_root 為 None）時只找本程式縮圖目錄。
+/// The first thumbnail found for this game, in the order of pictures; for each kind the Steam
+/// library cache is looked at first, then the thumbnail folder of this program. None when there is
+/// none. Without Steam (steam_root is None) only the thumbnail folder of this program is looked at.
 ///
-/// Steam 圖庫快取的位置：`<appid>\` 底下的 header 與 library_header，`<appid>_header.jpg`，
-/// 以及最新的雜湊目錄裡的 library_header。只讀不寫。
+/// Places in the Steam library cache: header and library_header under `<appid>\`,
+/// `<appid>_header.jpg`, and library_header in the newest hash folder. Read-only.
 pub fn find_thumb(
     steam_root: Option<&Path>,
     own_thumbs_dir: &Path,
@@ -162,7 +164,7 @@ mod tests {
 
     static COUNTER: AtomicU32 = AtomicU32::new(0);
 
-    /// 測試用暫存目錄，離開作用域（含 assert 失敗）時一定清掉。
+    /// Temporary folder for tests, always removed when it leaves scope (also when an assert fails).
     struct TempDir(PathBuf);
 
     impl TempDir {
@@ -215,14 +217,15 @@ mod tests {
         assert_eq!(found(Some(&f.steam), &f.own, 10), steam(nested));
     }
 
-    /// `<appid>\` 底下直接放的四種檔名都認得，依序挑第一個。
+    /// All four file names placed directly under `<appid>\` are known, and the first in order is
+    /// chosen.
     #[test]
     fn direct_header_names_are_found_in_order() {
         let f = fixture();
         let dir = f.steam.join("appcache/librarycache/5");
         touch(&dir.join("aaaa1111/library_header.jpg"));
         touch(&f.own.join("5_shared.jpg"));
-        // 從順位最後的開始放：每多放一個，就該換成剛放的那個。
+        // Placed from the last in order: each one added should become the one chosen.
         for name in [
             "library_header.jpg",
             "header.jpg",
@@ -236,7 +239,7 @@ mod tests {
         }
     }
 
-    /// 只有其中一種檔名時也不必下載。
+    /// With only one of the file names there is no need to download either.
     #[test]
     fn each_direct_header_name_alone_is_enough() {
         for name in [
@@ -318,7 +321,7 @@ mod tests {
         assert_eq!(found(Some(&f.steam), &f.own, 10), None);
     }
 
-    /// 設定檔案修改時間（Unix 秒）。
+    /// Sets the modification time of a file (Unix seconds).
     fn set_mtime(path: &Path, secs: u64) {
         fs::File::options()
             .write(true)
@@ -357,7 +360,8 @@ mod tests {
 
     #[test]
     fn newest_hashed_subdir_wins_even_without_tchinese() {
-        // 舊目錄有繁中圖、換圖後的新目錄只有英文圖：挑新目錄的圖。
+        // The old folder has a Traditional Chinese image, the new folder after the change only an
+        // English one: the new folder's image is chosen.
         let f = fixture();
         let base = f.steam.join("appcache/librarycache/30");
         let old_tc = base.join("aaaa1111/library_header_tchinese.jpg");
@@ -448,7 +452,8 @@ mod tests {
     #[test]
     fn without_steam_only_own_dir_is_checked() {
         let f = fixture();
-        // 找不到 Steam 時不能拿空路徑去查（會變成相對於工作目錄的路徑）。
+        // Without Steam, an empty path must not be looked up (it would become a path relative to
+        // the working folder).
         touch(&f.steam.join("appcache/librarycache/10/header.jpg"));
         assert_eq!(found(None, &f.own, 10), None);
         touch(&f.own.join("10.jpg"));

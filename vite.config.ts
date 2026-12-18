@@ -6,7 +6,7 @@ export default defineConfig({
     plugins: [react()],
     clearScreen: false,
     server: { port: 1420, strictPort: true },
-    // 只在 Windows 的 WebView2 執行，不必轉成舊語法。
+    // Runs only in WebView2 on Windows, so there is no need to compile to older syntax.
     build: { target: "chrome120", outDir: "dist", emptyOutDir: true },
     test: { environment: "jsdom", setupFiles: ["./src/test/setup.ts"] },
 });

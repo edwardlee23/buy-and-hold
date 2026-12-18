@@ -1,4 +1,5 @@
-//! 使用者設定（帳號、收藏、排序、篩選、具名檢視）的讀寫；存在程式資料夾的 settings.json。
+//! Reading and writing the user settings (account, collection, sort, filter, named views), stored
+//! in settings.json in the program folder.
 
 use std::collections::HashMap;
 use std::io::ErrorKind;
@@ -14,21 +15,23 @@ use crate::region::Region;
 use crate::score::{PRESETS, ScoreSettings};
 use crate::t;
 
-/// 目前檢視的遊戲集合。
+/// The set of games being viewed.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
 pub enum CollectionChoice {
-    /// 所有收藏的聯集（扣掉隱藏的遊戲；動態收藏在取得擁有清單且條件都支援時算入）。
+    /// The union of all collections (minus hidden games; dynamic collections count once the owned
+    /// list is fetched and all their conditions are supported).
     #[default]
     AllCollections,
-    /// 整個收藏庫（需 API key）。
+    /// The whole library (needs an API key).
     Library,
-    /// 單一收藏（收藏 id）。
+    /// A single collection (collection id).
     One(String),
-    /// 目前帳號的願望清單（不需 API key）；取得前或失敗時暫時顯示所有收藏，不改寫選擇。
+    /// The wishlist of the current account (needs no API key); before it is fetched, or when that
+    /// fails, all collections are shown for now, without changing the choice.
     Wishlist,
 }
 
-/// 清單的顯示方式；不屬於檢視，切換檢視不會改變它。
+/// How the list is shown; not part of a view, so switching views does not change it.
 #[derive(Serialize, Deserialize, Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Layout {
     #[default]
@@ -40,17 +43,19 @@ pub enum Layout {
 #[serde(default)]
 pub struct Settings {
     pub layout: Layout,
-    /// 使用者調整過的欄寬（px），依欄位代碼；同樣不屬於檢視。
+    /// Column widths the user changed (px), by column code; not part of a view either.
     pub column_widths: HashMap<String, u16>,
     pub account_id: Option<u32>,
     pub collection: CollectionChoice,
     pub sort: Vec<SortKey>,
     pub filter: Filter,
-    /// 分數欄的權重與標籤偏好。
+    /// The weights and tag preferences of the score column.
     pub score: ScoreSettings,
-    /// 存起來的具名檢視；上面的收藏、排序、篩選與分數是目前的狀態，不一定和檢視相同。
+    /// Saved named views; the collection, sort, filter and score above are the current state, not
+    /// necessarily the same as a view.
     pub views: Vec<View>,
-    /// 目前選的檢視名稱；None（或名稱已不存在）表示目前狀態不屬於任何檢視。
+    /// The name of the chosen view; None (or a name that no longer exists) means the current state
+    /// belongs to no view.
     pub active_view: Option<String>,
     /// The language of the app; not part of a view either.
     pub language: LangChoice,
@@ -71,7 +76,7 @@ fn new_install_region() -> Region {
     Region::Kr
 }
 
-/// 具名的檢視：收藏、排序、篩選與分數設定的組合。
+/// A named view: a combination of collection, sort, filter and score settings.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct View {
@@ -82,20 +87,20 @@ pub struct View {
     pub score: ScoreSettings,
 }
 
-/// 工具列「檢視」選單的動作。
+/// Actions of the "view" menu in the toolbar.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub enum ViewAction {
-    /// 切換到這個名稱的檢視。
+    /// Switch to the view with this name.
     Switch(String),
-    /// 把目前狀態另存成新檢視。
+    /// Save the current state as a new view.
     SaveAs(String),
-    /// 把目前狀態存進目前的檢視。
+    /// Save the current state into the current view.
     Save,
-    /// 目前的檢視改名。
+    /// Rename the current view.
     Rename(String),
-    /// 刪除目前的檢視（目前狀態保留，不再屬於任何檢視）。
+    /// Delete the current view (the current state stays and no longer belongs to any view).
     Delete,
-    /// 目前狀態還原成檢視存檔時的樣子。
+    /// Restore the current state to how the view was saved.
     Revert,
 }
 
@@ -146,7 +151,7 @@ fn with_default_views(mut s: Settings) -> Settings {
     s
 }
 
-/// 檢視名稱：去掉前後空白，不得空白。
+/// View name: blanks around it are removed, and it must not be blank.
 fn view_name(name: &str) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() {
@@ -157,7 +162,7 @@ fn view_name(name: &str) -> Result<String, String> {
 }
 
 impl Settings {
-    /// 目前狀態存成名為 name 的檢視。
+    /// Saves the current state as a view named name.
     pub fn snapshot(&self, name: &str) -> View {
         View {
             name: name.to_string(),
@@ -168,7 +173,7 @@ impl Settings {
         }
     }
 
-    /// 把檢視套用成目前狀態；回傳狀態是否有變。
+    /// Applies a view as the current state; returns whether the state changed.
     fn load_view(&mut self, v: View) -> bool {
         let changed = self.snapshot(&v.name) != v;
         self.collection = v.collection;
@@ -194,13 +199,14 @@ impl Settings {
         }
     }
 
-    /// 目前選的檢視；沒選或名稱已不存在時為 None。
+    /// The chosen view; None when none is chosen or the name no longer exists.
     pub fn active(&self) -> Option<&View> {
         self.active_index().ok().map(|i| &self.views[i])
     }
 
-    /// 目前狀態和所選的檢視不同（顯示「（已修改）」）。
-    /// 勾選的清單不比順序：取消再選回來會排到最後，條件仍然相同。
+    /// The current state differs from the chosen view (shows "(modified)").
+    /// Checked lists are compared without order: unchecking and checking again puts an item last,
+    /// and the condition is still the same.
     pub fn view_modified(&self) -> bool {
         let sorted = |mut v: View| {
             let f = &mut v.filter;
@@ -222,8 +228,10 @@ impl Settings {
             .is_some_and(|v| sorted(v.clone()) != sorted(self.snapshot(&v.name)))
     }
 
-    /// 執行檢視動作；回傳目前的收藏、排序、篩選或分數是否有變（要重建清單）。
-    /// 名稱空白、重複或沒有所選檢視時回傳錯誤訊息，設定不變。
+    /// Runs a view action; returns whether the current collection, sort, filter or score changed
+    /// (so the list is rebuilt).
+    /// A blank or repeated name, or no chosen view, returns an error message and leaves the
+    /// settings unchanged.
     pub fn view_action(&mut self, action: ViewAction) -> Result<bool, String> {
         match action {
             ViewAction::Switch(name) => {
@@ -273,16 +281,19 @@ impl Settings {
     }
 }
 
-/// 讀取設定；檔案不存在或內容壞掉時回傳預設值（解析得了的欄位照樣保留）。
+/// Reads the settings; when the file does not exist or its content is broken, returns the defaults
+/// (fields that can be parsed are kept).
 pub fn load_settings(path: &Path) -> Settings {
     load_settings_report(path).0
 }
 
-/// 讀設定檔最多試幾次、間隔多久：讀檔在 UI 執行緒，總共只等約 300 ms。
+/// How many times and how far apart the settings file is read: reading is on the UI thread, so the
+/// total wait is only about 300 ms.
 const READ_ATTEMPTS: u32 = 4;
 const READ_RETRY_DELAY: Duration = Duration::from_millis(100);
 
-/// 讀取設定檔；防毒、備份或同步軟體可能剛好鎖住它，失敗時等一下（wait）再試。檔案不存在就不重試。
+/// Reads the settings file; antivirus, backup or sync software may lock it just then, so on failure
+/// it waits (wait) and tries again. A file that does not exist is not retried.
 fn read_with_retry(path: &Path, mut wait: impl FnMut()) -> std::io::Result<Vec<u8>> {
     let mut attempt = 1;
     loop {
@@ -296,27 +307,32 @@ fn read_with_retry(path: &Path, mut wait: impl FnMut()) -> std::io::Result<Vec<u
     }
 }
 
-/// 讀到的設定少了使用者的什麼；備份時要據此拒絕或說明。
+/// What of the user's data the read settings are missing; a backup refuses or explains according to it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SettingsLoss {
-    /// 檔案讀不到，設定是預設值；存檔覆寫後附上原檔的備份，None 是原檔還在原處。
+    /// The file cannot be read and the settings are the defaults; after a save overwrites it, the
+    /// backup of the original comes with it, None when the original is still in place.
     Unread(Option<PathBuf>),
-    /// 內容整份壞掉，設定是預設值；附上原檔所在的位置。
+    /// The whole content is broken and the settings are the defaults; with the place of the
+    /// original file.
     Corrupt(PathBuf),
-    /// 丟掉了個別看不懂的內容，其餘是使用者的。
+    /// Single parts that could not be understood were dropped; the rest is the user's.
     Partial,
 }
 
-/// 讀取設定並回報問題。整份解析失敗時改用預設值；個別欄位或陣列元素壞掉時只丟掉那一個。
-/// 內容有問題時先把原檔備份（見 `back_up`），之後存檔就不會默默蓋掉使用者唯一的那份。
-/// 回傳設定、給錯誤列顯示的訊息、「存檔前要先備份成功」（原檔讀不到或備份失敗時為 true），
-/// 以及設定少了什麼。
+/// Reads the settings and reports problems. When the whole file cannot be parsed, the defaults are
+/// used; when a single field or array element is broken, only that one is dropped. When the content
+/// has problems, the original file is backed up first (see `back_up`), so a later save does not
+/// silently overwrite the only copy the user has. Returns the settings, the messages for the error
+/// list, "a backup must succeed before saving" (true when the original cannot be read or the backup
+/// failed), and what the settings are missing.
 /// Also makes the saved language the current one.
 pub fn load_settings_report(path: &Path) -> (Settings, Vec<String>, bool, Option<SettingsLoss>) {
     load_report(path, || std::thread::sleep(READ_RETRY_DELAY))
 }
 
-/// 同 load_settings_report；wait 是每次重試前的等待，測試用它在重試之間放開鎖。
+/// As load_settings_report; wait is the wait before each retry, which tests use to release a lock
+/// between retries.
 fn load_report(
     path: &Path,
     wait: impl FnMut(),
@@ -343,7 +359,8 @@ fn load_report(
     let (mut settings, problem) = parse_lenient(&bytes);
     settings.column_widths = upgrade_column_widths(settings.column_widths);
     let usable = serde_json::from_slice::<Map<String, Value>>(&bytes).is_ok();
-    // 沒有 views 欄位（舊版設定或整份壞掉）才補；views 是空陣列表示使用者全刪了。
+    // Only added when there is no views field (older settings or a fully broken file); an empty
+    // views array means the user deleted them all.
     let has_views =
         serde_json::from_slice::<serde_json::Value>(&bytes).is_ok_and(|v| v.get("views").is_some());
     let settings = if has_views {
@@ -384,15 +401,17 @@ fn saved_language(bytes: &[u8]) -> LangChoice {
         .unwrap_or_default()
 }
 
-/// 設定檔的備份路徑：原檔名加 `.bak`。
+/// Backup path of the settings file: the original file name plus `.bak`.
 pub fn backup_path(path: &Path) -> PathBuf {
     let mut bak = path.as_os_str().to_owned();
     bak.push(".bak");
     PathBuf::from(bak)
 }
 
-/// 備份設定檔並回傳備份的路徑；原檔不存在（沒有東西要備份）時為 None。
-/// 不蓋掉先前的備份：內容相同就沿用，不同就改用 `.bak2`、`.bak3`……
+/// Backs up the settings file and returns the path of the backup; None when the original does not
+/// exist (nothing to back up).
+/// Earlier backups are not overwritten: the same content reuses one, different content goes to
+/// `.bak2`, `.bak3`…
 pub fn back_up(path: &Path) -> std::io::Result<Option<PathBuf>> {
     let original = match std::fs::read(path) {
         Ok(b) => b,
@@ -416,15 +435,17 @@ pub fn back_up(path: &Path) -> std::io::Result<Option<PathBuf>> {
         }
     }
     if let Err(e) = std::fs::write(&bak, &original) {
-        // 不留下寫到一半的備份。
+        // No half-written backup is left behind.
         let _ = std::fs::remove_file(&bak);
         return Err(e);
     }
     Ok(Some(bak))
 }
 
-/// 寬鬆解析：先整份解析；失敗時逐欄、逐個陣列元素套用，套不上的欄位留預設值，套不上的元素丟掉。
-/// 回傳設定與問題說明（沒有問題時為 `None`）。
+/// Lenient parsing: the whole file is parsed first; on failure each field and each array element is
+/// applied one by one, a field that does not fit keeps its default, and an element that does not
+/// fit is dropped.
+/// Returns the settings and a description of the problems (`None` when there are none).
 fn parse_lenient(bytes: &[u8]) -> (Settings, Option<String>) {
     let input: Value = match serde_json::from_slice(bytes) {
         Ok(v) => v,
@@ -447,7 +468,8 @@ fn parse_lenient(bytes: &[u8]) -> (Settings, Option<String>) {
         .and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or_default();
     if bad.is_empty() {
-        // 逐欄套用後沒有丟掉任何欄位（例如只是少了欄位），不算問題。
+        // No field was dropped when applying field by field (for example, only fields were
+        // missing), so it is not a problem.
         return (settings, None);
     }
     (
@@ -456,8 +478,9 @@ fn parse_lenient(bytes: &[u8]) -> (Settings, Option<String>) {
     )
 }
 
-/// 留下 `value` 裡讀得懂的部分：整個放得進設定（`fits`）就原樣保留，否則物件逐欄、
-/// 陣列逐個元素再試，放不進去的丟掉並把位置記進 `bad`。
+/// Keeps the parts of `value` that can be understood: if the whole fits in the settings (`fits`) it
+/// is kept as it is; otherwise objects are tried field by field and arrays element by element, and
+/// what does not fit is dropped with its place noted in `bad`.
 fn salvage(
     value: Value,
     place: String,
@@ -521,21 +544,21 @@ fn salvage(
 /// The titles that older versions saved widths under, and the column ids that replaced them.
 /// These are keys in existing files, not text to show: never translate or rename them.
 const OLD_COLUMN_TITLES: [(&str, &str); 15] = [
-    ("縮圖", "thumbnail"),
-    ("名稱", "name"),
-    ("分數", "score"),
-    ("標籤", "tags"),
-    ("評價", "rating"),
-    ("最近更新", "updated"),
-    ("發行日", "released"),
-    ("時數", "playtime"),
-    ("近 30 天", "recent"),
-    ("最後玩", "last_played"),
-    ("成就", "achievements"),
-    ("狀態", "status"),
-    ("自評", "my_rating"),
-    ("價格", "price"),
-    ("折扣", "discount"),
+    ("縮圖", "thumbnail"),     // cjk-ok: an old Chinese column title
+    ("名稱", "name"),          // cjk-ok: an old Chinese column title
+    ("分數", "score"),         // cjk-ok: an old Chinese column title
+    ("標籤", "tags"),          // cjk-ok: an old Chinese column title
+    ("評價", "rating"),        // cjk-ok: an old Chinese column title
+    ("最近更新", "updated"),   // cjk-ok: an old Chinese column title
+    ("發行日", "released"),    // cjk-ok: an old Chinese column title
+    ("時數", "playtime"),      // cjk-ok: an old Chinese column title
+    ("近 30 天", "recent"),    // cjk-ok: an old Chinese column title
+    ("最後玩", "last_played"), // cjk-ok: an old Chinese column title
+    ("成就", "achievements"),  // cjk-ok: an old Chinese column title
+    ("狀態", "status"),        // cjk-ok: an old Chinese column title
+    ("自評", "my_rating"),     // cjk-ok: an old Chinese column title
+    ("價格", "price"),         // cjk-ok: an old Chinese column title
+    ("折扣", "discount"),      // cjk-ok: an old Chinese column title
 ];
 
 /// Converts widths saved under the old column titles to column ids. Ids stay, and win over
@@ -550,7 +573,7 @@ pub fn upgrade_column_widths(old: HashMap<String, u16>) -> HashMap<String, u16> 
         .collect()
 }
 
-/// 先寫 `.tmp` 再改名，避免留下寫到一半的設定檔。
+/// Writes `.tmp` first and then renames it, so no half-written settings file is left.
 pub fn save_settings(path: &Path, s: &Settings) -> std::io::Result<()> {
     let json = serde_json::to_vec_pretty(s).map_err(std::io::Error::other)?;
     let mut tmp = path.as_os_str().to_owned();
@@ -560,8 +583,10 @@ pub fn save_settings(path: &Path, s: &Settings) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-/// 測試用：以指定的共用模式開著檔案，模擬防毒或備份軟體鎖住它。
-/// 0 是獨占；1 只准別人讀；2 只准別人寫；4 不准讀，但准許改名覆寫。
+/// For tests: keeps the file open with the given share mode, like antivirus or backup software
+/// locking it.
+/// 0 is exclusive; 1 lets others only read; 2 lets others only write; 4 does not allow reading, but
+/// allows renaming over it.
 #[cfg(test)]
 pub(crate) fn hold_for_test(path: &Path, share: u32) -> std::fs::File {
     use std::os::windows::fs::OpenOptionsExt;
@@ -577,7 +602,7 @@ mod tests {
     use super::*;
     use crate::i18n::{Lang, with_lang};
 
-    /// 測試用暫存資料夾；離開作用域（含 panic）時清除。
+    /// Temporary folder for tests; removed when it leaves scope (also on panic).
     struct TempDir(PathBuf);
     impl TempDir {
         fn new(tag: &str) -> Self {
@@ -603,7 +628,7 @@ mod tests {
         assert!(json.contains(r#""collection":"Wishlist""#), "{json}");
         let back: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(back.collection, CollectionChoice::Wishlist);
-        // 舊版設定：沒有願望清單、價格篩選與折扣權重。
+        // Older settings: no wishlist, price filter or discount weight.
         let old = r#"{"collection":"Library","filter":{"unplayed_only":true},"score":{"weights":{"rating":3}}}"#;
         let s: Settings = serde_json::from_str(old).unwrap();
         assert_eq!(s.collection, CollectionChoice::Library);
@@ -648,7 +673,7 @@ mod tests {
         let path = dir.0.join("settings.json");
         let s = Settings {
             account_id: Some(7),
-            collection: CollectionChoice::One("uc-測試".into()),
+            collection: CollectionChoice::One("uc-test".into()),
             sort: vec![
                 SortKey {
                     field: SortField::Tag,
@@ -680,11 +705,14 @@ mod tests {
         assert!(!dir.0.join("settings.json.tmp").exists());
         let back = load_settings(&path);
         assert_eq!(back.account_id, Some(7));
-        assert_eq!(back.collection, CollectionChoice::One("uc-測試".into()));
+        assert_eq!(back.collection, CollectionChoice::One("uc-test".into()));
         assert_eq!(back.sort, s.sort);
         assert!(back.filter.unplayed_only);
         assert_eq!(back.filter, s.filter);
-        assert_eq!(back.score, s.score, "權重與標籤偏好重開後還原");
+        assert_eq!(
+            back.score, s.score,
+            "weights and tag preferences are restored after a restart"
+        );
     }
 
     #[test]
@@ -715,7 +743,7 @@ mod tests {
         assert!(s.filter.installed_only);
         assert!(
             msgs.is_empty(),
-            "篩選少欄位是正常的舊檔，不算錯誤：{msgs:?}"
+            "a filter missing fields is a normal older file, not an error: {msgs:?}"
         );
     }
 
@@ -733,9 +761,15 @@ mod tests {
         let (s, msgs, _, _) = load_settings_report(&path);
         assert_eq!(s.collection, CollectionChoice::One("uc-x".into()));
         assert_eq!(s.sort.len(), 1);
-        assert!(s.filter.unplayed_only, "同一層其他欄位保留");
+        assert!(
+            s.filter.unplayed_only,
+            "other fields on the same level are kept"
+        );
         assert_eq!(s.filter.features, vec![12]);
-        assert_eq!(s.filter.min_rating, None, "壞掉的欄位改用預設值");
+        assert_eq!(
+            s.filter.min_rating, None,
+            "a broken field takes the default value"
+        );
         assert_eq!(msgs.len(), 1);
         assert!(msgs[0].contains("filter.min_rating"), "{}", msgs[0]);
     }
@@ -812,7 +846,7 @@ mod tests {
         assert!(msgs.is_empty());
         assert!(!backup_path(&path).exists());
         let (_, msgs, _, _) = load_settings_report(&dir.0.join("nope.json"));
-        assert!(msgs.is_empty(), "沒有設定檔不算錯誤");
+        assert!(msgs.is_empty(), "no settings file is not an error");
     }
 
     #[test]
@@ -823,8 +857,12 @@ mod tests {
         std::fs::write(&path, original).unwrap();
         let (s, msgs, _, _) = load_settings_report(&path);
         assert_eq!(s.account_id, None);
-        assert_eq!(msgs.len(), 1, "整份壞掉要在錯誤列報告");
-        // 程式接著會存檔覆寫 settings.json；原檔得留在 .bak。
+        assert_eq!(
+            msgs.len(),
+            1,
+            "a fully broken file must be reported in the error list"
+        );
+        // The program then saves over settings.json; the original must stay in .bak.
         save_settings(&path, &s).unwrap();
         let bak = std::fs::read_to_string(backup_path(&path)).unwrap();
         assert_eq!(bak, original);
@@ -836,9 +874,9 @@ mod tests {
         let path = dir.0.join("settings.json");
         std::fs::write(&path, r#"{"account_id": 7, "views": []}"#).unwrap();
         let mut lock = Some(hold_for_test(&path, 0));
-        // 第一次重試前放開鎖，不靠另一個執行緒計時。
+        // The lock is released before the first retry, without relying on another thread's timing.
         let (s, msgs, need_backup, _) = load_report(&path, || drop(lock.take()));
-        assert!(lock.is_none(), "讀不到時要重試");
+        assert!(lock.is_none(), "it must retry when it cannot read");
         assert_eq!(s.account_id, Some(7));
         assert!(msgs.is_empty() && !need_backup, "{msgs:?}");
     }
@@ -851,11 +889,11 @@ mod tests {
             let mut n = 0;
             load_report(path, || {
                 n += 1;
-                assert!(n < 10, "停不下來");
+                assert!(n < 10, "does not stop");
             });
             n
         };
-        assert_eq!(waits(&path), 0, "沒有檔案不用等");
+        assert_eq!(waits(&path), 0, "no file, no waiting");
         std::fs::write(&path, "{}").unwrap();
         let _lock = hold_for_test(&path, 0);
         assert_eq!(waits(&path), READ_ATTEMPTS - 1);
@@ -865,24 +903,25 @@ mod tests {
     fn backups_are_numbered_and_never_overwritten() {
         let dir = TempDir::new("numbered");
         let path = dir.0.join("settings.json");
-        assert_eq!(back_up(&path).unwrap(), None, "沒有原檔");
+        assert_eq!(back_up(&path).unwrap(), None, "no original file");
         for (content, name) in [
-            ("一", "settings.json.bak"),
-            ("二", "settings.json.bak2"),
-            ("三", "settings.json.bak3"),
-            ("二", "settings.json.bak2"),
+            ("one", "settings.json.bak"),
+            ("two", "settings.json.bak2"),
+            ("three", "settings.json.bak3"),
+            ("two", "settings.json.bak2"),
         ] {
             std::fs::write(&path, content).unwrap();
             let bak = dir.0.join(name);
             assert_eq!(back_up(&path).unwrap(), Some(bak.clone()));
             assert_eq!(std::fs::read_to_string(&bak).unwrap(), content);
         }
-        // 先前的備份暫時讀不到、但寫得進去：不知道內容，不能蓋掉。
+        // An earlier backup cannot be read for now, but can be written: its content is unknown, so
+        // it must not be overwritten.
         let first = backup_path(&path);
         let lock = hold_for_test(&first, 2);
         assert!(back_up(&path).is_err());
         drop(lock);
-        assert_eq!(std::fs::read_to_string(&first).unwrap(), "一");
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "one");
     }
 
     #[test]
@@ -893,9 +932,16 @@ mod tests {
         let _lock = hold_for_test(&path, 0);
         let (s, msgs, need_backup, _) = load_settings_report(&path);
         assert_eq!(s.account_id, None);
-        assert_eq!(s.views.len(), 3, "和第一次啟動一樣附上預設檢視");
+        assert_eq!(
+            s.views.len(),
+            3,
+            "the default views are added, as at the first start"
+        );
         assert_eq!(msgs.len(), 1);
-        assert!(need_backup, "原檔沒讀到，存檔前要先備份");
+        assert!(
+            need_backup,
+            "the original was not read, so it must be backed up before saving"
+        );
     }
 
     #[test]
@@ -904,10 +950,10 @@ mod tests {
             let dir = TempDir::new("nobak");
             let path = dir.0.join("settings.json");
             std::fs::write(&path, "{").unwrap();
-            // 備份位置被同名資料夾占住，備份一定失敗。
+            // A folder with the same name takes the backup place, so the backup always fails.
             std::fs::create_dir(backup_path(&path)).unwrap();
             let (_, msgs, need_backup, _) = load_settings_report(&path);
-            assert!(msgs[0].contains("備份失敗"), "{}", msgs[0]);
+            assert!(msgs[0].contains("備份失敗"), "{}", msgs[0]); // cjk-ok: zh-TW wording
             assert!(need_backup);
         });
     }
@@ -916,8 +962,9 @@ mod tests {
     fn later_backup_keeps_earlier_backup() {
         let dir = TempDir::new("twobaks");
         let path = dir.0.join("settings.json");
-        // 同樣的內容讀兩次只留一份備份；內容不同時另存一份，不蓋掉先前的。
-        for content in ["{第一份", "{第一份", "{第二份"] {
+        // The same content read twice keeps only one backup; different content is saved separately,
+        // without overwriting the earlier one.
+        for content in ["{first", "{first", "{second"] {
             std::fs::write(&path, content).unwrap();
             let (_, msgs, _, _) = load_settings_report(&path);
             assert_eq!(msgs.len(), 1);
@@ -929,10 +976,10 @@ mod tests {
             .map(|p| std::fs::read_to_string(p).unwrap())
             .collect();
         baks.sort();
-        assert_eq!(baks, ["{第一份", "{第二份"]);
+        assert_eq!(baks, ["{first", "{second"]);
         assert_eq!(
             std::fs::read_to_string(backup_path(&path)).unwrap(),
-            "{第一份"
+            "{first"
         );
     }
 
@@ -945,12 +992,12 @@ mod tests {
             "sort": [{"field": "Rating", "descending": true}, {"field": "Future", "descending": true}],
             "score": {"tag_prefs": [[19, 2], [21, 999]]},
             "views": [
-                {"name": "甲", "sort": [{"field": "Name", "descending": false}], "filter": {"unplayed_only": true}},
-                {"name": "乙", "collection": "Library",
+                {"name": "First", "sort": [{"field": "Name", "descending": false}], "filter": {"unplayed_only": true}},
+                {"name": "Second", "collection": "Library",
                  "sort": [{"field": "Future", "descending": true}, {"field": "Rating", "descending": true}],
                  "filter": {"min_rating": 300, "tag_ids": [19, "x"]}},
                 5
-            ], "active_view": "乙"}"#;
+            ], "active_view": "Second"}"#;
             std::fs::write(&path, original).unwrap();
             let (s, msgs, need_backup, _) = load_settings_report(&path);
             let rating = SortKey {
@@ -961,25 +1008,29 @@ mod tests {
             assert_eq!(s.sort, [rating]);
             assert_eq!(s.score.tag_prefs, [(19, 2)]);
             let names: Vec<&str> = s.views.iter().map(|v| v.name.as_str()).collect();
-            assert_eq!(names, ["甲", "乙"]);
+            assert_eq!(names, ["First", "Second"]);
             assert!(s.views[0].filter.unplayed_only && s.views[0].sort.len() == 1);
             assert_eq!(s.views[1].collection, CollectionChoice::Library);
-            assert_eq!(s.views[1].sort, [rating], "只丟讀不懂的排序鍵");
+            assert_eq!(
+                s.views[1].sort,
+                [rating],
+                "only the sort key it cannot read is dropped"
+            );
             assert_eq!(s.views[1].filter.tag_ids, [19]);
             assert_eq!(s.views[1].filter.min_rating, None);
-            assert_eq!(s.active_view.as_deref(), Some("乙"));
+            assert_eq!(s.active_view.as_deref(), Some("Second"));
             assert_eq!(msgs.len(), 1);
             for place in [
-                "sort 第 2 項",
-                "score.tag_prefs 第 2 項",
-                "views 第 2 項「乙」.sort 第 1 項",
-                "views 第 2 項「乙」.filter.min_rating",
-                "views 第 2 項「乙」.filter.tag_ids 第 2 項",
-                "views 第 3 項",
+                "sort 第 2 項",                                   // cjk-ok: zh-TW wording
+                "score.tag_prefs 第 2 項",                        // cjk-ok: zh-TW wording
+                "views 第 2 項「Second」.sort 第 1 項",           // cjk-ok: zh-TW wording
+                "views 第 2 項「Second」.filter.min_rating",      // cjk-ok: zh-TW wording
+                "views 第 2 項「Second」.filter.tag_ids 第 2 項", // cjk-ok: zh-TW wording
+                "views 第 3 項",                                  // cjk-ok: zh-TW wording
             ] {
-                assert!(msgs[0].contains(place), "{place}：{}", msgs[0]);
+                assert!(msgs[0].contains(place), "{place}: {}", msgs[0]);
             }
-            assert!(!need_backup, "讀取時已經備份");
+            assert!(!need_backup, "already backed up when reading");
             let bak = std::fs::read_to_string(backup_path(&path)).unwrap();
             assert_eq!(bak, original);
         });
@@ -988,7 +1039,7 @@ mod tests {
     fn sample_state() -> Settings {
         Settings {
             account_id: Some(7),
-            collection: CollectionChoice::One("uc-甲".into()),
+            collection: CollectionChoice::One("uc-first".into()),
             sort: vec![SortKey {
                 field: SortField::Rating,
                 descending: true,
@@ -996,7 +1047,7 @@ mod tests {
             filter: Filter {
                 unplayed_only: true,
                 tag_ids: vec![19],
-                name_query: "魔".into(),
+                name_query: "mag".into(),
                 ..Filter::default()
             },
             score: ScoreSettings {
@@ -1009,21 +1060,21 @@ mod tests {
 
     /// Every title the app used as a key, with the id that replaced it.
     const UPGRADES: [(&str, &str); 15] = [
-        ("縮圖", "thumbnail"),
-        ("名稱", "name"),
-        ("分數", "score"),
-        ("標籤", "tags"),
-        ("評價", "rating"),
-        ("最近更新", "updated"),
-        ("發行日", "released"),
-        ("時數", "playtime"),
-        ("近 30 天", "recent"),
-        ("最後玩", "last_played"),
-        ("成就", "achievements"),
-        ("狀態", "status"),
-        ("自評", "my_rating"),
-        ("價格", "price"),
-        ("折扣", "discount"),
+        ("縮圖", "thumbnail"),     // cjk-ok: an old Chinese column title
+        ("名稱", "name"),          // cjk-ok: an old Chinese column title
+        ("分數", "score"),         // cjk-ok: an old Chinese column title
+        ("標籤", "tags"),          // cjk-ok: an old Chinese column title
+        ("評價", "rating"),        // cjk-ok: an old Chinese column title
+        ("最近更新", "updated"),   // cjk-ok: an old Chinese column title
+        ("發行日", "released"),    // cjk-ok: an old Chinese column title
+        ("時數", "playtime"),      // cjk-ok: an old Chinese column title
+        ("近 30 天", "recent"),    // cjk-ok: an old Chinese column title
+        ("最後玩", "last_played"), // cjk-ok: an old Chinese column title
+        ("成就", "achievements"),  // cjk-ok: an old Chinese column title
+        ("狀態", "status"),        // cjk-ok: an old Chinese column title
+        ("自評", "my_rating"),     // cjk-ok: an old Chinese column title
+        ("價格", "price"),         // cjk-ok: an old Chinese column title
+        ("折扣", "discount"),      // cjk-ok: an old Chinese column title
     ];
 
     fn widths(pairs: &[(&str, u16)]) -> HashMap<String, u16> {
@@ -1043,7 +1094,7 @@ mod tests {
 
     #[test]
     fn unknown_column_keys_are_dropped() {
-        let old = widths(&[("不存在", 80), ("", 90), ("Name", 100), ("名稱", 300)]);
+        let old = widths(&[("不存在", 80), ("", 90), ("Name", 100), ("名稱", 300)]); // cjk-ok: unknown and old Chinese column titles
         assert_eq!(upgrade_column_widths(old), widths(&[("name", 300)]));
         assert!(upgrade_column_widths(HashMap::new()).is_empty());
     }
@@ -1068,8 +1119,8 @@ mod tests {
         let path = dir.0.join("settings.json");
         // The second file also has a broken field, which takes the lenient path.
         for text in [
-            r#"{"column_widths": {"名稱": 300, "price": 120}}"#,
-            r#"{"account_id": "x", "column_widths": {"名稱": 300, "price": 120}}"#,
+            r#"{"column_widths": {"名稱": 300, "price": 120}}"#, // cjk-ok: an old Chinese column title
+            r#"{"account_id": "x", "column_widths": {"名稱": 300, "price": 120}}"#, // cjk-ok: an old Chinese column title
         ] {
             std::fs::write(&path, text).unwrap();
             let want = widths(&[("name", 300), ("price", 120)]);
@@ -1092,18 +1143,18 @@ mod tests {
             .unwrap();
             let (s, msgs, _, _) = load_settings_report(&path);
             assert!(msgs.is_empty(), "{msgs:?}");
-            // 目前狀態和升級前相同。
+            // The current state is the same as before the upgrade.
             assert_eq!(s.collection, CollectionChoice::One("uc-x".into()));
             assert_eq!(s.sort.len(), 1);
             assert!(s.filter.unplayed_only && s.filter.tag_ids == [19]);
             assert!(s.filter.name_query.is_empty());
             assert_eq!(s.score.weights.rating, 5);
-            // 目前狀態成為「未命名」檢視，並附上內建檢視。
-            assert_eq!(s.active_view.as_deref(), Some("未命名"));
-            assert_eq!(s.views[0], s.snapshot("未命名"));
+            // The current state becomes the "unnamed" view, and the built-in views are added.
+            assert_eq!(s.active_view.as_deref(), Some("未命名")); // cjk-ok: zh-TW wording
+            assert_eq!(s.views[0], s.snapshot("未命名")); // cjk-ok: zh-TW wording
             assert!(!s.view_modified());
             let names: Vec<&str> = s.views.iter().map(|v| v.name.as_str()).collect();
-            assert_eq!(names, ["未命名", "口碑優先", "清庫存"]);
+            assert_eq!(names, ["未命名", "口碑優先", "清庫存"]); // cjk-ok: zh-TW wording
             assert!(!backup_path(&path).exists());
         });
     }
@@ -1115,8 +1166,9 @@ mod tests {
             let path = dir.0.join("settings.json");
             let (s, _, _, _) = load_settings_report(&path);
             assert_eq!(s.views.len(), 3);
-            assert_eq!(s.active_view.as_deref(), Some("未命名"));
-            // 使用者把檢視全刪了：存檔後重開不會再補回內建檢視。
+            assert_eq!(s.active_view.as_deref(), Some("未命名")); // cjk-ok: zh-TW wording
+            // The user deleted all views: after saving and restarting, the built-in views are not
+            // added again.
             let mut s = s;
             s.views.clear();
             s.active_view = None;
@@ -1132,7 +1184,7 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let views = builtin_views();
             let names: Vec<&str> = views.iter().map(|v| v.name.as_str()).collect();
-            assert_eq!(names, ["口碑優先", "清庫存"]);
+            assert_eq!(names, ["口碑優先", "清庫存"]); // cjk-ok: zh-TW wording
             for (v, id) in views.iter().zip(["acclaimed", "backlog"]) {
                 let preset = PRESETS.iter().find(|(p, _)| *p == id).unwrap();
                 assert_eq!(v.score.weights, preset.1, "{id}");
@@ -1147,7 +1199,7 @@ mod tests {
             assert!(
                 views
                     .iter()
-                    .any(|v| v.name == "清庫存" && v.filter.unplayed_only)
+                    .any(|v| v.name == "清庫存" && v.filter.unplayed_only) // cjk-ok: zh-TW wording
             );
         });
     }
@@ -1158,16 +1210,16 @@ mod tests {
         let path = dir.0.join("settings.json");
         let mut s = sample_state();
         assert_eq!(
-            s.view_action(ViewAction::SaveAs("短的單人".into())),
+            s.view_action(ViewAction::SaveAs("Short solo".into())),
             Ok(false)
         );
         s.filter.unplayed_only = false;
         assert_eq!(
-            s.view_action(ViewAction::SaveAs("清單二".into())),
+            s.view_action(ViewAction::SaveAs("List two".into())),
             Ok(false)
         );
         assert_eq!(
-            s.view_action(ViewAction::Switch("短的單人".into())),
+            s.view_action(ViewAction::Switch("Short solo".into())),
             Ok(true)
         );
         save_settings(&path, &s).unwrap();
@@ -1175,11 +1227,11 @@ mod tests {
         assert_eq!(back.views, s.views);
         assert_eq!(
             back.active_view.as_deref(),
-            Some("短的單人"),
-            "停在上次用的那一組"
+            Some("Short solo"),
+            "it stays on the one used last"
         );
         assert!(back.filter.unplayed_only);
-        assert_eq!(back.filter.name_query, "魔");
+        assert_eq!(back.filter.name_query, "mag");
         assert!(!back.view_modified());
     }
 
@@ -1210,9 +1262,9 @@ mod tests {
                 score: None,
             };
             let rows = vec![
-                row(1, "Alpha 魔法", 0),
+                row(1, "Alpha Magus", 0),
                 row(2, "Beta", 30),
-                row(3, "gamma 魔王", 60),
+                row(3, "gamma Mage", 60),
             ];
             let mut s = Settings {
                 sort: vec![SortKey {
@@ -1220,12 +1272,12 @@ mod tests {
                     descending: true,
                 }],
                 filter: Filter {
-                    name_query: "魔".into(),
+                    name_query: "mag".into(),
                     ..Filter::default()
                 },
                 ..Settings::default()
             };
-            s.view_action(ViewAction::SaveAs("甲".into())).unwrap();
+            s.view_action(ViewAction::SaveAs("First".into())).unwrap();
             s.collection = CollectionChoice::Library;
             s.sort = vec![SortKey {
                 field: SortField::Playtime,
@@ -1236,7 +1288,7 @@ mod tests {
                 ..Filter::default()
             };
             s.score.weights = PRESETS[3].1;
-            s.view_action(ViewAction::SaveAs("乙".into())).unwrap();
+            s.view_action(ViewAction::SaveAs("Second".into())).unwrap();
             let result = |s: &Settings| {
                 let mut rows = rows.clone();
                 sort_rows(&mut rows, &s.sort);
@@ -1246,17 +1298,17 @@ mod tests {
                     .collect::<Vec<u32>>()
             };
             assert_eq!(result(&s), [1]);
-            assert_eq!(s.view_action(ViewAction::Switch("甲".into())), Ok(true));
+            assert_eq!(s.view_action(ViewAction::Switch("First".into())), Ok(true));
             assert_eq!(s.collection, CollectionChoice::AllCollections);
             assert_eq!(s.score.weights, PRESETS[0].1);
             assert_eq!(result(&s), [3, 1]);
-            assert_eq!(s.view_action(ViewAction::Switch("乙".into())), Ok(true));
+            assert_eq!(s.view_action(ViewAction::Switch("Second".into())), Ok(true));
             assert_eq!(s.collection, CollectionChoice::Library);
             assert_eq!(s.score.weights, PRESETS[3].1);
             assert_eq!(result(&s), [1]);
             assert_eq!(
-                s.view_action(ViewAction::Switch("丙".into())),
-                Err("找不到檢視「丙」".to_string())
+                s.view_action(ViewAction::Switch("Third".into())),
+                Err("找不到檢視「Third」".to_string()) // cjk-ok: zh-TW wording
             );
         });
     }
@@ -1266,8 +1318,8 @@ mod tests {
     #[test]
     fn a_limit_without_a_region_is_one_from_taiwan() {
         let mut s = sample_state();
-        s.view_action(ViewAction::SaveAs("甲".into())).unwrap();
-        let view = s.views.iter_mut().find(|v| v.name == "甲").unwrap();
+        s.view_action(ViewAction::SaveAs("First".into())).unwrap();
+        let view = s.views.iter_mut().find(|v| v.name == "First").unwrap();
         view.filter.price_max = Some(400);
         view.filter.price_region = None;
         s.filter.price_max = Some(400);
@@ -1283,8 +1335,13 @@ mod tests {
     fn modified_save_and_revert() {
         let mut s = sample_state();
         assert!(s.active().is_none() && !s.view_modified());
-        s.view_action(ViewAction::SaveAs("  甲  ".into())).unwrap();
-        assert_eq!(s.active().unwrap().name, "甲", "名稱去掉前後空白");
+        s.view_action(ViewAction::SaveAs("  First  ".into()))
+            .unwrap();
+        assert_eq!(
+            s.active().unwrap().name,
+            "First",
+            "blanks around the name are removed"
+        );
         assert!(!s.view_modified());
         s.filter.min_rating = Some(80);
         assert!(s.view_modified());
@@ -1296,32 +1353,35 @@ mod tests {
             |f: &mut Filter| f.tag_excluded = vec![492],
         ] {
             change(&mut s.filter);
-            assert!(s.view_modified(), "標籤的全部符合與排除也算");
+            assert!(
+                s.view_modified(),
+                "all-tags matching and excluded tags count too"
+            );
             assert_eq!(s.view_action(ViewAction::Revert), Ok(true));
             assert!(!s.view_modified());
         }
         s.score.weights.tags = 9;
-        assert!(s.view_modified(), "分數權重也算");
+        assert!(s.view_modified(), "score weights count too");
         assert_eq!(s.view_action(ViewAction::Save), Ok(false));
         assert!(!s.view_modified());
         assert_eq!(s.active().unwrap().score.weights.tags, 9);
         assert_eq!(
             s.view_action(ViewAction::Revert),
             Ok(false),
-            "沒改過，不用重建"
+            "not changed, no rebuild"
         );
     }
 
     #[test]
     fn bad_names_are_rejected_without_change() {
         let mut s = sample_state();
-        s.view_action(ViewAction::SaveAs("甲".into())).unwrap();
-        s.view_action(ViewAction::SaveAs("乙".into())).unwrap();
+        s.view_action(ViewAction::SaveAs("First".into())).unwrap();
+        s.view_action(ViewAction::SaveAs("Second".into())).unwrap();
         let before = s.clone();
         for action in [
             ViewAction::SaveAs(" ".into()),
-            ViewAction::SaveAs("甲".into()),
-            ViewAction::Rename("甲".into()),
+            ViewAction::SaveAs("First".into()),
+            ViewAction::Rename("First".into()),
             ViewAction::Rename("".into()),
         ] {
             assert!(s.view_action(action.clone()).is_err(), "{action:?}");
@@ -1333,27 +1393,31 @@ mod tests {
     #[test]
     fn rename_and_delete_current_view() {
         let mut s = sample_state();
-        s.view_action(ViewAction::SaveAs("甲".into())).unwrap();
-        s.view_action(ViewAction::SaveAs("乙".into())).unwrap();
-        assert_eq!(s.view_action(ViewAction::Rename("丙".into())), Ok(false));
-        assert_eq!(s.active_view.as_deref(), Some("丙"));
+        s.view_action(ViewAction::SaveAs("First".into())).unwrap();
+        s.view_action(ViewAction::SaveAs("Second".into())).unwrap();
+        assert_eq!(s.view_action(ViewAction::Rename("Third".into())), Ok(false));
+        assert_eq!(s.active_view.as_deref(), Some("Third"));
         let names: Vec<&str> = s.views.iter().map(|v| v.name.as_str()).collect();
-        assert_eq!(names, ["甲", "丙"]);
-        let state = s.snapshot("丙");
+        assert_eq!(names, ["First", "Third"]);
+        let state = s.snapshot("Third");
         assert_eq!(s.view_action(ViewAction::Delete), Ok(false));
         assert_eq!(s.views.len(), 1);
         assert_eq!(s.active_view, None);
-        assert_eq!(s.snapshot("丙"), state, "刪除檢視不動目前狀態");
+        assert_eq!(
+            s.snapshot("Third"),
+            state,
+            "deleting a view leaves the current state alone"
+        );
         assert!(s.view_action(ViewAction::Delete).is_err());
         assert!(s.view_action(ViewAction::Save).is_err());
         assert!(s.view_action(ViewAction::Revert).is_err());
-        assert!(s.view_action(ViewAction::Rename("丁".into())).is_err());
+        assert!(s.view_action(ViewAction::Rename("Fourth".into())).is_err());
     }
 
     #[test]
     fn active_view_with_unknown_name_counts_as_none() {
         let mut s = sample_state();
-        s.active_view = Some("不存在".into());
+        s.active_view = Some("missing".into());
         assert!(s.active().is_none());
         assert!(!s.view_modified());
     }
@@ -1379,7 +1443,7 @@ mod tests {
             |s: &Settings| -> Vec<String> { s.views.iter().map(|v| v.name.clone()).collect() };
         for (lang, want) in [
             (Lang::En, ["Unnamed", "Acclaimed", "Backlog"]),
-            (Lang::ZhTw, ["未命名", "口碑優先", "清庫存"]),
+            (Lang::ZhTw, ["未命名", "口碑優先", "清庫存"]), // cjk-ok: zh-TW wording
             (Lang::De, ["Unbenannt", "Hochgelobt", "Ungespieltes"]),
         ] {
             let _ = std::fs::remove_file(&path);
@@ -1417,10 +1481,10 @@ mod tests {
             (
                 Lang::ZhTw,
                 [
-                    "檢視名稱不能空白",
-                    "已有名為「A」的檢視",
-                    "找不到檢視「B」",
-                    "目前沒有選定的檢視，請先選一個或另存新檢視",
+                    "檢視名稱不能空白",                           // cjk-ok: zh-TW wording
+                    "已有名為「A」的檢視",                        // cjk-ok: zh-TW wording
+                    "找不到檢視「B」",                            // cjk-ok: zh-TW wording
+                    "目前沒有選定的檢視，請先選一個或另存新檢視", // cjk-ok: zh-TW wording
                 ],
             ),
         ] {
@@ -1492,17 +1556,17 @@ mod tests {
             (
                 Lang::ZhTw,
                 [
-                    ("設定檔無法解析，已改用預設設定：", "；原檔已備份為 <bak>"),
-                    ("設定檔格式不對，已改用預設設定", "；原檔已備份為 <bak>"),
+                    ("設定檔無法解析，已改用預設設定：", "；原檔已備份為 <bak>"), // cjk-ok: zh-TW wording
+                    ("設定檔格式不對，已改用預設設定", "；原檔已備份為 <bak>"), // cjk-ok: zh-TW wording
                     (
-                        "設定檔有內容無法讀取，已略過或改用預設值：account_id、views 第 1 項「A」.sort 第 1 項、views 第 2 項",
-                        "；原檔已備份為 <bak>",
+                        "設定檔有內容無法讀取，已略過或改用預設值：account_id、views 第 1 項「A」.sort 第 1 項、views 第 2 項", // cjk-ok: zh-TW wording
+                        "；原檔已備份為 <bak>", // cjk-ok: zh-TW wording
                     ),
                     (
-                        "設定檔有內容無法讀取，已略過或改用預設值：account_id、views 第 1 項「A」.sort 第 1 項、views 第 2 項；原檔備份失敗（",
-                        "），備份成功前不會存檔覆寫它",
+                        "設定檔有內容無法讀取，已略過或改用預設值：account_id、views 第 1 項「A」.sort 第 1 項、views 第 2 項；原檔備份失敗（", // cjk-ok: zh-TW wording
+                        "），備份成功前不會存檔覆寫它", // cjk-ok: zh-TW wording
                     ),
-                    ("讀取設定檔失敗，本次改用預設設定；存檔前會先備份原檔：", ""),
+                    ("讀取設定檔失敗，本次改用預設設定；存檔前會先備份原檔：", ""), // cjk-ok: zh-TW wording
                 ],
             ),
         ] {

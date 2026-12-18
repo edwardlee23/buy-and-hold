@@ -1,4 +1,4 @@
-//! 資料模型、多層排序與篩選。
+//! Data model, multi-level sorting and filtering.
 
 use serde::{Deserialize, Serialize};
 
@@ -9,25 +9,29 @@ use crate::region::Region;
 pub use crate::steam::achievements::Achievements;
 use std::cmp::Ordering;
 
-/// 評論摘要。
+/// Review summary.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Review {
     pub desc: String,
-    /// 好評率的整數百分比；顯示、排序與篩選都用這個值（GetItems 給的原樣保留）。
+    /// Whole-number percentage of positive reviews; display, sorting and filtering all use this
+    /// value (kept as GetItems gives it).
     pub percent: u32,
-    /// 正評數；GetItems 沒有給，是由百分比換算的約略值（算分數用）。
+    /// Number of positive reviews; GetItems does not give it, so it is an approximate value worked
+    /// out from the percentage (for the score).
     pub positive: u32,
     pub total: u32,
 }
 
-/// 商店標籤：Steam 的標籤 ID 與顯示名稱（繁中；不知道名稱時是替代文字）。
+/// Store tag: the Steam tag ID and the shown name (Traditional Chinese; a placeholder when the name
+/// is not known).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tag {
     pub id: u32,
     pub name: String,
 }
 
-/// 商店價格（以主要單位的百分之一為單位，同 GetItems）；免費遊戲三者都是 0（是有資料，不是無資料）。
+/// Store price (in hundredths of the main unit, as in GetItems); for a free game all three are 0
+/// (that is data, not missing data).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Price {
     /// The store region it is from: the amounts are in its currency, and it is only compared
@@ -35,66 +39,72 @@ pub struct Price {
     pub region: Region,
     pub original_cents: u64,
     pub final_cents: u64,
-    /// 折扣百分比；沒有特價是 0。
+    /// Discount percentage; 0 when not on sale.
     pub discount_pct: u8,
-    /// 價格快取的抓取時間（Unix 秒）；解析時是 None，建列時由 UI 填入。
+    /// When the price cache was fetched (Unix seconds); None when parsed, filled in by the UI when
+    /// the row is built.
     pub updated: Option<i64>,
 }
 
 impl Price {
-    /// 特價中（折扣大於 0）。
+    /// On sale (discount above 0).
     pub fn on_sale(&self) -> bool {
         self.discount_pct > 0
     }
 }
 
-/// 清單中的一列遊戲。
+/// One game row in the list.
 #[derive(Clone, Debug)]
 pub struct GameRow {
     pub appid: u32,
     pub name: String,
-    /// 種類（game、dlc、music…）：主要取自 GetItems 的 type（換成 appdetails 的名稱），
-    /// GetItems 沒有這一款時才用 appdetails 的 type。
+    /// Kind (game, dlc, music…): mainly from the type of GetItems (turned into the appdetails
+    /// name), and the type of appdetails only when GetItems does not have this game.
     pub kind: Option<String>,
-    /// 商店標籤，依權重遞減（appinfo 最多 20 個；表格只顯示前 5 個）。
+    /// Store tags, by weight descending (appinfo has at most 20; the table only shows the first 5).
     pub tags: Vec<Tag>,
     pub review: Option<Review>,
-    /// 公開分支最後一次發佈的時間（appinfo 的 timeupdated）。
+    /// When the public branch was last published (timeupdated of appinfo).
     pub last_update: Option<i64>,
-    /// 顯示用文字：appdetails 的原字串，或 GetItems 的自訂發行日文字（例如預定的季度）；
-    /// None 時以 release_ts 顯示日期。
+    /// Text for display: the original string of appdetails, or the custom release text of GetItems
+    /// (such as a planned quarter); when None, the date of release_ts is shown.
     pub release_date: Option<String>,
-    /// 排序用，解析不了則 None。
+    /// For sorting; None when it cannot be parsed.
     pub release_ts: Option<i64>,
     pub playtime_min: u32,
     pub last_played: Option<i64>,
-    /// 近 30 天增加的遊玩時數（分鐘，見 history.rs）；沒有紀錄時為 None。
+    /// Playtime added in the last 30 days (minutes, see history.rs); None without records.
     pub recent_min: Option<u32>,
-    /// recent_min 可能含 30 天以前的時數（隔了太久才讀取）。
+    /// recent_min may include time from before the last 30 days (read after too long a gap).
     pub recent_earlier: bool,
-    /// 本機統計檔的成就完成度；沒有統計檔或沒有成就時為 None（見 steam/achievements.rs）。
+    /// Achievement completion from the local stats file; None without a stats file or without
+    /// achievements (see steam/achievements.rs).
     pub achievements: Option<Achievements>,
-    /// 使用者自己的註記（狀態、自評、備註；見 notes.rs）；沒設定時是空的。
+    /// The user's own note (status, rating, remark; see notes.rs); empty when not set.
     pub note: Note,
-    /// 這一款要不要顯示價格：願望清單上、沒擁有的遊戲才要；false 時價格與折扣欄空白。
+    /// Whether this game shows a price: only for games on the wishlist that are not owned; when
+    /// false, the price and discount columns are blank.
     pub price_wanted: bool,
-    /// 商店價格（只有 price_wanted 的列會抓）；還沒抓到或不能買時為 None。
+    /// Store price (fetched only for rows with price_wanted); None when not fetched yet or it
+    /// cannot be bought.
     pub price: Option<Price>,
-    /// 目前價格和過去的紀錄比較（見 history.rs）；沒有價格時為 None。
+    /// The current price compared with past records (see history.rs); None without a price.
     pub price_trend: Option<PriceTrend>,
-    /// 加入願望清單的時間（Unix 秒）；不在願望清單上或沒有這個欄位時為 None。
+    /// When it was added to the wishlist (Unix seconds); None when not on the wishlist or without
+    /// this field.
     pub wishlist_added: Option<i64>,
-    /// 「下一款玩什麼」分數（0–100，見 score.rs）；建列時依設定算好。
+    /// The "what to play next" score (0–100, see score.rs); computed from the settings when the row
+    /// is built.
     pub score: Option<f64>,
 }
 
-/// 還沒抓到名稱時顯示的佔位字。
+/// The placeholder shown before the name has been fetched.
 pub fn placeholder_name(appid: u32) -> String {
     format!("App {appid}")
 }
 
 impl GameRow {
-    /// 沒有任何資料的列（不配置記憶體），排序時暫時佔位用。
+    /// A row without any data (no memory allocated), a temporary placeholder while sorting.
     fn empty() -> GameRow {
         GameRow {
             appid: 0,
@@ -119,16 +129,17 @@ impl GameRow {
         }
     }
 
-    /// 名稱是否為真名（不是 `placeholder_name` 的佔位字）。
+    /// Whether the name is a real name (not the placeholder of `placeholder_name`).
     pub fn has_name(&self) -> bool {
         self.name
             .strip_prefix("App ")
             .is_none_or(|rest| rest != self.appid.to_string())
     }
 
-    /// 表格顯示的好評率整數百分比；評論數少於 10 視為無資料。
-    /// 排序與篩選門檻也比這個值：同百分比的遊戲才會照下一層排序，
-    /// 也不會排除表格上正好顯示門檻值的遊戲。
+    /// The whole-number percentage of positive reviews shown in the table; fewer than 10 reviews
+    /// counts as no data. Sorting and the filter threshold also compare this value: only games with
+    /// the same percentage are sorted by the next level, and a game showing exactly the threshold
+    /// value in the table is not filtered out.
     pub fn rating_percent(&self) -> Option<u32> {
         self.review
             .as_ref()
@@ -136,14 +147,15 @@ impl GameRow {
             .map(|r| r.percent)
     }
 
-    /// 表格顯示的遊玩時數，以 0.1 小時為單位（四捨五入）。
+    /// The playtime shown in the table, in tenths of an hour (rounded).
     pub fn playtime_tenths(&self) -> u32 {
         playtime_tenths(self.playtime_min)
     }
 }
 
 impl Review {
-    /// 由正評數與總數算出百分比（四捨五入，0.5 進位）；total 為 0 時為 0。
+    /// The percentage from the positive and total counts (rounded, 0.5 rounds up); 0 when total is
+    /// 0.
     pub fn from_counts(desc: &str, positive: u32, total: u32) -> Review {
         let pct = (u64::from(positive) * 100 + u64::from(total) / 2)
             .checked_div(u64::from(total))
@@ -157,7 +169,7 @@ impl Review {
     }
 }
 
-/// 分鐘換成 0.1 小時為單位（四捨五入，0.05 進位）；表格與篩選共用。
+/// Minutes to tenths of an hour (rounded, 0.05 rounds up); shared by the table and the filter.
 pub fn playtime_tenths(min: u32) -> u32 {
     min / 6 + u32::from(min % 6 >= 3)
 }
@@ -168,27 +180,27 @@ pub enum SortField {
     Tag,
     Rating,
     ReviewCount,
-    /// 舊版設定存的是 LastNews（最近公告），讀進來當成最近更新。
+    /// Older settings stored LastNews (latest announcement); it is read as the latest update.
     #[serde(alias = "LastNews")]
     LastUpdate,
     Release,
     Playtime,
     LastPlayed,
-    /// 近 30 天的遊玩時數。
+    /// Playtime in the last 30 days.
     Recent,
-    /// 「下一款玩什麼」分數（見 score.rs）。
+    /// The "what to play next" score (see score.rs).
     Score,
-    /// 成就完成度（解鎖比例）。
+    /// Achievement completion (share unlocked).
     Achievements,
-    /// 註記的狀態（想玩、玩到一半、玩完、放棄的順序）。
+    /// The status of the note (in the order want to play, playing, finished, abandoned).
     Status,
-    /// 註記的自評。
+    /// The rating of the note.
     MyRating,
-    /// 售價（願望清單上沒擁有的遊戲）。
+    /// Price (games on the wishlist that are not owned).
     Price,
-    /// 折扣百分比。
+    /// Discount percentage.
     Discount,
-    /// 加入願望清單的時間。
+    /// When it was added to the wishlist.
     WishlistAdded,
 }
 
@@ -198,7 +210,7 @@ pub struct SortKey {
     pub descending: bool,
 }
 
-/// 無資料（None）一律排最後，不論遞增或遞減。
+/// No data (None) always sorts last, ascending or descending.
 fn cmp_opt<T>(
     a: Option<T>,
     b: Option<T>,
@@ -224,7 +236,7 @@ fn cmp_key(
 ) -> Ordering {
     let d = key.descending;
     match key.field {
-        // 佔位字「App {appid}」不是真名：當成無資料排最後。
+        // The placeholder "App {appid}" is not a real name: it counts as no data and sorts last.
         SortField::Name => match names {
             Some((x, y)) => cmp_opt(x, y, d, |x, y| x.cmp(y)),
             None => cmp_opt(name_key(a), name_key(b), d, |x, y| x.cmp(y)),
@@ -261,7 +273,7 @@ fn cmp_key(
             |x, y| x.cmp(y),
         ),
         SortField::MyRating => cmp_opt(a.note.rating, b.note.rating, d, |x, y| x.cmp(y)),
-        // 免費（0 元）是有資料，遞增時排最前。
+        // Free (0) is data, and comes first when ascending.
         SortField::Price => cmp_opt(
             a.price.map(|p| p.final_cents),
             b.price.map(|p| p.final_cents),
@@ -278,7 +290,8 @@ fn cmp_key(
     }
 }
 
-/// 名稱排序用的鍵：轉小寫；佔位字「App {appid}」不是真名，當成無資料。
+/// Key for sorting by name: lower case; the placeholder "App {appid}" is not a real name and counts
+/// as no data.
 fn name_key(r: &GameRow) -> Option<String> {
     r.has_name().then(|| r.name.to_lowercase())
 }
@@ -295,16 +308,18 @@ fn cmp_rows(
         .unwrap_or_else(|| a.appid.cmp(&b.appid))
 }
 
-/// 依多個鍵排序；全部相同時以 appid 遞增收尾。
-/// 名稱是第一個鍵時先把每列的名稱轉小寫一次再排序：每次比較都轉會配置大量字串，
-/// 5,000 款依名稱排序要將近 10 ms，超出單幀預算。名稱在後面的鍵時只有前面
-/// 相同才比到，逐次轉換反而較快。
+/// Sorts by several keys; when all are equal, appid ascending decides.
+/// When the name is the first key, the name of each row is turned to lower case once before
+/// sorting: converting on every comparison allocates many strings, and sorting 5,000 games by name
+/// takes almost 10 ms, over the budget of one frame. When the name is a later key, it is only
+/// compared when the keys before it are equal, so converting each time is faster.
 pub fn sort_rows(rows: &mut [GameRow], keys: &[SortKey]) {
     if keys.first().is_none_or(|k| k.field != SortField::Name) {
         rows.sort_by(|a, b| cmp_rows(a, b, keys, None));
         return;
     }
-    // 暫時把列搬出來和名稱鍵放在一起排序，再依序放回；佔位用的空列不配置記憶體。
+    // The rows are moved out for a while to sort together with the name keys, then put back in
+    // order; the empty placeholder rows allocate no memory.
     let mut pairs: Vec<(Option<String>, GameRow)> = rows
         .iter_mut()
         .map(|r| (name_key(r), std::mem::replace(r, GameRow::empty())))
@@ -320,60 +335,63 @@ pub fn sort_rows(rows: &mut [GameRow], keys: &[SortKey]) {
 pub struct Filter {
     pub unplayed_only: bool,
     pub show_non_games: bool,
-    /// 標籤 ID；任一符合，tags_all 時要全部符合。
+    /// Tag IDs; any one matches, or all must match with tags_all.
     #[serde(default)]
     pub tag_ids: Vec<u32>,
     #[serde(default)]
     pub tags_all: bool,
-    /// 有這些標籤任一個就不顯示；不會和 tag_ids 重複。
+    /// Games with any of these tags are not shown; never overlaps tag_ids.
     #[serde(default)]
     pub tag_excluded: Vec<u32>,
-    /// 舊版（SteamSpy 時期）存的英文標籤名稱；拿到 Steam 的英文標籤清單後換成 tag_ids 並清空。
+    /// English tag names stored by older versions (the SteamSpy era); replaced by tag_ids and
+    /// cleared once the English tag list of Steam has arrived.
     #[serde(default, rename = "tags", skip_serializing_if = "Vec::is_empty")]
     pub legacy_tags: Vec<String>,
-    /// 以下為「更多篩選」（見 filter.rs）。只看本機已安裝的。
+    /// The "more filters" follow (see filter.rs). Only games installed on this computer.
     #[serde(default)]
     pub installed_only: bool,
-    /// 功能與硬體選項編號（同動態收藏第 3 組），全部符合。
+    /// Feature and hardware option numbers (as group 3 of dynamic collections), all must match.
     #[serde(default)]
     pub features: Vec<u32>,
-    /// Steam 語言編號，任一符合。
+    /// Steam language numbers, any one matches.
     #[serde(default)]
     pub languages: Vec<u32>,
-    /// 好評率下限（%）。
+    /// Lowest positive share (%).
     #[serde(default)]
     pub min_rating: Option<u8>,
-    /// 評論數下限。
+    /// Lowest number of reviews.
     #[serde(default)]
     pub min_reviews: Option<u32>,
-    /// 發行年份起訖（含）。
+    /// Release year from and to (inclusive).
     #[serde(default)]
     pub year_from: Option<i32>,
     #[serde(default)]
     pub year_to: Option<i32>,
-    /// 遊玩時數起訖（小時，含）。
+    /// Playtime from and to (hours, inclusive).
     #[serde(default)]
     pub hours_min: Option<u32>,
     #[serde(default)]
     pub hours_max: Option<u32>,
-    /// 名稱搜尋：不分大小寫的子字串；空白表示不篩。
+    /// Name search: a substring, ignoring case; blank means no filter.
     #[serde(default)]
     pub name_query: String,
-    /// 成就完成度起訖（%，含）；比表格顯示的百分比。
+    /// Achievement completion from and to (%, inclusive); compared with the percentage shown in the
+    /// table.
     #[serde(default)]
     pub achievements_min: Option<u8>,
     #[serde(default)]
     pub achievements_max: Option<u8>,
-    /// 註記狀態符合任一個就隱藏；沒設狀態的不隱藏。
+    /// Hidden when the note status matches any of these; games without a status are not hidden.
     #[serde(default)]
     pub hidden_statuses: Vec<NoteStatus>,
-    /// 只看特價中的（折扣大於 0）；沒有價格資料的不符合。
+    /// Only games on sale (discount above 0); games without price data do not match.
     #[serde(default)]
     pub on_sale_only: bool,
-    /// 只顯示目前是記錄以來最低價的遊戲；沒有價格資料的不符合。
+    /// Only games whose price is now the lowest since recording started; games without price data
+    /// do not match.
     #[serde(default)]
     pub at_low_only: bool,
-    /// 售價上限（元，含）；沒有價格資料的不符合。
+    /// Highest price (in the main unit, inclusive); games without price data do not match.
     #[serde(default)]
     pub price_max: Option<u32>,
     /// The store region that price_max was set in; only applied there, and never converted.
@@ -390,7 +408,8 @@ impl Filter {
     }
 }
 
-/// 把舊版的英文標籤篩選換成標籤 ID（不分大小寫比對 Steam 的英文名稱）；回傳對不上而丟掉的名稱。
+/// Turns an older English tag filter into tag IDs (compared with the English names of Steam,
+/// ignoring case); returns the names that did not match and were dropped.
 pub fn migrate_legacy_tags(f: &mut Filter, english: &[(u32, String)]) -> Vec<String> {
     let mut unmatched = Vec::new();
     for name in std::mem::take(&mut f.legacy_tags) {
@@ -405,7 +424,8 @@ pub fn migrate_legacy_tags(f: &mut Filter, english: &[(u32, String)]) -> Vec<Str
     unmatched
 }
 
-/// 標籤條件。還沒有標籤資料的列，選了標籤時不符合，只有排除時留下（不知道有沒有那個標籤）。
+/// The tag condition. A row without tag data yet does not match when tags are chosen, and is only
+/// kept when tags are excluded (it is not known whether it has that tag).
 fn tags_match(r: &GameRow, f: &Filter) -> bool {
     let has = |id: &u32| r.tags.iter().any(|t| t.id == *id);
     let included = if f.tags_all {
@@ -416,7 +436,7 @@ fn tags_match(r: &GameRow, f: &Filter) -> bool {
     included && !f.tag_excluded.iter().any(has)
 }
 
-/// 篩選；`kind == None`（尚未抓到資料）視為遊戲。
+/// Filters; `kind == None` (data not fetched yet) counts as a game.
 pub fn filter_rows<'a>(rows: &'a [GameRow], f: &Filter, ctx: &FilterContext) -> Vec<&'a GameRow> {
     let query = f.name_query.trim().to_lowercase();
     let released = release_bounds(f);
@@ -484,17 +504,17 @@ mod tests {
         f.tag_ids.push(122);
         let unmatched = migrate_legacy_tags(&mut f, &english);
         assert_eq!(unmatched, ["Gone Tag"]);
-        assert_eq!(f.tag_ids, [122, 492, 1664], "不分大小寫，不重複");
+        assert_eq!(f.tag_ids, [122, 492, 1664], "case ignored, no repeats");
         assert!(f.legacy_tags.is_empty());
         assert!(f.unplayed_only);
-        // 存檔不再寫出舊欄位；再讀回來一樣。
+        // The old field is no longer written when saving; reading it back gives the same.
         let saved = serde_json::to_string(&f).unwrap();
         assert!(!saved.contains("\"tags\""), "{saved}");
         assert_eq!(serde_json::from_str::<Filter>(&saved).unwrap(), f);
-        // 舊版篩選的遊戲，遷移後一樣選得到。
+        // Games that the older filter chose are still chosen after the migration.
         let rows = [
-            row(1, "A", &[(492, "獨立")], None),
-            row(2, "B", &[(19, "動作")], None),
+            row(1, "A", &[(492, "獨立")], None), // cjk-ok: zh-TW sample tag name
+            row(2, "B", &[(19, "動作")], None),  // cjk-ok: zh-TW sample tag name
         ];
         let f = Filter {
             unplayed_only: false,
@@ -529,9 +549,9 @@ mod tests {
     #[test]
     fn multi_key_sort_tag_then_rating_desc() {
         let mut rows = vec![
-            row(1, "A", &[(1716, "類 Rogue")], Some((90, 100))),
-            row(2, "B", &[(19, "動作")], Some((70, 100))),
-            row(3, "C", &[(1716, "類 Rogue")], Some((95, 100))),
+            row(1, "A", &[(1716, "類 Rogue")], Some((90, 100))), // cjk-ok: zh-TW sample tag name
+            row(2, "B", &[(19, "動作")], Some((70, 100))),       // cjk-ok: zh-TW sample tag name
+            row(3, "C", &[(1716, "類 Rogue")], Some((95, 100))), // cjk-ok: zh-TW sample tag name
         ];
         sort_rows(
             &mut rows,
@@ -540,7 +560,8 @@ mod tests {
         assert_eq!(ids(&rows), vec![2, 3, 1]);
     }
 
-    /// GetItems 只給整數百分比；百分比相同的遊戲要照下一層排序，不受反推正評數的捨入影響。
+    /// GetItems only gives a whole-number percentage; games with the same percentage must be sorted
+    /// by the next level, not by the rounding of the positive count worked back from it.
     #[test]
     fn same_displayed_rating_falls_through_to_next_key() {
         use crate::fetch::parse::parse_store_item;
@@ -585,7 +606,7 @@ mod tests {
             row(3, "C", &[(4, "Alpha")], None),
         ];
         sort_rows(&mut rows, &[key(SortField::Tag, false)]);
-        // 只看第一個標籤；同名再依 ID。
+        // Only the first tag counts; with the same name, then by ID.
         assert_eq!(ids(&rows), vec![3, 2, 1]);
     }
 
@@ -603,15 +624,16 @@ mod tests {
             assert_eq!(
                 *ids(&rows).last().unwrap(),
                 2,
-                "沒有分數排最後（descending={desc}）"
+                "no score sorts last (descending={desc})"
             );
         }
         sort_rows(&mut rows, &[key(SortField::Score, true)]);
         assert_eq!(ids(&rows), vec![3, 1, 2]);
     }
 
-    /// 某欄由小到大應有的 appid 順序。各欄的順序都不同，也不是 appid 遞增：
-    /// 拿錯欄位比較或沒有比較時，結果都會不一樣。
+    /// The appid order a column should have from small to large. Each column has a different order,
+    /// and none is appid ascending: comparing the wrong field, or not comparing, gives a different
+    /// result.
     fn ascending(field: SortField) -> [u32; 4] {
         match field {
             SortField::Name => [2, 3, 5, 4],
@@ -633,7 +655,8 @@ mod tests {
         }
     }
 
-    /// 把某欄設成第 rank 小（0–3）的值；各時間欄的值也不同。
+    /// Sets a column to the value of the rank-th smallest (0–3); each time column has different
+    /// values too.
     fn set_rank(r: &mut GameRow, field: SortField, rank: usize) {
         let n = u32::try_from(rank).unwrap();
         let small = u8::try_from(rank).unwrap();
@@ -683,14 +706,20 @@ mod tests {
         }
     }
 
-    /// 表格每個可排序欄位，兩個方向的完整順序都正確，無資料的列一律排最後。
+    /// For every sortable column of the table, the full order is right in both directions, and rows
+    /// without data always sort last.
     #[test]
     fn every_field_sorts_fully_in_both_directions() {
         use crate::app::columns::ALL_FIELDS;
         let orders: std::collections::HashSet<_> = ALL_FIELDS.map(ascending).into();
-        assert_eq!(orders.len(), ALL_FIELDS.len(), "各欄的順序不能重複");
+        assert_eq!(
+            orders.len(),
+            ALL_FIELDS.len(),
+            "the columns must not share an order"
+        );
 
-        // 無資料的列 appid 最小，避免靠 appid 收尾剛好排到最後。
+        // The row without data has the smallest appid, so the appid tie-break does not put it last
+        // by chance.
         let mut rows = vec![row(1, &placeholder_name(1), &[], None)];
         rows.extend((2..=5).map(|appid| row(appid, "", &[], None)));
         for field in ALL_FIELDS {
@@ -704,7 +733,7 @@ mod tests {
                 if desc {
                     want.reverse();
                 }
-                // 時數一定有值：沒玩過是 0，遞增時排最前。
+                // Playtime always has a value: never played is 0, first when ascending.
                 let missing_first = field == SortField::Playtime && !desc;
                 want.insert(if missing_first { 0 } else { 4 }, 1);
                 let mut sorted = rows.clone();
@@ -727,12 +756,16 @@ mod tests {
             })
         };
         rows[0].price = p(39_900, 60);
-        rows[1].price = p(0, 0); // 免費是有資料
+        rows[1].price = p(0, 0); // free is data
         rows[2].price = p(18_800, 75);
         rows[0].wishlist_added = Some(300);
         rows[2].wishlist_added = Some(100);
         sort_rows(&mut rows, &[key(SortField::Price, false)]);
-        assert_eq!(ids(&rows), vec![2, 3, 1, 4], "免費最便宜，無資料最後");
+        assert_eq!(
+            ids(&rows),
+            vec![2, 3, 1, 4],
+            "free is cheapest, no data last"
+        );
         sort_rows(&mut rows, &[key(SortField::Price, true)]);
         assert_eq!(ids(&rows), vec![1, 3, 2, 4]);
         sort_rows(&mut rows, &[key(SortField::Discount, true)]);
@@ -756,7 +789,7 @@ mod tests {
         rows[2].achievements = a(3, 40);
         rows[3].achievements = a(10, 10);
         sort_rows(&mut rows, &[key(SortField::Achievements, true)]);
-        assert_eq!(ids(&rows), vec![4, 2, 3, 1], "比例，不是解鎖數");
+        assert_eq!(ids(&rows), vec![4, 2, 3, 1], "share, not number unlocked");
         sort_rows(&mut rows, &[key(SortField::Achievements, false)]);
         assert_eq!(ids(&rows), vec![3, 2, 4, 1]);
         let k: SortKey =
@@ -779,7 +812,7 @@ mod tests {
         assert_eq!(
             ids(&rows),
             vec![3, 4, 2, 1],
-            "想玩、玩到一半、玩完、放棄；未設定最後"
+            "want to play, playing, finished, abandoned; not set last"
         );
         sort_rows(&mut rows, &[key(SortField::Status, true)]);
         assert_eq!(ids(&rows), vec![2, 4, 3, 1]);
@@ -819,14 +852,15 @@ mod tests {
         ];
         sort_rows(&mut rows, &[key(SortField::Name, false)]);
         assert_eq!(ids(&rows), vec![1, 2, 3]);
-        // 沒有排序鍵時依 appid 排：先打亂，才看得出真的有排。
+        // Without sort keys it sorts by appid: shuffled first, so it shows that it really sorts.
         rows.swap(0, 2);
         assert_eq!(ids(&rows), vec![3, 2, 1]);
         sort_rows(&mut rows, &[]);
         assert_eq!(ids(&rows), vec![1, 2, 3]);
     }
 
-    /// 還沒抓到名稱的列（佔位字「App {appid}」）在名稱排序的兩個方向都排最後。
+    /// Rows whose name has not been fetched yet (the placeholder "App {appid}") sort last in both
+    /// directions of the name sort.
     #[test]
     fn missing_names_sort_last_both_directions() {
         let placeholder = |appid| row(appid, &placeholder_name(appid), &[], None);
@@ -848,9 +882,9 @@ mod tests {
         assert_eq!(
             ids(&rows),
             vec![3, 2, 620, 900],
-            "沒有名稱的仍以 appid 遞增收尾"
+            "those without names still end with appid ascending"
         );
-        // 名稱剛好是別款 appid 的佔位字，仍算真名。
+        // A name that happens to be another game's placeholder still counts as a real name.
         assert!(row(5, "App 620", &[], None).has_name());
         assert!(!placeholder(620).has_name());
     }
@@ -913,7 +947,7 @@ mod tests {
     fn name_search_is_case_insensitive_substring() {
         let rows = [
             row(1, "Hollow Knight", &[], None),
-            row(2, "Knights of 魔法", &[], None),
+            row(2, "Knights of 魔法", &[], None), // cjk-ok: a name that is not ASCII
             row(3, "Celeste", &[], None),
         ];
         let search = |q: &str| -> Vec<u32> {
@@ -927,20 +961,23 @@ mod tests {
                 .collect()
         };
         assert_eq!(search("KNIGHT"), [1, 2]);
-        assert_eq!(search("  low "), [1], "前後空白不算");
-        assert_eq!(search("魔法"), [2]);
+        assert_eq!(search("  low "), [1], "blanks around it do not count");
+        assert_eq!(search("魔法"), [2]); // cjk-ok: a name that is not ASCII
         assert_eq!(search(""), [1, 2, 3]);
         assert_eq!(search("zzz"), Vec::<u32>::new());
         let old: Filter = serde_json::from_str(r#"{"unplayed_only":false}"#).unwrap();
-        assert!(old.name_query.is_empty(), "舊設定沒有名稱搜尋");
+        assert!(
+            old.name_query.is_empty(),
+            "older settings have no name search"
+        );
     }
 
     #[test]
     fn tag_filter_matches_any() {
         let rows = [
-            row(1, "A", &[(19, "動作"), (492, "獨立")], None),
-            row(2, "B", &[(122, "角色扮演")], None),
-            row(3, "C", &[(1664, "解謎")], None),
+            row(1, "A", &[(19, "動作"), (492, "獨立")], None), // cjk-ok: zh-TW sample tag name
+            row(2, "B", &[(122, "角色扮演")], None),           // cjk-ok: zh-TW sample tag name
+            row(3, "C", &[(1664, "解謎")], None),              // cjk-ok: zh-TW sample tag name
         ];
         let f = Filter {
             tag_ids: vec![492, 122],
@@ -953,13 +990,14 @@ mod tests {
         assert_eq!(out, vec![1, 2]);
     }
 
-    /// 還沒有標籤資料的遊戲（4）不知道有沒有某個標籤：選了標籤時不符合，只有排除時留下。
+    /// A game without tag data yet (4) may or may not have a tag: it does not match when tags are
+    /// chosen, and is only kept when tags are excluded.
     #[test]
     fn tag_filter_all_and_excluded() {
         let rows = [
-            row(1, "A", &[(19, "動作"), (492, "獨立")], None),
-            row(2, "B", &[(19, "動作"), (1667, "恐怖")], None),
-            row(3, "C", &[(492, "獨立"), (19, "動作"), (1667, "恐怖")], None),
+            row(1, "A", &[(19, "動作"), (492, "獨立")], None), // cjk-ok: zh-TW sample tag name
+            row(2, "B", &[(19, "動作"), (1667, "恐怖")], None), // cjk-ok: zh-TW sample tag name
+            row(3, "C", &[(492, "獨立"), (19, "動作"), (1667, "恐怖")], None), // cjk-ok: zh-TW sample tag name
             row(4, "D", &[], None),
         ];
         for (tag_ids, tags_all, tag_excluded, want) in [
@@ -985,7 +1023,8 @@ mod tests {
         }
     }
 
-    /// 舊版標籤還沒換成 ID 時就排除了同一個標籤：以後選的排除為準。
+    /// The same tag was excluded while the older tags were not yet turned into IDs: the exclusion
+    /// chosen later wins.
     #[test]
     fn migrated_tag_does_not_override_exclusion() {
         let mut f = Filter {

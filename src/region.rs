@@ -327,8 +327,8 @@ mod tests {
             assert_eq!(Region::Us.currency_name(), "US dollars");
         });
         with_lang(Lang::ZhTw, || {
-            assert_eq!(Region::Tw.label(), "台灣（NT$）");
-            assert_eq!(Region::Tw.currency_name(), "新台幣");
+            assert_eq!(Region::Tw.label(), "台灣（NT$）"); // cjk-ok: zh-TW wording
+            assert_eq!(Region::Tw.currency_name(), "新台幣"); // cjk-ok: zh-TW wording
         });
         for lang in Lang::ALL {
             with_lang(lang, || {

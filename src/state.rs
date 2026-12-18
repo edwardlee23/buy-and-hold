@@ -1,22 +1,25 @@
-//! 資料來源的狀態：還沒讀、讀取中、讀到、失敗（可能留著上次的資料）、不可用。
+//! State of a data source: not read, loading, read, failed (perhaps keeping the last data),
+//! unavailable.
 //!
-//! 用來取代「`Option` 加上補充旗標」：`None` 同時代表還沒讀、讀取中、讀失敗與沒有 key 時，
-//! 很容易把「這次失敗了，但上次的資料還在」誤當成沒有資料而丟掉。
+//! Replaces "`Option` plus extra flags": when `None` means not read, loading, failed and no key all
+//! at once, it is easy to take "this read failed, but the last data is still there" for no data and
+//! throw it away.
 
 use std::fmt;
 use std::sync::Arc;
 use std::time::Instant;
 
-/// 來源為什麼不可用；不會自己變好，要使用者處理或檔案出現後才會改變。
+/// Why a source is unavailable; it does not get better by itself, only after the user acts or a
+/// file appears.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
-    /// 沒有 API key（或 key 讀不到）。
+    /// No API key (or the key cannot be read).
     NoKey,
-    /// 找不到 Steam，或無法讀取 Steam 檔案。
+    /// Steam was not found, or the Steam files cannot be read.
     NoSteam,
-    /// 沒有可用的 Steam 帳號。
+    /// No usable Steam account.
     NoAccount,
-    /// 檔案不存在（沒裝或還沒產生）。
+    /// The file does not exist (not installed or not created yet).
     NotFound,
     /// The wishlist is empty, or the profile is private: Steam's answer is the same.
     EmptyOrPrivate,
@@ -58,28 +61,29 @@ impl From<&'static str> for Problem {
     }
 }
 
-/// 一個資料來源的狀態。
+/// The state of one data source.
 #[derive(Debug, Clone, Default)]
 pub enum Source<T> {
-    /// 還沒讀。
+    /// Not read yet.
     #[default]
     NotLoaded,
-    /// 讀取中；last 是上次讀到的資料。
+    /// Loading; last is the data read last time.
     Loading { last: Option<T> },
-    /// 讀到了。
+    /// Read.
     Ready(T),
-    /// 讀取失敗；last 是上次讀到、仍沿用的資料。
+    /// Reading failed; last is the data read last time, still in use.
     Failed {
         last: Option<T>,
         error: Problem,
         at: Instant,
     },
-    /// 這個來源本來就不可用（沒 key、找不到 Steam 等），不會自己變好。
+    /// This source is unavailable by nature (no key, Steam not found and so on) and does not get
+    /// better by itself.
     Unavailable(Reason),
 }
 
 impl<T> Source<T> {
-    /// 失敗、且沒有舊資料。
+    /// Failed, with no old data.
     pub fn failed(error: impl fmt::Display + Send + Sync + 'static) -> Self {
         Self::Failed {
             last: None,
@@ -88,7 +92,7 @@ impl<T> Source<T> {
         }
     }
 
-    /// 可用的資料：讀到的，或讀取中、失敗時留著的上次資料。
+    /// The usable data: what was read, or the last data kept while loading or after a failure.
     pub fn value(&self) -> Option<&T> {
         match self {
             Self::Ready(v) => Some(v),
@@ -97,12 +101,12 @@ impl<T> Source<T> {
         }
     }
 
-    /// 正在讀取（不論有沒有舊資料）。
+    /// Loading (with or without old data).
     pub fn is_loading(&self) -> bool {
         matches!(self, Self::Loading { .. })
     }
 
-    /// 正在讀取，而且沒有任何資料可用：畫面該顯示「載入中」。
+    /// Loading with no data at all to use: the screen should show "loading".
     pub fn is_waiting(&self) -> bool {
         matches!(self, Self::Loading { last: None })
     }
@@ -115,7 +119,7 @@ impl<T> Source<T> {
         }
     }
 
-    /// 失敗的時間；不是失敗狀態時為 None。
+    /// When it failed; None when it is not in the failed state.
     pub fn failed_at(&self) -> Option<Instant> {
         match self {
             Self::Failed { at, .. } => Some(*at),
@@ -123,13 +127,14 @@ impl<T> Source<T> {
         }
     }
 
-    /// 送出讀取：改成讀取中，留著目前可用的資料。
+    /// Starts a read: the state becomes loading, keeping the data that is usable now.
     pub fn start_loading(&mut self) {
         let last = self.take_value();
         *self = Self::Loading { last };
     }
 
-    /// 套用一次讀取結果：成功就換成新資料；失敗時保留可用的舊資料並記下錯誤。
+    /// Applies the result of a read: on success the new data replaces the old; on failure the
+    /// usable old data is kept and the error noted.
     pub fn apply<E: fmt::Display + Send + Sync + 'static>(&mut self, result: Result<T, E>) {
         *self = match result {
             Ok(v) => Self::Ready(v),
@@ -141,7 +146,7 @@ impl<T> Source<T> {
         };
     }
 
-    /// 取出可用的資料，狀態改回還沒讀。
+    /// Takes out the usable data, and the state goes back to not read.
     fn take_value(&mut self) -> Option<T> {
         match std::mem::take(self) {
             Self::Ready(v) => Some(v),
@@ -150,7 +155,8 @@ impl<T> Source<T> {
         }
     }
 
-    /// 狀態種類與可用的資料都相同（不比錯誤訊息與時間）：用來判斷要不要重建清單。
+    /// The same kind of state and the same usable data (the error message and time are not
+    /// compared): decides whether the list is rebuilt.
     pub fn same_data(&self, other: &Self) -> bool
     where
         T: PartialEq,
@@ -164,7 +170,7 @@ impl<T> Source<T> {
     }
 }
 
-/// 失敗時間只是紀錄，不參與比較。
+/// The failure time is only a record and takes no part in the comparison.
 impl<T: PartialEq> PartialEq for Source<T> {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
@@ -220,22 +226,25 @@ mod tests {
         assert_eq!(s, Source::Ready(5));
         s.start_loading();
         assert_eq!(s, Source::Loading { last: Some(5) });
-        assert!(s.is_loading() && !s.is_waiting(), "有舊資料就不必等");
+        assert!(
+            s.is_loading() && !s.is_waiting(),
+            "with old data there is no need to wait"
+        );
     }
 
     #[test]
     fn failure_keeps_last_data_and_records_error() {
         let mut s = Source::Ready(vec![1, 2]);
-        s.apply(Err("逾時"));
-        assert_eq!(s.value(), Some(&vec![1, 2]), "沿用上次的資料");
-        assert_eq!(s.error().as_deref(), Some("逾時"));
+        s.apply(Err("timed out"));
+        assert_eq!(s.value(), Some(&vec![1, 2]), "the last data is still used");
+        assert_eq!(s.error().as_deref(), Some("timed out"));
         assert!(s.failed_at().is_some());
-        // 再失敗一次仍留著。
+        // Still kept after another failure.
         s.start_loading();
-        s.apply(Err("又逾時"));
+        s.apply(Err("timed out again"));
         assert_eq!(s.value(), Some(&vec![1, 2]));
-        assert_eq!(s.error().as_deref(), Some("又逾時"));
-        // 成功後清掉錯誤。
+        assert_eq!(s.error().as_deref(), Some("timed out again"));
+        // Success clears the error.
         s.apply(Ok::<_, &str>(vec![3]));
         assert_eq!(s, Source::Ready(vec![3]));
         assert_eq!(s.error(), None);
@@ -246,22 +255,22 @@ mod tests {
     fn failure_without_last_data_has_no_value() {
         let mut s = Source::<u32>::NotLoaded;
         s.start_loading();
-        s.apply(Err("壞了"));
+        s.apply(Err("broken"));
         assert_eq!(s.value(), None);
-        assert_eq!(s.error().as_deref(), Some("壞了"));
+        assert_eq!(s.error().as_deref(), Some("broken"));
         assert!(!s.is_loading());
         let mut u = Source::<u32>::Unavailable(Reason::NoKey);
         u.apply(Err("x"));
-        assert_eq!(u.value(), None, "不可用的來源沒有舊資料");
+        assert_eq!(u.value(), None, "an unavailable source has no old data");
     }
 
     #[test]
     fn equality_ignores_failure_time_and_same_data_ignores_message() {
         let a = Source::<u32>::failed("x");
         let b = Source::<u32>::failed("x");
-        assert_eq!(a, b, "不比時間");
+        assert_eq!(a, b, "time is not compared");
         assert_ne!(a, Source::failed("y"));
-        assert!(a.same_data(&Source::failed("y")), "不比訊息");
+        assert!(a.same_data(&Source::failed("y")), "message is not compared");
         assert!(!a.same_data(&Source::Loading { last: None }));
         assert!(!Source::Ready(1).same_data(&Source::Ready(2)));
         let kept = Source::Failed {
@@ -269,7 +278,7 @@ mod tests {
             error: "x".into(),
             at: Instant::now(),
         };
-        assert!(!kept.same_data(&Source::Ready(1)), "狀態不同");
+        assert!(!kept.same_data(&Source::Ready(1)), "different states");
         assert!(Source::Ready(1).same_data(&Source::Ready(1)));
     }
 
@@ -282,7 +291,7 @@ mod tests {
             Some("Steam was not found on this computer")
         );
         with_lang(Lang::ZhTw, || {
-            assert_eq!(s.error().as_deref(), Some("找不到 Steam 安裝"));
+            assert_eq!(s.error().as_deref(), Some("找不到 Steam 安裝")); // cjk-ok: zh-TW wording
         });
     }
 

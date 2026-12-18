@@ -1,6 +1,7 @@
-//! 「下一款玩什麼」的分數：使用者自訂權重的透明公式，0–100 分。
+//! The "what to play next" score: a transparent formula with weights the user sets, 0–100 points.
 //!
-//! 每個因子正規化到 0–1，分數 = 100 × Σ(權重 × 值) / Σ(權重)，只算有資料、權重大於 0 的因子。
+//! Each factor is normalized to 0–1, score = 100 × Σ(weight × value) / Σ(weight), counting only
+//! factors that have data and a weight above 0.
 
 use serde::{Deserialize, Serialize};
 
@@ -9,14 +10,14 @@ use crate::t;
 
 const DAY: f64 = 86_400.0;
 const YEAR: f64 = 365.25 * DAY;
-/// Wilson 下界的 z 值（95%）。
+/// z value of the Wilson lower bound (95%).
 const Z: f64 = 1.96;
-/// 標籤偏好的上下限。
+/// Upper and lower limit of a tag preference.
 pub const TAG_PREF_MAX: i8 = 3;
-/// 權重上限。
+/// Highest weight.
 pub const WEIGHT_MAX: u8 = 10;
 
-/// 各因子的權重（0–10）。
+/// The weight of each factor (0–10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Weights {
@@ -27,13 +28,15 @@ pub struct Weights {
     pub unplayed: u8,
     pub idle: u8,
     pub tags: u8,
-    /// 成就完成度；舊設定沒有這個欄位，讀進來是 0（分數不變）。
+    /// Achievement completion; older settings lack this field, so it reads as 0 (the score does not
+    /// change).
     pub completion: u8,
-    /// 註記的自評；舊設定讀進來是 0。
+    /// The rating of the note; older settings read it as 0.
     pub my_rating: u8,
-    /// 註記的狀態；舊設定讀進來是 0。
+    /// The status of the note; older settings read it as 0.
     pub status: u8,
-    /// 折扣（願望清單的價格）；舊設定沒有這個欄位，讀進來是 0（分數不變）。
+    /// Discount (the wishlist price); older settings lack this field, so it reads as 0 (the score
+    /// does not change).
     pub discount: u8,
 }
 
@@ -111,7 +114,7 @@ pub const PRESETS: [(&str, Weights); 4] = [
     ),
 ];
 
-/// 分數設定：權重與標籤偏好（標籤 ID, −3 到 +3）。
+/// Score settings: weights and tag preferences (tag ID, −3 to +3).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ScoreSettings {
@@ -119,7 +122,7 @@ pub struct ScoreSettings {
     pub tag_prefs: Vec<(u32, i8)>,
 }
 
-/// 因子。
+/// A factor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Factor {
     Rating,
@@ -198,7 +201,7 @@ impl Factor {
         }
     }
 
-    /// 這一款在這個因子的值（0–1）；沒資料時為 None。
+    /// This game's value for this factor (0–1); None without data.
     pub fn value(self, r: &GameRow, s: &ScoreSettings, now: i64) -> Option<f64> {
         let age = |ts: i64| (now - ts) as f64;
         match self {
@@ -229,13 +232,16 @@ impl Factor {
                     .sum();
                 Some(f64::from(sum.clamp(-max, max) + max) / f64::from(2 * max))
             }
-            // 解鎖比例：玩到一半的遊戲高於沒動過的；本機沒有統計檔時不計入。
+            // Share unlocked: a game played halfway ranks above one not touched; not counted when
+            // there is no local stats file.
             Factor::Completion => r.achievements.map(|a| a.ratio()),
-            // 自評 1–5 換成 0–1；沒自評不計入。
+            // Rating 1–5 turned into 0–1; not counted without a rating.
             Factor::MyRating => r.note.rating.map(|v| f64::from(v.clamp(1, 5) - 1) / 4.0),
-            // 想玩、玩到一半加分，放棄扣分；沒設狀態不計入。
+            // Want to play and playing add points, abandoned takes points away; not counted without
+            // a status.
             Factor::Status => r.note.status.map(|s| s.score_value()),
-            // 折扣百分比；沒有價格資料（已擁有、還沒抓到、不能買）時不計入。
+            // Discount percentage; not counted without price data (owned, not fetched yet, cannot
+            // be bought).
             Factor::Discount => r.price.map(|p| f64::from(p.discount_pct) / 100.0),
         }
     }
@@ -245,7 +251,7 @@ fn clamp01(x: f64) -> f64 {
     x.clamp(0.0, 1.0)
 }
 
-/// 好評率的 Wilson 下界（95%）；沒有評論時為 None。
+/// Wilson lower bound (95%) of the positive share; None without reviews.
 pub fn wilson_lower(positive: u32, total: u32) -> Option<f64> {
     if total == 0 {
         return None;
@@ -258,7 +264,7 @@ pub fn wilson_lower(positive: u32, total: u32) -> Option<f64> {
     Some(clamp01((center - margin) / (1.0 + z2 / n)))
 }
 
-/// 每個有資料、權重大於 0 的因子：(因子, 值, 權重)。
+/// Each factor with data and a weight above 0: (factor, value, weight).
 pub fn contributions(r: &GameRow, s: &ScoreSettings, now: i64) -> Vec<(Factor, f64, u8)> {
     FACTORS
         .iter()
@@ -272,7 +278,7 @@ pub fn contributions(r: &GameRow, s: &ScoreSettings, now: i64) -> Vec<(Factor, f
         .collect()
 }
 
-/// 分數（0–100）；沒有任何可算的因子時為 None。
+/// Score (0–100); None when there is no factor to count.
 pub fn score(r: &GameRow, s: &ScoreSettings, now: i64) -> Option<f64> {
     let parts = contributions(r, s, now);
     let total: f64 = parts.iter().map(|(_, _, w)| f64::from(*w)).sum();
@@ -280,7 +286,7 @@ pub fn score(r: &GameRow, s: &ScoreSettings, now: i64) -> Option<f64> {
         .then(|| 100.0 * parts.iter().map(|(_, v, w)| v * f64::from(*w)).sum::<f64>() / total)
 }
 
-/// 滑鼠提示：各因子的值與權重。
+/// Tooltip: the value and weight of each factor.
 pub fn explain(r: &GameRow, s: &ScoreSettings, now: i64) -> String {
     let parts = contributions(r, s, now);
     if parts.is_empty() {
@@ -390,7 +396,11 @@ mod tests {
             100.0
         ));
         assert_eq!(score(&row(), &s, NOW), None);
-        assert_eq!(score(&reviewed(0, 0), &s, NOW), None, "0 則不是資料");
+        assert_eq!(
+            score(&reviewed(0, 0), &s, NOW),
+            None,
+            "0 reviews is not data"
+        );
     }
 
     #[test]
@@ -403,7 +413,7 @@ mod tests {
         assert!(close(score(&at(0.0), &s, NOW).unwrap(), 100.0));
         assert!(close(score(&at(10.0), &s, NOW).unwrap(), 50.0));
         assert!(close(score(&at(30.0), &s, NOW).unwrap(), 0.0));
-        // 一年是 365.25 天。
+        // A year is 365.25 days.
         let ten_years = GameRow {
             release_ts: Some(NOW - 315_576_000),
             ..row()
@@ -411,7 +421,7 @@ mod tests {
         assert!(close(score(&ten_years, &s, NOW).unwrap(), 50.0));
         assert!(
             close(score(&at(-1.0), &s, NOW).unwrap(), 100.0),
-            "未來的日期"
+            "a date in the future"
         );
         assert_eq!(score(&row(), &s, NOW), None);
         let s = only(Factor::Update);
@@ -421,7 +431,7 @@ mod tests {
                 ..row()
             };
             let got = score(&up, &s, NOW).unwrap();
-            assert!(close(got, want), "{days_ago} 天前更新：{got}");
+            assert!(close(got, want), "updated {days_ago} days ago: {got}");
         }
     }
 
@@ -431,7 +441,7 @@ mod tests {
         assert_eq!(score(&row(), &s, NOW), Some(100.0));
         assert_eq!(score(&reviewed(1, 1), &s, NOW), Some(0.0));
         let s = only(Factor::Idle);
-        assert_eq!(score(&row(), &s, NOW), Some(100.0), "從沒玩過");
+        assert_eq!(score(&row(), &s, NOW), Some(100.0), "never played");
         let r = GameRow {
             last_played: Some(NOW - 365 * 86_400),
             ..row()
@@ -457,22 +467,26 @@ mod tests {
                 .collect(),
             ..row()
         };
-        assert_eq!(score(&tagged(&[19]), &s, NOW), None, "沒設偏好");
+        assert_eq!(score(&tagged(&[19]), &s, NOW), None, "no preference set");
         s.tag_prefs = vec![(19, 3), (21, -1), (22, 2)];
-        assert_eq!(score(&row(), &s, NOW), None, "這一款沒有標籤");
+        assert_eq!(score(&row(), &s, NOW), None, "this game has no tags");
         assert_eq!(score(&tagged(&[19]), &s, NOW), Some(100.0));
-        assert_eq!(score(&tagged(&[5]), &s, NOW), Some(50.0), "沒對到偏好");
+        assert_eq!(
+            score(&tagged(&[5]), &s, NOW),
+            Some(50.0),
+            "no preference matched"
+        );
         assert!(close(score(&tagged(&[21]), &s, NOW).unwrap(), 100.0 / 3.0));
         assert_eq!(
             score(&tagged(&[19, 22]), &s, NOW),
             Some(100.0),
-            "總和限制在 +3"
+            "the sum is limited to +3"
         );
         s.tag_prefs = vec![(19, -3), (22, -2)];
         assert_eq!(
             score(&tagged(&[19, 22]), &s, NOW),
             Some(0.0),
-            "總和限制在 -3"
+            "the sum is limited to -3"
         );
     }
 
@@ -480,7 +494,7 @@ mod tests {
     fn discount_uses_price_discount_and_free_counts() {
         use crate::model::Price;
         let s = only(Factor::Discount);
-        assert_eq!(score(&row(), &s, NOW), None, "沒有價格不計入");
+        assert_eq!(score(&row(), &s, NOW), None, "no price is not counted");
         let priced = |discount_pct| GameRow {
             price: Some(Price {
                 region: Region::Tw,
@@ -494,16 +508,19 @@ mod tests {
         assert!(close(score(&priced(60), &s, NOW).unwrap(), 60.0));
         assert!(
             close(score(&priced(0), &s, NOW).unwrap(), 0.0),
-            "沒特價是 0 分，不是無資料"
+            "no sale is 0 points, not missing data"
         );
-        assert!(PRESETS.iter().all(|(_, w)| w.discount == 0), "預設組都不計");
+        assert!(
+            PRESETS.iter().all(|(_, w)| w.discount == 0),
+            "no preset counts it"
+        );
     }
 
     #[test]
     fn completion_uses_unlock_ratio() {
         use crate::model::Achievements;
         let s = only(Factor::Completion);
-        assert_eq!(score(&row(), &s, NOW), None, "沒有統計檔不計入");
+        assert_eq!(score(&row(), &s, NOW), None, "no stats file is not counted");
         let r = GameRow {
             achievements: Some(Achievements {
                 unlocked: 10,
@@ -514,7 +531,7 @@ mod tests {
         assert!(close(score(&r, &s, NOW).unwrap(), 25.0));
         assert!(
             PRESETS.iter().all(|(_, w)| w.completion == 0),
-            "預設組都不計"
+            "no preset counts it"
         );
     }
 
@@ -522,7 +539,7 @@ mod tests {
     fn note_factors() {
         use crate::notes::{Note, NoteStatus};
         let s = only(Factor::MyRating);
-        assert_eq!(score(&row(), &s, NOW), None, "沒自評不計入");
+        assert_eq!(score(&row(), &s, NOW), None, "no rating is not counted");
         let rated = |r| GameRow {
             note: Note {
                 rating: Some(r),
@@ -534,7 +551,7 @@ mod tests {
         assert_eq!(score(&rated(3), &s, NOW), Some(50.0));
         assert_eq!(score(&rated(1), &s, NOW), Some(0.0));
         let s = only(Factor::Status);
-        assert_eq!(score(&row(), &s, NOW), None, "沒設狀態不計入");
+        assert_eq!(score(&row(), &s, NOW), None, "no status is not counted");
         let with = |st| GameRow {
             note: Note {
                 status: Some(st),
@@ -550,11 +567,12 @@ mod tests {
             PRESETS
                 .iter()
                 .all(|(_, w)| w.my_rating == 0 && w.status == 0),
-            "預設組都不計"
+            "no preset counts it"
         );
     }
 
-    /// 舊版 settings.json 沒有完成度的權重：讀進來是 0，有沒有成就資料分數都一樣。
+    /// An older settings.json has no completion weight: it reads as 0, and the score is the same
+    /// with or without achievement data.
     #[test]
     fn old_settings_score_unchanged() {
         use crate::model::Achievements;
@@ -582,14 +600,16 @@ mod tests {
     #[test]
     fn missing_factors_shrink_denominator() {
         let s = ScoreSettings::default();
-        // 沒評論、沒日期、沒標籤：只剩沒玩過（2）與多久沒玩（1），都是 1。
+        // No reviews, no date, no tags: only never played (2) and time since last played (1) are
+        // left, both 1.
         assert_eq!(score(&row(), &s, NOW), Some(100.0));
         let parts = contributions(&row(), &s, NOW);
         assert_eq!(
             parts.iter().map(|p| p.0).collect::<Vec<_>>(),
             [Factor::Unplayed, Factor::Idle]
         );
-        // 玩過、剛玩：沒玩過 0 × 2、多久沒玩 0 × 1、好評 x × 4、評論數 y × 1。
+        // Played, just now: never played 0 × 2, time since last played 0 × 1, positive x × 4,
+        // review count y × 1.
         let r = reviewed(48, 50);
         let want = 100.0 * (4.0 * wilson_lower(48, 50).unwrap() + (51f64).log10() / 6.0) / 8.0;
         assert!(close(score(&r, &s, NOW).unwrap(), want));
@@ -615,7 +635,7 @@ mod tests {
                 tag_prefs: Vec::new(),
             };
             assert_eq!(score(&reviewed(9, 10), &s, NOW), None);
-            assert!(explain(&reviewed(9, 10), &s, NOW).contains("沒有可計算"));
+            assert!(explain(&reviewed(9, 10), &s, NOW).contains("沒有可計算")); // cjk-ok: zh-TW wording
         });
     }
 
@@ -623,7 +643,7 @@ mod tests {
     fn explain_lists_each_factor() {
         with_lang(Lang::ZhTw, || {
             let text = explain(&row(), &ScoreSettings::default(), NOW);
-            assert_eq!(text, "沒玩過：100 分 × 權重 2\n多久沒玩：100 分 × 權重 1");
+            assert_eq!(text, "沒玩過：100 分 × 權重 2\n多久沒玩：100 分 × 權重 1"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -646,17 +666,17 @@ mod tests {
         assert_eq!(
             with_lang(Lang::ZhTw, labels),
             [
-                "好評（信賴修正）",
-                "評論數",
-                "發行日新近",
-                "最近更新",
-                "沒玩過",
-                "多久沒玩",
-                "標籤偏好",
-                "成就完成度",
-                "自評",
-                "註記狀態",
-                "折扣",
+                "好評（信賴修正）", // cjk-ok: zh-TW wording
+                "評論數",           // cjk-ok: zh-TW wording
+                "發行日新近",       // cjk-ok: zh-TW wording
+                "最近更新",         // cjk-ok: zh-TW wording
+                "沒玩過",           // cjk-ok: zh-TW wording
+                "多久沒玩",         // cjk-ok: zh-TW wording
+                "標籤偏好",         // cjk-ok: zh-TW wording
+                "成就完成度",       // cjk-ok: zh-TW wording
+                "自評",             // cjk-ok: zh-TW wording
+                "註記狀態",         // cjk-ok: zh-TW wording
+                "折扣",             // cjk-ok: zh-TW wording
             ]
         );
         assert_eq!(

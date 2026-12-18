@@ -1,5 +1,6 @@
-//! 商店標籤名稱：以 Steam 的標籤 ID 查名稱。名稱來自 IStoreService/GetTagList，每種語言一份；
-//! 目前的語言沒有時依備援順序用其他語言的，都還沒拿到時顯示替代文字。
+//! Store tag names: looks up a name by Steam's tag ID. The names come from
+//! IStoreService/GetTagList, one list per language; when the current language has none, other
+//! languages are used in fallback order, and a placeholder is shown until any has arrived.
 
 use std::collections::HashMap;
 
@@ -7,10 +8,10 @@ use crate::i18n::{Lang, lang};
 use crate::model::Tag;
 use crate::t;
 
-/// 表格一列最多顯示幾個標籤（篩選仍看全部標籤）。
+/// The most tags shown in a table row (the filter still looks at all tags).
 pub const SHOWN_TAGS: usize = 5;
 
-/// 標籤 ID 對名稱。
+/// Tag ID to name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TagNames {
     /// In the order of Lang::ALL; empty for a language whose list has not arrived.
@@ -47,7 +48,7 @@ impl TagNames {
             .unwrap_or_else(|| t!("tag.unknown", id = id))
     }
 
-    /// 依序把標籤 ID 換成帶名稱的標籤。
+    /// Turns tag IDs into tags with names, in order.
     pub fn tags(&self, ids: &[u32]) -> Vec<Tag> {
         ids.iter()
             .map(|&id| Tag {
@@ -67,12 +68,12 @@ mod tests {
     fn name_prefers_chinese_then_english_then_placeholder() {
         with_lang(Lang::ZhTw, || {
             let names = TagNames::new(
-                &[(19, "動作".into())],
+                &[(19, "動作".into())], // cjk-ok: zh-TW sample tag name
                 &[(19, "Action".into()), (492, "Indie".into())],
             );
-            assert_eq!(names.name(19), "動作");
+            assert_eq!(names.name(19), "動作"); // cjk-ok: zh-TW sample tag name
             assert_eq!(names.name(492), "Indie");
-            assert_eq!(names.name(7), "標籤 #7");
+            assert_eq!(names.name(7), "標籤 #7"); // cjk-ok: zh-TW wording
             assert!(names.has(Lang::ZhTw) && names.has(Lang::En));
             assert!(!names.has(Lang::Ja));
             assert_eq!(
@@ -84,7 +85,7 @@ mod tests {
                     },
                     Tag {
                         id: 19,
-                        name: "動作".into()
+                        name: "動作".into() // cjk-ok: zh-TW sample tag name
                     }
                 ]
             );

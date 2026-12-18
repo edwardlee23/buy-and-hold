@@ -167,10 +167,10 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             assert_eq!(
                 problems[0].to_string(),
-                "找不到使用者資料夾，改用暫存資料夾"
+                "找不到使用者資料夾，改用暫存資料夾" // cjk-ok: zh-TW wording
             );
             let steam = EnvProblem::Steam(SteamError::NotInstalled);
-            assert_eq!(steam.to_string(), "找不到 Steam 安裝");
+            assert_eq!(steam.to_string(), "找不到 Steam 安裝"); // cjk-ok: zh-TW wording
         });
     }
 

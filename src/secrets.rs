@@ -1,4 +1,5 @@
-//! API key 保存：只存在 Windows 認證管理員，不寫入任何檔案、日誌或錯誤訊息。
+//! API key storage: only in the Windows Credential Manager, never written to any file, log or error
+//! message.
 
 use keyring::Entry;
 
@@ -8,15 +9,16 @@ use crate::t;
 const SERVICE: &str = APP_ID;
 const DEFAULT_USER: &str = "steam-web-api-key";
 
-/// 金鑰保存介面。
+/// Key storage interface.
 pub trait KeyStore {
-    /// 沒有 key（或只有空白）為 `Ok(None)`；認證管理員本身出錯為 `Err`（固定訊息，不含秘密）。
+    /// `Ok(None)` when there is no key (or only blanks); `Err` when the Credential Manager itself
+    /// fails (a fixed message without secrets).
     fn get(&self) -> Result<Option<String>, String>;
     fn set(&self, key: &str) -> Result<(), String>;
     fn delete(&self) -> Result<(), String>;
 }
 
-/// Windows 認證管理員實作。
+/// The Windows Credential Manager implementation.
 pub struct WindowsKeyStore {
     service: String,
     user: String,
@@ -69,7 +71,7 @@ fn describe_error(e: &keyring::Error) -> String {
     }
 }
 
-/// 把讀取結果分成「沒有 key」與「讀取失敗」。
+/// Splits a read result into "no key" and "read failed".
 fn interpret_get(r: Result<String, keyring::Error>) -> Result<Option<String>, String> {
     match r {
         Ok(k) if k.trim().is_empty() => Ok(None),
@@ -98,7 +100,7 @@ impl KeyStore for WindowsKeyStore {
     }
 }
 
-/// 去頭尾空白後須為 32 個 16 進位字元。
+/// After trimming blanks it must be 32 hexadecimal characters.
 pub fn validate_key_format(k: &str) -> bool {
     let k = k.trim();
     k.len() == 32 && k.chars().all(|c| c.is_ascii_hexdigit())
@@ -111,7 +113,7 @@ mod tests {
 
     #[test]
     fn validate_accepts_32_hex() {
-        // 大小寫混用；分段寫才不會被 check-privacy 當成真的 key。
+        // Mixed case; written in parts so check-privacy does not take it for a real key.
         assert!(validate_key_format(concat!(
             "0123456789abcdef",
             "ABCDEF0123456789"
@@ -141,7 +143,8 @@ mod tests {
         );
     }
 
-    /// 每個變體都帶著秘密內容，輸出仍必須正好是固定訊息（不經 Display 或 Debug）。
+    /// Every variant carries secret content, and the output must still be exactly the fixed message
+    /// (not through Display or Debug).
     #[test]
     fn error_messages_never_contain_secret() {
         with_lang(Lang::ZhTw, || {
@@ -149,29 +152,29 @@ mod tests {
             let secret = "0123456789ABCDEF0123456789ABCDEF";
             let platform = || -> Box<dyn std::error::Error + Send + Sync> { secret.into() };
             let cases: Vec<(keyring::Error, &str)> = vec![
-                (NoEntry, "認證管理員中沒有這個項目"),
-                (NoStorageAccess(platform()), "無法存取認證管理員"),
-                (PlatformFailure(platform()), "認證管理員發生錯誤"),
-                (NoDefaultStore, "認證管理員無法初始化"),
+                (NoEntry, "認證管理員中沒有這個項目"), // cjk-ok: zh-TW wording
+                (NoStorageAccess(platform()), "無法存取認證管理員"), // cjk-ok: zh-TW wording
+                (PlatformFailure(platform()), "認證管理員發生錯誤"), // cjk-ok: zh-TW wording
+                (NoDefaultStore, "認證管理員無法初始化"), // cjk-ok: zh-TW wording
                 (
                     BadEncoding(secret.as_bytes().to_vec()),
-                    "認證管理員中的資料格式不正確",
+                    "認證管理員中的資料格式不正確", // cjk-ok: zh-TW wording
                 ),
                 (
                     BadDataFormat(secret.as_bytes().to_vec(), platform()),
-                    "認證管理員中的資料格式不正確",
+                    "認證管理員中的資料格式不正確", // cjk-ok: zh-TW wording
                 ),
                 (
                     BadStoreFormat(secret.into()),
-                    "認證管理員中的資料格式不正確",
+                    "認證管理員中的資料格式不正確", // cjk-ok: zh-TW wording
                 ),
-                (TooLong(secret.into(), 32), "認證管理員拒絕了這個項目"),
+                (TooLong(secret.into(), 32), "認證管理員拒絕了這個項目"), // cjk-ok: zh-TW wording
                 (
                     Invalid(secret.into(), secret.into()),
-                    "認證管理員拒絕了這個項目",
+                    "認證管理員拒絕了這個項目", // cjk-ok: zh-TW wording
                 ),
-                (Ambiguous(Vec::new()), "認證管理員操作失敗"),
-                (NotSupportedByStore(secret.into()), "認證管理員操作失敗"),
+                (Ambiguous(Vec::new()), "認證管理員操作失敗"), // cjk-ok: zh-TW wording
+                (NotSupportedByStore(secret.into()), "認證管理員操作失敗"), // cjk-ok: zh-TW wording
             ];
             for (e, want) in cases {
                 let got = describe_error(&e);
@@ -190,12 +193,12 @@ mod tests {
                 interpret_get(Ok("abc".to_string())),
                 Ok(Some("abc".to_string()))
             );
-            let e = keyring::Error::PlatformFailure("壞了".into());
-            assert_eq!(interpret_get(Err(e)), Err("認證管理員發生錯誤".to_string()));
+            let e = keyring::Error::PlatformFailure("broken".into());
+            assert_eq!(interpret_get(Err(e)), Err("認證管理員發生錯誤".to_string())); // cjk-ok: zh-TW wording
         });
     }
 
-    /// 測試結束（含斷言失敗）時一律刪除測試項目。
+    /// The test entry is always deleted when the test ends (also when an assertion fails).
     struct Cleanup(WindowsKeyStore);
     impl Drop for Cleanup {
         fn drop(&mut self) {
@@ -204,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "會寫入真實的 Windows 認證管理員，手動執行"]
+    #[ignore = "writes to the real Windows Credential Manager; run by hand"]
     fn windows_keystore_roundtrip() {
         let store = WindowsKeyStore::for_user("test-roundtrip");
         let _guard = Cleanup(WindowsKeyStore::for_user("test-roundtrip"));
