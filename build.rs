@@ -1,6 +1,7 @@
-//! 產生 Tauri 的設定與 Windows 資源（圖示、版本），並限定前端能呼叫的 command。
+//! Generates the Tauri configuration and the Windows resources (icon, version), and limits the
+//! commands the front end can call.
 
-/// 前端能呼叫的 command；capabilities/main.json 再逐一授權。
+/// The commands the front end can call; capabilities/main.json grants each of them.
 const COMMANDS: &[&str] = &[
     "get_ui",
     "get_rows",
@@ -28,5 +29,5 @@ const COMMANDS: &[&str] = &[
 fn main() {
     let manifest = tauri_build::AppManifest::new().commands(COMMANDS);
     let attributes = tauri_build::Attributes::new().app_manifest(manifest);
-    tauri_build::try_build(attributes).expect("Tauri 建置設定失敗");
+    tauri_build::try_build(attributes).expect("Tauri build configuration failed");
 }

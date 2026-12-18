@@ -1,6 +1,7 @@
-//! 桌面外殼（Tauri）：視窗、command、縮圖協定，以及把變更推給前端。
+//! Desktop shell (Tauri): the window, commands, the thumbnail protocol, and pushing changes to the
+//! front end.
 //!
-//! 規則都在程式庫的 app 模組；這裡只負責轉接。
+//! The rules are all in the library's app module; this only passes things through.
 
 mod commands;
 mod thumb;
@@ -20,13 +21,15 @@ use tauri::{
     AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
 };
 
-/// 兩次主動通知前端至少隔這麼久，第一次抓取大量遊戲時才不會一直重畫。
+/// At least this long between two notices to the front end, so it does not redraw all the time
+/// during the first fetch of many games.
 const PUSH_INTERVAL: Duration = Duration::from_millis(100);
 
-/// 沒有事件時也至少隔這麼久看一次，換日才會更新「近 30 天」。
+/// Even without events it looks at least this often, so "last 30 days" is updated when the day
+/// changes.
 const IDLE_INTERVAL: Duration = Duration::from_secs(60);
 
-/// 關閉視窗時，最多等前端這麼久送完輸入。
+/// When the window closes, the longest wait for the front end to send its input.
 const CLOSE_WAIT: Duration = Duration::from_secs(1);
 
 /// What the App needs to start, kept while the user decides about the old data.
@@ -133,7 +136,8 @@ impl Shell {
         Ok(out)
     }
 
-    /// 鎖住 App。先前持有鎖的執行緒 panic 過也照用：狀態仍是完整的，只是少做一個動作。
+    /// Locks the App. It is used even if a thread that held the lock panicked: the state is still
+    /// whole, only one action is missing.
     /// None while the migration is pending.
     fn try_lock(&self) -> Option<MutexGuard<'_, App>> {
         let started = self.app.get()?;
@@ -150,7 +154,8 @@ impl Shell {
         self.try_lock().ok_or_else(|| t!("migrate.decide_first"))
     }
 
-    /// 執行動作並立刻通知前端；再叫醒推送執行緒，讓它重新計算存檔時間。
+    /// Runs the action and notifies the front end at once; then wakes the push thread, so it works
+    /// out the save time again.
     fn update<T>(&self, handle: &AppHandle, f: impl FnOnce(&mut App) -> T) -> Result<T, String> {
         let (out, changes) = {
             let mut app = self.lock()?;
@@ -158,7 +163,7 @@ impl Shell {
             (out, app.take_changes())
         };
         emit(handle, changes);
-        // 佇列滿了表示已經有一次還沒處理的通知，不必再排。
+        // A full queue means a notice is already waiting, so no need to queue another.
         let _ = self.wake.try_send(());
         Ok(out)
     }
@@ -170,14 +175,16 @@ fn start_script(lang: Lang) -> String {
     format!("window.startLang = {};", serde_json::json!(lang))
 }
 
-/// 通知前端重新取得狀態；true 表示表格的列也變了。視窗正在關閉時送不出去，可以忽略。
+/// Tells the front end to fetch the state again; true means the table rows changed too. While the
+/// window is closing it cannot be sent, which can be ignored.
 fn emit(handle: &AppHandle, changes: Option<bool>) {
     if let Some(rows) = changes {
         let _ = handle.emit("changed", rows);
     }
 }
 
-/// 推送執行緒：背景有新事件、設定該存檔或換日時處理，再通知前端。
+/// Push thread: handles new background events, a due settings save or a new day, then notifies the
+/// front end.
 fn push(handle: &AppHandle, wake: &Receiver<()>) {
     let shell = handle.state::<Shell>();
     loop {
@@ -200,7 +207,8 @@ fn push(handle: &AppHandle, wake: &Receiver<()>) {
     }
 }
 
-/// 把既有的視窗帶到前面；啟動到一半還沒有視窗時不用做事。
+/// Brings the existing window to the front; nothing to do while starting up before there is a
+/// window.
 fn show_window(handle: &AppHandle) {
     if let Some(window) = handle.get_webview_window("main") {
         let _ = window.unminimize();
@@ -208,7 +216,8 @@ fn show_window(handle: &AppHandle) {
     }
 }
 
-/// 先請前端送完還沒送出的輸入，由它呼叫 finish_close 關閉；前端沒有回應時，時間到就直接關閉。
+/// First asks the front end to send the input it has not sent, and it calls finish_close to close;
+/// if the front end does not answer, the window closes when the time is up.
 fn close_after_flush(window: &Window, event: &WindowEvent) {
     let WindowEvent::CloseRequested { api, .. } = event else {
         return;
@@ -220,7 +229,8 @@ fn close_after_flush(window: &Window, event: &WindowEvent) {
             std::thread::sleep(CLOSE_WAIT);
             let _ = waiting.destroy();
         });
-    // 建立不了計時的執行緒就照常關閉，才不會關不掉。
+    // If the timer thread cannot be created, the window closes as usual, so it can always be
+    // closed.
     if timer.is_ok() {
         api.prevent_close();
         let _ = window.emit("closing", ());
@@ -228,7 +238,7 @@ fn close_after_flush(window: &Window, event: &WindowEvent) {
 }
 
 pub fn run() {
-    // 只要記得「有事要處理」，一格就夠。
+    // Only "something to do" has to be remembered, so one slot is enough.
     let (wake, woken) = sync_channel(1);
     let notify: Notify = {
         let wake = wake.clone();
@@ -237,7 +247,7 @@ pub fn run() {
         })
     };
     tauri::Builder::default()
-        // 已經有一份在執行時，第二份在這裡就結束，不會執行到 setup。
+        // When one is already running, the second one ends here and never reaches setup.
         .plugin(tauri_plugin_single_instance::init(|handle, _, _| {
             show_window(handle);
         }))
@@ -273,11 +283,13 @@ pub fn run() {
         ])
         .on_window_event(close_after_flush)
         .setup(move |tauri_app| {
-            // 資料檔在這裡才開：兩份同時開著會互相蓋掉設定與註記。
+            // The data files are opened only here: two copies open at once would overwrite each
+            // other's settings and notes.
             let (env, problems) = AppEnv::system();
             let webview_dir = env.webview_dir();
             tauri_app.manage(Shell::new(env, problems, notify, wake));
-            // WebView2 的資料放在程式自己的資料夾旁，不用預設的識別碼資料夾。
+            // WebView2's data goes next to the program's own folder, not in the default folder
+            // named by the identifier.
             WebviewWindowBuilder::new(tauri_app, "main", WebviewUrl::default())
                 .title(APP_NAME)
                 .inner_size(1200.0, 800.0)
@@ -401,7 +413,7 @@ mod tests {
         std::fs::create_dir_all(base.dir.join("steam-collection-sorter/data")).unwrap();
         let shell = base.shell();
         for (lang, early, running) in [
-            (Lang::ZhTw, "請先完成或略過舊資料的搬移", "舊版程式還在執行"),
+            (Lang::ZhTw, "請先完成或略過舊資料的搬移", "舊版程式還在執行"), // cjk-ok: zh-TW wording
             (
                 Lang::En,
                 "First move the old data, or skip that",
@@ -422,7 +434,7 @@ mod tests {
         assert!(shell.thumbs().is_some());
         // The App has set its own language.
         for (lang, want) in [
-            (Lang::ZhTw, "沒有要搬移的資料"),
+            (Lang::ZhTw, "沒有要搬移的資料"), // cjk-ok: zh-TW wording
             (Lang::En, "There is no data to move"),
         ] {
             set_lang(lang);
@@ -457,7 +469,7 @@ mod tests {
         let shell = base.shell();
         std::fs::write(base.root(), b"a file").unwrap();
         for (lang, want) in [
-            (Lang::ZhTw, "無法略過搬移："),
+            (Lang::ZhTw, "無法略過搬移："), // cjk-ok: zh-TW wording
             (Lang::En, "Could not skip moving the data: "),
         ] {
             set_lang(lang);
@@ -479,7 +491,7 @@ mod tests {
         let ui = serde_json::to_value(shell.lock().unwrap().ui()).unwrap();
         let errors = ui["errors"].to_string();
         assert!(
-            errors.contains("找不到使用者資料夾，改用暫存資料夾"),
+            errors.contains("找不到使用者資料夾，改用暫存資料夾"), // cjk-ok: zh-TW wording
             "{errors}"
         );
     }

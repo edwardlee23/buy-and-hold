@@ -1,7 +1,8 @@
-//! 個人註記：每款遊戲的狀態、自評與備註，依帳號分開存在 notes.sqlite。
+//! Personal notes: the status, rating and remark of each game, stored per account in notes.sqlite.
 //!
-//! 和 cache.sqlite 分開：快取可以刪，註記是使用者唯一的一份資料。寫入都在交易裡；
-//! 壞檔先改名備份再建新檔（同 settings.json 的做法）。
+//! Separate from cache.sqlite: the cache can be deleted, but the notes are the only copy of the
+//! user's data. Every write is in a transaction; a damaged file is renamed as a backup before a new
+//! one is made (as with settings.json).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -12,7 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::t;
 use crate::userdb::{self, UserData};
 
-/// 狀態：固定四個。
+/// Status: four fixed values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NoteStatus {
@@ -23,7 +24,7 @@ pub enum NoteStatus {
 }
 
 impl NoteStatus {
-    /// 依排序與選單的順序。
+    /// In the order of sorting and of the menu.
     pub const ALL: [NoteStatus; 4] = [
         NoteStatus::Want,
         NoteStatus::Playing,
@@ -31,7 +32,7 @@ impl NoteStatus {
         NoteStatus::Abandoned,
     ];
 
-    /// 資料庫與匯出檔裡的穩定文字值（和 serde 相同）。
+    /// The stable text value in the database and in export files (the same as serde).
     pub fn as_str(self) -> &'static str {
         match self {
             NoteStatus::Want => "want",
@@ -41,7 +42,7 @@ impl NoteStatus {
         }
     }
 
-    /// 文字值換回狀態；不認得的值為 None。
+    /// A text value back to a status; None for a value it does not know.
     pub fn parse(s: &str) -> Option<NoteStatus> {
         NoteStatus::ALL.into_iter().find(|v| v.as_str() == s)
     }
@@ -55,7 +56,7 @@ impl NoteStatus {
         }
     }
 
-    /// 排序用的順序（想玩、玩到一半、玩完、放棄）。
+    /// The order used for sorting (want to play, playing, finished, abandoned).
     pub fn rank(self) -> u8 {
         match self {
             NoteStatus::Want => 0,
@@ -65,7 +66,8 @@ impl NoteStatus {
         }
     }
 
-    /// 分數因子「註記狀態」的值：想玩、玩到一半加分，玩完居中，放棄扣分。
+    /// The value for the score factor "note status": want to play and playing add points, finished
+    /// is in the middle, abandoned takes points away.
     pub fn score_value(self) -> f64 {
         match self {
             NoteStatus::Want | NoteStatus::Playing => 1.0,
@@ -75,25 +77,25 @@ impl NoteStatus {
     }
 }
 
-/// 一款遊戲的註記；三項都沒設定時等於沒有註記。
+/// The note of one game; when none of the three is set, it is the same as no note.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Note {
     pub status: Option<NoteStatus>,
-    /// 自評 1–5。
+    /// Rating 1–5.
     pub rating: Option<u8>,
-    /// 備註；空字串表示沒有。
+    /// Remark; an empty string means none.
     pub text: String,
 }
 
 impl Note {
-    /// 沒有狀態、自評，備註也只有空白。
+    /// No status or rating, and the remark is only blanks.
     pub fn is_empty(&self) -> bool {
         self.status.is_none() && self.rating.is_none() && self.text.trim().is_empty()
     }
 }
 
-/// 要改的欄位；None 是不動，Some(None) 是清除。
-/// JSON 裡沒有的欄位是不動，`null` 是清除。
+/// The fields to change; None leaves a field alone, Some(None) clears it.
+/// A field missing from the JSON is left alone, `null` clears it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct NoteChange {
     #[serde(default, deserialize_with = "present")]
@@ -104,7 +106,8 @@ pub struct NoteChange {
     pub text: Option<Option<String>>,
 }
 
-/// 欄位有出現（含 `null`）就是 Some；serde 預設會把 `null` 和沒有這個欄位都當成 None。
+/// Some when the field is present (`null` included); by default serde takes both `null` and a
+/// missing field as None.
 fn present<'de, T, D>(d: D) -> Result<Option<T>, D::Error>
 where
     T: Deserialize<'de>,
@@ -113,10 +116,10 @@ where
     T::deserialize(d).map(Some)
 }
 
-/// 自評上限。
+/// Highest rating.
 pub const RATING_MAX: u8 = 5;
 
-/// 自評顯示成星星：`★★★★☆`。
+/// A rating shown as stars: `★★★★☆`.
 pub fn stars(rating: u8) -> String {
     let n = usize::from(rating.min(RATING_MAX));
     "★".repeat(n) + &"☆".repeat(usize::from(RATING_MAX) - n)
@@ -127,10 +130,10 @@ fn valid_rating(r: Option<i64>) -> Option<u8> {
         .filter(|v| (1..=RATING_MAX).contains(v))
 }
 
-/// 一個帳號的註記（appid → 註記）。
+/// The notes of one account (appid → note).
 pub type NoteMap = HashMap<u32, Note>;
 
-/// 匯出檔格式的版本。
+/// Version of the export file format.
 const EXPORT_VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -152,13 +155,14 @@ struct ExportEntry {
     updated_at: Option<i64>,
 }
 
-/// 備份檔裡的一筆註記；含帳號，和上面只有一個帳號的匯出檔不同。
+/// One note in a backup file; it includes the account, unlike the export file above, which has only
+/// one account.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NoteRow {
     pub account: u32,
     pub appid: u32,
-    // 指定 deserialize_with 之後，缺少這個欄位才算格式不對。
+    // With deserialize_with set, a missing field counts as a wrong format.
     #[serde(deserialize_with = "Option::deserialize")]
     pub status: Option<NoteStatus>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -183,13 +187,14 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS notes (
     PRIMARY KEY (accountid, appid)
 );";
 
-/// 註記資料庫。
+/// The notes database.
 pub struct NotesStore {
     conn: Connection,
 }
 
 impl NotesStore {
-    /// 開啟（必要時建立）檔案；內容損毀時回傳 `DatabaseCorrupt` 錯誤。
+    /// Opens (and if needed creates) the file; returns a `DatabaseCorrupt` error when the content
+    /// is corrupt.
     pub fn open(path: &Path) -> rusqlite::Result<NotesStore> {
         userdb::open(path, SCHEMA).map(|conn| NotesStore { conn })
     }
@@ -200,24 +205,27 @@ impl NotesStore {
         Ok(NotesStore { conn })
     }
 
-    /// 檔案被鎖住時立刻失敗，測試才不用等 rusqlite 預設的 5 秒。
+    /// Fails at once when the file is locked, so tests do not wait rusqlite's default 5 seconds.
     #[cfg(test)]
     pub(crate) fn do_not_wait_for_locks(&self) {
         self.conn.busy_timeout(std::time::Duration::ZERO).unwrap();
     }
 
-    /// 開啟註記檔；壞檔先備份再建新檔（見 userdb）。None 表示本次不能用註記。
+    /// Opens the notes file; a damaged file is backed up before a new one is made (see userdb).
+    /// None means notes cannot be used this time.
     pub fn open_or_recover(path: &Path, now: i64) -> (Option<NotesStore>, Vec<String>) {
         let (conn, errors) = userdb::open_or_recover(path, now, SCHEMA, UserData::Notes);
         (conn.map(|conn| NotesStore { conn }), errors)
     }
 
-    /// 讀一個帳號的所有註記。不認得的狀態、超出 1–5 的自評當成沒設定。
+    /// Reads all notes of one account. A status it does not know and a rating outside 1–5 count as
+    /// not set.
     pub fn load(&self, accountid: u32) -> rusqlite::Result<NoteMap> {
         load(&self.conn, accountid)
     }
 
-    /// 存一款的整筆註記（交易內）；三項都清空時刪掉那一列。程式只改欄位，用 change。
+    /// Saves the whole note of one game (in a transaction); when all three are cleared, the row is
+    /// deleted. The program only changes fields, with change.
     #[cfg(test)]
     pub fn set(
         &mut self,
@@ -231,8 +239,10 @@ impl NotesStore {
         tx.commit()
     }
 
-    /// 改一款或多款的部分欄位：整批一個交易，有任何一筆失敗就全部不變。
-    /// 內容沒變的不寫。自評要先確認在 1–5 之間。回傳這個帳號改完後的所有註記。
+    /// Changes some fields of one or more games: the whole batch is one transaction, and if any row
+    /// fails nothing changes.
+    /// Rows whose content did not change are not written. A rating is checked to be within 1–5
+    /// first. Returns all notes of this account after the change.
     pub fn change(
         &mut self,
         accountid: u32,
@@ -263,7 +273,7 @@ impl NotesStore {
         Ok(notes)
     }
 
-    /// 匯出一個帳號的註記（JSON，不含 accountid），依 appid 排序。
+    /// Exports the notes of one account (JSON, without accountid), sorted by appid.
     pub fn export_json(&self, accountid: u32) -> Result<String, String> {
         let mut stmt = self
             .conn
@@ -292,8 +302,9 @@ impl NotesStore {
         .map_err(|e| e.to_string())
     }
 
-    /// 匯入到一個帳號：檔案裡有的那幾款覆寫，其他不動。整批一個交易；
-    /// 有任何一筆不對就整批不匯入。回傳匯入的筆數。
+    /// Imports into one account: the games in the file are overwritten, the others left alone. The
+    /// whole batch is one transaction; if any row is wrong, nothing is imported. Returns the number
+    /// of rows imported.
     pub fn import_json(&mut self, accountid: u32, json: &str, now: i64) -> Result<usize, String> {
         let file: ExportFile =
             serde_json::from_str(json).map_err(|e| t!("notes.import.bad_format", error = e))?;
@@ -327,7 +338,8 @@ impl NotesStore {
 }
 
 impl NotesStore {
-    /// 全部帳號的註記，依帳號與 appid 排序。不認得的狀態、超出 1–5 的自評當成沒設定。
+    /// The notes of all accounts, sorted by account and appid. A status it does not know and a
+    /// rating outside 1–5 count as not set.
     pub fn all(&self) -> rusqlite::Result<Vec<NoteRow>> {
         let mut stmt = self.conn.prepare(
             "SELECT accountid, appid, status, rating, note, updated_at FROM notes
@@ -348,8 +360,9 @@ impl NotesStore {
             .collect()
     }
 
-    /// 合併備份裡的註記：同一款取 updated_at 較新的，相同時留現有的。
-    /// 回傳還沒提交的交易，沒有提交就全部退回。
+    /// Merges the notes of a backup: for the same game the one with the newer updated_at wins, and
+    /// on a tie the existing one stays.
+    /// Returns the transaction before it is committed; without a commit, everything is rolled back.
     pub fn merge(&mut self, rows: &[NoteRow]) -> rusqlite::Result<Transaction<'_>> {
         let tx = self.conn.transaction()?;
         let mut stmt = tx.prepare(
@@ -394,7 +407,7 @@ fn load(conn: &Connection, accountid: u32) -> rusqlite::Result<NoteMap> {
     rows.collect()
 }
 
-/// 寫入或刪除一列（呼叫端負責交易）。
+/// Writes or deletes one row (the caller handles the transaction).
 fn put(
     conn: &Connection,
     accountid: u32,
@@ -434,7 +447,7 @@ mod tests {
     use crate::i18n::{Lang, with_lang};
     use std::path::PathBuf;
 
-    /// 測試專用的暫存資料夾（每個測試各自一個，開頭先清空）。
+    /// A temporary folder only for tests (one per test, emptied first).
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("scs-notes-test-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -454,7 +467,7 @@ mod tests {
     fn notes_survive_reopen() {
         let dir = temp_dir("reopen");
         let path = dir.join("notes.sqlite");
-        let n = note(Some(NoteStatus::Finished), Some(4), "結局很好");
+        let n = note(Some(NoteStatus::Finished), Some(4), "great ending");
         {
             let mut s = NotesStore::open(&path).unwrap();
             s.set(1, 10, &n, 100).unwrap();
@@ -467,7 +480,7 @@ mod tests {
 
     #[test]
     fn unchanged_notes_keep_their_time() {
-        // 還原時留 updated_at 較新的，所以沒改到的不能變新。
+        // A restore keeps the newer updated_at, so notes that were not changed must not get newer.
         let mut s = NotesStore::open_in_memory().unwrap();
         let change = NoteChange {
             status: Some(Some(NoteStatus::Want)),
@@ -485,7 +498,7 @@ mod tests {
     fn accounts_are_isolated() {
         let mut s = NotesStore::open_in_memory().unwrap();
         let a = note(Some(NoteStatus::Want), None, "");
-        let b = note(Some(NoteStatus::Abandoned), Some(1), "太難");
+        let b = note(Some(NoteStatus::Abandoned), Some(1), "too hard");
         s.set(1, 10, &a, 1).unwrap();
         s.set(2, 10, &b, 1).unwrap();
         assert_eq!(s.load(1).unwrap(), NoteMap::from([(10, a)]));
@@ -503,7 +516,7 @@ mod tests {
             .conn
             .query_row("SELECT COUNT(*) FROM notes", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(rows, 0, "不留空紀錄");
+        assert_eq!(rows, 0, "no empty rows are kept");
     }
 
     #[test]
@@ -522,11 +535,15 @@ mod tests {
         let garbage = b"this is not a sqlite database, just some bytes .........".repeat(100);
         std::fs::write(&path, &garbage).unwrap();
         let (store, errors) = NotesStore::open_or_recover(&path, 1_700_000_000);
-        let mut store = store.expect("壞檔改名後建新檔");
+        let mut store = store.expect("a new file after renaming the damaged one");
         assert_eq!(errors.len(), 1, "{errors:?}");
         let bak = dir.join("notes.sqlite.1700000000.bak");
         assert!(errors[0].contains(&bak.display().to_string()), "{errors:?}");
-        assert_eq!(std::fs::read(&bak).unwrap(), garbage, "原檔原封不動留著");
+        assert_eq!(
+            std::fs::read(&bak).unwrap(),
+            garbage,
+            "the original file is kept untouched"
+        );
         store
             .set(1, 10, &note(Some(NoteStatus::Want), None, ""), 1)
             .unwrap();
@@ -535,7 +552,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// 檔頭完好、只有中間的頁壞掉：開檔時就要發現，不能等讀到那一頁才出錯。
+    /// The header is intact and only a page in the middle is damaged: this must be found when
+    /// opening, not only when that page is read.
     #[test]
     fn damaged_page_is_detected_on_open() {
         let dir = temp_dir("damaged-page");
@@ -553,13 +571,20 @@ mod tests {
         std::fs::write(&path, &bytes).unwrap();
         let (store, errors) = NotesStore::open_or_recover(&path, 5);
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(store.expect("改用新檔").load(1).unwrap().is_empty());
+        assert!(
+            store
+                .expect("a new file is used")
+                .load(1)
+                .unwrap()
+                .is_empty()
+        );
         let bak = std::fs::read(dir.join("notes.sqlite.5.bak")).unwrap();
-        assert!(bak == bytes, "壞檔原封不動留著");
+        assert!(bak == bytes, "the damaged file is kept untouched");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// 唯讀只是暫時寫不進去，不是壞檔：不能改名換成空白的新檔。
+    /// Read-only only means it cannot be written for now; it is not damaged: it must not be renamed
+    /// and replaced by an empty file.
     #[test]
     fn read_only_file_is_left_alone() {
         with_lang(Lang::ZhTw, || {
@@ -567,8 +592,8 @@ mod tests {
             let path = dir.join("notes.sqlite");
             {
                 let mut s = NotesStore::open(&path).unwrap();
-                s.set(1, 10, &note(None, Some(4), "留著"), 1).unwrap();
-                // 不是 WAL 模式的唯讀檔，開檔時切換模式會失敗。
+                s.set(1, 10, &note(None, Some(4), "kept"), 1).unwrap();
+                // A read-only file that is not in WAL mode: switching the mode when opening fails.
                 s.conn
                     .pragma_update(None, "journal_mode", "DELETE")
                     .unwrap();
@@ -580,10 +605,10 @@ mod tests {
             let (store, errors) = NotesStore::open_or_recover(&path, 5);
             std::fs::set_permissions(&path, writable).unwrap();
             assert!(store.is_none());
-            assert!(errors[0].contains("開啟失敗"), "{errors:?}");
+            assert!(errors[0].contains("開啟失敗"), "{errors:?}"); // cjk-ok: zh-TW wording
             assert!(!dir.join("notes.sqlite.5.bak").exists());
             let notes = NotesStore::open(&path).unwrap().load(1).unwrap();
-            assert_eq!(notes[&10], note(None, Some(4), "留著"));
+            assert_eq!(notes[&10], note(None, Some(4), "kept"));
             let _ = std::fs::remove_dir_all(&dir);
         });
     }
@@ -618,29 +643,37 @@ mod tests {
         s.set(
             1,
             10,
-            &note(Some(NoteStatus::Playing), Some(5), "第二章"),
+            &note(Some(NoteStatus::Playing), Some(5), "第二章"), // cjk-ok: a note that is not ASCII
             50,
         )
         .unwrap();
         s.set(1, 20, &note(None, Some(2), ""), 60).unwrap();
         let json = s.export_json(1).unwrap();
         assert!(!json.contains("accountid"), "{json}");
-        // 帳號 2 原本就有 20 與 30：檔案裡的 20 覆寫，30 不動。
-        s.set(2, 20, &note(Some(NoteStatus::Want), None, "舊的"), 1)
+        // Account 2 already has 20 and 30: 20 in the file overwrites, 30 is left alone.
+        s.set(2, 20, &note(Some(NoteStatus::Want), None, "old"), 1)
             .unwrap();
         s.set(2, 30, &note(Some(NoteStatus::Finished), None, ""), 1)
             .unwrap();
         assert_eq!(s.import_json(2, &json, 99).unwrap(), 2);
         let got = s.load(2).unwrap();
-        assert_eq!(got[&10], note(Some(NoteStatus::Playing), Some(5), "第二章"));
+        assert_eq!(got[&10], note(Some(NoteStatus::Playing), Some(5), "第二章")); // cjk-ok: a note that is not ASCII
         assert_eq!(got[&20], note(None, Some(2), ""));
         assert_eq!(got[&30], note(Some(NoteStatus::Finished), None, ""));
-        assert_eq!(s.load(1).unwrap().len(), 2, "來源帳號不變");
+        assert_eq!(
+            s.load(1).unwrap().len(),
+            2,
+            "the source account is unchanged"
+        );
         let times: Vec<_> = (s.all().unwrap().iter())
             .filter(|r| r.account == 2)
             .map(|r| (r.appid, r.updated_at))
             .collect();
-        assert_eq!(times, [(10, 50), (20, 60), (30, 1)], "沿用檔案裡的時間");
+        assert_eq!(
+            times,
+            [(10, 50), (20, 60), (30, 1)],
+            "the times in the file are kept"
+        );
     }
 
     #[test]
@@ -678,7 +711,10 @@ mod tests {
         assert_eq!(stars(1), "★☆☆☆☆");
         assert!(Note::default().is_empty());
         assert!(!note(None, None, "x").is_empty());
-        assert!(note(None, None, "  ").is_empty(), "只有空白算空");
+        assert!(
+            note(None, None, "  ").is_empty(),
+            "only blanks counts as empty"
+        );
     }
 
     #[test]
@@ -686,7 +722,7 @@ mod tests {
         let labels = || NoteStatus::ALL.map(NoteStatus::label);
         assert_eq!(
             with_lang(Lang::ZhTw, labels),
-            ["想玩", "玩到一半", "玩完", "放棄"]
+            ["想玩", "玩到一半", "玩完", "放棄"] // cjk-ok: zh-TW wording
         );
         assert_eq!(
             labels(),
@@ -706,9 +742,9 @@ mod tests {
             .map(|json| s.import_json(1, json, 2).unwrap_err())
         };
         let zh = with_lang(Lang::ZhTw, &mut problems);
-        assert!(zh[0].starts_with("匯入檔格式不對：EOF"), "{zh:?}");
-        assert_eq!(zh[1], "不支援的匯入檔版本：2");
-        assert_eq!(zh[2], "appid 10 的自評不在 1–5 之間");
+        assert!(zh[0].starts_with("匯入檔格式不對：EOF"), "{zh:?}"); // cjk-ok: zh-TW wording
+        assert_eq!(zh[1], "不支援的匯入檔版本：2"); // cjk-ok: zh-TW wording
+        assert_eq!(zh[2], "appid 10 的自評不在 1–5 之間"); // cjk-ok: zh-TW wording
         let en = problems();
         let format = "The import file has the wrong format: EOF";
         assert!(en[0].starts_with(format), "{en:?}");

@@ -1,7 +1,9 @@
-//! 隨時間累積的紀錄（history.sqlite）：每天的累計遊玩時數與願望清單的價格。
+//! Records that build up over time (history.sqlite): the total playtime of each day and the prices
+//! of the wishlist.
 //!
-//! 過去的資料抓不回來，不是快取。全部紀錄在啟動時讀進記憶體，之後只把有變的部分
-//! 交給背景執行緒寫入，介面不等磁碟。
+//! Past data cannot be fetched again; this is not a cache. All records are read into memory at
+//! startup, and afterwards only the changed parts are handed to a background thread to write, so
+//! the interface does not wait for the disk.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::Path;
@@ -18,13 +20,14 @@ use crate::t;
 use crate::userdb::{self, UserData};
 use crate::worker::Notify;
 
-/// 「近 30 天」的天數，含今天。
+/// The number of days of "last 30 days", today included.
 pub const RECENT_DAYS: u64 = 30;
 
-/// 寫這個程式之前的日期一定是時鐘錯了（例如主機板沒電回到好幾年前）。
+/// A date before this program was written means the clock is wrong (for example a motherboard
+/// without battery power going back years).
 const FIRST_DAY: NaiveDate = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
 
-/// 一天的秒數。
+/// Seconds in a day.
 const DAY_SECS: i64 = 86_400;
 
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS playtime (
@@ -84,21 +87,22 @@ fn add_price_regions(conn: &mut Connection) -> rusqlite::Result<bool> {
     Ok(true)
 }
 
-/// 累計時數的來源。兩者可能不同（擁有清單含其他電腦的時數），所以各記各的：
-/// 混在一起比，換來源時會多出沒玩過的時數。
+/// Where a total playtime comes from. The two may differ (the owned list includes time on other
+/// computers), so each is recorded on its own: comparing them mixed together would add time not
+/// played when the source changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PlaySource {
-    /// 本機的 localconfig.vdf。
+    /// localconfig.vdf on this computer.
     Local,
-    /// Web API 的擁有清單。
+    /// The owned list of the Web API.
     Owned,
 }
 
 impl PlaySource {
     const ALL: [PlaySource; 2] = [PlaySource::Owned, PlaySource::Local];
 
-    /// 資料庫與備份檔裡的穩定文字值（和 serde 相同）。
+    /// The stable text value in the database and in backup files (the same as serde).
     fn as_str(self) -> &'static str {
         match self {
             PlaySource::Local => "local",
@@ -107,11 +111,13 @@ impl PlaySource {
     }
 }
 
-/// 一款遊戲在一個來源的紀錄：（日期, 當天最後看到的累計分鐘數），依日期遞增。
+/// The records of one game from one source: (date, the last total minutes seen that day), by date
+/// ascending.
 type Series = Vec<(NaiveDate, u32)>;
 
-/// 每筆紀錄當天增加的分鐘數。第一筆是基準，不算增加。累計值只會增加，變小表示來源重設，
-/// 所以只算超過先前最大值的部分，恢復原值時才不會多出時數。
+/// Minutes added on the day of each record. The first record is the base and does not count as
+/// added. The total only grows; a smaller one means the source was reset, so only the part above
+/// the earlier highest value counts, and getting back to the old value adds no time.
 fn gains(series: &[(NaiveDate, u32)]) -> impl Iterator<Item = (NaiveDate, u32)> + '_ {
     let mut max = series.first().map_or(0, |s| s.1);
     series.iter().map(move |&(day, minutes)| {
@@ -121,36 +127,36 @@ fn gains(series: &[(NaiveDate, u32)]) -> impl Iterator<Item = (NaiveDate, u32)> 
     })
 }
 
-/// 近 30 天的第一天。
+/// The first day of the last 30 days.
 fn window_start(today: NaiveDate) -> NaiveDate {
     today
         .checked_sub_days(Days::new(RECENT_DAYS - 1))
         .unwrap_or(today)
 }
 
-/// 統計的期間，都含今天。
+/// Statistics periods, all including today.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Period {
     Days30,
     Days90,
     Year,
-    /// 開始記錄以來。
+    /// Since recording started.
     All,
 }
 
-/// 一根長條合併多長的日子。
+/// How many days one bar combines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Unit {
     Day,
-    /// 週一開始。
+    /// Starting on Monday.
     Week,
     Month,
 }
 
 impl Unit {
-    /// 讓長條數量看得清楚的單位。
+    /// A unit that keeps the number of bars readable.
     fn for_days(days: i64) -> Unit {
         match days {
             ..=31 => Unit::Day,
@@ -159,7 +165,7 @@ impl Unit {
         }
     }
 
-    /// day 所在的這一段的最後一天。
+    /// The last day of the part that day is in.
     pub fn last_day(self, day: NaiveDate) -> NaiveDate {
         let last = match self {
             Unit::Day => Some(day),
@@ -173,7 +179,7 @@ impl Unit {
     }
 }
 
-/// 一根長條：從 first 到 last（含）增加的時數。
+/// One bar: the time added from first to last (inclusive).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bar {
     pub first: NaiveDate,
@@ -181,7 +187,8 @@ pub struct Bar {
     pub gain: Recent,
 }
 
-/// 把 start 到 today 分成一段一段，時數都是 0；頭尾可能不足一週或一個月。
+/// Splits start to today into parts, all with 0 time; the first and last may be shorter than a week
+/// or a month.
 fn empty_bars(start: NaiveDate, today: NaiveDate) -> (Unit, Vec<Bar>) {
     let unit = Unit::for_days((today - start).num_days() + 1);
     let mut bars = Vec::new();
@@ -195,7 +202,7 @@ fn empty_bars(start: NaiveDate, today: NaiveDate) -> (Unit, Vec<Bar>) {
     (unit, bars)
 }
 
-/// 把每天的時數加進所屬的長條。
+/// Adds the time of each day to its bar.
 fn fill_bars(bars: &mut [Bar], gains: &[(NaiveDate, Recent)]) {
     for &(day, gain) in gains {
         let i = bars.partition_point(|b| b.last < day);
@@ -205,11 +212,12 @@ fn fill_bars(bars: &mut [Bar], gains: &[(NaiveDate, Recent)]) {
     }
 }
 
-/// 一段期間增加的遊玩時數。
+/// Playtime added in a period.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Recent {
     pub minutes: u32,
-    /// 可能含更早的時數：那次讀取和再上一次之間，有這段期間以前的日子沒讀到。
+    /// May include earlier time: between that read and the one before it, days before this period
+    /// were not read.
     pub earlier: bool,
 }
 
@@ -219,7 +227,7 @@ impl Recent {
         self.earlier |= other.earlier;
     }
 
-    /// 全部加起來。
+    /// All added together.
     pub fn sum(all: impl IntoIterator<Item = Recent>) -> Recent {
         let mut total = Recent::default();
         for r in all {
@@ -229,40 +237,41 @@ impl Recent {
     }
 }
 
-/// 讀到的一款遊戲的累計時數。
+/// The total playtime read for one game.
 pub struct Total {
     pub appid: u32,
     pub minutes: u32,
-    /// 最後遊玩的日期；Steam 沒有記錄時為 None。
+    /// The date last played; None when Steam has no record.
     pub last_played: Option<NaiveDate>,
 }
 
-/// 一段期間的統計。
+/// Statistics of a period.
 pub struct PlayStats {
     pub unit: Unit,
-    /// 全部遊戲的時數（含沒玩的日子），依日期遞增。
+    /// Time of all games (including days without play), by date ascending.
     pub bars: Vec<Bar>,
-    /// （appid, 時數），多的在前，不含沒玩的。
+    /// (appid, time), most first, without games not played.
     pub games: Vec<(u32, Recent)>,
 }
 
-/// 一款遊戲在一段期間的時數。
+/// The time of one game in a period.
 pub struct GamePlay {
     pub unit: Unit,
     pub bars: Vec<Bar>,
     pub total: Recent,
 }
 
-/// 不晚於 today 的紀錄。更晚的是時鐘曾經調快時記的：留著，但不拿來算。
+/// Records no later than today. Later ones were recorded while the clock was ahead: they are kept,
+/// but not used.
 fn until(series: &[(NaiveDate, u32)], today: NaiveDate) -> &[(NaiveDate, u32)] {
     &series[..series.partition_point(|r| r.0 <= today)]
 }
 
-/// 一個來源讀過的日子。
+/// The days one source was read.
 #[derive(Debug, Default)]
 struct Reads {
     days: BTreeSet<NaiveDate>,
-    /// 最後一次讀取是哪一天；時鐘往回調過時不是 days 裡最晚的。
+    /// The day of the last read; after the clock was set back it is not the latest in days.
     last: Option<NaiveDate>,
 }
 
@@ -272,13 +281,14 @@ impl Reads {
         self.last = Some(day);
     }
 
-    /// 時鐘往回調到已經讀過的一天：那天的紀錄可能是真的，蓋掉就找不回來。
+    /// The clock was set back to a day already read: that day's record may be real, and overwriting
+    /// it would lose it.
     fn is_past(&self, today: NaiveDate) -> bool {
         self.last != Some(today) && self.days.contains(&today) && self.days.last() > Some(&today)
     }
 }
 
-/// 一個帳號的遊玩紀錄。
+/// The play records of one account.
 #[derive(Debug, Default)]
 pub struct PlayLog {
     series: HashMap<(u32, PlaySource), Series>,
@@ -286,10 +296,12 @@ pub struct PlayLog {
 }
 
 impl PlayLog {
-    /// 記下今天讀到的累計時數；和上一筆相同的不記。回傳要寫入資料庫的（appid, 日期, 分鐘數）；
-    /// 可能是空的，表示只有讀取日期要寫入。None 表示沒有東西要寫入。
+    /// Records the total time read today; a value equal to the last record is not recorded. Returns
+    /// the (appid, date, minutes) to write to the database; it may be empty, meaning only the read
+    /// date is written. None means there is nothing to write.
     ///
-    /// 來源以前讀過、這次才出現的遊戲，在上次讀取那天補一筆基準，新買的遊戲才算得到時數。
+    /// For a game that appears only now in a source read before, a base record is added on the day
+    /// of the last read, so time is counted for a newly bought game.
     fn record(
         &mut self,
         source: PlaySource,
@@ -328,8 +340,9 @@ impl PlayLog {
         (new_day || !changed.is_empty()).then_some(changed)
     }
 
-    /// 新出現的遊戲在這之前已經玩了幾分鐘。最近沒玩過的是以前就有、現在才列出來的
-    /// （例如取消隱藏）；另一個來源早就有的，例如第一次裝到這台電腦，從那邊的時數算起。
+    /// How many minutes a newly listed game had already been played. One not played recently
+    /// existed before and is only listed now (such as when unhidden); for one the other source has
+    /// had all along, such as when first installed on this computer, it counts from the time there.
     fn base(&self, total: &Total, source: PlaySource, today: NaiveDate) -> u32 {
         if total.last_played.is_none_or(|d| d < window_start(today)) {
             return total.minutes;
@@ -344,7 +357,8 @@ impl PlayLog {
             .unwrap_or(0)
     }
 
-    /// start 到 today 有增加的日子與時數；這個來源沒有這一款的紀錄時為 None。
+    /// Days with added time from start to today, and the time; None when this source has no record
+    /// of the game.
     fn gains_from(
         &self,
         appid: u32,
@@ -354,7 +368,8 @@ impl PlayLog {
     ) -> Option<Vec<(NaiveDate, Recent)>> {
         let series = until(self.series.get(&(appid, source))?, today);
         series.first()?;
-        // 期間前一天也算：每天都讀的話，期間第一天的增加量不會含更早的。
+        // The day before the period counts too: when reading every day, the time added on the first
+        // day of the period does not include earlier time.
         let first_read = self
             .reads
             .get(&source)
@@ -370,7 +385,8 @@ impl PlayLog {
         )
     }
 
-    /// start 到 today 增加較多的那個來源。同一款只用一個來源，兩邊才不會重複計算。
+    /// The source with more added time from start to today. One game only uses one source, so the
+    /// two are not counted twice.
     fn best(
         &self,
         appid: u32,
@@ -387,13 +403,14 @@ impl PlayLog {
             .max_by_key(|(_, total)| (total.minutes, !total.earlier))
     }
 
-    /// 近 30 天玩了多久；從來沒有紀錄時為 None。
+    /// How long it was played in the last 30 days; None when there was never a record.
     pub fn recent(&self, appid: u32, today: NaiveDate) -> Option<Recent> {
         self.best(appid, window_start(today), today)
             .map(|(_, total)| total)
     }
 
-    /// 期間的第一天。近 30 天以外不早於開始記錄那天：更早的日子是沒有紀錄，不是沒玩。
+    /// The first day of the period. Except for the last 30 days, it is not before the day recording
+    /// started: earlier days have no records, which does not mean no play.
     fn period_start(&self, period: Period, today: NaiveDate) -> NaiveDate {
         let since = self.since().map_or(today, |d| d.min(today));
         let days = match period {
@@ -407,7 +424,7 @@ impl PlayLog {
             .map_or(since, |d| d.max(since))
     }
 
-    /// 一款遊戲在期間內的時數；從來沒有紀錄時為 None。
+    /// The time of one game in the period; None when there was never a record.
     pub fn game(&self, appid: u32, period: Period, today: NaiveDate) -> Option<GamePlay> {
         let start = self.period_start(period, today);
         let (gains, total) = self.best(appid, start, today)?;
@@ -416,7 +433,7 @@ impl PlayLog {
         Some(GamePlay { unit, bars, total })
     }
 
-    /// 最早的一筆紀錄是哪一天。
+    /// The day of the earliest record.
     pub fn since(&self) -> Option<NaiveDate> {
         self.series
             .values()
@@ -425,7 +442,7 @@ impl PlayLog {
             .min()
     }
 
-    /// 期間內全部遊戲的統計。
+    /// Statistics of all games in the period.
     pub fn stats(&self, period: Period, today: NaiveDate) -> PlayStats {
         let start = self.period_start(period, today);
         let (unit, mut bars) = empty_bars(start, today);
@@ -448,46 +465,49 @@ impl PlayLog {
     }
 }
 
-/// 一款遊戲的價格紀錄，依時間遞增；只在售價或原價變了才多一筆。時鐘曾經調快時記的價格
-/// 也是真的看過的，留著算最低價，但不當成目前的價格。
+/// The price records of one game, by time ascending; a new record only when the price or the
+/// original price changed. Prices recorded while the clock was ahead were really seen too: they are
+/// kept for the lowest price, but not taken as the current price.
 #[derive(Debug, Default)]
 struct PriceLog(Vec<PricePoint>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PricePoint {
-    /// 抓到的時間（Unix 秒）。
+    /// When it was fetched (Unix seconds).
     pub at: i64,
     pub final_cents: u64,
     pub original_cents: u64,
     pub discount_pct: u8,
 }
 
-/// 目前價格和紀錄比較的結果。「最低」只代表開始記錄之後。
+/// The result of comparing the current price with the records. "Lowest" only means since recording
+/// started.
 /// Only records of one store region are compared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PriceTrend {
     /// The store region of the price and of the records it was compared with.
     pub region: Region,
-    /// 記錄以來的最低售價，與第一次看到它的時間。
+    /// The lowest price since recording started, and when it was first seen.
     pub low_cents: u64,
     pub low_at: i64,
-    /// 開始記錄的時間。
+    /// When recording started.
     pub since: i64,
-    /// 目前就是最低價，而且記錄裡有過更高的價格。
+    /// The current price is the lowest, and the records have had a higher price.
     pub at_low: bool,
-    /// 比上一次的價格便宜。
+    /// Cheaper than the previous price.
     pub dropped: bool,
 }
 
 impl PricePoint {
-    /// （售價, 原價），兩個都相同才算沒變。
+    /// (price, original price); unchanged only when both are equal.
     fn prices(&self) -> (u64, u64) {
         (self.final_cents, self.original_cents)
     }
 }
 
 impl PriceLog {
-    /// 在 at 抓到價格時，已經有的紀錄。晚一天以內的也算：時鐘可能只是稍微往回調。
+    /// The records already there when a price was fetched at at. Up to a day later counts too: the
+    /// clock may only have been set back a little.
     fn until(&self, at: i64) -> &[PricePoint] {
         let end = self
             .0
@@ -495,9 +515,11 @@ impl PriceLog {
         &self.0[..end]
     }
 
-    /// 在 now 記下一次抓到的價格，回傳新增的一筆；和上一筆相同時不記。
+    /// Records a price fetched at now and returns the new record; nothing when it equals the last
+    /// one.
     fn record(&mut self, mut p: PricePoint, now: i64) -> Option<PricePoint> {
-        // 同一次抓取已經記過；還原別台電腦較新的紀錄後，重建清單會再送來一次。
+        // Already recorded for the same fetch; after restoring newer records from another computer,
+        // rebuilding the list sends it again.
         if self.0.binary_search_by_key(&p.at, |q| q.at).is_ok() {
             return None;
         }
@@ -506,7 +528,8 @@ impl PriceLog {
             if p.prices() == last.prices() {
                 return None;
             }
-            // 上一筆比這次抓取晚，卻不比現在晚：不是時鐘往回調，是快取裡的價格比紀錄舊。
+            // The last record is later than this fetch but not later than now: the clock was not
+            // set back, the cached price is older than the records.
             if last.at > p.at && last.at <= now {
                 return None;
             }
@@ -517,16 +540,18 @@ impl PriceLog {
         Some(p)
     }
 
-    /// 在 at 抓到的目前價格（售價, 原價）和紀錄比較。The log is that of region.
+    /// Compares the current price (price, original price) fetched at at with the records. The log
+    /// is that of region.
     fn trend(&self, region: Region, at: i64, current: (u64, u64)) -> Option<PriceTrend> {
         let until = self.until(at);
-        // 還原別台電腦的紀錄後，後面可能有比快取新的價格，不和它們比。
+        // After restoring records from another computer there may be prices newer than the cache
+        // later on; they are not compared.
         let end = until.iter().rposition(|p| p.prices() == current)?;
         let until = &until[..=end];
         let (first, last) = (until.first()?, until.last()?);
-        // 同價時取最早的一筆。
+        // With equal prices, the earliest record is taken.
         let low = self.0.iter().min_by_key(|p| p.final_cents)?;
-        // 合併兩台電腦的紀錄後，同一個價格可能連續出現。
+        // After merging the records of two computers, the same price may appear twice in a row.
         let before = until.iter().rev().find(|p| p.prices() != current);
         Some(PriceTrend {
             region,
@@ -540,7 +565,7 @@ impl PriceLog {
     }
 }
 
-/// 備份檔裡的一筆遊玩紀錄：一款遊戲在一天最後看到的累計分鐘數。
+/// One play record in a backup file: the last total minutes seen for a game on a day.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlayRow {
@@ -552,7 +577,7 @@ pub struct PlayRow {
     pub minutes: u32,
 }
 
-/// 備份檔裡的一個讀取日期。
+/// One read date in a backup file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReadRow {
@@ -562,7 +587,7 @@ pub struct ReadRow {
     pub day: NaiveDate,
 }
 
-/// 備份檔裡的一筆價格。
+/// One price in a backup file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PriceRow {
@@ -576,16 +601,16 @@ pub struct PriceRow {
     pub discount_pct: u8,
 }
 
-/// 備份用的全部歷史紀錄。
+/// All history records for a backup.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HistoryRows {
     pub playtime: Vec<PlayRow>,
-    /// 依讀取的順序。
+    /// In the order they were read.
     pub reads: Vec<ReadRow>,
     pub prices: Vec<PriceRow>,
 }
 
-/// 日期存成 YYYY-MM-DD。資料庫依文字排序，所以只收這一種寫法。
+/// Dates are stored as YYYY-MM-DD. The database sorts by text, so only this form is accepted.
 mod day_text {
     use crate::t;
     use chrono::NaiveDate;
@@ -604,7 +629,7 @@ mod day_text {
     }
 }
 
-/// 讀出備份要的全部紀錄；不認得的來源與日期略過（同 load_play）。
+/// Reads all records a backup needs; unknown sources and dates are skipped (as in load_play).
 fn export_rows(conn: &Connection) -> rusqlite::Result<HistoryRows> {
     let mut out = HistoryRows::default();
     let mut stmt = conn.prepare(
@@ -648,7 +673,8 @@ fn export_rows(conn: &Connection) -> rusqlite::Result<HistoryRows> {
     Ok(out)
 }
 
-/// 合併備份裡的讀取日期。最後一筆是「最後一次讀取」，所以現有沒有的日子排在現有的前面。
+/// Merges the read dates of a backup. The last one is "the last read", so the days not there yet go
+/// before the existing ones.
 fn merge_reads(conn: &Connection, reads: &[ReadRow]) -> rusqlite::Result<()> {
     let existing = load_play(conn)?;
     let known = |account, source| Some(&existing.get(&account)?.reads.get(&source)?.days);
@@ -657,8 +683,9 @@ fn merge_reads(conn: &Connection, reads: &[ReadRow]) -> rusqlite::Result<()> {
         .filter(|r| known(r.account, r.source).is_none_or(|days| !days.contains(&r.day)))
         .cloned()
         .collect();
-    // v0.5.0 的檔案沒有 reads，有紀錄的日子就是讀過的；跟著補在後面，順序才不會變。
-    // 已經在資料表裡的，下面寫入時會略過。
+    // Files of v0.5.0 have no reads; days with records are days that were read. They are added
+    // after them, so the order does not change. Those already in the table are skipped when writing
+    // below.
     let changed: BTreeSet<_> = added.iter().map(|r| (r.account, r.source)).collect();
     for (account, source) in changed {
         added.extend(
@@ -683,7 +710,7 @@ fn merge_reads(conn: &Connection, reads: &[ReadRow]) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// 讀進記憶體的全部紀錄。
+/// All records read into memory.
 type Loaded = (HashMap<u32, PlayLog>, PriceLogs);
 
 /// The price records of each game in each store region.
@@ -693,7 +720,8 @@ fn load(conn: &Connection) -> rusqlite::Result<Loaded> {
     Ok((load_play(conn)?, load_prices(conn)?))
 }
 
-/// 在一個交易裡合併備份，回傳合併後的全部紀錄。只會增加紀錄或把時數改大，不刪除。
+/// Merges a backup in one transaction and returns all records after the merge. It only adds records
+/// or raises times, and never deletes.
 fn merge_rows(conn: &mut Connection, rows: &HistoryRows) -> rusqlite::Result<Loaded> {
     let tx = conn.transaction()?;
     merge_reads(&tx, &rows.reads)?;
@@ -717,13 +745,13 @@ fn merge_rows(conn: &mut Connection, rows: &HistoryRows) -> rusqlite::Result<Loa
         (p.appid, p.region, point)
     });
     insert_prices(&tx, prices)?;
-    // 提交前先讀：讀不出來就整批退回。
+    // Read before committing: if it cannot be read, the whole batch is rolled back.
     let loaded = load(&tx)?;
     tx.commit()?;
     Ok(loaded)
 }
 
-/// 加入價格紀錄；同一款同一地區同一時間已經有的不動。
+/// Adds price records; one that already exists for the same game, region and time is left alone.
 fn insert_prices(
     conn: &Connection,
     rows: impl IntoIterator<Item = (u32, Region, PricePoint)>,
@@ -746,7 +774,7 @@ fn insert_prices(
     Ok(())
 }
 
-/// 交給寫入執行緒的工作，依序處理。
+/// Jobs for the writer thread, handled in order.
 enum Job {
     Write(Write),
     Export(Sender<Result<HistoryRows, JobError>>),
@@ -769,12 +797,12 @@ impl JobError {
     }
 }
 
-/// 要寫入資料庫的一批變更。
+/// A batch of changes to write to the database.
 enum Write {
     Play {
         account: u32,
         source: PlaySource,
-        /// 讀取的日期。
+        /// The date of the read.
         day: NaiveDate,
         rows: Vec<(u32, NaiveDate, u32)>,
     },
@@ -812,13 +840,15 @@ impl Write {
     }
 }
 
-/// 還沒寫入的變更，依原順序；寫入失敗的留著，下次再試。
+/// Changes not written yet, in their original order; those that failed to write stay for the next
+/// try.
 #[derive(Default)]
 struct Queue(VecDeque<Write>);
 
 impl Queue {
-    /// 排在最後。同一天同一來源的時數合成一批，同一款只留最後的值：一直寫不進去時，
-    /// 留著的量才不會超過真的要存的紀錄。
+    /// Goes last. Times of the same day and source are combined into one batch, keeping only the
+    /// last value of each game: when writing keeps failing, what is kept never grows beyond the
+    /// records that really need saving.
     fn push(&mut self, mut write: Write) {
         for queued in self.0.iter_mut().rev() {
             match (queued, &mut write) {
@@ -854,7 +884,8 @@ impl Queue {
         self.0.push_back(write);
     }
 
-    /// 依序寫入；失敗時停在那一批，之後的也先不寫。
+    /// Writes in order; on failure it stops at that batch, and the later ones are not written yet
+    /// either.
     fn flush(&mut self, conn: &mut Connection) -> rusqlite::Result<()> {
         while let Some(write) = self.0.front() {
             write.run(conn)?;
@@ -864,20 +895,20 @@ impl Queue {
     }
 }
 
-/// 寫入執行緒。
+/// The writer thread.
 struct Writer {
     tx: Sender<Job>,
     errors: Receiver<rusqlite::Error>,
     thread: JoinHandle<()>,
 }
 
-/// 資料庫裡的來源與日期；不認得時為 None。
+/// The source and date from the database; None when they are not known.
 fn parse_key(source: &str, day: &str) -> Option<(PlaySource, NaiveDate)> {
     let source = PlaySource::ALL.into_iter().find(|s| s.as_str() == source)?;
     Some((source, day.parse().ok()?))
 }
 
-/// 讀出全部帳號的遊玩紀錄與讀取日期；不認得的來源與日期略過。
+/// Reads the play records and read dates of all accounts; unknown sources and dates are skipped.
 fn load_play(conn: &Connection) -> rusqlite::Result<HashMap<u32, PlayLog>> {
     let mut stmt =
         conn.prepare("SELECT accountid, appid, source, day, minutes FROM playtime ORDER BY day")?;
@@ -891,7 +922,7 @@ fn load_play(conn: &Connection) -> rusqlite::Result<HashMap<u32, PlayLog>> {
         let log = out.entry(r.get(0)?).or_default();
         let series = log.series.entry((r.get(1)?, source)).or_default();
         series.push((day, r.get(4)?));
-        // v0.5.0 的檔案沒有 reads：有紀錄的日子就是讀過的。
+        // Files of v0.5.0 have no reads: days with records are days that were read.
         log.reads.entry(source).or_default().add(day);
     }
     let mut stmt = conn.prepare("SELECT accountid, source, day FROM reads ORDER BY id")?;
@@ -905,7 +936,7 @@ fn load_play(conn: &Connection) -> rusqlite::Result<HashMap<u32, PlayLog>> {
     Ok(out)
 }
 
-/// 讀出全部價格紀錄；不認得的地區略過。
+/// Reads all price records; unknown regions are skipped.
 fn load_prices(conn: &Connection) -> rusqlite::Result<PriceLogs> {
     let mut stmt = conn.prepare(
         "SELECT appid, region, at, final_cents, original_cents, discount_pct FROM prices
@@ -946,19 +977,21 @@ fn unknown_region_rows(conn: &Connection) -> rusqlite::Result<i64> {
     Ok(count)
 }
 
-/// 全部紀錄與寫入執行緒。檔案開不起來時只記在記憶體，本次執行仍可用。
+/// All records and the writer thread. When the file cannot be opened, records are kept only in
+/// memory, still usable while the program runs.
 #[derive(Default)]
 pub struct History {
-    /// accountid → 遊玩紀錄。
+    /// accountid → play records.
     play: HashMap<u32, PlayLog>,
-    /// (appid, store region) → 價格紀錄（不分帳號）。
+    /// (appid, store region) → price records (not per account).
     prices: PriceLogs,
     writer: Option<Writer>,
 }
 
 impl History {
-    /// 開啟紀錄檔並讀出全部紀錄；壞檔先備份再建新檔（見 userdb）。訊息給錯誤列顯示。
-    /// notify 在寫入失敗時呼叫，收到後用 take_errors 取出訊息。
+    /// Opens the record file and reads all records; a damaged file is backed up before a new one is
+    /// made (see userdb). The messages are for the error list.
+    /// notify is called when writing fails; then take_errors takes out the messages.
     pub fn open(path: &Path, now: i64, notify: Notify) -> (Self, Vec<String>) {
         let (conn, mut problems) = userdb::open_or_recover(path, now, SCHEMA, UserData::History);
         let Some(mut conn) = conn else {
@@ -972,7 +1005,7 @@ impl History {
         let (play, prices) = match load(&conn) {
             Ok(v) => v,
             Err(e) => {
-                // 沒讀到舊紀錄就不寫，免得把基準記錯。
+                // Without the old records nothing is written, so the base is not recorded wrongly.
                 problems.push(t!("history.not_read", error = e));
                 return (Self::default(), problems);
             }
@@ -999,12 +1032,12 @@ impl History {
         )
     }
 
-    /// 一個帳號的遊玩紀錄；還沒有時為 None。
+    /// The play records of one account; None when there are none yet.
     pub fn play(&self, account: u32) -> Option<&PlayLog> {
         self.play.get(&account)
     }
 
-    /// 記下一個帳號今天讀到的累計時數；有變的才寫入。
+    /// Records the total times read today for one account; only changes are written.
     pub fn record_play(
         &mut self,
         account: u32,
@@ -1023,7 +1056,8 @@ impl History {
         }
     }
 
-    /// 在 now 記下抓到的價格；沒有抓取時間的不記，有變的才寫入。
+    /// Records the prices fetched at now; prices without a fetch time are not recorded, and only
+    /// changes are written.
     pub fn record_prices(&mut self, prices: impl IntoIterator<Item = (u32, Price)>, now: i64) {
         let mut rows = Vec::new();
         for (appid, p) in prices {
@@ -1044,7 +1078,8 @@ impl History {
         }
     }
 
-    /// 這一款目前價格和紀錄比較的結果；沒有抓取時間或沒有紀錄時為 None。
+    /// The result of comparing the current price of this game with the records; None without a
+    /// fetch time or without records.
     /// Compared only with the records of the price's store region.
     pub fn price_trend(&self, appid: u32, price: &Price) -> Option<PriceTrend> {
         let current = (price.final_cents, price.original_cents);
@@ -1052,7 +1087,8 @@ impl History {
         log.trend(price.region, price.updated?, current)
     }
 
-    /// 這一款在一個商店地區的全部價格紀錄，依時間遞增；第二部分是時鐘曾調快時記的，比現在晚。
+    /// All price records of this game in one store region, by time ascending; the second part was
+    /// recorded while the clock was ahead, later than now.
     pub fn prices(&self, appid: u32, region: Region, now: i64) -> (&[PricePoint], &[PricePoint]) {
         self.prices
             .get(&(appid, region))
@@ -1065,32 +1101,33 @@ impl History {
         }
     }
 
-    /// 請寫入執行緒做 job 並等結果；前面排的寫入會先完成，寫不進去就回傳錯誤。
+    /// Asks the writer thread to do job and waits for the result; writes queued before finish
+    /// first, and an error is returned when they cannot be written.
     fn ask<T>(&self, job: impl FnOnce(Sender<Result<T, JobError>>) -> Job) -> Result<T, String> {
         let writer = self
             .writer
             .as_ref()
             .ok_or_else(|| t!("history.unavailable"))?;
         let (tx, rx) = channel();
-        // 執行緒已停止時 send 與 recv 都會失敗，由 recv 回報。
+        // When the thread has stopped, both send and recv fail, and recv reports it.
         let _ = writer.tx.send(job(tx));
         rx.recv()
             .map_err(|_| t!("history.stopped"))?
             .map_err(|e| t!("history.error", error = e.text()))
     }
 
-    /// 備份用的全部紀錄。
+    /// All records for a backup.
     pub fn export(&self) -> Result<HistoryRows, String> {
         self.ask(Job::Export)
     }
 
-    /// 合併備份裡的紀錄並存檔；失敗時完全不變。
+    /// Merges the records of a backup and saves them; nothing changes on failure.
     pub fn merge(&mut self, rows: HistoryRows) -> Result<(), String> {
         (self.play, self.prices) = self.ask(|reply| Job::Merge(rows, reply))?;
         Ok(())
     }
 
-    /// 取出寫入失敗的訊息。
+    /// Takes out the messages of failed writes.
     pub fn take_errors(&self) -> Vec<String> {
         self.writer
             .as_ref()
@@ -1101,7 +1138,7 @@ impl History {
             .unwrap_or_default()
     }
 
-    /// 等寫入都完成並關閉檔案；之後的紀錄不再存檔。
+    /// Waits for all writes to finish and closes the file; later records are no longer saved.
     pub fn close(&mut self) {
         if let Some(Writer { tx, thread, .. }) = self.writer.take() {
             drop(tx);
@@ -1144,7 +1181,7 @@ fn spawn_writer(mut conn: Connection, notify: Notify) -> std::io::Result<Writer>
                     }
                 }
             }
-            // 要關閉了：最後再試一次。
+            // About to close: one last try.
             let _ = queue.flush(&mut conn);
         })?;
     Ok(Writer { tx, errors, thread })
@@ -1163,7 +1200,7 @@ mod tests {
 
     const TODAY: &str = "2026-12-16";
 
-    /// 讀到的時數（appid, 分鐘數），都沒有最後遊玩時間。
+    /// Times read (appid, minutes), none with a last played time.
     fn totals<const N: usize>(totals: [(u32, u32); N]) -> [Total; N] {
         totals.map(|(appid, minutes)| Total {
             appid,
@@ -1172,7 +1209,7 @@ mod tests {
         })
     }
 
-    /// 讀到一款剛玩過的遊戲。
+    /// Reads one game just played.
     fn played(appid: u32, minutes: u32, last_played: &str) -> [Total; 1] {
         [Total {
             appid,
@@ -1199,14 +1236,18 @@ mod tests {
 
     #[test]
     fn recent_counts_increase_inside_the_window() {
-        assert_eq!(recent(&[]), None, "沒有紀錄");
-        assert_eq!(recent(&[("2026-12-16", 500)]), Some(0), "只有一筆：是基準");
+        assert_eq!(recent(&[]), None, "no records");
+        assert_eq!(
+            recent(&[("2026-12-16", 500)]),
+            Some(0),
+            "only one record: the base"
+        );
         assert_eq!(
             recent(&[("2026-12-10", 500), ("2026-12-16", 620)]),
             Some(120),
-            "視窗前沒有紀錄：用第一筆當基準"
+            "no record before the window: the first one is the base"
         );
-        // 11-17 是近 30 天的第一天，11-16 不是。
+        // 11-17 is the first day of the last 30 days, 11-16 is not.
         assert_eq!(
             recent(&[
                 ("2026-10-01", 100),
@@ -1224,7 +1265,7 @@ mod tests {
         assert_eq!(
             recent(&[("2026-12-01", 500), ("2026-12-10", 0), ("2026-12-12", 530)]),
             Some(30),
-            "暫時變小再恢復，只算超過原本的部分"
+            "smaller for a while and then back: only the part above the old value counts"
         );
     }
 
@@ -1234,17 +1275,22 @@ mod tests {
             PlaySource::Local,
             &[("2026-12-01", 100), ("2026-12-10", 160)],
         );
-        // 擁有清單含其他電腦的時數：剛出現時多出的 900 分鐘不是這幾天玩的。
+        // The owned list includes time on other computers: the 900 extra minutes when it first
+        // appears were not played in these days.
         l.record(PlaySource::Owned, totals([(1, 1000)]), day("2026-12-11"));
         assert_eq!(minutes(&l, 1, TODAY), Some(60));
         l.record(PlaySource::Owned, totals([(1, 1090)]), day("2026-12-12"));
-        assert_eq!(minutes(&l, 1, TODAY), Some(90), "取增加較多的來源，不相加");
+        assert_eq!(
+            minutes(&l, 1, TODAY),
+            Some(90),
+            "the source with more added time, not the sum"
+        );
         let PlayStats { bars, games, .. } = l.stats(Period::Days30, day(TODAY));
         assert_eq!((games[0].0, games[0].1.minutes), (1, 90));
         assert_eq!(
             Recent::sum(bars.iter().map(|b| b.gain)).minutes,
             90,
-            "和欄位一致"
+            "the same as the column"
         );
     }
 
@@ -1260,7 +1306,7 @@ mod tests {
         assert_eq!(
             l.record(PlaySource::Local, both(10), day(TODAY)),
             Some(vec![]),
-            "只記讀取日期"
+            "only the read date is recorded"
         );
         assert_eq!(l.record(PlaySource::Local, both(10), day(TODAY)), None);
         assert_eq!(
@@ -1277,7 +1323,8 @@ mod tests {
 
     #[test]
     fn future_record_does_not_block_later_ones() {
-        // 時鐘曾誤設到 2027-12-16，調回來之後每天多玩 60 分。
+        // The clock was once set to 2027-12-16 by mistake; after setting it back, 60 more minutes a
+        // day.
         let mut l = log(
             PlaySource::Local,
             &[("2026-12-01", 100), ("2027-12-16", 110)],
@@ -1289,9 +1336,14 @@ mod tests {
         let series = &l.series[&(1, PlaySource::Local)];
         assert_eq!(series.len(), 18);
         assert!(series.is_sorted(), "{series:?}");
-        assert_eq!(series.last(), Some(&(day("2027-12-16"), 110)), "原紀錄留著");
+        assert_eq!(
+            series.last(),
+            Some(&(day("2027-12-16"), 110)),
+            "the original record is kept"
+        );
         assert_eq!(minutes(&l, 1, "2026-12-31"), Some(16 * 60 + 10));
-        // 真的到了那一天：舊的那筆比較小，不會多算也不會擋住。
+        // When that day really comes: the old record is smaller, so it neither adds time nor
+        // blocks.
         l.record(PlaySource::Local, totals([(1, 1100)]), day("2027-12-15"));
         l.record(PlaySource::Local, totals([(1, 1130)]), day("2027-12-16"));
         assert_eq!(minutes(&l, 1, "2027-12-16"), Some(60));
@@ -1304,10 +1356,11 @@ mod tests {
             &[("2026-12-01", 100), ("2026-12-10", 160)],
         );
         let before = l.series.clone();
-        // 時鐘被調到過去：那天已經有真的紀錄，不能蓋掉。
+        // The clock was set to the past: that day already has a real record, which must not be
+        // overwritten.
         l.record(PlaySource::Local, totals([(1, 200)]), day("2026-12-01"));
         assert_eq!(l.series, before);
-        // 主機板沒電時時鐘會回到好幾年前，這種日期一定是錯的。
+        // Without motherboard battery power the clock goes back years; such a date is surely wrong.
         l.record(PlaySource::Local, totals([(1, 200)]), day("2020-01-01"));
         assert_eq!(l.series, before);
         l.record(PlaySource::Local, totals([(1, 200)]), day(TODAY));
@@ -1324,7 +1377,8 @@ mod tests {
                 ("2026-12-05", 160),
             ],
         );
-        // 時鐘調到過去又調回來：最晚的那天還沒過完，要繼續更新。
+        // The clock was set to the past and back: the latest day is not over yet and keeps being
+        // updated.
         l.record(PlaySource::Local, totals([(1, 200)]), day("2026-12-10"));
         assert_eq!(minutes(&l, 1, "2026-12-10"), Some(100));
     }
@@ -1337,7 +1391,7 @@ mod tests {
         assert_eq!(l.since(), None);
     }
 
-    /// v0.5.0 的資料表；那時還沒有 reads。
+    /// The tables of v0.5.0; there were no reads yet.
     const SCHEMA_0_5_0: &str = "CREATE TABLE playtime (
         accountid INTEGER NOT NULL,
         appid INTEGER NOT NULL,
@@ -1355,7 +1409,7 @@ mod tests {
         PRIMARY KEY (appid, at)
     );";
 
-    /// 建立 v0.5.0 的檔案：帳號 7 的遊戲 1，來源是本機。
+    /// Creates a v0.5.0 file: game 1 of account 7, from this computer.
     fn write_0_5_0(path: &Path, records: &[(&str, u32)]) {
         let conn = Connection::open(path).unwrap();
         conn.execute_batch(SCHEMA_0_5_0).unwrap();
@@ -1375,7 +1429,7 @@ mod tests {
         let dir = TempDir::new("upgrade");
         let path = dir.0.join("history.sqlite");
         write_0_5_0(&path, &[("2026-12-01", 100), ("2027-12-16", 110)]);
-        // 同一天重開程式，仍更新當天的紀錄。
+        // The program restarted on the same day still updates that day's record.
         for total in [170, 230] {
             let (mut h, problems) = open(&path);
             assert!(problems.is_empty(), "{problems:?}");
@@ -1618,12 +1672,13 @@ mod tests {
     #[test]
     fn new_game_starts_from_the_other_source_if_known_there() {
         let mut l = PlayLog::default();
-        // 擁有清單早就有這一款，現在第一次裝到這台電腦。
+        // The owned list has had this game all along; now it is installed on this computer for the
+        // first time.
         l.record(PlaySource::Owned, totals([(1, 840)]), day("2026-12-01"));
         l.record(PlaySource::Local, totals([(2, 5)]), day("2026-12-01"));
         l.record(PlaySource::Local, played(1, 900, TODAY), day(TODAY));
         assert_eq!(minutes(&l, 1, TODAY), Some(60));
-        // 同一天先看到 0，再玩：時數仍算在今天。
+        // On the same day it is first seen at 0, then played: the time still counts for today.
         l.record(PlaySource::Local, totals([(3, 0)]), day(TODAY));
         l.record(PlaySource::Local, played(3, 45, TODAY), day(TODAY));
         assert_eq!(minutes(&l, 3, TODAY), Some(45));
@@ -1638,11 +1693,11 @@ mod tests {
         let before = day("2026-12-01");
         l.record(PlaySource::Owned, totals([(1, 840)]), before);
         l.record(PlaySource::Local, totals([(9, 5)]), before);
-        // 另一個來源今天也讀過：從今天以前的時數算起。
+        // The other source was read today too: it counts from the time before today.
         l.record(PlaySource::Owned, totals([(1, 900)]), day(TODAY));
         l.record(PlaySource::Local, played(1, 900, TODAY), day(TODAY));
         assert_eq!(local(&l, 1), (before, 840));
-        // 近 30 天的第一天玩過的，才算最近新增的遊戲。
+        // Only one played on the first day of the last 30 days counts as a newly added game.
         l.record(PlaySource::Local, played(2, 50, "2026-11-17"), day(TODAY));
         assert_eq!(local(&l, 2), (before, 0));
         l.record(PlaySource::Local, played(3, 50, "2026-11-16"), day(TODAY));
@@ -1651,13 +1706,14 @@ mod tests {
 
     #[test]
     fn earlier_flag_needs_playtime_and_loses_ties() {
-        // 隔很久才讀到，但時數變小：沒有增加，就沒有「可能含更早的」。
+        // Read after a long gap, but the time got smaller: with nothing added there is no "may
+        // include earlier".
         let l = log(
             PlaySource::Local,
             &[("2026-10-01", 100), ("2026-12-10", 90)],
         );
         assert_eq!(l.recent(1, day(TODAY)), Some(Recent::default()));
-        // 兩個來源一樣多時，用確定在 30 天內的那一個。
+        // When the two sources have the same, the one sure to be within 30 days is used.
         for (sure, gap) in [
             (PlaySource::Local, PlaySource::Owned),
             (PlaySource::Owned, PlaySource::Local),
@@ -1685,7 +1741,7 @@ mod tests {
         h.record_play(7, PlaySource::Local, played(3, 600, "2026-10-01"), today);
         h.close();
         let (mut h, _) = open(&path);
-        // 以前玩的那款之後又玩：只算新增的。
+        // The game played before is played again: only the added time counts.
         h.record_play(7, PlaySource::Local, played(3, 630, TODAY), day(TODAY));
         let log = h.play(7).unwrap();
         let recent = [1, 2, 3].map(|id| minutes(log, id, TODAY));
@@ -1718,10 +1774,10 @@ mod tests {
         let first = bars.iter().find(|b| b.first == day("2026-12-01")).unwrap();
         assert_eq!(first.gain.minutes, 90);
         let games: Vec<_> = games.iter().map(|g| (g.0, g.1.minutes)).collect();
-        assert_eq!(games, [(2, 60), (1, 35)], "沒玩的不列");
+        assert_eq!(games, [(2, 60), (1, 35)], "games not played are not listed");
     }
 
-    /// 長條的（第一天, 最後一天, 分鐘數），略過沒玩的。
+    /// (first day, last day, minutes) of the bars, skipping those without play.
     fn played_bars(bars: &[Bar]) -> Vec<(String, String, u32)> {
         bars.iter()
             .filter(|b| b.gain.minutes > 0)
@@ -1731,7 +1787,7 @@ mod tests {
 
     #[test]
     fn longer_periods_group_by_week_and_month_across_years() {
-        // 2026-10-01 開始記錄，中間很多天沒開程式。
+        // Recording started on 2026-10-01, and the program was not opened on many days in between.
         let l = log(
             PlaySource::Local,
             &[
@@ -1752,7 +1808,7 @@ mod tests {
         assert_eq!(
             (s.bars[0].first, s.bars[0].last),
             (day("2026-11-13"), day("2026-11-15")),
-            "第一週不足七天"
+            "the first week is shorter than seven days"
         );
         assert_eq!(s.bars.len(), 14);
         assert_eq!(
@@ -1765,7 +1821,10 @@ mod tests {
             ]
         );
         assert_eq!(s.games[0].1.minutes, 160);
-        assert!(s.games[0].1.earlier, "期間前一天沒有讀");
+        assert!(
+            s.games[0].1.earlier,
+            "the day before the period was not read"
+        );
 
         let today = day("2027-12-16");
         let s = l.stats(Period::Year, today);
@@ -1792,7 +1851,11 @@ mod tests {
             }
         );
         for b in s.bars.windows(2) {
-            assert_eq!(b[0].last.succ_opt(), Some(b[1].first), "不漏也不重複");
+            assert_eq!(
+                b[0].last.succ_opt(),
+                Some(b[1].first),
+                "no gaps and no overlaps"
+            );
         }
         assert_eq!(s.bars.last().unwrap().last, today);
     }
@@ -1815,7 +1878,7 @@ mod tests {
             );
         }
         assert_eq!(l.stats(Period::Days30, day(TODAY)).bars.len(), 30);
-        // 時鐘曾調快：開始記錄那天比今天晚。
+        // The clock was once ahead: recording started later than today.
         let l = log(PlaySource::Local, &[("2027-12-16", 100)]);
         assert_eq!(l.stats(Period::All, day(TODAY)).bars.len(), 1);
     }
@@ -1836,8 +1899,8 @@ mod tests {
             assert_eq!(l.stats(period, day(TODAY)).games, [(1, game.total)]);
             game.total.minutes
         };
-        assert_eq!(total(Period::Days30), 90, "擁有清單增加較多");
-        assert_eq!(total(Period::All), 520, "本機增加較多");
+        assert_eq!(total(Period::Days30), 90, "the owned list added more");
+        assert_eq!(total(Period::All), 520, "this computer added more");
         assert!(l.game(2, Period::All, day(TODAY)).is_none());
     }
 
@@ -1859,11 +1922,11 @@ mod tests {
     fn unit_follows_the_length() {
         let units = [31, 32, 183, 184].map(Unit::for_days);
         assert_eq!(units, [Unit::Day, Unit::Week, Unit::Week, Unit::Month]);
-        // 天數含頭尾：11-16 到 12-16 是 31 天，多一天就改用週。
+        // Days include both ends: 11-16 to 12-16 is 31 days, and one more day switches to weeks.
         let unit = |start| empty_bars(day(start), day(TODAY)).0;
         assert_eq!(unit("2026-11-16"), Unit::Day);
         assert_eq!(unit("2026-11-15"), Unit::Week);
-        // 2028 年是閏年。
+        // 2028 is a leap year.
         assert_eq!(Unit::Month.last_day(day("2028-02-01")), day("2028-02-29"));
         assert_eq!(Unit::Month.last_day(day("2026-12-31")), day("2026-12-31"));
     }
@@ -1913,7 +1976,10 @@ mod tests {
         h.record_play(7, PlaySource::Local, totals([(1, 70)]), day(TODAY));
         h.record_play(8, PlaySource::Owned, totals([(1, 999)]), day(TODAY));
         h.close();
-        assert!(!dir.0.join("history.sqlite-wal").exists(), "內容都在主檔裡");
+        assert!(
+            !dir.0.join("history.sqlite-wal").exists(),
+            "everything is in the main file"
+        );
         let (h, problems) = open(&path);
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(minutes(h.play(7).unwrap(), 1, TODAY), Some(60));
@@ -1929,7 +1995,7 @@ mod tests {
             write_0_5_0(&path, &[("2026-10-01", 100)]);
             let (mut h, _) = open(&path);
             if read_between {
-                // 視窗的前一天讀過，時數沒變。
+                // Read the day before the window, with no change in time.
                 let before = day("2026-11-16");
                 h.record_play(7, PlaySource::Local, totals([(1, 100)]), before);
             }
@@ -1970,15 +2036,27 @@ mod tests {
         assert_eq!(
             flags(&[(1, 1000)]),
             Some((false, false)),
-            "只有一筆不算最低"
+            "a single record is not the lowest"
         );
-        assert_eq!(flags(&[(1, 1000), (2, 1000)]), Some((false, false)), "沒變");
-        assert_eq!(flags(&[(1, 1000), (2, 500)]), Some((true, true)), "降價");
-        assert_eq!(flags(&[(1, 500), (2, 1000)]), Some((false, false)), "漲價");
+        assert_eq!(
+            flags(&[(1, 1000), (2, 1000)]),
+            Some((false, false)),
+            "unchanged"
+        );
+        assert_eq!(
+            flags(&[(1, 1000), (2, 500)]),
+            Some((true, true)),
+            "price drop"
+        );
+        assert_eq!(
+            flags(&[(1, 500), (2, 1000)]),
+            Some((false, false)),
+            "price rise"
+        );
         assert_eq!(
             flags(&[(1, 1000), (2, 300), (3, 1000), (4, 500)]),
             Some((false, true)),
-            "降價，但不是最低"
+            "a drop, but not the lowest"
         );
         assert_eq!(
             trend(&[(1, 1000), (2, 500), (3, 1000), (4, 500)]),
@@ -1990,9 +2068,9 @@ mod tests {
                 at_low: true,
                 dropped: true,
             }),
-            "漲價後再降回最低"
+            "a rise, then back down to the lowest"
         );
-        assert_eq!(flags(&[(1, 1000), (2, 0)]), Some((true, true)), "改成免費");
+        assert_eq!(flags(&[(1, 1000), (2, 0)]), Some((true, true)), "now free");
     }
 
     #[test]
@@ -2002,19 +2080,19 @@ mod tests {
         assert_eq!(
             flags(&[(1, 268), (YEAR, 80), (2, 268)]),
             Some((false, false)),
-            "目前是原價"
+            "now the original price"
         );
         assert_eq!(
             flags(&[(1, 268), (YEAR, 80), (2, 268), (3, 100)]),
             Some((false, true)),
-            "真的降價，但看過更低的"
+            "a real drop, but a lower price was seen"
         );
         assert_eq!(
             flags(&[(1, 268), (YEAR, 80), (2, 80)]),
             Some((true, true)),
-            "調回正確時間後仍在特價"
+            "still on sale after the clock was set right"
         );
-        // 時鐘只往回調一點：仍是最新的價格。
+        // The clock was only set back a little: it is still the latest price.
         assert_eq!(flags(&[(7200, 268), (3600, 80)]), Some((true, true)));
         assert_eq!(
             flags(&[(7200, 268), (3600, 80), (3700, 268)]),
@@ -2038,7 +2116,7 @@ mod tests {
         assert_eq!(
             times(DAY_SECS - 1),
             [1000 + DAY_SECS - 1, 1000 + DAY_SECS],
-            "不到一天：仍是最新的，排在後面"
+            "less than a day: still the latest, sorted after"
         );
     }
 
@@ -2065,20 +2143,20 @@ mod tests {
             h.record_prices([(1, price(at, 800))], 4000);
             assert_eq!(count(&h), 2, "{at}");
         }
-        // 紀錄比現在晚：時鐘稍微往回調，這是新的價格。
+        // The record is later than now: the clock was set back a little, and this is a new price.
         h.record_prices([(1, price(3000, 800))], 3000);
         assert_eq!(count(&h), 3);
-        // 之後時鐘追上了，同一次抓取再送來也不再記。
+        // When the clock catches up later, the same fetch sent again is not recorded again.
         h.record_prices([(1, price(3000, 800))], 9000);
         assert_eq!(count(&h), 3);
-        // 同一次抓取，即使有比現在晚的紀錄。
+        // The same fetch, even with records later than now.
         h.record_prices([(1, price(100, 1000))], 200);
         assert_eq!(count(&h), 3);
     }
 
     #[test]
     fn repeated_price_does_not_hide_a_drop() {
-        // 合併兩台電腦的紀錄後，同一個價格可能連續出現兩次。
+        // After merging the records of two computers, the same price may appear twice in a row.
         let point = |at, cents| PricePoint {
             at,
             final_cents: cents,
@@ -2095,7 +2173,8 @@ mod tests {
     fn lower_list_price_alone_is_not_a_drop() {
         let mut h = History::default();
         let mut dropped = Vec::new();
-        // 原價 1000 的特價 500 變成常態價：要付的錢沒變。
+        // A sale of 500 from an original 1000 becomes the regular price: what one pays did not
+        // change.
         for (at, final_cents, original_cents) in [(1, 1000, 1000), (2, 500, 1000), (3, 500, 500)] {
             let price = Price {
                 region: Region::Tw,
@@ -2130,7 +2209,7 @@ mod tests {
         let mut h = History::default();
         h.record_prices([(1, price(10, 1000))], 30);
         h.record_prices([(1, price(20, 1000))], 30);
-        // 沒有抓取時間的。
+        // Without a fetch time.
         h.record_prices(
             [(
                 1,
@@ -2143,7 +2222,7 @@ mod tests {
             30,
         );
         assert_eq!(h.prices[&(1, Region::Tw)].0.len(), 1);
-        // 售價沒變、原價變了也要記。
+        // The price did not change but the original price did: it is recorded too.
         h.record_prices(
             [(
                 1,
@@ -2180,7 +2259,7 @@ mod tests {
             std::fs::write(&path, b"not a database, just text that is long enough").unwrap();
             let (mut h, problems) = open(&path);
             assert_eq!(problems.len(), 1);
-            assert!(problems[0].contains("歷史紀錄檔損毀"), "{problems:?}");
+            assert!(problems[0].contains("歷史紀錄檔損毀"), "{problems:?}"); // cjk-ok: zh-TW wording
             let bak = std::fs::read(dir.0.join("history.sqlite.5.bak")).unwrap();
             assert!(bak.starts_with(b"not a database"));
             h.record_play(7, PlaySource::Local, totals([(1, 10)]), day(TODAY));
@@ -2206,17 +2285,17 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(5));
                 errors = h.take_errors();
             }
-            assert!(errors[0].contains("歷史紀錄存檔失敗"), "{errors:?}");
+            assert!(errors[0].contains("歷史紀錄存檔失敗"), "{errors:?}"); // cjk-ok: zh-TW wording
             assert!(h.play(7).is_some());
         });
     }
 
-    /// 讓 table 寫不進去，直到回傳的連線執行 DROP TRIGGER no。
+    /// Makes table unwritable until the returned connection runs DROP TRIGGER no.
     fn block(path: &Path, table: &str) -> Connection {
         let conn = Connection::open(path).unwrap();
         conn.execute_batch(&format!(
             "CREATE TRIGGER no BEFORE INSERT ON {table}
-             BEGIN SELECT RAISE(ABORT, '磁碟已滿'); END"
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END"
         ))
         .unwrap();
         conn
@@ -2236,13 +2315,20 @@ mod tests {
         read(&mut h, "2026-12-10", 160);
         h.record_prices([(1, price(10, 1000))], 10);
         let err = h.export().unwrap_err();
-        assert!(err.contains("磁碟已滿"), "缺紀錄時不能當成完整的：{err}");
+        assert!(
+            err.contains("disk full"),
+            "missing records must not pass as complete: {err}"
+        );
         let before = minutes(h.play(7).unwrap(), 1, TODAY);
         assert!(h.merge(HistoryRows::default()).is_err());
-        assert_eq!(minutes(h.play(7).unwrap(), 1, TODAY), before, "畫面不變");
+        assert_eq!(
+            minutes(h.play(7).unwrap(), 1, TODAY),
+            before,
+            "the screen does not change"
+        );
 
         other.execute_batch("DROP TRIGGER no").unwrap();
-        // 時數和記憶體裡的相同，這次只寫讀取日期。
+        // The times equal those in memory, so this time only the read date is written.
         read(&mut h, "2026-12-11", 160);
         let rows = h.export().unwrap();
         let play: Vec<_> = rows.playtime.iter().map(|r| (r.day, r.minutes)).collect();
@@ -2295,7 +2381,7 @@ mod tests {
         assert!(matches!(&queue.0[0], Write::Prices(rows) if rows.len() == 3));
     }
 
-    /// 備份檔的日期只收 YYYY-MM-DD：資料庫依文字排序。
+    /// Dates in backup files are only accepted as YYYY-MM-DD: the database sorts by text.
     #[test]
     fn backup_dates_have_one_format() {
         let read = |day: &str| {
@@ -2303,7 +2389,7 @@ mod tests {
             serde_json::from_str::<ReadRow>(&json).map(|r| r.day)
         };
         assert_eq!(read(TODAY).unwrap(), day(TODAY));
-        // chrono 讀得懂後面這幾種，但文字不同。
+        // chrono understands the following forms, but the text differs.
         for text in ["", "2026-12-32", "2026-1-5", "2026-1- 05", "+10000-01-01"] {
             assert!(read(text).is_err(), "{text}");
         }
@@ -2349,8 +2435,8 @@ mod tests {
             ),
             (
                 Lang::ZhTw,
-                "歷史紀錄：有紀錄還沒寫入（no such table: playtime），請稍後再試",
-                "歷史紀錄存檔失敗，稍後會重試：no such table: playtime",
+                "歷史紀錄：有紀錄還沒寫入（no such table: playtime），請稍後再試", // cjk-ok: zh-TW wording
+                "歷史紀錄存檔失敗，稍後會重試：no such table: playtime", // cjk-ok: zh-TW wording
             ),
         ] {
             with_lang(lang, || {
@@ -2387,7 +2473,7 @@ mod tests {
         );
         assert_eq!(
             with_lang(Lang::ZhTw, errors),
-            ["歷史紀錄檔無法使用", "歷史紀錄的寫入執行緒已停止"]
+            ["歷史紀錄檔無法使用", "歷史紀錄的寫入執行緒已停止"] // cjk-ok: zh-TW wording
         );
     }
 
@@ -2402,6 +2488,6 @@ mod tests {
                 .to_string()
         };
         assert_eq!(error(), "the date is not valid: 2026-1-1");
-        assert_eq!(with_lang(Lang::ZhTw, error), "日期不對：2026-1-1");
+        assert_eq!(with_lang(Lang::ZhTw, error), "日期不對：2026-1-1"); // cjk-ok: zh-TW wording
     }
 }

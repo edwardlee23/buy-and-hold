@@ -21,7 +21,7 @@ test("user-path: a real profile folder hits, a placeholder does not", () => {
         "c:/" + "users/alice",
         "/c/" + "Users/alice",
         "/" + "Users/alice/file",
-        "C:\\" + "Users\\愛麗絲",
+        "C:\\" + "Users\\愛麗絲", // cjk-ok: a user name that is not ASCII
         "/c/" + "users/alice",
         "/mnt/c/" + "users/alice",
         "C:%5C" + "Users%5Calice",
@@ -114,16 +114,16 @@ test("the command scans tracked files and reports file:line with the rule only",
     try {
         git("init", "--quiet");
         mkdirSync(join(dir, "sub"));
-        writeFileSync(join(dir, "資料.txt"), "fine\n");
+        writeFileSync(join(dir, "資料.txt"), "fine\n"); // cjk-ok: a file name that is not ASCII
         writeFileSync(join(dir, "untracked.txt"), EMAIL);
-        git("add", "資料.txt");
+        git("add", "資料.txt"); // cjk-ok: a file name that is not ASCII
         assert.equal(run().status, 0);
 
-        writeFileSync(join(dir, "資料.txt"), `fine\n${EMAIL}\n`);
+        writeFileSync(join(dir, "資料.txt"), `fine\n${EMAIL}\n`); // cjk-ok: a file name that is not ASCII
         // From a subfolder the whole repository is still scanned.
         const { status, stdout, stderr } = run(join(dir, "sub"));
         assert.equal(status, 1);
-        assert.match(stdout + stderr, /^資料\.txt:2: email$/m);
+        assert.match(stdout + stderr, /^資料\.txt:2: email$/m); // cjk-ok: a file name that is not ASCII
         assert.ok(!(stdout + stderr).includes(EMAIL));
         assert.ok(!(stdout + stderr).includes("untracked"));
     } finally {

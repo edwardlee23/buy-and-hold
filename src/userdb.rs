@@ -1,5 +1,6 @@
-//! 使用者資料的 SQLite 檔（notes.sqlite、history.sqlite）：抓不回來，不是快取。
-//! 開檔時檢查內容；壞檔先改名備份再建新檔（同 settings.json 的做法）。
+//! SQLite files of user data (notes.sqlite, history.sqlite): they cannot be fetched again; they are
+//! not a cache. Their content is checked when opened; a damaged file is renamed as a backup before
+//! a new one is made (as with settings.json).
 
 use std::path::{Path, PathBuf};
 
@@ -57,30 +58,32 @@ impl UserData {
     }
 }
 
-/// 壞檔的備份路徑：`<檔名>.<時間>.bak`。
+/// Backup path of a damaged file: `<file name>.<time>.bak`.
 pub(crate) fn corrupt_backup_path(path: &Path, now: i64) -> PathBuf {
     with_suffix(path, &format!(".{now}.bak"))
 }
 
-/// 和主檔同名、加上後綴的附屬檔（`-wal`、`-shm`）。
+/// A file next to the main file with the same name and a suffix (`-wal`, `-shm`).
 pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut p = path.as_os_str().to_owned();
     p.push(suffix);
     PathBuf::from(p)
 }
 
-/// 檔案本身壞掉（不是 SQLite 檔或內容損毀），不是被鎖住之類的暫時問題。
+/// The file itself is damaged (not an SQLite file, or its content is corrupt), not a passing
+/// problem such as a lock.
 pub(crate) fn is_corrupt(e: &rusqlite::Error) -> bool {
     matches!(e, rusqlite::Error::SqliteFailure(f, _)
         if matches!(f.code, ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt))
 }
 
-/// 開啟（必要時建立）檔案並執行 schema；內容損毀時回傳 `DatabaseCorrupt` 錯誤。
+/// Opens (and if needed creates) the file and runs the schema; returns a `DatabaseCorrupt` error
+/// when the content is corrupt.
 pub fn open(path: &Path, schema: &str) -> rusqlite::Result<Connection> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
-        // 建不起來時讓下面的 open 回報錯誤。
+        // If it cannot be created, the open below reports the error.
         let _ = std::fs::create_dir_all(parent);
     }
     let conn = Connection::open(path)?;
@@ -92,14 +95,17 @@ pub fn open(path: &Path, schema: &str) -> rusqlite::Result<Connection> {
         ));
     }
     conn.pragma_update(None, "journal_mode", "WAL")?;
-    // WAL 下每次提交不必等磁碟同步，打字時逐字存檔也不卡；斷電最多掉最後幾筆。
+    // Under WAL a commit does not wait for the disk to sync, so saving on every keystroke does not
+    // stall; a power cut loses at most the last few records.
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.execute_batch(schema)?;
     Ok(conn)
 }
 
-/// 把壞檔改名成 bak。舊的 WAL 一起移走，新檔才不會讀到它；-shm 只是索引，刪掉即可。
-/// WAL 平常在開檔失敗、關閉連線時就被 SQLite 併進主檔刪掉了，只有刪不掉時還在。
+/// Renames a damaged file to bak. The old WAL is moved with it, so the new file does not read it;
+/// -shm is only an index and can be deleted.
+/// SQLite usually merges the WAL into the main file and deletes it when opening fails or the
+/// connection closes; it is only left when it could not be deleted.
 fn set_aside(path: &Path, bak: &Path) -> std::io::Result<()> {
     std::fs::rename(path, bak)?;
     let wal = with_suffix(path, "-wal");
@@ -206,18 +212,21 @@ mod tests {
             ]
         );
         with_lang(Lang::ZhTw, || {
-            for (data, name) in [(UserData::Notes, "註記"), (UserData::History, "歷史紀錄")] {
+            for (data, name) in [
+                (UserData::Notes, "註記"),       // cjk-ok: zh-TW wording
+                (UserData::History, "歷史紀錄"), // cjk-ok: zh-TW wording
+            ] {
                 let e = "Query is not read-only";
                 assert_eq!(
                     messages(data),
                     [
-                        format!("{name}檔開啟失敗，本次無法讀取或儲存{name}：{e}"),
+                        format!("{name}檔開啟失敗，本次無法讀取或儲存{name}：{e}"), // cjk-ok: zh-TW wording
                         format!(
-                            "{name}檔損毀（{e}），備份失敗（locked），沒有動它；本次無法讀取或儲存{name}"
+                            "{name}檔損毀（{e}），備份失敗（locked），沒有動它；本次無法讀取或儲存{name}" // cjk-ok: zh-TW wording
                         ),
-                        format!("{name}檔損毀（{e}），原檔已備份為 a.bak，改用新的空白{name}"),
+                        format!("{name}檔損毀（{e}），原檔已備份為 a.bak，改用新的空白{name}"), // cjk-ok: zh-TW wording
                         format!(
-                            "{name}檔損毀，原檔已備份為 a.bak；新檔也建不起來（{e}），本次無法儲存{name}"
+                            "{name}檔損毀，原檔已備份為 a.bak；新檔也建不起來（{e}），本次無法儲存{name}" // cjk-ok: zh-TW wording
                         ),
                     ]
                 );

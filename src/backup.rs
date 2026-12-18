@@ -1,7 +1,8 @@
-//! 備份檔：全部帳號的註記、歷史紀錄與設定，不含 API key。
+//! Backup file: the notes, history records and settings of every account, without the API key.
 //!
-//! 這裡只有格式與檢查；讀寫檔案與還原在 src/app/backup.rs。格式變到舊程式讀不懂，
-//! 或會讀錯時，VERSION 要加 1。
+//! Only the format and the checks are here; reading and writing the file and restoring are in
+//! src/app/backup.rs. When the format changes so that the old program cannot read it, or would read
+//! it wrongly, add 1 to VERSION.
 
 use std::collections::HashSet;
 use std::hash::Hash;
@@ -22,14 +23,14 @@ const VERSION: u32 = 2;
 const OLD_FORMAT: &str = "steam-collection-sorter-backup";
 const OLD_VERSION: u32 = 1;
 
-/// 西元 9999 年底（Unix 秒）；更晚的時間一定不對。
+/// The end of the year 9999 (Unix seconds); any later time is surely wrong.
 const MAX_TIME: i64 = 253_402_300_799;
 
-/// 一份備份的內容。
+/// The content of one backup.
 pub struct Backup {
-    /// 產生備份的程式版本。
+    /// The version of the program that made the backup.
     pub app_version: String,
-    /// 備份的時間（Unix 秒）。
+    /// When the backup was made (Unix seconds).
     pub created_at: i64,
     pub notes: Vec<NoteRow>,
     pub history: HistoryRows,
@@ -43,7 +44,8 @@ struct BackupFile<D> {
     version: u32,
     app_version: String,
     created_at: i64,
-    /// 不放在最上層：註記匯入只看 version 與 notes，會把全部帳號的註記匯入目前帳號。
+    /// Not at the top level: a notes import only looks at version and notes, and would import the
+    /// notes of every account into the current account.
     data: D,
 }
 
@@ -56,7 +58,7 @@ struct DataOut<'a> {
     settings: &'a Settings,
 }
 
-/// 各筆先不解析，錯誤訊息才能指出是哪一筆。
+/// The rows are not parsed yet, so an error message can say which row it is.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DataIn {
@@ -89,7 +91,8 @@ fn rows<T: DeserializeOwned, K: Hash + Eq>(
     Ok(out)
 }
 
-/// input 裡有、解析後卻不見的欄位，例如較新版本的設定；直接套用會默默少掉它。
+/// A field that is in input but gone after parsing, such as a setting of a newer version; applying
+/// it directly would silently lose it.
 fn unknown_field(input: &Value, kept: &Value) -> Option<String> {
     match (input, kept) {
         (Value::Object(input), Value::Object(kept)) => {
@@ -138,11 +141,11 @@ impl Backup {
         .map_err(|e| e.to_string())
     }
 
-    /// 檢查並解析整份檔案；任何一筆不對就回傳錯誤。
+    /// Checks and parses the whole file; returns an error if any row is wrong.
     pub fn parse(json: &[u8]) -> Result<Backup, String> {
         let value: Value =
             serde_json::from_slice(json).map_err(|e| t!("backup.not_json", error = e))?;
-        // 先看版本：較新的格式解析不了時，才說得出原因。
+        // The version first: only then can it say why a newer format cannot be parsed.
         let version = value["version"].as_u64();
         match value["format"].as_str() {
             Some(FORMAT) if version == Some(VERSION.into()) => {}
@@ -222,19 +225,19 @@ mod tests {
     use crate::region::Region;
     use serde_json::json;
 
-    /// 自編的備份，每種資料各一筆。
+    /// A self-made backup with one row of each kind of data.
     fn sample() -> Value {
         json!({
             "format": "buy-and-hold-backup", "version": 2, "app_version": "0.6.0", "created_at": 1_700_000_000,
             "data": {
                 "notes": [{"account": 1, "appid": 620, "status": "finished", "rating": 4,
-                           "note": "好", "updated_at": 5}],
+                           "note": "good", "updated_at": 5}],
                 "playtime": [{"account": 1, "appid": 620, "source": "local",
                               "day": "2026-12-16", "minutes": 90}],
                 "reads": [{"account": 1, "source": "local", "day": "2026-12-16"}],
                 "prices": [{"appid": 620, "region": "US", "at": 5, "final_cents": 8000,
                             "original_cents": 26800, "discount_pct": 70}],
-                "settings": {"account_id": 1, "views": [{"name": "我的檢視"}], "region": "JP",
+                "settings": {"account_id": 1, "views": [{"name": "我的檢視"}], "region": "JP", // cjk-ok: a view name that is not ASCII
                              "filter": {"price_max": 300, "price_region": "KR"}}
             }
         })
@@ -247,7 +250,7 @@ mod tests {
     #[test]
     fn parsed_file_writes_back_the_same_content() {
         let b = parse(&sample()).unwrap();
-        assert_eq!(b.settings.views[0].name, "我的檢視");
+        assert_eq!(b.settings.views[0].name, "我的檢視"); // cjk-ok: a view name that is not ASCII
         let again: Value = serde_json::from_str(&b.to_json().unwrap()).unwrap();
         for part in ["notes", "playtime", "reads", "prices"] {
             assert_eq!(again["data"][part], sample()["data"][part], "{part}");
@@ -298,7 +301,7 @@ mod tests {
     #[test]
     fn version_1_is_read_and_written_back_as_version_2() {
         let mut v = without_regions("steam-collection-sorter-backup", 1);
-        v["data"]["settings"]["column_widths"] = json!({"名稱": 300, "price": 120, "x": 1});
+        v["data"]["settings"]["column_widths"] = json!({"名稱": 300, "price": 120, "x": 1}); // cjk-ok: an old Chinese column title
         let b = parse(&v).unwrap();
         let want = [("name".to_string(), 300), ("price".to_string(), 120)];
         assert_eq!(b.settings.column_widths, want.into());
@@ -338,13 +341,13 @@ mod tests {
     fn format_name_and_version_belong_together() {
         with_lang(Lang::ZhTw, || {
             for (format, version, want) in [
-                ("buy-and-hold-backup", 3, "請先更新程式"),
-                ("buy-and-hold-backup", 1, "不是有效的備份檔"),
-                ("buy-and-hold-backup", 0, "不是有效的備份檔"),
-                ("steam-collection-sorter-backup", 0, "不是有效的備份檔"),
-                ("steam-collection-sorter-backup", 2, "不是有效的備份檔"),
-                ("steam-collection-sorter-backup", 3, "不是有效的備份檔"),
-                ("another-backup", 2, "不是本程式的備份檔"),
+                ("buy-and-hold-backup", 3, "請先更新程式"), // cjk-ok: zh-TW wording
+                ("buy-and-hold-backup", 1, "不是有效的備份檔"), // cjk-ok: zh-TW wording
+                ("buy-and-hold-backup", 0, "不是有效的備份檔"), // cjk-ok: zh-TW wording
+                ("steam-collection-sorter-backup", 0, "不是有效的備份檔"), // cjk-ok: zh-TW wording
+                ("steam-collection-sorter-backup", 2, "不是有效的備份檔"), // cjk-ok: zh-TW wording
+                ("steam-collection-sorter-backup", 3, "不是有效的備份檔"), // cjk-ok: zh-TW wording
+                ("another-backup", 2, "不是本程式的備份檔"), // cjk-ok: zh-TW wording
             ] {
                 let mut v = sample();
                 v["format"] = json!(format);
@@ -358,40 +361,45 @@ mod tests {
     #[test]
     fn any_bad_value_rejects_the_whole_file() {
         with_lang(Lang::ZhTw, || {
-            assert!(Backup::parse(b"{\"format\":").is_err(), "寫到一半的檔案");
+            assert!(
+                Backup::parse(b"{\"format\":").is_err(),
+                "a half-written file"
+            );
             assert!(Backup::parse(b"[]").is_err());
             for (path, value, want) in [
-                ("/format", json!("x"), "不是本程式的備份檔"),
-                ("/version", json!("2"), "不是有效的備份檔"),
-                ("/data/notes", json!(null), "格式不對"),
-                ("/data/notes/0/status", json!("done"), "註記第 1 筆"),
-                ("/data/notes/0/rating", json!(6), "自評不在 1–5"),
-                ("/data/notes/0/account", json!(-1), "註記第 1 筆"),
-                ("/data/playtime/0/source", json!("cloud"), "遊玩紀錄第 1 筆"),
-                ("/data/playtime/0/day", json!("2026-02-30"), "日期不對"),
-                ("/data/playtime/0/day", json!("2026-2-3"), "日期不對"),
+                ("/format", json!("x"), "不是本程式的備份檔"), // cjk-ok: zh-TW wording
+                ("/version", json!("2"), "不是有效的備份檔"),  // cjk-ok: zh-TW wording
+                ("/data/notes", json!(null), "格式不對"),      // cjk-ok: zh-TW wording
+                ("/data/notes/0/status", json!("done"), "註記第 1 筆"), // cjk-ok: zh-TW wording
+                ("/data/notes/0/rating", json!(6), "自評不在 1–5"), // cjk-ok: zh-TW wording
+                ("/data/notes/0/account", json!(-1), "註記第 1 筆"), // cjk-ok: zh-TW wording
+                ("/data/playtime/0/source", json!("cloud"), "遊玩紀錄第 1 筆"), // cjk-ok: zh-TW wording
+                ("/data/playtime/0/day", json!("2026-02-30"), "日期不對"), // cjk-ok: zh-TW wording
+                ("/data/playtime/0/day", json!("2026-2-3"), "日期不對"),   // cjk-ok: zh-TW wording
                 (
                     "/data/playtime/0/minutes",
                     json!(1_u64 << 32),
-                    "遊玩紀錄第 1 筆",
+                    "遊玩紀錄第 1 筆", // cjk-ok: zh-TW wording
                 ),
-                ("/data/reads/0/day", json!("昨天"), "讀取日期第 1 筆"),
-                ("/data/prices/0/at", json!(i64::MAX), "時間超出範圍"),
+                ("/data/reads/0/day", json!("yesterday"), "讀取日期第 1 筆"), // cjk-ok: zh-TW wording
+                ("/data/prices/0/at", json!(i64::MAX), "時間超出範圍"), // cjk-ok: zh-TW wording
                 (
                     "/data/prices/0/final_cents",
                     json!(u64::MAX),
-                    "價格超出範圍",
+                    "價格超出範圍", // cjk-ok: zh-TW wording
                 ),
-                ("/data/prices/0/discount_pct", json!(101), "折扣"),
-                ("/data/prices/0/region", json!("EU"), "價格紀錄第 1 筆"),
-                ("/data/settings/region", json!("EU"), "設定不對"),
-                ("/data/settings/account_id", json!("一"), "設定不對"),
-                ("/data/settings/views", json!([{"sort": [1]}]), "設定不對"),
+                ("/data/prices/0/discount_pct", json!(101), "折扣"), // cjk-ok: zh-TW wording
+                ("/data/prices/0/region", json!("EU"), "價格紀錄第 1 筆"), // cjk-ok: zh-TW wording
+                ("/data/settings/region", json!("EU"), "設定不對"),  // cjk-ok: zh-TW wording
+                ("/data/settings/account_id", json!("one"), "設定不對"), // cjk-ok: zh-TW wording
+                ("/data/settings/views", json!([{"sort": [1]}]), "設定不對"), // cjk-ok: zh-TW wording
             ] {
                 let mut v = sample();
                 *v.pointer_mut(path).unwrap() = value;
-                let err = parse(&v).err().unwrap_or_else(|| panic!("{path} 應該拒絕"));
-                assert!(err.contains(want), "{path}：{err}");
+                let err = parse(&v)
+                    .err()
+                    .unwrap_or_else(|| panic!("{path} should be rejected"));
+                assert!(err.contains(want), "{path}: {err}");
             }
         });
     }
@@ -399,7 +407,7 @@ mod tests {
     #[test]
     fn values_at_the_limits_are_accepted() {
         for (path, value) in [
-            // 限時免費。
+            // Free for a limited time.
             ("/data/prices/0/discount_pct", json!(100)),
             ("/data/prices/0/final_cents", json!(0)),
             ("/data/prices/0/at", json!(0)),
@@ -423,23 +431,23 @@ mod tests {
                     v["data"][part][0].as_object_mut().unwrap().remove(name);
                     // A price without a region is from Taiwan (from before there were regions).
                     let optional = (part, name.as_str()) == ("prices", "region");
-                    assert_eq!(parse(&v).is_err(), !optional, "{part} 少了 {name}");
+                    assert_eq!(parse(&v).is_err(), !optional, "{part} without {name}");
                 }
                 let mut v = sample();
                 v["data"][part][0]["extra"] = json!(1);
-                assert!(parse(&v).is_err(), "{part} 多了欄位");
+                assert!(parse(&v).is_err(), "{part} with an extra field");
                 let mut v = sample();
                 v["data"][part].as_array_mut().unwrap().push(first);
                 let err = parse(&v).err().unwrap();
-                assert!(err.contains("第 2 筆") && err.contains("重複"), "{err}");
+                assert!(err.contains("第 2 筆") && err.contains("重複"), "{err}"); // cjk-ok: zh-TW wording
                 let mut v = sample();
                 v["data"].as_object_mut().unwrap().remove(part);
-                assert!(parse(&v).is_err(), "少了 {part}");
+                assert!(parse(&v).is_err(), "without {part}");
             }
             let mut v = sample();
             v["data"]["notes"][0] = json!({"account": 1, "appid": 620, "status": null,
             "rating": null, "note": " ", "updated_at": 5});
-            assert!(parse(&v).err().unwrap().contains("沒有內容"));
+            assert!(parse(&v).err().unwrap().contains("沒有內容")); // cjk-ok: zh-TW wording
             let mut v = sample();
             v["data"]["settings"]["views"][0]["future"] = json!(true);
             assert!(parse(&v).err().unwrap().contains("future"));
@@ -449,9 +457,9 @@ mod tests {
                 v["data"]["settings"]["language"] = json!(language);
                 let result = parse(&v);
                 assert_eq!(result.is_ok(), ok, "{language}");
-                assert!(result.err().is_none_or(|e| e.contains("設定不對")));
+                assert!(result.err().is_none_or(|e| e.contains("設定不對"))); // cjk-ok: zh-TW wording
             }
-            // 設定只有缺少的欄位用預設值。
+            // Only the missing settings fields take their default values.
             let mut v = sample();
             v["data"]["settings"] = json!({});
             assert!(parse(&v).is_ok());
@@ -524,21 +532,21 @@ mod tests {
             (
                 Lang::ZhTw,
                 [
-                    "這不是本程式的備份檔",
-                    "這不是有效的備份檔：格式名稱和版本不符",
-                    "備份檔來自較新的版本（格式 3），請先更新程式再還原",
-                    "註記第 1 筆不對：自評不在 1–5 之間",
-                    "註記第 1 筆不對：沒有內容",
-                    "價格紀錄第 1 筆不對：時間超出範圍",
-                    "價格紀錄第 1 筆不對：價格超出範圍",
-                    "價格紀錄第 1 筆不對：折扣超過 100%",
-                    "設定不對：不認得的欄位 future",
-                    "備份檔格式不對：",
-                    "遊玩紀錄第 1 筆不對：",
-                    "讀取日期第 1 筆不對：",
-                    "設定不對：",
-                    "讀取日期第 2 筆不對：和前面的重複",
-                    "檔案不是完整的 JSON：",
+                    "這不是本程式的備份檔",                               // cjk-ok: zh-TW wording
+                    "這不是有效的備份檔：格式名稱和版本不符",             // cjk-ok: zh-TW wording
+                    "備份檔來自較新的版本（格式 3），請先更新程式再還原", // cjk-ok: zh-TW wording
+                    "註記第 1 筆不對：自評不在 1–5 之間",                 // cjk-ok: zh-TW wording
+                    "註記第 1 筆不對：沒有內容",                          // cjk-ok: zh-TW wording
+                    "價格紀錄第 1 筆不對：時間超出範圍",                  // cjk-ok: zh-TW wording
+                    "價格紀錄第 1 筆不對：價格超出範圍",                  // cjk-ok: zh-TW wording
+                    "價格紀錄第 1 筆不對：折扣超過 100%",                 // cjk-ok: zh-TW wording
+                    "設定不對：不認得的欄位 future",                      // cjk-ok: zh-TW wording
+                    "備份檔格式不對：",                                   // cjk-ok: zh-TW wording
+                    "遊玩紀錄第 1 筆不對：",                              // cjk-ok: zh-TW wording
+                    "讀取日期第 1 筆不對：",                              // cjk-ok: zh-TW wording
+                    "設定不對：",                                         // cjk-ok: zh-TW wording
+                    "讀取日期第 2 筆不對：和前面的重複",                  // cjk-ok: zh-TW wording
+                    "檔案不是完整的 JSON：",                              // cjk-ok: zh-TW wording
                 ],
             ),
         ] {
@@ -546,7 +554,9 @@ mod tests {
             assert_eq!(shown.len(), want.len());
             for (text, want) in shown.iter().zip(want) {
                 // Those that end with a colon go on with the parser's words.
-                if want.ends_with([' ', '：']) {
+                if want.ends_with([
+                    ' ', '：', // cjk-ok: zh-TW colon
+                ]) {
                     assert!(text.starts_with(want) && text.len() > want.len(), "{text}");
                 } else {
                     assert_eq!(text, want);

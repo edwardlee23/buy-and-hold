@@ -1,22 +1,29 @@
-# 突變測試的設定（npm run check:mutants）。
-# 單元測試都在程式庫；不加 --lib 會連執行檔一起建置，需要前端的 web/dist。
+# Mutation test settings (npm run check:mutants).
+# The unit tests are all in the library; without --lib the executable is built too, which needs
+# web/dist.
 additional_cargo_test_args = ["--lib"]
-# Tauri 外殼的測試在執行檔裡，--lib 不會跑；test_app、test_rig 是測試共用的程式。
+# The tests of the Tauri shell are in the executable, which --lib does not run; test_app and
+# test_rig are shared test code.
 exclude_globs = ["src/main.rs", "src/shell/**", "src/app/test_app.rs", "src/worker/test_rig.rs"]
-# 其他建置同時在跑時測試會變慢，逾時放寬，免得誤判。
+# Tests are slower while other builds run at the same time, so the timeout is longer to avoid false
+# failures.
 minimum_test_timeout = 60
-# 等價突變：改了以後結果仍然一樣，沒有測試抓得到。欄號是為了不排除同一個函式的其他突變；
-# 程式改動後欄號不符時會重新列出來，再確認一次即可。
+# Equivalent mutants: the result is the same after the change, so no test can catch them. The column
+# numbers keep other mutants of the same function in; when the code changes and a column no longer
+# matches, it is listed again: check it once more.
 exclude_re = [
-    # 兩個起訖相等時，對調前後相同。
+    # When both ends are equal, swapping them changes nothing.
     'replace > with >= in ordered',
-    # 曆法最後一年的 1/1 加一天仍遠早於 MAX_TS，這個上限差一秒不影響搜尋範圍。
+    # January 1 of the last year of the calendar plus one day is still far before MAX_TS, so one
+    # second off this limit does not change the search range.
     'filter\.rs:\d+:68: replace \+ with [-*] in year_start',
-    # 先轉好名稱再排只是比較快，順序和逐次轉換相同。
+    # Converting the names before sorting is only faster; the order is the same as converting each
+    # time.
     'model\.rs:\d+:44: replace != with == in sort_rows',
-    # 版本相同的情況在前一個分支已經處理。
+    # The case of equal versions is handled by the branch before.
     'src/backup\.rs:\d+:37: replace > with >= in Backup::parse',
-    # 改壞後少了 URI 旗標，但 rusqlite 內建的 SQLite 編譯時就開了 URI（SQLITE_USE_URI）。
+    # The mutant drops the URI flag, but the SQLite built into rusqlite is compiled with URI on
+    # (SQLITE_USE_URI).
     'cache\.rs:\d+:42: replace \| with \^ in Cache::open_shared_memory',
     # Default is Taiwan, so on a computer set to Taiwan the result is the same; elsewhere (such as
     # the CI runner) the_region_of_this_computer catches it. Windows' region cannot be set in a test.

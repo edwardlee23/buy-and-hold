@@ -220,7 +220,7 @@ fn messages_quote_the_names_on_the_screen() {
     for lang in LANGS {
         let texts = table(lang);
         let (open, close) = match lang {
-            "zh-TW" | "ja" => ('「', '」'),
+            "zh-TW" | "ja" => ('「', '」'), // cjk-ok: zh-TW and ja quotation marks
             "de" => ('„', '“'),
             _ => ('“', '”'),
         };
@@ -258,7 +258,7 @@ fn messages_quote_the_names_on_the_screen() {
         // The notes below the charts explain the mark that the times carry.
         let mark = texts["recent.with_earlier"].other();
         let mark = mark.replace("{time}", "");
-        let mark = mark.trim_matches([' ', '(', ')', '（', '）']);
+        let mark = mark.trim_matches([' ', '(', ')', '（', '）']); // cjk-ok: zh-TW full-width parentheses
         for note in [
             "header.recent_earlier",
             "stats.earlier.days30",
@@ -588,8 +588,8 @@ fn the_language_is_shared_by_all_threads() {
     let items = ["a", "b"].map(String::from);
     for (l, joined) in [
         (Lang::En, "a, b"),
-        (Lang::ZhTw, "a、b"),
-        (Lang::Ja, "a、b"),
+        (Lang::ZhTw, "a、b"), // cjk-ok: zh-TW wording
+        (Lang::Ja, "a、b"),   // cjk-ok: ja wording
         (Lang::De, "a, b"),
         (Lang::Ko, "a, b"),
     ] {
