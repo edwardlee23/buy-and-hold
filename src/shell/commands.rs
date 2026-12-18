@@ -15,10 +15,11 @@ use buy_and_hold::app::{NoteEdit, default_backup_path, default_port_path};
 use buy_and_hold::history::Period;
 use buy_and_hold::migrate::{self, Report};
 use buy_and_hold::steam::paths::steam_root;
+use buy_and_hold::update::UpdateEvent;
 use tauri::ipc::Response;
 use tauri::{AppHandle, State, Window};
 
-use super::Shell;
+use super::{Shell, update};
 
 /// Converts to JSON bytes that the front end parses itself, which saves IPC encoding large data
 /// twice.
@@ -160,4 +161,30 @@ pub fn run_migration(shell: State<Shell>) -> Result<Report, String> {
 #[tauri::command(async)]
 pub fn skip_migration(shell: State<Shell>) -> Result<(), String> {
     shell.skip_migration()
+}
+
+/// What the update bar shows when the page starts; later changes come as "update" events.
+#[tauri::command(async)]
+pub fn get_update(handle: AppHandle) -> Result<Option<UpdateEvent>, String> {
+    update::shown(&handle)
+}
+
+/// Looks for a new version now; the result comes as an "update" event. Takes no URL: the endpoint
+/// is only in tauri.conf.json.
+#[tauri::command(async)]
+pub fn check_update(handle: AppHandle) -> Result<(), String> {
+    update::manual_check(&handle)
+}
+
+/// Downloads and installs the version offered by the last check; progress and failures come as
+/// "update" events. A second call while one runs does nothing.
+#[tauri::command(async)]
+pub fn install_update(handle: AppHandle) -> Result<(), String> {
+    update::install(&handle)
+}
+
+/// The front end's answer to the "flush" event before an update: whether all input was saved.
+#[tauri::command(async)]
+pub fn flushed(handle: AppHandle, ok: bool) {
+    update::flushed(&handle, ok);
 }

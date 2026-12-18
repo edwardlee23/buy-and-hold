@@ -69,6 +69,28 @@ test("the store region menu sends the choice and leaves the language as it is", 
     expect(backend.actions()).toEqual([{ type: "region", region: "US" }]);
 });
 
+test("automatic update checks can be turned off, and a check can be asked for", async () => {
+    const { backend, user } = await start(sampleUi({ lang: "en" }));
+    await user.click(screen.getByRole("button", { name: "Settings…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Settings" }));
+    const auto = dialog.getByRole<HTMLInputElement>("checkbox", {
+        name: "Check for updates automatically",
+    });
+    expect(auto.checked).toBe(true);
+    await user.click(auto);
+    expect(backend.actions()).toEqual([{ type: "auto_check", on: false }]);
+    backend.state.ui.settings.auto_check = false;
+    await act(() => backend.changed(false));
+    expect(auto.checked).toBe(false);
+    const release = backend.hold("check_update");
+    const check = dialog.getByRole<HTMLButtonElement>("button", { name: "Check for updates now" });
+    await user.click(check);
+    expect(check.disabled).toBe(true);
+    await act(async () => release());
+    await waitFor(() => expect(check.disabled).toBe(false));
+    expect(backend.args("check_update")).toEqual([{}]);
+});
+
 test("a new language changes the texts on screen but keeps a note being typed", async () => {
     const { backend, user } = await start(sampleUi(), sampleRows(200));
     await user.click(screen.getByRole("gridcell", { name: "Game 1" }));

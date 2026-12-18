@@ -6,8 +6,8 @@ Buy and Hold: a read-only Windows desktop app (Rust, Tauri 2, React). It reads t
 
 - Install dependencies: `npm ci`
 - Run: `npm run tauri dev`
-- Installer: `npm run tauri build` (into `target\release\bundle\nsis\`)
-- Full local check (required before a merge): `npm run check` (the privacy check, the CJK text check, then front-end lint, types, build and tests, then `cargo fmt`, `clippy` and `test`)
+- Installer: `npm run installer` (into `target\release\bundle\nsis\`), without the update files. `npm run tauri build` also signs them, and fails without the signing key in `TAURI_SIGNING_PRIVATE_KEY`; only the release workflow has it
+- Full local check (required before a merge): `npm run check` (the privacy check, the CJK text check, the release script's tests (`npm run check:release`), then front-end lint, types, build and tests, then `cargo fmt`, `clippy` and `test`)
 - Privacy check only: `npm run check:privacy`. It scans every file git tracks, and their paths, for local paths, email addresses, SteamID64s and strings that look like API keys, and lists `file:line` with the rule name (a file whose path itself has a hit is listed by its number only). A new file must be `git add`ed before it is scanned
 - CJK text check only: `npm run check:cjk` (its tests, then `node scripts/check-cjk.mjs`). It scans every tracked file for Chinese characters, kana, hangul and full-width punctuation, and lists `file:line: rule`. Only `locales/zh-TW.json`, `locales/ja.json`, `locales/ko.json`, `README.zh-TW.md`, `src/migrate.rs` and `tests/fixtures/` may hold such text as a whole; elsewhere a line may hold it only when it ends with a comment `cjk-ok: <reason>` (an empty reason is a hit of its own). `node scripts/check-cjk.mjs <path>...` scans only the files or folders given. A new file must be `git add`ed before it is scanned
 - Mutation testing: when you change the rules in `src/`, run `npm run check:mutants` before opening a pull request (it is not part of `npm run check`). It breaks each piece of code that differs from `origin/main`, one at a time; when the exit code is not 0, look at the listed places: MISSED means no test catches it, TIMEOUT usually means the broken code does not stop, and counts as caught once you have confirmed it is an endless loop. Run `git fetch` first, and `git add` new files first. Install the tool with `cargo install --locked cargo-mutants`
@@ -43,11 +43,11 @@ This is a public repository: what is pushed cannot be taken back, and commits, i
 
 ## Releases
 
-Applies from v1.0.0; the workflow and the key are being set up and do not exist yet.
+Applies from v1.0.0. The workflow (`.github/workflows/release.yml`) exists; the signing key does not yet. Until it does, `tauri.conf.json` holds the placeholder public key `UPDATE-SIGNING-KEY-NOT-SET-YET`: the app then never checks for updates, and the workflow refuses to build.
 
-- Pushing a `v*` tag starts the release workflow. It checks that the tag matches the version in `Cargo.toml` (npm and the Tauri configuration have no version of their own), builds and signs the installer, writes `latest.json`, and puts them in a **draft** release. A person tests the installer and then publishes the release by hand; only then do users get the update.
-- The app updates itself with `tauri-plugin-updater` from `releases/latest/download/latest.json` on GitHub Releases. A prerelease never becomes `releases/latest`.
-- Before the first public release, an update is tried for real between two test versions: `v1.0.0-rc.1` and `v1.0.0-rc.2` are published as public prereleases with the real workflow and key, with rc.1's update URL pointing at rc.2's `latest.json`. Check that the version, notes, settings and records are right, and test a signature mismatch and an interrupted download.
+- Pushing a `v*` tag starts the release workflow. The tag must be annotated: its message is the release notes, shown in the app's update bar. It checks that the tag matches the version in `Cargo.toml` (npm and the Tauri configuration have no version of their own), runs `npm run check`, builds and signs the installer (only that step gets the key), writes `latest.json` with `scripts/latest-json.mjs` (which fails unless the installer's signature verifies against the public key in `tauri.conf.json`), and puts them in a **draft** release; a tag with `-` (such as `-rc.1`) is a prerelease. A person tests the installer and then publishes the release by hand; only then do users get the update.
+- The app updates itself with `tauri-plugin-updater` from `releases/latest/download/latest.json` on GitHub Releases, the only endpoint, written only in `tauri.conf.json`. A prerelease never becomes `releases/latest`. The front end can only ask to check and to install the version found, never pass a URL; the plugin's own commands are not granted to it.
+- Before the first public release, an update is tried for real between two test versions: `v1.0.0-rc.1` and `v1.0.0-rc.2` are published as public prereleases with the real workflow and key, with rc.1's update URL pointing at rc.2's `latest.json` (the workflow does this for the tag `v1.0.0-rc.1` alone, with `--config`). Check that the version, notes, settings and records are right, and test a signature mismatch and an interrupted download.
 
 ### The update signing key has no backup
 
@@ -73,10 +73,12 @@ capabilities/main.json     Permissions the front end gets
 .cargo/mutants.toml        Mutation test settings and the excluded equivalent mutants
 .github/workflows/ci.yml   CI: runs npm run check on Windows
 .github/workflows/dependabot-auto-merge.yml  Merges Dependabot's minor and patch updates automatically
+.github/workflows/release.yml  Builds, signs and drafts a release for a v* tag (see Releases)
 .github/dependabot.yml     Dependency update schedule (cargo, npm, GitHub Actions)
 .github/ISSUE_TEMPLATE/    Issue forms; pull_request_template.md is the pull request template
 scripts/check-privacy.mjs  Privacy check; check-privacy.test.mjs is its test
 scripts/check-cjk.mjs      CJK text check; check-cjk.test.mjs is its test
+scripts/latest-json.mjs    Release checks and latest.json for the release workflow; latest-json.test.mjs is its test
 README.md                  Project description
 CONTRIBUTING.md            How to contribute
 SECURITY.md                How to report a security vulnerability
@@ -94,7 +96,8 @@ web/src/useNoteDraft.ts    Note input; records per field whether it was saved
 web/src/useFileJob.ts      The backup window's busy state and result, kept when the window closes
 web/src/useTagPick.ts      A tag's state in the filter (included, excluded, not picked)
 web/src/i18n.ts            Front-end texts: t(), reads locales/, same rules as src/i18n.rs
-web/src/SettingsDialog.tsx Settings window (language and store region)
+web/src/SettingsDialog.tsx Settings window (language, store region, update checks)
+web/src/UpdateBar.tsx      Update bar: the version found, its notes, download progress; covers the window while installing
 web/src/App.tsx            Main screen (shows MigrateDialog first when there is old data); every other component has a file of its own
 web/src/*.test.ts(x)       Front-end tests, next to what they test
 web/src/style.css          Styles
@@ -103,6 +106,7 @@ src/main.rs                Executable entry point
 src/shell/mod.rs           Tauri shell: single instance, window, the thread that notifies the front end, saving on close
 src/shell/commands.rs      Commands the front end can call
 src/shell/thumb.rs         Thumbnail protocol
+src/shell/update.rs        Checks for and installs updates with tauri-plugin-updater
 locales/                   Interface texts, one JSON per language (en, zh-TW, ja, de, ko), embedded at build time and shared with the front end
 src/lib.rs                 Module declarations (the library does not depend on Tauri; apart from the shell's start-up tests, all unit tests are here)
 src/env.rs                 AppEnv: the app's names, data location, Steam folder, where the key is kept and what it may do (Access)
@@ -120,6 +124,7 @@ src/cache.rs               SQLite cache (a source with texts is kept once per la
 src/secrets.rs             API key storage (Windows Credential Manager)
 src/settings.rs            Persistent settings, named views (View, switching and managing)
 src/state.rs               State of a data source Source<T> (not read, loading, read, failed with old data, unavailable)
+src/update.rs              Update rules: when to check, what the update bar is told, the order of the installation steps
 src/thumbs.rs              Thumbnail sources: per-language and shared covers, file names, order of preference
 src/tag_names.rs           Steam tag ID to name, one list per language with fallback to other languages
 src/worker/mod.rs          Background fetch thread: jobs and events, main loop

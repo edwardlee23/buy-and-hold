@@ -53,6 +53,7 @@ use crate::steam::localconfig::LocalPlay;
 use crate::steam::paths::Account;
 use crate::t;
 use crate::tag_names::TagNames;
+use crate::update;
 use crate::userdb::UserData;
 use crate::worker::{self, Event, FriendResult, Job, KeyVersion, Notify};
 pub use backup::default_backup_path;
@@ -561,6 +562,37 @@ impl App {
             self.notes_closed_for_update = true;
         }
         Ok(())
+    }
+
+    /// Whether to look for a new version in the background now; when so, the check is recorded, so
+    /// the next waits a day even when this one fails.
+    pub fn begin_auto_check(&mut self) -> bool {
+        let now = data::now_secs();
+        if !update::should_check(&self.settings.update, now) {
+            return false;
+        }
+        self.settings.update.last_check = Some(now);
+        self.mark_dirty();
+        true
+    }
+
+    /// What to show after a check, by the user's update choices; held is the version an earlier
+    /// check offered.
+    pub fn after_update_check(
+        &self,
+        checked: update::Checked,
+        manual: bool,
+        held: Option<&update::Offer>,
+    ) -> update::Answer {
+        update::after_check(&self.settings.update, checked, manual, held)
+    }
+
+    /// What a window that opens now is shown about updates, from the last event.
+    pub fn update_shown_again(
+        &self,
+        last: Option<&update::UpdateEvent>,
+    ) -> Option<update::UpdateEvent> {
+        update::shown_again(last, &self.settings.update)
     }
 
     /// The update was not installed: opens again what prepare_update closed, so notes and records are saved again. What cannot be
@@ -1696,6 +1728,45 @@ mod tests {
         app.close();
         assert_eq!(saved_note(&app, 2).as_deref(), Some("after"));
         drop(root);
+    }
+
+    #[test]
+    fn an_automatic_check_runs_once_a_day_and_is_saved() {
+        let (mut app, _jobs, _ev) = app();
+        app.settings_dirty = None;
+        assert!(app.begin_auto_check(), "never checked");
+        let last = app.settings.update.last_check.expect("recorded");
+        assert!((data::now_secs() - last).abs() <= 1);
+        assert!(app.settings_dirty.is_some(), "saved");
+        app.settings_dirty = None;
+        assert!(!app.begin_auto_check(), "checked just now");
+        assert!(app.settings_dirty.is_none(), "nothing changed");
+        assert_eq!(app.settings.update.last_check, Some(last));
+        app.settings.update.last_check = Some(last - update::CHECK_INTERVAL_SECS);
+        assert!(app.begin_auto_check(), "a day later");
+        app.settings.update.auto_check = false;
+        app.settings.update.last_check = None;
+        assert!(!app.begin_auto_check(), "turned off");
+        assert_eq!(app.settings.update.last_check, None);
+    }
+
+    #[test]
+    fn what_a_check_shows_follows_the_skipped_version() {
+        let (mut app, _jobs, _ev) = app();
+        let offer = update::Offer {
+            version: "1.1.0".into(),
+            notes: None,
+        };
+        let found = || update::Checked::Found(offer.clone());
+        let shown = Some(update::UpdateEvent::Available(offer.clone()));
+        let event = |app: &App, manual| app.after_update_check(found(), manual, None).event;
+        assert_eq!(event(&app, false), shown);
+        app.settings.update.skipped = Some("1.1.0".into());
+        assert_eq!(event(&app, false), None);
+        assert_eq!(event(&app, true), shown);
+        assert_eq!(app.update_shown_again(shown.as_ref()), None, "skipped");
+        app.settings.update.skipped = None;
+        assert_eq!(app.update_shown_again(shown.as_ref()), shown);
     }
 
     #[test]

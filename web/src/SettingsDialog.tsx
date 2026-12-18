@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { checkUpdate } from "./api";
 import { Dialog } from "./Dialog";
 import { LANGS, t } from "./i18n";
 import type { Lang, LangChoice, Region, Run, Ui } from "./types";
@@ -12,7 +14,8 @@ const NAMES: Record<Lang, string> = {
 };
 
 /** Changes apply at once and are saved by the backend. Language and store region are
- * independent: changing one never changes the other. */
+ * independent: changing one never changes the other. What a check for updates finds is shown in
+ * the update bar. */
 export function SettingsDialog({
     settings,
     run,
@@ -22,6 +25,14 @@ export function SettingsDialog({
     run: Run;
     close: () => void;
 }) {
+    const [checking, setChecking] = useState(false);
+    const check = () => {
+        setChecking(true);
+        // It fails only while there is no App, when this window cannot be open.
+        checkUpdate()
+            .catch(() => {})
+            .finally(() => setChecking(false));
+    };
     return (
         <Dialog title={t("settings.title")} close={close}>
             <label className="block">
@@ -53,6 +64,19 @@ export function SettingsDialog({
                     ))}
                 </select>
             </label>
+            <label>
+                <input
+                    type="checkbox"
+                    checked={settings.auto_check}
+                    onChange={(e) => run({ type: "auto_check", on: e.target.checked })}
+                />
+                {t("settings.auto_check")}
+            </label>
+            <p>
+                <button type="button" disabled={checking} onClick={check}>
+                    {t("settings.check_now")}
+                </button>
+            </p>
         </Dialog>
     );
 }

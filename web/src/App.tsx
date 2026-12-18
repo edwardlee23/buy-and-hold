@@ -17,6 +17,7 @@ import { StatsDialog } from "./StatsDialog";
 import { Table } from "./Table";
 import { type DialogName, Toolbar } from "./Toolbar";
 import type { Action, NoteEdit } from "./types";
+import { UpdateBar } from "./UpdateBar";
 import { useBackend } from "./useBackend";
 import { flushDrafts, saveDrafts, track } from "./useDraft";
 import { useFileJob } from "./useFileJob";
@@ -152,6 +153,7 @@ function Main() {
                     <SortBar ui={ui} run={run} />
                     {/* biome-ignore lint/a11y/noNoninteractiveTabindex: with many messages it must scroll by keyboard */}
                     <section className="errors" aria-label={t("app.messages")} tabIndex={0}>
+                        <UpdateBar run={run} />
                         <ErrorBar ui={ui} run={run} />
                         {problem && (
                             <p className="error" role="alert">

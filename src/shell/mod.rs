@@ -5,6 +5,7 @@
 
 mod commands;
 mod thumb;
+mod update;
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -187,6 +188,7 @@ fn emit(handle: &AppHandle, changes: Option<bool>) {
 /// front end.
 fn push(handle: &AppHandle, wake: &Receiver<()>) {
     let shell = handle.state::<Shell>();
+    let mut checked = false;
     loop {
         // Without an App there is nothing to do until Shell::start wakes this thread.
         let (changes, wait) = match shell.try_lock() {
@@ -196,6 +198,11 @@ fn push(handle: &AppHandle, wake: &Receiver<()>) {
             }
             None => (None, None),
         };
+        // Once, as soon as there is an App: never while the decision about old data is pending.
+        if !checked && shell.try_lock().is_some() {
+            checked = true;
+            update::auto_check(handle);
+        }
         if changes.is_some() {
             emit(handle, changes);
             std::thread::sleep(PUSH_INTERVAL);
@@ -251,6 +258,9 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|handle, _, _| {
             show_window(handle);
         }))
+        // Only the shell uses it: capabilities/main.json grants the front end none of its commands.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Updates::default())
         .register_asynchronous_uri_scheme_protocol("thumb", |ctx, request, responder| {
             let handle = ctx.app_handle().clone();
             tauri::async_runtime::spawn_blocking(move || {
@@ -280,6 +290,10 @@ pub fn run() {
             commands::get_migration,
             commands::run_migration,
             commands::skip_migration,
+            commands::get_update,
+            commands::check_update,
+            commands::install_update,
+            commands::flushed,
         ])
         .on_window_event(close_after_flush)
         .setup(move |tauri_app| {
