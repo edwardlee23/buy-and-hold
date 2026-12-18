@@ -84,7 +84,7 @@ test("history: another game or another account brings new contents", async () =>
     await user.keyboard("{ArrowDown}");
     await screen.findByText("9.0 小時"); // cjk-ok: zh-TW wording
     expect(screen.queryByText("3.0 小時")).toBeNull(); // cjk-ok: zh-TW wording
-    expect(screen.getByText(/最多：12\/07～12\/13/), "old bar not kept").toBeTruthy(); // cjk-ok: zh-TW wording
+    expect(screen.getByText(/最多：12\/07～12\/13/), "previous game's bar not kept").toBeTruthy(); // cjk-ok: zh-TW wording
 
     backend.replies.get_details = () => ({ ...sampleDetails(2), history: none });
     backend.state.ui.account = 2;
@@ -119,7 +119,7 @@ test("history: pointing at the dot of the lowest price reads it out; short sales
 test("history: positions of the step line, the dots and the dates on the right", async () => {
     const { region } = await open(sampleHistory());
     const chart = region.getByRole("img", { name: /價格階梯圖/ }); // cjk-ok: zh-TW wording
-    // 268 is at the top (0), 80 at 70%; the last step runs to the right edge of the chart (100).
+    // The price 268 is at the top (0), 80 at 70%; the last step runs to the right edge of the chart (100).
     const d = chart.querySelector("path")?.getAttribute("d") ?? "";
     expect(d.match(/[MHV]/g)?.join("")).toBe("MHVHVH");
     expect(d.match(/[\d.]+/g)?.map((n) => Math.round(Number(n)))).toEqual([
