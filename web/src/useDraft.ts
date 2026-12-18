@@ -5,6 +5,47 @@ const DELAY_MS = 150;
 /** Fields with input not sent yet. */
 const waiting = new Set<() => void>();
 
+/** Sends under way; each resolves to whether its input was saved. */
+const sending = new Set<Promise<boolean>>();
+
+/** One check per field shown: whether all of its input is saved. */
+const checks = new Set<() => boolean>();
+
+/** Keeps a send in sending until it is done; returns it. */
+export function track(send: Promise<boolean>): Promise<boolean> {
+    const settled = send.catch(() => false);
+    sending.add(settled);
+    settled.then(() => sending.delete(settled));
+    return settled;
+}
+
+/** Registers check for as long as the field is shown. */
+export function useSavedCheck(check: () => boolean) {
+    const latest = useRef(check);
+    latest.current = check;
+    useEffect(() => {
+        const f = () => latest.current();
+        checks.add(f);
+        return () => {
+            checks.delete(f);
+        };
+    }, []);
+}
+
+/**
+ * Before an update: sends all input not sent yet, also during composition, waits for every send,
+ * and returns whether all input was saved. Input that was not saved stays, as after any failure.
+ */
+export async function saveDrafts(): Promise<boolean> {
+    flushDrafts(true);
+    let saved = true;
+    while (sending.size > 0) {
+        const results = await Promise.all(sending);
+        saved = saved && results.every(Boolean);
+    }
+    return saved && [...checks].every((check) => check());
+}
+
 /** Fields where an input method is composing. */
 let composing: Element | null = null;
 document.addEventListener("compositionstart", (e) => {
@@ -68,14 +109,21 @@ export function useDraft<T>(
 ): [T, (v: T) => void] {
     const [draft, setDraft] = useState<{ value: T; sent: number | null } | null>(null);
     const pending = useRef<typeof draft>(null);
+    /** The latest input until the backend has saved it. */
+    const unsaved = useRef<typeof draft>(null);
+    useSavedCheck(() => unsaved.current === null);
     const schedule = useDelayed(() => {
         const next = pending.current;
         pending.current = null;
         if (!next) return;
-        send(next.value).then((sent) => {
-            // When new input comes while sending, wait until that send is done.
-            setDraft((d) => (d === next ? { ...d, sent } : d));
-        });
+        track(
+            send(next.value).then((sent) => {
+                // When new input comes while sending, wait until that send is done.
+                setDraft((d) => (d === next ? { ...d, sent } : d));
+                if (sent !== null && unsaved.current === next) unsaved.current = null;
+                return sent !== null;
+            }),
+        );
     });
 
     useEffect(() => {
@@ -85,6 +133,7 @@ export function useDraft<T>(
 
     const change = (v: T) => {
         pending.current = { value: v, sent: null };
+        unsaved.current = pending.current;
         setDraft(pending.current);
         schedule();
     };

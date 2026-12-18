@@ -14,6 +14,7 @@ use crate::model::{Filter, SortField, SortKey};
 use crate::region::Region;
 use crate::score::{PRESETS, ScoreSettings};
 use crate::t;
+use crate::update::UpdateSettings;
 
 /// The set of games being viewed.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
@@ -63,6 +64,8 @@ pub struct Settings {
     /// language. A settings file from before there were regions has none: its prices were all
     /// from Taiwan. A new install takes the region of Windows.
     pub region: Region,
+    /// Automatic update checks and the skipped version; not part of a view.
+    pub update: UpdateSettings,
 }
 
 /// The store region of a new install.
@@ -665,6 +668,39 @@ mod tests {
         std::fs::write(&path, r#"{"account_id": 1, "region": "EU"}"#).unwrap();
         let s = load_settings(&path);
         assert_eq!((s.account_id, s.region), (Some(1), Region::Tw));
+    }
+
+    #[test]
+    fn update_choices_of_an_old_file_and_a_saved_one() {
+        let dir = TempDir::new("update");
+        let path = dir.0.join("settings.json");
+        std::fs::write(&path, r#"{"account_id": 1}"#).unwrap();
+        let (s, problems, _, loss) = load_settings_report(&path);
+        assert_eq!(s.update, UpdateSettings::default(), "from before updates");
+        assert!(s.update.auto_check);
+        assert!(problems.is_empty() && loss.is_none(), "{problems:?}");
+        let update = UpdateSettings {
+            auto_check: false,
+            skipped: Some("1.1.0".into()),
+            last_check: Some(1_800_000_000),
+        };
+        let s = Settings {
+            update: update.clone(),
+            ..Settings::default()
+        };
+        save_settings(&path, &s).unwrap();
+        assert_eq!(load_settings(&path).update, update);
+        // A broken update part is dropped alone.
+        std::fs::write(
+            &path,
+            r#"{"account_id": 1, "update": {"auto_check": "no"}}"#,
+        )
+        .unwrap();
+        let s = load_settings(&path);
+        assert_eq!(
+            (s.account_id, s.update),
+            (Some(1), UpdateSettings::default())
+        );
     }
 
     #[test]

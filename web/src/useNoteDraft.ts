@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Note, NoteChange } from "./types";
-import { useDelayed } from "./useDraft";
+import { track, useDelayed, useSavedCheck } from "./useDraft";
 
 type Field = keyof Note;
 type Value = Note[Field];
@@ -41,9 +41,12 @@ export function useNoteDraft(
      */
     const known = useRef<Partial<Record<Field, { value: Value; version: number }>>>({});
 
-    const schedule = useDelayed(async () => {
+    useSavedCheck(() => fields(now.current).every(([, item]) => item.step === "saved"));
+
+    /** Sends the new input, with the failed one; resolves to whether it was saved. */
+    const sendNew = async () => {
         const items = fields(now.current);
-        if (!items.some(([, item]) => item.step === "new")) return;
+        if (!items.some(([, item]) => item.step === "new")) return true;
         const sent = items
             .filter(([, item]) => item.step === "new" || item.step === "failed")
             .map(([field, item]): [Field, Item] => [field, { ...item, step: "sending" }]);
@@ -64,6 +67,10 @@ export function useNoteDraft(
                 next[field] = { ...item, step: done === null ? "failed" : "saved" };
         }
         update(next);
+        return done !== null;
+    };
+    const schedule = useDelayed(() => {
+        track(sendNew());
     });
 
     // Compared every time: a backend value other than the expected one was changed elsewhere.

@@ -6,7 +6,7 @@
 //! the interface does not wait for the disk.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 
@@ -779,6 +779,8 @@ enum Job {
     Write(Write),
     Export(Sender<Result<HistoryRows, JobError>>),
     Merge(HistoryRows, Sender<Result<Loaded, JobError>>),
+    /// Write what is waiting, then close the file; on failure it stays open.
+    Close(Sender<Result<(), JobError>>),
 }
 
 /// Why the writer thread could not do a job. The thread that asked words it.
@@ -986,6 +988,10 @@ pub struct History {
     /// (appid, store region) → price records (not per account).
     prices: PriceLogs,
     writer: Option<Writer>,
+    /// The file and the notice for failed writes, to open the file again after suspend.
+    reopen: Option<(PathBuf, Notify)>,
+    /// Some while suspended: the writes made meanwhile, saved once the file is open again.
+    held: Option<Vec<Write>>,
 }
 
 impl History {
@@ -1015,7 +1021,7 @@ impl History {
             Ok(count) => problems.push(t!("history.unknown_regions", count = count)),
             Err(e) => problems.push(t!("history.not_read", error = e)),
         }
-        let writer = match spawn_writer(conn, notify) {
+        let writer = match spawn_writer(conn, notify.clone()) {
             Ok(w) => Some(w),
             Err(e) => {
                 problems.push(t!("history.no_writer", error = e));
@@ -1027,6 +1033,8 @@ impl History {
                 play,
                 prices,
                 writer,
+                reopen: Some((path.to_path_buf(), notify)),
+                held: None,
             },
             problems,
         )
@@ -1095,9 +1103,11 @@ impl History {
             .map_or((&[], &[]), |log| log.0.split_at(log.until(now).len()))
     }
 
-    fn write(&self, w: Write) {
+    fn write(&mut self, w: Write) {
         if let Some(writer) = &self.writer {
             let _ = writer.tx.send(Job::Write(w));
+        } else if let Some(held) = &mut self.held {
+            held.push(w);
         }
     }
 
@@ -1136,6 +1146,36 @@ impl History {
                 errors.map(|e| t!("history.not_saved", error = e)).collect()
             })
             .unwrap_or_default()
+    }
+
+    /// Writes what is waiting and closes the file, so that nothing is left in the -wal file
+    /// before the program is replaced. The records stay in memory; later ones are held until
+    /// resume opens the file again. When the waiting records cannot be written, the file stays
+    /// open and saving goes on as before. Without a file there is nothing to close.
+    pub fn suspend(&mut self) -> Result<(), String> {
+        if self.writer.is_none() {
+            return Ok(());
+        }
+        self.ask(Job::Close)?;
+        self.close();
+        self.held = Some(Vec::new());
+        Ok(())
+    }
+
+    /// Opens the file again after suspend and saves the records held meanwhile; does nothing when
+    /// not suspended. On failure they stay held, and a later call tries again.
+    pub fn resume(&mut self) -> Result<(), String> {
+        let (Some(_), Some((path, notify))) = (&self.held, &self.reopen) else {
+            return Ok(());
+        };
+        let conn = userdb::open(path, SCHEMA).map_err(|e| UserData::History.not_opened(&e))?;
+        let writer =
+            spawn_writer(conn, notify.clone()).map_err(|e| t!("history.no_writer", error = e))?;
+        self.writer = Some(writer);
+        for w in self.held.take().unwrap_or_default() {
+            self.write(w);
+        }
+        Ok(())
     }
 
     /// Waits for all writes to finish and closes the file; later records are no longer saved.
@@ -1178,6 +1218,15 @@ fn spawn_writer(mut conn: Connection, notify: Notify) -> std::io::Result<Writer>
                                 merge_rows(&mut conn, &rows).map_err(JobError::Database)
                             });
                         let _ = reply.send(loaded);
+                    }
+                    Job::Close(reply) => {
+                        let written = queue.flush(&mut conn).map_err(JobError::Unwritten);
+                        let done = written.is_ok();
+                        let _ = reply.send(written);
+                        if done {
+                            // The connection closes as the thread ends, which merges the -wal file.
+                            return;
+                        }
                     }
                 }
             }
@@ -1963,6 +2012,94 @@ mod tests {
 
     fn open(path: &Path) -> (History, Vec<String>) {
         History::open(path, 5, Arc::new(|| {}))
+    }
+
+    #[test]
+    fn suspend_merges_the_wal_and_resume_saves_what_was_held() {
+        let dir = TempDir::new("suspend");
+        let path = dir.0.join("history.sqlite");
+        let (mut h, _) = open(&path);
+        h.record_play(7, PlaySource::Local, totals([(1, 10)]), day("2026-12-01"));
+        assert_eq!(h.suspend(), Ok(()));
+        assert!(
+            !dir.0.join("history.sqlite-wal").exists(),
+            "everything is in the main file"
+        );
+        h.record_play(7, PlaySource::Local, totals([(1, 70)]), day(TODAY));
+        assert_eq!(minutes(h.play(7).unwrap(), 1, TODAY), Some(60), "in memory");
+        assert_eq!(h.resume(), Ok(()));
+        h.record_play(8, PlaySource::Owned, totals([(1, 5)]), day(TODAY));
+        h.close();
+        let (h, problems) = open(&path);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(
+            minutes(h.play(7).unwrap(), 1, TODAY),
+            Some(60),
+            "held, then saved"
+        );
+        assert!(h.play(8).is_some(), "saved as usual after resume");
+    }
+
+    #[test]
+    fn suspend_without_a_file_or_twice_closes_nothing() {
+        let mut h = History::default();
+        assert_eq!(h.suspend(), Ok(()));
+        assert_eq!(h.resume(), Ok(()));
+        let dir = TempDir::new("suspend-twice");
+        let path = dir.0.join("history.sqlite");
+        let (mut h, _) = open(&path);
+        assert_eq!(h.suspend(), Ok(()));
+        assert_eq!(h.suspend(), Ok(()));
+        assert_eq!(h.resume(), Ok(()));
+        assert_eq!(h.resume(), Ok(()), "already open");
+        h.record_play(7, PlaySource::Local, totals([(1, 10)]), day(TODAY));
+        h.close();
+        assert!(open(&path).0.play(7).is_some());
+    }
+
+    #[test]
+    fn suspend_fails_while_records_cannot_be_written_and_saving_goes_on() {
+        with_lang(Lang::En, || {
+            let dir = TempDir::new("suspend-fail");
+            let path = dir.0.join("history.sqlite");
+            let (mut h, _) = open(&path);
+            let other = Connection::open(&path).unwrap();
+            other.execute_batch("DROP TABLE playtime").unwrap();
+            h.record_play(7, PlaySource::Local, totals([(1, 10)]), day(TODAY));
+            let err = h.suspend().unwrap_err();
+            assert!(err.contains("some records are not saved yet"), "{err}");
+            assert!(h.take_errors().len() == 1, "the write failed before");
+            other.execute_batch(SCHEMA).unwrap();
+            drop(other);
+            assert_eq!(h.suspend(), Ok(()), "still open, and tried again");
+            assert!(open(&path).0.play(7).is_some());
+        });
+    }
+
+    #[test]
+    fn resume_reports_a_file_that_cannot_be_opened_and_keeps_holding() {
+        with_lang(Lang::En, || {
+            let dir = TempDir::new("resume-fail");
+            let path = dir.0.join("history.sqlite");
+            let (mut h, _) = open(&path);
+            assert_eq!(h.suspend(), Ok(()));
+            h.record_play(7, PlaySource::Local, totals([(1, 10)]), day(TODAY));
+            std::fs::rename(&path, dir.0.join("away")).unwrap();
+            std::fs::create_dir(&path).unwrap();
+            let err = h.resume().unwrap_err();
+            assert!(
+                err.starts_with("Could not open the file with the playtime"),
+                "{err}"
+            );
+            std::fs::remove_dir(&path).unwrap();
+            std::fs::rename(dir.0.join("away"), &path).unwrap();
+            assert_eq!(h.resume(), Ok(()));
+            h.close();
+            assert!(
+                open(&path).0.play(7).is_some(),
+                "held until it could be saved"
+            );
+        });
     }
 
     #[test]

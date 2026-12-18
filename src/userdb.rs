@@ -17,7 +17,7 @@ pub enum UserData {
 }
 
 impl UserData {
-    fn not_opened(self, error: &rusqlite::Error) -> String {
+    pub(crate) fn not_opened(self, error: &rusqlite::Error) -> String {
         match self {
             Self::Notes => t!("userdb.notes.not_opened", error = error),
             Self::History => t!("userdb.history.not_opened", error = error),
