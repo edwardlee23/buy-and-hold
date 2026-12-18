@@ -50,7 +50,16 @@ export function releaseProblems(tag, cargoToml, tauriConf) {
     return problems;
 }
 
-const decode = (base64) => Buffer.from(base64.trim(), "base64");
+/**
+ * Strict base64, as the app decodes the key and the signature: Buffer.from skips characters
+ * that are not base64, so text that does not encode back to itself (a stray space or line break,
+ * missing padding) is refused instead.
+ */
+const decode = (base64) => {
+    const bytes = Buffer.from(base64, "base64");
+    if (bytes.toString("base64") !== base64) throw new Error("it is not strict base64");
+    return bytes;
+};
 
 /** The lines of a base64 minisign file (Tauri keeps both keys and signatures this way). */
 const minisignLines = (base64) =>
@@ -59,21 +68,31 @@ const minisignLines = (base64) =>
         .split(/\r?\n/)
         .filter((line) => line.trim() !== "");
 
+/** The bytes of the minisign key in tauri.conf.json, or null when it cannot be read. */
+function keyBytesOf(pubkey) {
+    try {
+        const line = minisignLines(pubkey).find((l) => !l.startsWith("untrusted comment:"));
+        return decode(line ?? "");
+    } catch {
+        return null;
+    }
+}
+
 /**
  * Why the installer's signature does not verify against the public key, or was not made for this
  * version; empty when it does. Both are minisign files in base64, as Tauri writes them: the key
  * is "Ed", a key id and the Ed25519 key; the signature is "ED" (a BLAKE2b-512 prehash, which
  * Tauri uses) or "Ed", the key id and the signature, then the trusted comment and the global
  * signature over the signature and that comment. The app checks the same (with
- * requireSignedVersion, the "version:" in the trusted comment).
+ * requireSignedVersion, the "version:" in the trusted comment). The key is taken as it is
+ * written, the signature without the white space around it (latest.json gets it trimmed).
  */
 export function signatureProblems(installer, signature, pubkey, version) {
     try {
-        const keyLine = minisignLines(pubkey).find((l) => !l.startsWith("untrusted comment:"));
-        const keyBytes = decode(keyLine ?? "");
-        if (keyBytes.length !== 42 || keyBytes.toString("latin1", 0, 2) !== "Ed")
+        const keyBytes = keyBytesOf(pubkey);
+        if (!keyBytes || keyBytes.length !== 42 || keyBytes.toString("latin1", 0, 2) !== "Ed")
             return ["the public key in tauri.conf.json is not a minisign Ed25519 key"];
-        const lines = minisignLines(signature);
+        const lines = minisignLines(signature.trim());
         const sigBytes = decode(lines[1] ?? "");
         const algorithm = sigBytes.toString("latin1", 0, 2);
         const trusted = lines[2]?.match(/^trusted comment: (.*)$/)?.[1];
@@ -112,6 +131,16 @@ export function signatureProblems(installer, signature, pubkey, version) {
     }
 }
 
+/**
+ * latest.json for the installer of this tag, or why it cannot be written: the signature must
+ * verify against the public key and be made for the tag's version.
+ */
+export function writeLatest({ tag, installer, signature, notes, pubkey, pubDate }) {
+    const problems = signatureProblems(installer, signature, pubkey, tag.replace(/^v/, ""));
+    if (problems.length > 0) return { problems, json: null };
+    return { problems, json: latestJson({ tag, signature, notes, pubDate }) };
+}
+
 /** The contents of latest.json for the installer of this tag. */
 export function latestJson({ tag, signature, notes, pubDate }) {
     if (!/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(tag))
@@ -142,22 +171,16 @@ function main([command, tag, ...rest]) {
     }
     if (command === "write" && tag && rest.length === 2) {
         const [installerFile, notesFile] = rest;
-        const signature = readFileSync(`${installerFile}.sig`, "utf8");
-        const pubkey = JSON.parse(read("tauri.conf.json"))?.plugins?.updater?.pubkey ?? "";
-        const problems = signatureProblems(
-            readFileSync(installerFile),
-            signature,
-            pubkey,
-            tag.replace(/^v/, ""),
-        );
-        for (const problem of problems) console.error(`Cannot release: ${problem}`);
-        if (problems.length > 0) return 1;
-        const json = latestJson({
+        const { problems, json } = writeLatest({
             tag,
-            signature,
+            installer: readFileSync(installerFile),
+            signature: readFileSync(`${installerFile}.sig`, "utf8"),
             notes: readFileSync(notesFile, "utf8"),
+            pubkey: JSON.parse(read("tauri.conf.json"))?.plugins?.updater?.pubkey ?? "",
             pubDate: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
         });
+        for (const problem of problems) console.error(`Cannot release: ${problem}`);
+        if (problems.length > 0) return 1;
         console.log(JSON.stringify(json, null, 2));
         return 0;
     }

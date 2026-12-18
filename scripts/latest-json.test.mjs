@@ -13,6 +13,7 @@ import {
     PLACEHOLDER_PUBKEY,
     releaseProblems,
     signatureProblems,
+    writeLatest,
 } from "./latest-json.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./latest-json.mjs", import.meta.url));
@@ -156,12 +157,76 @@ test("the signature must verify against the committed public key", () => {
         signatureProblems(installer, good, PLACEHOLDER_PUBKEY, "1.2.3")[0],
         /not a minisign Ed25519 key/,
     );
-    for (const broken of ["", "c2ln", Buffer.from("a\nb\nc\nd").toString("base64")])
+    const shortLines = "a\nYWJj\ntrusted comment: x\nYWJj";
+    for (const broken of ["", "c2ln", Buffer.from(shortLines).toString("base64")])
         assert.match(
             signatureProblems(installer, broken, key.pubkey, "1.2.3")[0],
             /not a minisign signature/,
             broken,
         );
+});
+
+test("the key and the signature must be strict base64, as the app reads them", () => {
+    const key = throwawayKey();
+    const installer = Buffer.from("an installer");
+    const good = minisign(key, installer);
+    assert.deepEqual(signatureProblems(installer, `${good}\n`, key.pubkey, "1.2.3"), []);
+    const notKey = /not a minisign Ed25519 key/;
+    const middle = key.pubkey.length / 2;
+    for (const pubkey of [
+        `${key.pubkey.slice(0, middle)} ${key.pubkey.slice(middle)}`,
+        `${key.pubkey}\n`,
+        key.pubkey.replace(/=+$/, ""),
+        key.pubkey.replace(/\+/g, "-").replace(/\//g, "_"),
+    ].filter((p) => p !== key.pubkey))
+        assert.match(signatureProblems(installer, good, pubkey, "1.2.3")[0], notKey, pubkey);
+    const keyLines = Buffer.from(key.pubkey, "base64").toString().split("\n");
+    keyLines[1] = `${keyLines[1].slice(0, 20)} ${keyLines[1].slice(20)}`;
+    const spacedLine = Buffer.from(keyLines.join("\n")).toString("base64");
+    assert.match(signatureProblems(installer, good, spacedLine, "1.2.3")[0], notKey);
+
+    const unreadable = /cannot be read: it is not strict base64/;
+    const half = good.length / 2;
+    const spaced = `${good.slice(0, half)}\n${good.slice(half)}`;
+    assert.match(signatureProblems(installer, spaced, key.pubkey, "1.2.3")[0], unreadable);
+    const sigLines = Buffer.from(good, "base64").toString().split("\n");
+    sigLines[1] = `${sigLines[1]} `;
+    const spacedSig = Buffer.from(sigLines.join("\n")).toString("base64");
+    assert.match(signatureProblems(installer, spacedSig, key.pubkey, "1.2.3")[0], unreadable);
+});
+
+test("latest.json is written with a signature that verifies against the key", () => {
+    const key = throwawayKey();
+    const installer = Buffer.from("an installer");
+    const signature = minisign(key, installer);
+    const args = {
+        tag: "v1.2.3",
+        installer,
+        signature: `${signature}\n`,
+        notes: "Line one\nLine two\n",
+        pubkey: key.pubkey,
+        pubDate: "2026-12-18T00:00:00Z",
+    };
+    assert.deepEqual(writeLatest(args), {
+        problems: [],
+        json: {
+            version: "1.2.3",
+            notes: "Line one\nLine two",
+            pub_date: "2026-12-18T00:00:00Z",
+            platforms: {
+                "windows-x86_64": {
+                    signature,
+                    url: "https://github.com/edwardlee23/buy-and-hold/releases/download/v1.2.3/Buy-and-Hold_1.2.3_x64-setup.exe",
+                },
+            },
+        },
+    });
+    const wrongVersion = writeLatest({ ...args, tag: "v1.2.4" });
+    assert.equal(wrongVersion.json, null);
+    assert.match(wrongVersion.problems[0], /made for version 1\.2\.3, not 1\.2\.4/);
+    const otherKey = writeLatest({ ...args, pubkey: throwawayKey().pubkey });
+    assert.equal(otherKey.json, null);
+    assert.match(otherKey.problems[0], /another key/);
 });
 
 test("the command line writes no latest.json for a signature it cannot verify", () => {

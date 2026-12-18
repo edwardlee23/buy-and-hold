@@ -174,11 +174,11 @@ fn offer_of(u: &Update) -> Offer {
 /// when the installer starts; otherwise the offer is shown again with the reason.
 pub fn install(handle: &AppHandle) -> Result<(), String> {
     drop(handle.state::<Shell>().lock()?);
-    let Some(mut found) = locked(&handle.state::<Updates>().found).clone() else {
+    // The download has no whole-request limit (the plugin leaves Update::timeout as None);
+    // STALL_TIMEOUT applies.
+    let Some(found) = locked(&handle.state::<Updates>().found).clone() else {
         return Err(t!("update.gone"));
     };
-    // The check's whole-request limit would cut off a slow download; STALL_TIMEOUT still applies.
-    found.timeout = None;
     let handle = handle.clone();
     std::thread::Builder::new()
         .name("update".into())
