@@ -124,6 +124,14 @@ pub enum Action {
         line: String,
     },
     DismissDropped,
+    /// Turn the automatic update check on or off.
+    AutoCheck {
+        on: bool,
+    },
+    /// Do not offer this version again after an automatic check.
+    SkipUpdate {
+        version: String,
+    },
 }
 
 #[derive(Debug, Deserialize)]
@@ -344,6 +352,14 @@ impl App {
             }
             Action::DismissError { line } => self.errors.dismiss(&line),
             Action::DismissDropped => self.errors.clear_dropped(),
+            Action::AutoCheck { on } => {
+                self.settings.update.auto_check = on;
+                self.mark_dirty();
+            }
+            Action::SkipUpdate { version } => {
+                self.settings.update.skipped = Some(version);
+                self.mark_dirty();
+            }
         }
         Acted {
             version: self.version,
@@ -928,6 +944,33 @@ mod tests {
             ),
             (None, None)
         );
+    }
+
+    #[test]
+    fn update_choices_are_saved_and_shown() {
+        let ui = |app: &App| serde_json::to_value(app.ui()).unwrap();
+        let (mut app, _jobs, _ev) = app();
+        assert_eq!(ui(&app)["settings"]["auto_check"], true);
+        send(
+            &mut app,
+            serde_json::json!({"type": "auto_check", "on": false}),
+        );
+        assert!(!app.settings.update.auto_check);
+        assert!(app.settings_dirty.is_some(), "saved");
+        assert_eq!(ui(&app)["settings"]["auto_check"], false);
+        app.settings_dirty = None;
+        send(
+            &mut app,
+            serde_json::json!({"type": "auto_check", "on": true}),
+        );
+        assert!(app.settings.update.auto_check);
+        app.settings_dirty = None;
+        send(
+            &mut app,
+            serde_json::json!({"type": "skip_update", "version": "1.1.0"}),
+        );
+        assert_eq!(app.settings.update.skipped.as_deref(), Some("1.1.0"));
+        assert!(app.settings_dirty.is_some(), "saved");
     }
 
     /// Nothing is opened: tests have no program for it (see OPENER).

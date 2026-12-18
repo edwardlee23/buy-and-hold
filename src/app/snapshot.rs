@@ -126,6 +126,8 @@ struct Choices {
     region: Region,
     /// The store regions in the menu, with their names.
     regions: Vec<RegionItem>,
+    /// Look for a new version in the background after the start.
+    auto_check: bool,
 }
 
 #[derive(Serialize)]
@@ -287,6 +289,7 @@ impl App {
                         name: code.label(),
                     })
                     .collect(),
+                auto_check: s.update.auto_check,
             },
             loading: self.loading,
             accounts: self

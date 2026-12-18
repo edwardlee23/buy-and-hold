@@ -815,6 +815,91 @@ test("when the window closes, input is sent first, then the backend is told to c
     await waitFor(() => expect(backend.count("finish_close")).toBe(1));
 });
 
+test("before an update, input still being composed is sent, and the result is reported once it is saved", async () => {
+    const { backend } = await start();
+    const search = screen.getByRole("searchbox", { name: "搜尋名稱" }); // cjk-ok: zh-TW wording
+    const release = backend.hold("act");
+    fireEvent.compositionStart(search);
+    fireEvent.change(search, { target: { value: "half" } });
+    await act(() => backend.flush());
+    expect(backend.actions()).toEqual([{ type: "filter", filter: { name_query: "half" } }]);
+    expect(backend.count("flushed")).toBe(0);
+    await act(async () => release());
+    await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: true }]));
+    expect(backend.count("finish_close")).toBe(0);
+});
+
+test("before an update, input the backend did not take is reported and stays", async () => {
+    const { backend, user } = await start();
+    backend.replies.act = () => ({ version: backend.version(), ok: false });
+    const search = screen.getByRole("searchbox", { name: "搜尋名稱" }) as HTMLInputElement; // cjk-ok: zh-TW wording
+    await user.type(search, "half");
+    await act(() => backend.flush());
+    await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: false }]));
+    expect(search.value).toBe("half");
+});
+
+test("before an update, input whose send failed is sent again", async () => {
+    const { backend } = await start();
+    const saved = backend.replies.act as (args: Record<string, unknown>) => unknown;
+    backend.replies.act = () => ({ version: backend.version(), ok: false });
+    const search = screen.getByRole("searchbox", { name: "搜尋名稱" }) as HTMLInputElement; // cjk-ok: zh-TW wording
+    fireEvent.change(search, { target: { value: "half" } });
+    await waitFor(() => expect(backend.actions()).toHaveLength(1));
+    await act(async () => {});
+    backend.replies.act = saved;
+    await act(() => backend.flush());
+    await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: true }]));
+    const filter = { type: "filter", filter: { name_query: "half" } };
+    expect(backend.actions()).toEqual([filter, filter]);
+});
+
+test("before an update, input whose send failed and is refused again is reported and stays", async () => {
+    const { backend } = await start();
+    backend.replies.act = () => ({ version: backend.version(), ok: false });
+    const search = screen.getByRole("searchbox", { name: "搜尋名稱" }) as HTMLInputElement; // cjk-ok: zh-TW wording
+    fireEvent.change(search, { target: { value: "half" } });
+    await waitFor(() => expect(backend.actions()).toHaveLength(1));
+    await act(async () => {});
+    await act(() => backend.flush());
+    await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: false }]));
+    expect(backend.actions()).toHaveLength(2);
+    expect(search.value).toBe("half");
+});
+
+test("before an update, input typed while the sends are waited for is reported unsaved", async () => {
+    const { backend } = await start();
+    const search = screen.getByRole("searchbox", { name: "搜尋名稱" }) as HTMLInputElement; // cjk-ok: zh-TW wording
+    const release = backend.hold("act");
+    fireEvent.change(search, { target: { value: "half" } });
+    await act(() => backend.flush());
+    expect(backend.actions()).toHaveLength(1);
+    fireEvent.change(search, { target: { value: "halfway" } });
+    await act(async () => release());
+    // Every send that was waited for was saved; only the check of the field knows of the new input.
+    await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: false }]));
+    expect(search.value).toBe("halfway");
+});
+
+test("before an update, an action still under way is waited for and its failure reported", async () => {
+    const { backend, user } = await start();
+    backend.replies.act = () => ({ version: backend.version(), ok: false });
+    const release = backend.hold("act");
+    await user.click(screen.getByRole("button", { name: "卡片" })); // cjk-ok: zh-TW wording
+    expect(backend.actions()).toHaveLength(1);
+    await act(() => backend.flush());
+    expect(backend.count("flushed")).toBe(0);
+    await act(async () => release());
+    await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: false }]));
+});
+
+test("before an update with nothing to send, all is reported saved at once", async () => {
+    const { backend } = await start();
+    await act(() => backend.flush());
+    await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: true }]));
+    expect(backend.actions()).toEqual([]);
+});
+
 test("an action that cannot reach the backend shows the reason, which goes after the next success", async () => {
     const { backend, user } = await start();
     const saved = backend.replies.act as (args: Record<string, unknown>) => unknown;

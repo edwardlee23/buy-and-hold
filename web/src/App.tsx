@@ -1,5 +1,5 @@
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { act, finishClose, getMigration, getNote, onClosing } from "./api";
+import { act, finishClose, flushed, getMigration, getNote, onClosing, onFlush } from "./api";
 import { BackupDialog } from "./BackupDialog";
 import { BulkBar, BulkDialog } from "./Bulk";
 import { Cards } from "./Cards";
@@ -18,7 +18,7 @@ import { Table } from "./Table";
 import { type DialogName, Toolbar } from "./Toolbar";
 import type { Action, NoteEdit } from "./types";
 import { useBackend } from "./useBackend";
-import { flushDrafts } from "./useDraft";
+import { flushDrafts, saveDrafts, track } from "./useDraft";
 import { useFileJob } from "./useFileJob";
 
 /** The normal screen, or first the question what to do with data from the earlier name. */
@@ -68,6 +68,9 @@ function Main() {
                 },
             );
         last.current = result;
+        // Waited for before an update, so an action still under way is done first and a failed
+        // one is reported.
+        track(result.then((version) => version !== null));
         return result;
     }, []);
     useEffect(() => {
@@ -76,11 +79,17 @@ function Main() {
             await last.current;
             finishClose();
         });
+        // Before an update is installed; unlike closing, it waits for the results and reports
+        // them, and unsaved input stays.
+        const unlistenFlush = onFlush(async () => {
+            flushed(await saveDrafts());
+        });
         return () => {
-            unlisten.then(
-                (f) => f(),
-                () => {},
-            );
+            for (const off of [unlisten, unlistenFlush])
+                off.then(
+                    (f) => f(),
+                    () => {},
+                );
         };
     }, []);
     const editNote = useCallback((id: number) => {

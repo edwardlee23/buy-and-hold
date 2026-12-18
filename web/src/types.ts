@@ -62,6 +62,8 @@ export type Ui = {
         region: Region;
         /** The store regions in the menu, with their names. */
         regions: { code: Region; name: string }[];
+        /** Look for a new version in the background after the start. */
+        auto_check: boolean;
     };
     loading: boolean;
     layout: Layout;
@@ -275,7 +277,11 @@ export type Action =
     | { type: "open_steam"; id: number }
     | { type: "open_store"; id: number }
     | { type: "dismiss_error"; line: string }
-    | { type: "dismiss_dropped" };
+    | { type: "dismiss_dropped" }
+    /** Turn the automatic update check on or off. */
+    | { type: "auto_check"; on: boolean }
+    /** Do not offer this version again after an automatic check. */
+    | { type: "skip_update"; version: string };
 
 /**
  * When ok is false the action was not done (notes not saved, duplicate view name); the reason is in

@@ -38,6 +38,7 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
                 { code: "US", name: "美國（$）" }, // cjk-ok: zh-TW sample state
                 { code: "DE", name: "歐元區（€）" }, // cjk-ok: zh-TW sample state
             ],
+            auto_check: true,
         },
         loading: false,
         layout: "Table",
@@ -336,6 +337,7 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
         get_details: ({ id }) => ({ ...sampleDetails(Number(id)), version: version() }),
         get_achievements: () => sampleAchievements(),
         finish_close: () => undefined,
+        flushed: () => undefined,
         get_migration: () => "none",
         notes_path: () => "C:\\文件\\註記.json", // cjk-ok: non-ASCII path sample
     };
@@ -376,5 +378,6 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
         actions: () => calls.filter((c) => c.cmd === "act").map((c) => c.args.action as Action),
         changed: (withRows: boolean) => emit("changed", withRows),
         closing: () => emit("closing"),
+        flush: () => emit("flush"),
     };
 }

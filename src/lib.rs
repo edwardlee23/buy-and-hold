@@ -19,5 +19,6 @@ pub mod state;
 pub mod steam;
 pub mod tag_names;
 pub mod thumbs;
+pub mod update;
 pub mod userdb;
 pub mod worker;

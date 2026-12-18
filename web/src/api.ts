@@ -52,6 +52,13 @@ export const onChanged = (f: (rows: boolean) => void) =>
 export const onClosing = (f: () => void) => listen("closing", f);
 export const finishClose = () => invoke<void>("finish_close");
 
+/**
+ * An update is about to be installed; send all unsaved input, then report with flushed whether
+ * all of it was saved. Without true the update is not installed.
+ */
+export const onFlush = (f: () => void) => listen("flush", f);
+export const flushed = (ok: boolean) => invoke<void>("flushed", { ok });
+
 /** The thumbnail URL (the custom protocol of src/shell/thumb.rs). */
 export const thumbUrl = (id: number, version: number) =>
     `http://thumb.localhost/${id}?v=${version}`;

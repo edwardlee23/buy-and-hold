@@ -5,6 +5,55 @@ const DELAY_MS = 150;
 /** Fields with input not sent yet. */
 const waiting = new Set<() => void>();
 
+/** Sends and actions under way; each resolves to whether it was saved or done. */
+const sending = new Set<Promise<boolean>>();
+
+/**
+ * One entry per field shown: whether all of its input is saved, and how to send again input whose
+ * last send failed.
+ */
+const checks = new Set<{ saved: () => boolean; resend: () => void }>();
+
+/** Keeps a send in sending until it is done; returns it. */
+export function track(send: Promise<boolean>): Promise<boolean> {
+    const settled = send.catch(() => false);
+    sending.add(settled);
+    settled.then(() => sending.delete(settled));
+    return settled;
+}
+
+/**
+ * Registers check for as long as the field is shown; before an update, resend is called to queue
+ * input whose last send failed.
+ */
+export function useSavedCheck(check: () => boolean, resend: () => void) {
+    const latest = useRef({ check, resend });
+    latest.current = { check, resend };
+    useEffect(() => {
+        const f = { saved: () => latest.current.check(), resend: () => latest.current.resend() };
+        checks.add(f);
+        return () => {
+            checks.delete(f);
+        };
+    }, []);
+}
+
+/**
+ * Before an update: sends all input not sent yet, also during composition, and again input whose
+ * last send failed; waits for every send and action under way, and returns whether all of it was
+ * saved. Input that was not saved stays, as after any failure.
+ */
+export async function saveDrafts(): Promise<boolean> {
+    for (const field of checks) field.resend();
+    flushDrafts(true);
+    let saved = true;
+    while (sending.size > 0) {
+        const results = await Promise.all(sending);
+        saved = saved && results.every(Boolean);
+    }
+    return saved && [...checks].every((field) => field.saved());
+}
+
 /** Fields where an input method is composing. */
 let composing: Element | null = null;
 document.addEventListener("compositionstart", (e) => {
@@ -68,15 +117,38 @@ export function useDraft<T>(
 ): [T, (v: T) => void] {
     const [draft, setDraft] = useState<{ value: T; sent: number | null } | null>(null);
     const pending = useRef<typeof draft>(null);
+    /** The latest input until the backend has saved it. */
+    const unsaved = useRef<typeof draft>(null);
+    /** The latest input when its send failed. */
+    const failed = useRef<typeof draft>(null);
     const schedule = useDelayed(() => {
         const next = pending.current;
         pending.current = null;
         if (!next) return;
-        send(next.value).then((sent) => {
-            // When new input comes while sending, wait until that send is done.
-            setDraft((d) => (d === next ? { ...d, sent } : d));
-        });
+        track(
+            send(next.value).then((sent) => {
+                // When new input comes while sending, wait until that send is done.
+                // Kept as it is on failure, so a resend of the same input is recognized.
+                setDraft((d) => (d === next && sent !== null ? { ...d, sent } : d));
+                if (unsaved.current === next) {
+                    if (sent !== null) unsaved.current = null;
+                    else failed.current = next;
+                }
+                return sent !== null;
+            }),
+        );
     });
+    useSavedCheck(
+        () => unsaved.current === null,
+        () => {
+            const again = failed.current;
+            failed.current = null;
+            // Only while it is still the latest input and no newer one waits.
+            if (!again || again !== unsaved.current || pending.current) return;
+            pending.current = again;
+            schedule();
+        },
+    );
 
     useEffect(() => {
         if (!draft || draft.sent === null || version < draft.sent) return;
@@ -85,6 +157,7 @@ export function useDraft<T>(
 
     const change = (v: T) => {
         pending.current = { value: v, sent: null };
+        unsaved.current = pending.current;
         setDraft(pending.current);
         schedule();
     };

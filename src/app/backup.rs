@@ -218,7 +218,10 @@ impl App {
     /// While the account list is not read it is unknown whether the account is there, so follow the backup; accounts_loaded decides once it is read.
     fn replace_settings(&mut self, settings: Settings) {
         let current = self.settings.account_id;
+        // When this computer last checked for updates is not a choice the backup carries.
+        let last_check = self.settings.update.last_check;
         self.settings = settings;
+        self.settings.update.last_check = last_check;
         let before = i18n::lang();
         i18n::apply(self.settings.language);
         self.settings_loss = None;
@@ -500,6 +503,28 @@ mod tests {
         assert_eq!(new.app.thumbs.version(1), 1, "the covers too");
         assert_eq!(new.app.settings.language, german);
         assert_eq!(load_settings(&new.app.paths.settings).language, german);
+    }
+
+    #[test]
+    fn a_restore_keeps_when_this_computer_last_checked_for_updates() {
+        let mut old = Pc::new("update-old");
+        let mut new = Pc::new("update-new");
+        old.app.settings.update.auto_check = false;
+        old.app.settings.update.skipped = Some("1.1.0".into());
+        old.app.settings.update.last_check = Some(2_000);
+        let file = old.back_up("backup.json");
+        new.app.settings.update.last_check = Some(1_000);
+        new.restore(&file).unwrap();
+        let update = &new.app.settings.update;
+        assert!(!update.auto_check, "a choice, restored");
+        assert_eq!(
+            update.skipped.as_deref(),
+            Some("1.1.0"),
+            "a choice, restored"
+        );
+        assert_eq!(update.last_check, Some(1_000), "this computer's, kept");
+        let saved = load_settings(&new.app.paths.settings).update;
+        assert_eq!(saved.last_check, Some(1_000));
     }
 
     #[test]

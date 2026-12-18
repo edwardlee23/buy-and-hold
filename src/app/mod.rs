@@ -53,6 +53,7 @@ use crate::steam::localconfig::LocalPlay;
 use crate::steam::paths::Account;
 use crate::t;
 use crate::tag_names::TagNames;
+use crate::userdb::UserData;
 use crate::worker::{self, Event, FriendResult, Job, KeyVersion, Notify};
 pub use backup::default_backup_path;
 use errors::ErrorLog;
@@ -166,6 +167,8 @@ pub struct App {
     note_store: Option<NotesStore>,
     /// Records of daily play time.
     history: History,
+    /// prepare_update closed the notes database; resume_after_update_failure opens it again.
+    notes_closed_for_update: bool,
     /// A checked backup waiting for the user to confirm the restore.
     pending_restore: Option<Backup>,
     /// The collection selected in the restored settings; kept while it is unknown whether it can be used, and explained once the collections are read.
@@ -287,6 +290,7 @@ impl App {
             notes: Source::NotLoaded,
             note_store,
             history,
+            notes_closed_for_update: false,
             pending_restore: None,
             restored_choice: None,
             today: data::local_day(data::now_secs()),
@@ -523,7 +527,14 @@ impl App {
     /// Databases are not closed automatically when the process ends, and notes would stay in notes.sqlite-wal; a user copying only
     /// notes.sqlite as a backup would then miss data.
     pub fn close(&mut self) {
-        // Antivirus or backup software may lock the settings file just then; after closing there is no next time, so retry briefly here.
+        self.save_before_exit();
+        self.note_store = None;
+        self.history.close();
+    }
+
+    /// Saves unsaved settings. Antivirus or backup software may lock the settings file just then; after closing there is no next time, so
+    /// retry briefly here.
+    fn save_before_exit(&mut self) {
         let start = Instant::now();
         while self.settings_dirty.is_some() {
             self.save_now();
@@ -532,8 +543,44 @@ impl App {
             }
             std::thread::sleep(CLOSE_RETRY_DELAY);
         }
-        self.note_store = None;
-        self.history.close();
+    }
+
+    /// Called before an update is installed, which ends the program without close: saves unsaved settings and closes the notes and
+    /// records databases, so nothing is lost and nothing is left in their -wal files. Unlike close it reports failure; then nothing is
+    /// closed and the program goes on as before. After success notes cannot be saved and new records wait in memory, until
+    /// resume_after_update_failure. The front end sends its unsaved input before this.
+    pub fn prepare_update(&mut self) -> Result<(), String> {
+        self.save_before_exit();
+        if self.settings_dirty.is_some() {
+            // save_now sets save_error whenever a save fails, so the default is never used.
+            return Err(self.save_error.clone().unwrap_or_default());
+        }
+        self.history.suspend()?;
+        // Dropping the last connection merges the -wal file into the main file, as at close.
+        if self.note_store.take().is_some() {
+            self.notes_closed_for_update = true;
+        }
+        Ok(())
+    }
+
+    /// The update was not installed: opens again what prepare_update closed, so notes and records are saved again. What cannot be
+    /// opened is in the error list.
+    pub fn resume_after_update_failure(&mut self) {
+        if std::mem::take(&mut self.notes_closed_for_update) {
+            match NotesStore::open(&self.paths.notes) {
+                Ok(store) => {
+                    self.note_store = Some(store);
+                    // Notes read while the store was closed (an account switch, a reload, a restore)
+                    // could not be read; read them again so they can be edited and shown.
+                    self.load_notes();
+                    self.rebuild_all(false);
+                }
+                Err(e) => self.push_error(UserData::Notes.not_opened(&e)),
+            }
+        }
+        if let Err(e) = self.history.resume() {
+            self.push_error(e);
+        }
     }
 
     fn send(&mut self, job: Job) {
@@ -1535,6 +1582,141 @@ mod tests {
         let (mut saved, _) = History::open(&app.paths.history, 5, std::sync::Arc::new(|| {}));
         assert!(saved.play(1).is_some());
         saved.close();
+    }
+
+    /// An App with notes and records in files, and unsaved settings in the same folder.
+    fn app_with_data_files(tag: &str) -> (TempRoot, App) {
+        let (root, mut app) = app_with_history_file(tag);
+        app.paths.notes = root.0.join("notes.sqlite");
+        app.paths.settings = root.0.join("settings.json");
+        app.note_store = Some(NotesStore::open(&app.paths.notes).unwrap());
+        app.load_notes();
+        app.mark_dirty();
+        (root, app)
+    }
+
+    fn note(text: &str) -> crate::notes::Note {
+        crate::notes::Note {
+            text: text.into(),
+            ..Default::default()
+        }
+    }
+
+    fn saved_note(app: &App, appid: u32) -> Option<String> {
+        let store = NotesStore::open(&app.paths.notes).unwrap();
+        store.load(1).unwrap().get(&appid).map(|n| n.text.clone())
+    }
+
+    #[test]
+    fn preparing_an_update_fails_while_settings_stay_locked_and_data_is_still_saved() {
+        with_lang(Lang::En, || {
+            let (root, mut app) = app_with_data_files("update-locked");
+            std::fs::write(&app.paths.settings, "{}").unwrap();
+            let lock = hold_for_test(&app.paths.settings, 1);
+            let err = app.prepare_update().unwrap_err();
+            drop(lock);
+            assert!(err.starts_with("Could not save the settings"), "{err}");
+            assert!(app.settings_dirty.is_some(), "saved later");
+            assert!(app.save_note(1, 1, note("after")), "notes are still saved");
+            app.record_play(PlaySource::Owned);
+            // Nothing was closed, so even this resume opens nothing again.
+            app.resume_after_update_failure();
+            assert!(app.errors.lines().iter().all(|l| !l.contains("open")));
+            app.close();
+            assert_eq!(saved_note(&app, 1).as_deref(), Some("after"));
+            let (mut saved, _) = History::open(&app.paths.history, 5, std::sync::Arc::new(|| {}));
+            assert!(saved.play(1).is_some(), "records are still saved");
+            saved.close();
+            drop(root);
+        });
+    }
+
+    #[test]
+    fn preparing_an_update_saves_and_closes_everything_and_failure_opens_it_again() {
+        let (root, mut app) = app_with_data_files("update-ready");
+        assert!(app.save_note(1, 1, note("before")));
+        app.record_play(PlaySource::Owned);
+        assert!(root.0.join("notes.sqlite-wal").exists());
+        assert_eq!(app.prepare_update(), Ok(()));
+        assert!(app.settings_dirty.is_none());
+        assert_eq!(
+            load_settings_report(&app.paths.settings).0.account_id,
+            Some(1)
+        );
+        for wal in ["notes.sqlite-wal", "history.sqlite-wal"] {
+            assert!(
+                !root.0.join(wal).exists(),
+                "{wal} is merged into the main file"
+            );
+        }
+        assert_eq!(saved_note(&app, 1).as_deref(), Some("before"));
+        assert!(!app.save_note(1, 2, note("while closed")), "notes wait");
+        app.owned = Source::Ready(
+            [(
+                5,
+                OwnedGame {
+                    playtime_min: 30,
+                    ..owned_game(5)
+                },
+            )]
+            .into(),
+        );
+        app.record_play(PlaySource::Owned);
+
+        app.resume_after_update_failure();
+        assert!(
+            app.errors.lines().iter().all(|l| !l.contains("open")),
+            "{:?}",
+            app.errors.lines()
+        );
+        assert!(app.save_note(1, 2, note("after")));
+        app.close();
+        assert_eq!(saved_note(&app, 2).as_deref(), Some("after"));
+        let (mut saved, _) = History::open(&app.paths.history, 5, std::sync::Arc::new(|| {}));
+        let playtime = saved.export().unwrap().playtime;
+        assert!(
+            playtime.iter().any(|r| r.minutes == 30),
+            "the playtime recorded while closed is saved too: {playtime:?}"
+        );
+        saved.close();
+        drop(root);
+    }
+
+    #[test]
+    fn notes_read_while_closed_for_an_update_are_read_again_on_resume() {
+        let (root, mut app) = app_with_data_files("update-reload");
+        assert!(app.save_note(1, 1, note("kept")));
+        assert_eq!(app.prepare_update(), Ok(()));
+        // An account reload while the store is closed cannot read the notes.
+        app.load_notes();
+        assert!(!matches!(app.notes, Source::Ready(_)));
+        app.resume_after_update_failure();
+        assert_eq!(app.note_of(1).text, "kept", "read again");
+        assert!(app.save_note(1, 2, note("after")), "and editable");
+        app.close();
+        assert_eq!(saved_note(&app, 2).as_deref(), Some("after"));
+        drop(root);
+    }
+
+    #[test]
+    fn notes_that_cannot_be_opened_again_are_reported() {
+        with_lang(Lang::En, || {
+            let (root, mut app) = app_with_data_files("update-reopen");
+            assert_eq!(app.prepare_update(), Ok(()));
+            app.paths.notes = root.0.join("missing").join("notes.sqlite");
+            std::fs::write(root.0.join("missing"), "a file, not a folder").unwrap();
+            app.resume_after_update_failure();
+            assert!(app.note_store.is_none());
+            let lines = app.errors.lines();
+            assert!(
+                lines
+                    .iter()
+                    .any(|l| l.starts_with("Could not open the notes")),
+                "{lines:?}"
+            );
+            app.close();
+            drop(root);
+        });
     }
 
     #[test]
