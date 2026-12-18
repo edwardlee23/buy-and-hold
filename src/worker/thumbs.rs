@@ -3,19 +3,26 @@
 use std::path::{Path, PathBuf};
 
 use super::report::ErrorKind;
-use super::source::thumb_download_url;
+use super::source::{CoverSource, cover_source};
 use super::{Event, Worker, now_secs};
 use crate::fetch::FetchError;
 use crate::fetch::http::host_of;
 use crate::fetch::parse::BadReply;
+use crate::i18n::Lang;
 use crate::t;
-use crate::thumbs::{ThumbSource, resolve_thumb};
+use crate::thumbs::{Picture, Thumb, find_thumb};
 
-/// 寫入 `dir/<appid>.jpg`：先寫 `.tmp` 再改名，避免半個檔案。
-pub(super) fn save_thumb(dir: &Path, appid: u32, bytes: &[u8]) -> std::io::Result<PathBuf> {
+/// 寫入 dir 底下這張圖的檔案（Picture::file_name）：先寫 `.tmp` 再改名，避免半個檔案。
+pub(super) fn save_thumb(
+    dir: &Path,
+    appid: u32,
+    picture: Picture,
+    bytes: &[u8],
+) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!("{appid}.jpg.tmp"));
-    let path = dir.join(format!("{appid}.jpg"));
+    let name = picture.file_name(appid);
+    let tmp = dir.join(format!("{name}.tmp"));
+    let path = dir.join(name);
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, &path)?;
     Ok(path)
@@ -34,43 +41,114 @@ pub(super) enum ThumbStep {
 }
 
 impl Worker {
-    /// 只在 Steam 圖庫與自己的縮圖目錄都沒有時下載，只寫入 thumbs_dir。
+    /// 只在 Steam 圖庫與自己的縮圖目錄都沒有 lang 該用的圖時下載，只寫入 thumbs_dir。
     /// 強制更新時，自己的目錄已有舊檔也下載；失敗就留著舊檔。
     /// 網址取自商店資料，所以商店資料延後時（details_wait 是造成延後的主機）縮圖也延後。
-    pub(super) fn fetch_thumb(&mut self, appid: u32, details_wait: Option<String>) -> ThumbStep {
+    pub(super) fn fetch_thumb(
+        &mut self,
+        appid: u32,
+        lang: Lang,
+        details_wait: Option<String>,
+    ) -> ThumbStep {
         if self.thumb_failed.contains(&appid) {
             return ThumbStep::Done;
         }
-        let has_old = match resolve_thumb(self.steam_root.as_deref(), &self.thumbs_dir, appid) {
-            ThumbSource::NeedDownload => false,
-            ThumbSource::OwnCache(_) if self.thumb_forced.contains(&appid) => true,
-            ThumbSource::OwnCache(_) | ThumbSource::SteamCache(_) => {
-                self.thumb_forced.remove(&appid);
-                return ThumbStep::Done;
-            }
-        };
-        match self.cache.thumb_failed_recently(appid, now_secs()) {
+        let step = self.update_thumb(appid, lang, details_wait);
+        if matches!(step, ThumbStep::Done) {
+            self.thumb_forced.remove(&appid);
+        }
+        step
+    }
+
+    fn thumb(&self, appid: u32, pictures: &[Picture]) -> Option<Thumb> {
+        find_thumb(
+            self.steam_root.as_deref(),
+            &self.thumbs_dir,
+            appid,
+            pictures,
+        )
+    }
+
+    /// 先前的執行下載這張圖失敗過（1 天內）：不再請求，但讓 UI 顯示「無資料」。
+    fn thumb_failed_before(&mut self, appid: u32, picture: Picture) -> bool {
+        match self.cache.thumb_failed_recently(appid, picture, now_secs()) {
             Ok(true) => {
-                // 先前的執行下載失敗過：不再請求，但讓 UI 顯示「無資料」。
                 self.thumb_failed.insert(appid);
                 self.send(Event::ThumbFailed(appid));
-                return ThumbStep::Done;
+                true
             }
-            Ok(false) => {}
-            Err(e) => self.report_cache_read(&e),
+            Ok(false) => false,
+            Err(e) => {
+                self.report_cache_read(&e);
+                false
+            }
+        }
+    }
+
+    /// The old file of Traditional Chinese is also the shared cover when the store gives that
+    /// language the shared one: then it is copied, not downloaded again.
+    fn share_old_thumb(&self, appid: u32) -> bool {
+        let source = cover_source(&self.cache, appid, Lang::ZhTw);
+        if source.named_in != Some(Lang::ZhTw) || source.picture != Picture::Shared {
+            return false;
+        }
+        let old = Picture::Of(Lang::ZhTw).file_name(appid);
+        let copied = std::fs::read(self.thumbs_dir.join(old))
+            .and_then(|bytes| save_thumb(&self.thumbs_dir, appid, Picture::Shared, &bytes));
+        match copied {
+            Ok(path) => {
+                self.send(Event::ThumbReady(appid, path));
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    fn update_thumb(&mut self, appid: u32, lang: Lang, details_wait: Option<String>) -> ThumbStep {
+        let own = Picture::Of(lang);
+        let forced = self.thumb_forced.contains(&appid);
+        let enough = |t: &Thumb| t.in_steam || !forced;
+        let old = self.thumb(appid, &[own]);
+        if old.as_ref().is_some_and(enough) || self.thumb_failed_before(appid, own) {
+            return ThumbStep::Done;
         }
         if let Some(host) = details_wait {
             return ThumbStep::Deferred(host);
         }
-        let url = thumb_download_url(&self.cache, appid);
-        if self.http.is_paused(&url) {
-            return ThumbStep::Deferred(host_of(&url));
+        let source = cover_source(&self.cache, appid, lang);
+        // Without store data in lang, the cover of another language is better than none, but not
+        // better than any that is there.
+        let of_another = matches!(source.picture, Picture::Of(l) if l != lang);
+        let picture = if old.is_some() {
+            if of_another {
+                return ThumbStep::Done;
+            }
+            own
+        } else {
+            source.picture
+        };
+        if picture != own {
+            let any = Picture::order(lang);
+            let usable = if of_another { &any[..] } else { &[picture] };
+            if self.thumb(appid, usable).as_ref().is_some_and(enough)
+                || (!forced && !of_another && self.share_old_thumb(appid))
+                || self.thumb_failed_before(appid, picture)
+            {
+                return ThumbStep::Done;
+            }
         }
-        if self.skip_down_host(&url, appid) {
+        self.download_thumb(appid, lang, &source.url, picture)
+    }
+
+    fn download_thumb(&mut self, appid: u32, lang: Lang, url: &str, picture: Picture) -> ThumbStep {
+        if self.http.is_paused(url) {
+            return ThumbStep::Deferred(host_of(url));
+        }
+        if self.skip_down_host(url, appid) {
             return ThumbStep::NetworkFailed;
         }
-        let fetched = self.http.get_bytes(&url);
-        self.note_response(&url, &fetched);
+        let fetched = self.http.get_bytes(url);
+        self.note_response(url, &fetched);
         let image = fetched.and_then(|bytes| {
             if is_image(&bytes) {
                 Ok(bytes)
@@ -79,7 +157,7 @@ impl Worker {
             }
         });
         match image {
-            Ok(bytes) => match save_thumb(&self.thumbs_dir, appid, &bytes) {
+            Ok(bytes) => match save_thumb(&self.thumbs_dir, appid, picture, &bytes) {
                 Ok(path) => self.send(Event::ThumbReady(appid, path)),
                 Err(e) => {
                     self.thumb_failed.insert(appid);
@@ -87,23 +165,32 @@ impl Worker {
                     self.send(Event::Error(t!("thumbs.not_saved", error = e)));
                 }
             },
-            Err(FetchError::RateLimited) => return ThumbStep::Deferred(host_of(&url)),
+            Err(FetchError::RateLimited) => return ThumbStep::Deferred(host_of(url)),
             Err(e @ FetchError::Network(_)) => {
-                self.network_failed(&url, &[appid], &e);
+                self.network_failed(url, &[appid], &e);
                 return ThumbStep::NetworkFailed;
             }
             Err(e) => {
-                self.thumb_failed.insert(appid);
-                if has_old {
-                    self.report(ErrorKind::Thumbnail, &t!("thumbs.not_updated", error = e));
+                let any = self.thumb(appid, &Picture::order(lang)).is_some();
+                if picture != Picture::Shared && !any {
+                    // Nothing to show instead: the shared cover is better than none.
+                    let shared = CoverSource::fixed(appid);
+                    let step = self.download_thumb(appid, lang, &shared.url, shared.picture);
+                    if !matches!(step, ThumbStep::Done) {
+                        return step;
+                    }
+                } else {
+                    if self.thumb(appid, &[picture]).is_some() {
+                        self.report(ErrorKind::Thumbnail, &t!("thumbs.not_updated", error = e));
+                    }
+                    self.send(Event::ThumbFailed(appid));
                 }
-                if let Err(e) = self.cache.put_thumb_failed(appid, now_secs()) {
+                self.thumb_failed.insert(appid);
+                if let Err(e) = self.cache.put_thumb_failed(appid, picture, now_secs()) {
                     self.report_cache_write(&e);
                 }
-                self.send(Event::ThumbFailed(appid));
             }
         }
-        self.thumb_forced.remove(&appid);
         ThumbStep::Done
     }
 }
@@ -116,7 +203,7 @@ mod tests {
     use super::super::batch::Outcome;
     use super::super::test_rig::{IMAGE, RIG_COUNTER, Rig, TempDir};
     use super::*;
-    use crate::cache::Cache;
+    use crate::cache::{Cache, Source};
     use crate::fetch::http::testing::Reply;
 
     #[test]
@@ -210,9 +297,13 @@ mod tests {
         let mut r = Rig::new();
         r.serve_all_ok();
         assert_eq!(r.w.process(620), Outcome::Finished);
-        assert_eq!(r.net.calls_to("steamstatic"), 1);
+        assert_eq!(r.net.calls_to("header_tchinese.jpg"), 1);
+        assert_eq!(r.net.calls_to("steamstatic"), 2, "then the shared cover");
         assert!(r.events().contains(&Event::ThumbFailed(620)));
-        assert!(r.w.cache.thumb_failed_recently(620, now_secs()).unwrap());
+        for picture in [Picture::Of(Lang::ZhTw), Picture::Shared] {
+            let failed = r.w.cache.thumb_failed_recently(620, picture, now_secs());
+            assert!(failed.unwrap(), "{picture:?}");
+        }
     }
 
     #[test]
@@ -222,12 +313,16 @@ mod tests {
             r.serve_all_ok();
             r.net.route("header_tchinese.jpg", Reply::ok(body));
             assert_eq!(r.w.process(620), Outcome::Finished);
-            assert_eq!(r.net.calls_to("steamstatic"), 1);
+            assert_eq!(r.net.calls_to("header_tchinese.jpg"), 1);
             let evs = r.events();
             assert!(!evs.iter().any(|e| matches!(e, Event::ThumbReady(..))));
             assert!(evs.contains(&Event::ThumbFailed(620)));
             assert!(!r.w.thumbs_dir.join("620.jpg").exists());
-            assert!(r.w.cache.thumb_failed_recently(620, now_secs()).unwrap());
+            assert!(
+                r.w.cache
+                    .thumb_failed_recently(620, Picture::Of(Lang::ZhTw), now_secs())
+                    .unwrap()
+            );
         }
     }
 
@@ -241,7 +336,7 @@ mod tests {
             let mut r = Rig::with_cache(Cache::open(&path).unwrap());
             r.serve_all_ok();
             assert_eq!(r.w.process(620), Outcome::Finished);
-            assert_eq!(r.net.calls_to("steamstatic"), 1);
+            assert_eq!(r.net.calls_to("header_tchinese.jpg"), 1);
             assert!(r.events().contains(&Event::ThumbFailed(620)));
         }
         // 第二次執行：一天內不再下載，但仍告訴 UI 縮圖沒有。
@@ -251,10 +346,10 @@ mod tests {
         assert!(r.events().contains(&Event::ThumbFailed(620)));
         // 強制更新這一款：清掉失敗紀錄，會再下載。
         r.serve_all_ok();
-        r.w.handle(Job::ForceOne(620));
+        r.w.handle(Job::ForceOne(Lang::ZhTw, 620));
         assert_eq!(r.w.queue.pop(), Some(620));
         r.w.process(620);
-        assert_eq!(r.net.calls_to("steamstatic"), 1);
+        assert_eq!(r.net.calls_to("header_tchinese.jpg"), 1);
     }
 
     #[test]
@@ -262,11 +357,253 @@ mod tests {
         let root = std::env::temp_dir().join(format!("scs-thumb-test-{}", std::process::id()));
         let _guard = TempDir(root.clone());
         let dir = root.join("thumbs");
-        let p = save_thumb(&dir, 42, b"jpeg").unwrap();
+        let p = save_thumb(&dir, 42, Picture::Of(Lang::ZhTw), b"jpeg").unwrap();
         assert_eq!(p, dir.join("42.jpg"));
         assert_eq!(std::fs::read(&p).unwrap(), b"jpeg");
         assert!(!dir.join("42.jpg.tmp").exists());
-        save_thumb(&dir, 42, b"new").unwrap();
+        save_thumb(&dir, 42, Picture::Of(Lang::ZhTw), b"new").unwrap();
         assert_eq!(std::fs::read(&p).unwrap(), b"new");
+    }
+
+    const COVER: &str =
+        "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/ab/";
+
+    /// The store's answer in lang: the cover has this file name.
+    fn name_cover(r: &Rig, lang: Lang, file: &str) {
+        let body = format!(
+            r#"{{"id":620,"success":1,"name":"N","assets":{{"asset_url_format":
+            "steam/apps/620/${{FILENAME}}?t=1","header":"ab/{file}"}}}}"#
+        );
+        (r.w.cache)
+            .put_ok(620, Source::StoreItems(lang), &body, now_secs())
+            .unwrap();
+    }
+
+    fn serve_covers(r: &Rig) {
+        r.net
+            .route("steamstatic", Reply::Status(200, IMAGE.to_vec()));
+    }
+
+    fn files(r: &Rig) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&r.w.thumbs_dir)
+            .map(|dir| {
+                dir.map(|e| e.unwrap().file_name().into_string().unwrap())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    fn update(r: &mut Rig, lang: Lang) {
+        assert!(matches!(r.w.fetch_thumb(620, lang, None), ThumbStep::Done));
+    }
+
+    #[test]
+    fn a_shared_cover_is_downloaded_once_for_all_languages() {
+        let mut r = Rig::new();
+        serve_covers(&r);
+        for lang in Lang::ALL {
+            name_cover(&r, lang, "header.jpg");
+            update(&mut r, lang);
+        }
+        assert_eq!(r.net.calls_to("steamstatic"), 1);
+        assert_eq!(files(&r), ["620_shared.jpg"]);
+    }
+
+    #[test]
+    fn a_cover_made_for_the_language_is_downloaded_beside_the_shared_one() {
+        let mut r = Rig::new();
+        serve_covers(&r);
+        name_cover(&r, Lang::En, "header.jpg");
+        name_cover(&r, Lang::ZhTw, "header_tchinese.jpg");
+        name_cover(&r, Lang::De, "header_german.jpg");
+        for lang in [
+            Lang::En,
+            Lang::ZhTw,
+            Lang::De,
+            Lang::En,
+            Lang::ZhTw,
+            Lang::De,
+        ] {
+            update(&mut r, lang);
+        }
+        assert_eq!(files(&r), ["620.jpg", "620_de.jpg", "620_shared.jpg"]);
+        assert_eq!(r.net.calls_to("steamstatic"), 3);
+        assert_eq!(r.net.calls_to(&format!("{COVER}header_german.jpg")), 1);
+    }
+
+    /// A file from before there were languages is the shared cover when the store says so.
+    #[test]
+    fn an_old_file_is_reused_for_the_shared_cover() {
+        for (file, calls, want) in [
+            ("header.jpg", 0, &b"old"[..]),
+            ("header_tchinese.jpg", 1, IMAGE),
+        ] {
+            let mut r = Rig::new();
+            serve_covers(&r);
+            save_thumb(&r.w.thumbs_dir, 620, Picture::Of(Lang::ZhTw), b"old").unwrap();
+            name_cover(&r, Lang::ZhTw, file);
+            update(&mut r, Lang::ZhTw);
+            assert!(r.events().is_empty(), "it is still the one of Chinese");
+            name_cover(&r, Lang::En, "header.jpg");
+            update(&mut r, Lang::En);
+            let path = r.w.thumbs_dir.join("620_shared.jpg");
+            assert_eq!(std::fs::read(&path).unwrap(), want, "{file}");
+            assert_eq!(r.events(), [Event::ThumbReady(620, path)]);
+            assert_eq!(r.net.calls_to("steamstatic"), calls, "{file}");
+            assert!(files(&r).contains(&"620.jpg".to_owned()));
+        }
+    }
+
+    /// Only the store's Chinese data tells which cover the old file is.
+    #[test]
+    fn an_old_file_is_not_shared_without_the_store_data_of_its_language() {
+        let mut r = Rig::new();
+        serve_covers(&r);
+        save_thumb(&r.w.thumbs_dir, 620, Picture::Of(Lang::ZhTw), b"old").unwrap();
+        name_cover(&r, Lang::En, "header.jpg");
+        update(&mut r, Lang::En);
+        assert_eq!(r.net.calls_to("steamstatic"), 1);
+    }
+
+    #[test]
+    fn a_missing_localized_cover_falls_back_to_the_shared_one() {
+        let mut r = Rig::new();
+        serve_covers(&r);
+        r.net.route("header_german.jpg", Reply::status(404));
+        name_cover(&r, Lang::De, "header_german.jpg");
+        update(&mut r, Lang::De);
+        let path = r.w.thumbs_dir.join("620_shared.jpg");
+        assert_eq!(r.events(), [Event::ThumbReady(620, path)]);
+        r.w.thumb_failed.clear();
+        update(&mut r, Lang::De);
+        assert_eq!(r.net.calls_to("header_german.jpg"), 1, "not for a day");
+        assert_eq!(r.net.calls_to("steamstatic"), 2);
+        let failed = |p| r.w.cache.thumb_failed_recently(620, p, now_secs()).unwrap();
+        assert!(failed(Picture::Of(Lang::De)) && !failed(Picture::Shared));
+        assert!(!failed(Picture::Of(Lang::ZhTw)), "says nothing of Chinese");
+    }
+
+    /// When any cover is there already, a failed one is not replaced by another download.
+    #[test]
+    fn a_missing_localized_cover_leaves_what_is_there() {
+        let mut r = Rig::new();
+        save_thumb(&r.w.thumbs_dir, 620, Picture::Of(Lang::Ko), b"old").unwrap();
+        name_cover(&r, Lang::De, "header_german.jpg");
+        update(&mut r, Lang::De);
+        assert_eq!(r.events(), [Event::ThumbFailed(620)]);
+        assert_eq!(r.net.calls_to("steamstatic"), 1);
+        assert_eq!(files(&r), ["620_ko.jpg"]);
+    }
+
+    /// The shared cover could not be asked for: the localized one is not noted as failed, or the
+    /// game would have no cover for a day.
+    #[test]
+    fn the_fallback_is_tried_again_after_a_pause() {
+        let mut r = Rig::new();
+        r.net.route("steamstatic", Reply::status(429));
+        r.net.route("header_german.jpg", Reply::status(404));
+        name_cover(&r, Lang::De, "header_german.jpg");
+        assert!(matches!(
+            r.w.fetch_thumb(620, Lang::De, None),
+            ThumbStep::Deferred(_)
+        ));
+        let failed = (r.w.cache).thumb_failed_recently(620, Picture::Of(Lang::De), now_secs());
+        assert!(!failed.unwrap());
+        assert!(r.events().is_empty() && r.w.thumb_failed.is_empty());
+    }
+
+    /// Without store data in the language, the cover named in another one is only for games that
+    /// have none at all.
+    #[test]
+    fn the_cover_of_another_language_is_the_last_choice() {
+        let mut r = Rig::new();
+        serve_covers(&r);
+        name_cover(&r, Lang::ZhTw, "header_tchinese.jpg");
+        update(&mut r, Lang::De);
+        assert_eq!(files(&r), ["620.jpg"], "under its own language");
+        update(&mut r, Lang::De);
+        update(&mut r, Lang::ZhTw);
+        assert_eq!(r.net.calls_to("steamstatic"), 1);
+        for have in [Picture::Shared, Picture::Of(Lang::Ko)] {
+            let mut r = Rig::new();
+            serve_covers(&r);
+            name_cover(&r, Lang::ZhTw, "header_tchinese.jpg");
+            save_thumb(&r.w.thumbs_dir, 620, have, b"x").unwrap();
+            update(&mut r, Lang::De);
+            assert_eq!(r.net.calls_to("steamstatic"), 0, "{have:?}");
+        }
+    }
+
+    #[test]
+    fn a_forced_update_replaces_the_cover_in_use() {
+        for (lang, have, named, want) in [
+            (Lang::ZhTw, "620.jpg", "header.jpg", &["620.jpg"][..]),
+            (
+                Lang::En,
+                "620_shared.jpg",
+                "header.jpg",
+                &["620_shared.jpg"],
+            ),
+            (Lang::De, "620_de.jpg", "header_german.jpg", &["620_de.jpg"]),
+            (
+                Lang::En,
+                "620.jpg",
+                "header.jpg",
+                &["620.jpg", "620_shared.jpg"],
+            ),
+        ] {
+            let mut r = Rig::new();
+            serve_covers(&r);
+            std::fs::create_dir_all(&r.w.thumbs_dir).unwrap();
+            std::fs::write(r.w.thumbs_dir.join(have), b"old").unwrap();
+            name_cover(&r, Lang::ZhTw, "header.jpg");
+            name_cover(&r, lang, named);
+            r.w.thumb_forced.insert(620);
+            update(&mut r, lang);
+            assert_eq!(r.net.calls_to("steamstatic"), 1, "{lang:?} {have}");
+            assert_eq!(files(&r), want);
+            let new = std::fs::read(r.w.thumbs_dir.join(want[want.len() - 1])).unwrap();
+            assert_eq!(new, IMAGE);
+            assert!(r.w.thumb_forced.is_empty());
+            r.events();
+            update(&mut r, lang);
+            assert!(r.events().is_empty(), "done");
+        }
+    }
+
+    /// Forced, but the store has nothing in the language: the old cover stays.
+    #[test]
+    fn a_forced_update_does_not_take_the_cover_of_another_language() {
+        let mut r = Rig::new();
+        serve_covers(&r);
+        save_thumb(&r.w.thumbs_dir, 620, Picture::Of(Lang::De), b"old").unwrap();
+        name_cover(&r, Lang::ZhTw, "header_tchinese.jpg");
+        r.w.thumb_forced.insert(620);
+        update(&mut r, Lang::De);
+        assert_eq!(r.net.calls_to("steamstatic"), 0);
+        assert_eq!(files(&r), ["620_de.jpg"]);
+    }
+
+    /// Steam's own file of the language is used as it is, also in a forced update.
+    #[test]
+    fn steams_cover_of_the_language_needs_no_download() {
+        for (file, named, calls) in [
+            ("header_german.jpg", "header_german.jpg", 0),
+            ("header.jpg", "header.jpg", 0),
+            ("header.jpg", "header_german.jpg", 1),
+        ] {
+            let mut r = Rig::new();
+            serve_covers(&r);
+            let dir = r.w.steam_root.clone().unwrap();
+            let dir = dir.join("appcache").join("librarycache").join("620");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(file), b"steam").unwrap();
+            name_cover(&r, Lang::De, named);
+            r.w.thumb_forced.insert(620);
+            update(&mut r, Lang::De);
+            assert_eq!(r.net.calls_to("steamstatic"), calls, "{file} {named}");
+        }
     }
 }

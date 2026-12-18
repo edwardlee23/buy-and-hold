@@ -134,6 +134,8 @@ export type Details = {
     tags: Option[];
     /** Look fields up by id; the label is only for display. */
     fields: { id: string; label: string; value: string }[];
+    /** The language of the achievement names that came from the API; read the list again when it changes. */
+    achievement_lang: string | null;
     /** 分數各因子的值與權重，一行一個。 */
     score: string;
     history: GameHistory;

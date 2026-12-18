@@ -1,7 +1,8 @@
 //! 逐款處理：商店資料、評價與價格（GetItems 批次）。
 
 use super::source::{
-    Step, is_details, source_kind, source_step, source_url, store_item_missing, validate,
+    Step, is_details, known_empty, source_kind, source_step, source_url, store_item_missing,
+    validate,
 };
 use super::thumbs::ThumbStep;
 use super::{Event, Worker, now_secs};
@@ -9,12 +10,13 @@ use crate::cache::{Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http::{self, host_of};
 use crate::fetch::parse::split_store_items;
+use crate::i18n::Lang;
 use crate::t;
 
 /// GetItems 一次最多查幾款。
 const STORE_BATCH: usize = 50;
 /// 每個 appid 依序處理的來源。AppDetails 與 Reviews 只在 GetItems 查無這一款時才抓（備援）。
-const SOURCES: [Source; 3] = [Source::StoreItems, Source::AppDetails, Source::Reviews];
+const SOURCES: [fn(Lang) -> Source; 3] = [Source::StoreItems, Source::AppDetails, Source::Reviews];
 
 /// 處理一個 appid 的結果。
 #[derive(Debug, PartialEq, Eq)]
@@ -45,7 +47,9 @@ fn block_on(hosts: &mut Vec<String>, host: &str) {
 
 impl Worker {
     /// 處理一個 appid：主機暫停中或回 429 的來源留待下一輪；網路錯誤則先略過此 appid。
+    /// Everything is asked for, and stored, in the language of the queue at the start.
     pub(super) fn process(&mut self, appid: u32) -> Outcome {
+        let lang = self.lang;
         self.net_failed.remove(&appid);
         // 只剩連不上的主機時不留在佇列：照常處理會改放進 net_failed，才不會每秒醒來一次。
         if let Some(hosts) = self.blocked.get(&appid)
@@ -61,9 +65,11 @@ impl Worker {
         // 商店資料延後時縮圖也要等它（網址從商店資料來）：記下造成延後的主機。
         let mut details_wait: Option<String> = None;
         let mut progressed = false;
-        for src in SOURCES {
-            if matches!(src, Source::AppDetails | Source::Reviews)
-                && !store_item_missing(&self.cache, appid)
+        for of in SOURCES {
+            let src = of(lang);
+            if matches!(src, Source::AppDetails(_) | Source::Reviews(_))
+                && (!store_item_missing(&self.cache, appid, lang)
+                    || known_empty(&self.cache, appid, of, lang))
             {
                 continue;
             }
@@ -89,8 +95,8 @@ impl Worker {
             if self.skip_down_host(&url, appid) {
                 return Outcome::Finished;
             }
-            if src == Source::StoreItems {
-                match self.fetch_batch(Source::StoreItems, appid) {
+            if matches!(src, Source::StoreItems(_)) {
+                match self.fetch_batch(src, appid) {
                     BatchStep::Done { progressed: p } => progressed |= p,
                     BatchStep::RateLimited => {
                         block_on(&mut blocked_hosts, &host_of(&url));
@@ -142,7 +148,7 @@ impl Worker {
                 BatchStep::NetworkFailed => return Outcome::Finished,
             }
         }
-        match self.fetch_thumb(appid, details_wait) {
+        match self.fetch_thumb(appid, lang, details_wait) {
             ThumbStep::Done => {}
             ThumbStep::Deferred(host) => block_on(&mut blocked_hosts, &host),
             ThumbStep::NetworkFailed if blocked_hosts.is_empty() => return Outcome::Finished,
@@ -234,8 +240,8 @@ impl Worker {
     fn fetch_batch(&mut self, src: Source, appid: u32) -> BatchStep {
         let batch = self.batch_for(src, appid);
         let url = match src {
-            Source::Price => http::price_items_url(&batch),
-            _ => http::store_items_url(&batch),
+            Source::StoreItems(lang) => http::store_items_url(&batch, lang),
+            _ => http::price_items_url(&batch),
         };
         let fetched = self.http.get_text(&url);
         self.note_response(&url, &fetched);
@@ -266,7 +272,7 @@ impl Worker {
                 Some((b, Ok(found))) => self.store(id, src, b, found, now),
                 // 從來沒有資料的款留下這個回應，才會改抓備援；抓取時間填 0，1 天後照樣重查。
                 Some((b, Err(_)))
-                    if src == Source::StoreItems
+                    if matches!(src, Source::StoreItems(_))
                         && matches!(self.cache.body(id, src), Ok(None)) =>
                 {
                     self.cache
@@ -297,11 +303,12 @@ mod tests {
 
     use super::super::Job;
     use super::super::row::row_from_cache;
-    use super::super::test_rig::{Rig, drain_queue, fx, put};
+    use super::super::test_rig::{IMAGE, Rig, drain_queue, fx, put};
     use super::super::thumbs::save_thumb;
     use super::*;
     use crate::fetch::http::testing::Reply;
-    use crate::i18n::{Lang, with_lang};
+    use crate::i18n::with_lang;
+    use crate::thumbs::Picture;
 
     #[test]
     fn failed_cache_write_is_not_progress() {
@@ -312,7 +319,7 @@ mod tests {
             put(
                 &r.w.cache,
                 620,
-                Source::StoreItems,
+                Source::StoreItems(Lang::ZhTw),
                 r#"{"id":620,"success":0}"#,
                 0,
             );
@@ -352,12 +359,14 @@ mod tests {
     fn store_4xx_is_reported() {
         let mut r = Rig::new();
         r.net.route("GetItems", Reply::status(403));
-        r.w.handle(Job::Refresh((1..=120).collect()));
+        r.w.handle(Job::Refresh(Lang::ZhTw, (1..=120).collect()));
         drain_queue(&mut r);
         assert_eq!(r.net.calls_to("GetItems"), 3);
         assert!(Rig::errors_containing(&r.events(), "403") >= 1);
         assert_eq!(
-            r.w.cache.get(120, Source::StoreItems, now_secs()).unwrap(),
+            r.w.cache
+                .get(120, Source::StoreItems(Lang::ZhTw), now_secs())
+                .unwrap(),
             Cached::FailedRecently,
             "1 天內不重試的規則不變"
         );
@@ -393,16 +402,22 @@ mod tests {
     fn force_one_with_old_data(r: &mut Rig) -> PathBuf {
         let items = split_store_items(fx!("store_items_ok.json")).unwrap();
         let body = &items.iter().find(|(id, _)| *id == 620).unwrap().1;
-        put(&r.w.cache, 620, Source::StoreItems, body, now_secs());
-        let thumb = save_thumb(&r.w.thumbs_dir, 620, b"old").unwrap();
-        r.w.handle(Job::ForceOne(620));
+        put(
+            &r.w.cache,
+            620,
+            Source::StoreItems(Lang::ZhTw),
+            body,
+            now_secs(),
+        );
+        let thumb = save_thumb(&r.w.thumbs_dir, 620, Picture::Of(Lang::ZhTw), b"old").unwrap();
+        r.w.handle(Job::ForceOne(Lang::ZhTw, 620));
         assert_eq!(r.w.queue.pop(), Some(620));
         thumb
     }
 
     /// 舊的名稱、評價與縮圖都還在。
     fn assert_old_data_kept(r: &Rig, thumb: &Path) {
-        let row = row_from_cache(&r.w.cache, 620, None, None);
+        let row = row_from_cache(&r.w.cache, 620, Lang::ZhTw, None, None);
         assert_eq!(row.name, "Portal 2");
         assert_eq!(row.review.map(|v| v.total), Some(1290));
         assert_eq!(std::fs::read(thumb).expect("舊縮圖應保留"), b"old");
@@ -443,7 +458,9 @@ mod tests {
         assert_eq!(Rig::errors_containing(&r.events(), "500"), 1);
         assert_old_data_kept(&r, &thumb);
         assert_eq!(
-            r.w.cache.get(620, Source::StoreItems, now_secs()).unwrap(),
+            r.w.cache
+                .get(620, Source::StoreItems(Lang::ZhTw), now_secs())
+                .unwrap(),
             Cached::FailedRecently,
             "記下失敗，1 天內不自動重試"
         );
@@ -479,12 +496,14 @@ mod tests {
         let mut r = Rig::new();
         r.net.route("GetItems", Reply::Network);
         let ids: Vec<u32> = (1..=120).collect();
-        r.w.handle(Job::Refresh(ids.clone()));
+        r.w.handle(Job::Refresh(Lang::ZhTw, ids.clone()));
         drain_queue(&mut r);
         assert_eq!(r.net.calls_to("GetItems"), 1, "主機連不上後不再送");
         assert_eq!(r.w.net_failed.len(), 120);
         assert_eq!(
-            r.w.cache.get(50, Source::StoreItems, now_secs()).unwrap(),
+            r.w.cache
+                .get(50, Source::StoreItems(Lang::ZhTw), now_secs())
+                .unwrap(),
             Cached::Missing,
             "斷線不記失敗"
         );
@@ -537,8 +556,8 @@ mod tests {
         r.serve_all_ok();
         r.net
             .route(PRICE_URL, Reply::ok(fx!("price_items_ok.json")));
-        r.w.handle(Job::Refresh(vec![400, 620, 570, 730]));
-        r.w.handle(Job::Prices(vec![400, 620, 570]));
+        r.w.handle(Job::Refresh(Lang::ZhTw, vec![400, 620, 570, 730]));
+        r.w.handle(Job::Prices(Lang::ZhTw, vec![400, 620, 570]));
         drain_queue(&mut r);
         assert_eq!(price_calls(&r), [vec![400, 620, 570]], "730 沒要價格");
         let now = now_secs();
@@ -562,12 +581,12 @@ mod tests {
         let now = now_secs();
         put(&r.w.cache, 400, Source::Price, "{}", now - 3_600);
         put(&r.w.cache, 620, Source::Price, "{}", now - 7 * 3_600);
-        r.w.handle(Job::Prices(vec![400, 620]));
+        r.w.handle(Job::Prices(Lang::ZhTw, vec![400, 620]));
         drain_queue(&mut r);
         assert_eq!(price_calls(&r), [vec![620]], "6 小時內的不重抓");
         // 改選其他清單：送空的一組，之後不再抓任何價格。
-        r.w.handle(Job::Prices(Vec::new()));
-        r.w.handle(Job::Refresh(vec![570, 999]));
+        r.w.handle(Job::Prices(Lang::ZhTw, Vec::new()));
+        r.w.handle(Job::Refresh(Lang::ZhTw, vec![570, 999]));
         drain_queue(&mut r);
         assert_eq!(price_calls(&r).len(), 1);
     }
@@ -578,7 +597,7 @@ mod tests {
         r.serve_all_ok();
         r.net.route(PRICE_URL, Reply::status(500));
         for _ in 0..2 {
-            r.w.handle(Job::Prices(vec![400]));
+            r.w.handle(Job::Prices(Lang::ZhTw, vec![400]));
             drain_queue(&mut r);
         }
         assert_eq!(price_calls(&r).len(), 1);
@@ -589,7 +608,7 @@ mod tests {
         let mut r = Rig::new();
         r.serve_all_ok();
         r.net.route(PRICE_URL, Reply::status(429));
-        r.w.handle(Job::Prices(vec![400]));
+        r.w.handle(Job::Prices(Lang::ZhTw, vec![400]));
         assert_eq!(r.w.queue.pop(), Some(400));
         assert!(matches!(r.w.process(400), Outcome::Deferred { .. }));
         assert_eq!(
@@ -618,7 +637,13 @@ mod tests {
         let r = Rig::new();
         for id in ids {
             let body = format!(r#"{{"id":{id},"success":1,"name":"N","type":0}}"#);
-            put(&r.w.cache, *id, Source::StoreItems, &body, now_secs());
+            put(
+                &r.w.cache,
+                *id,
+                Source::StoreItems(Lang::ZhTw),
+                &body,
+                now_secs(),
+            );
         }
         r
     }
@@ -629,7 +654,7 @@ mod tests {
         let ids: Vec<u32> = (1..=120).collect();
         let mut r = rig_with_fresh_store_items(&ids);
         r.net.route("GetItems", Reply::Network);
-        r.w.handle(Job::Prices(ids));
+        r.w.handle(Job::Prices(Lang::ZhTw, ids));
         drain_queue(&mut r);
         assert_eq!(r.net.calls_to("GetItems"), 1);
     }
@@ -641,7 +666,7 @@ mod tests {
         let mut r = rig_with_fresh_store_items(&ids);
         r.net.route("steamstatic", Reply::Network);
         r.net.route(PRICE_URL, Reply::status(429));
-        r.w.handle(Job::Prices(ids.clone()));
+        r.w.handle(Job::Prices(Lang::ZhTw, ids.clone()));
         one_round(&mut r);
         assert_eq!(price_calls(&r).len(), 1);
 
@@ -667,9 +692,17 @@ mod tests {
         let mut r = Rig::new();
         r.serve_all_ok();
         let now = now_secs();
-        put(&r.w.cache, 2, Source::StoreItems, "{}", now);
-        put(&r.w.cache, 3, Source::StoreItems, "{}", now - 8 * 86_400);
-        r.w.cache.put_failed(4, Source::StoreItems, now).unwrap();
+        put(&r.w.cache, 2, Source::StoreItems(Lang::ZhTw), "{}", now);
+        put(
+            &r.w.cache,
+            3,
+            Source::StoreItems(Lang::ZhTw),
+            "{}",
+            now - 8 * 86_400,
+        );
+        r.w.cache
+            .put_failed(4, Source::StoreItems(Lang::ZhTw), now)
+            .unwrap();
         r.w.net_failed.insert(6, "x".into());
         r.w.queue.merge(&[1, 2, 3, 4, 5, 6]);
         assert_eq!(r.w.queue.pop(), Some(1));
@@ -703,7 +736,11 @@ mod tests {
         r.w.queue.merge(&[323_180, 777]);
         assert_eq!(r.w.process(620), Outcome::Finished);
         let now = now_secs();
-        let get = |id| r.w.cache.get(id, Source::StoreItems, now).unwrap();
+        let get = |id| {
+            r.w.cache
+                .get(id, Source::StoreItems(Lang::ZhTw), now)
+                .unwrap()
+        };
         assert!(matches!(get(620), Cached::Fresh(_)));
         assert!(matches!(get(323_180), Cached::Fresh(_)));
         assert_eq!(get(777), Cached::FailedRecently, "回應裡沒有的款記失敗");
@@ -715,7 +752,7 @@ mod tests {
         assert_eq!(r.w.queue.pop(), Some(323_180));
         r.w.process(323_180);
         assert_eq!(r.net.calls_to("GetItems"), 1);
-        let row = row_from_cache(&r.w.cache, 323_180, None, None);
+        let row = row_from_cache(&r.w.cache, 323_180, Lang::ZhTw, None, None);
         assert_eq!(row.kind.as_deref(), Some("music"));
     }
 
@@ -740,7 +777,9 @@ mod tests {
         // appdetails 樣本是 620 的，對 12345 解析不到；重點是備援有送出、有記錄。
         let now = now_secs();
         assert_ne!(
-            r.w.cache.get(12345, Source::Reviews, now).unwrap(),
+            r.w.cache
+                .get(12345, Source::Reviews(Lang::ZhTw), now)
+                .unwrap(),
             Cached::Missing
         );
     }
@@ -752,7 +791,7 @@ mod tests {
             let mut r = Rig::new();
             r.net
                 .route("GetItems", Reply::ok(r#"{"response":{"store_items":[]}}"#));
-            r.w.handle(Job::Refresh((1..=50).collect()));
+            r.w.handle(Job::Refresh(Lang::ZhTw, (1..=50).collect()));
             drain_queue(&mut r);
             let evs = r.events();
             assert_eq!(Rig::errors_containing(&evs, "商店資料失敗"), 1);
@@ -785,9 +824,15 @@ mod tests {
                 .route("api/appdetails", Reply::ok(r#"{"620":{"success":false}}"#));
             r.net.route("GetItems", only_code(620, code));
             let now = now_secs();
-            put(&r.w.cache, 620, Source::StoreItems, old, now - 8 * 86_400);
+            put(
+                &r.w.cache,
+                620,
+                Source::StoreItems(Lang::ZhTw),
+                old,
+                now - 8 * 86_400,
+            );
             assert_eq!(r.w.process(620), Outcome::Finished);
-            let row = row_from_cache(&r.w.cache, 620, None, None);
+            let row = row_from_cache(&r.w.cache, 620, Lang::ZhTw, None, None);
             assert_eq!(row.name, "Portal 2", "{code}");
             assert_eq!(row.review.map(|v| v.total), Some(1290), "{code}");
             assert_eq!(row.tags.len(), 3, "{code}");
@@ -797,7 +842,10 @@ mod tests {
             } else {
                 Cached::FailedRecently
             };
-            let got = r.w.cache.get(620, Source::StoreItems, now_secs()).unwrap();
+            let got =
+                r.w.cache
+                    .get(620, Source::StoreItems(Lang::ZhTw), now_secs())
+                    .unwrap();
             assert_eq!(got, want, "{code}：查無只更新檢查時間，其他記為失敗");
         }
     }
@@ -809,14 +857,25 @@ mod tests {
             .route("api/appdetails", Reply::ok(r#"{"620":{"success":false}}"#));
         let now = now_secs();
         let gone = r#"{"id":620,"success":15}"#;
-        put(&r.w.cache, 620, Source::StoreItems, gone, now);
+        put(&r.w.cache, 620, Source::StoreItems(Lang::ZhTw), gone, now);
         let old = fx!("appdetails_ok.json");
-        put(&r.w.cache, 620, Source::AppDetails, old, now - 31 * 86_400);
+        put(
+            &r.w.cache,
+            620,
+            Source::AppDetails(Lang::ZhTw),
+            old,
+            now - 31 * 86_400,
+        );
         r.w.process(620);
         assert_eq!(r.net.calls_to("api/appdetails"), 1);
-        assert_eq!(row_from_cache(&r.w.cache, 620, None, None).name, "Portal 2");
         assert_eq!(
-            r.w.cache.get(620, Source::AppDetails, now_secs()).unwrap(),
+            row_from_cache(&r.w.cache, 620, Lang::ZhTw, None, None).name,
+            "Portal 2"
+        );
+        assert_eq!(
+            r.w.cache
+                .get(620, Source::AppDetails(Lang::ZhTw), now_secs())
+                .unwrap(),
             Cached::Fresh(old.into())
         );
     }
@@ -831,7 +890,7 @@ mod tests {
             let at = now_secs() - 7 * 3_600;
             let old = r#"{"id":400,"success":1,"is_free":true}"#;
             put(&r.w.cache, 400, Source::Price, old, at);
-            r.w.handle(Job::Prices(vec![400]));
+            r.w.handle(Job::Prices(Lang::ZhTw, vec![400]));
             drain_queue(&mut r);
             assert_eq!(price_calls(&r).len(), 1);
             let cache = &r.w.cache;
@@ -859,10 +918,10 @@ mod tests {
             let at = now_secs() - 3_600;
             let old = r#"{"id":7,"success":1,"is_free":true}"#;
             put(&r.w.cache, 7, Source::Price, old, at);
-            r.w.handle(Job::Prices(vec![7]));
+            r.w.handle(Job::Prices(Lang::ZhTw, vec![7]));
             drain_queue(&mut r);
             assert_eq!(price_calls(&r).len(), 0, "還新鮮");
-            r.w.handle(Job::ForceOne(7));
+            r.w.handle(Job::ForceOne(Lang::ZhTw, 7));
             drain_queue(&mut r);
             assert_eq!(price_calls(&r).len(), 1, "強制重抓");
             let cache = &r.w.cache;
@@ -882,12 +941,15 @@ mod tests {
             assert_eq!(r.net.calls_to("api/appdetails"), 1, "{code}");
             assert_eq!(r.net.calls_to("GetAppReviews"), 1, "{code}");
             assert_eq!(
-                row_from_cache(&r.w.cache, 620, None, None).name,
+                row_from_cache(&r.w.cache, 620, Lang::ZhTw, None, None).name,
                 "Portal 2",
                 "{code}"
             );
             let tomorrow = now_secs() + 86_401;
-            let later = r.w.cache.get(620, Source::StoreItems, tomorrow).unwrap();
+            let later =
+                r.w.cache
+                    .get(620, Source::StoreItems(Lang::ZhTw), tomorrow)
+                    .unwrap();
             assert_eq!(matches!(later, Cached::Stale(_)), code == 2, "{later:?}");
         }
     }
@@ -898,10 +960,19 @@ mod tests {
         let mut r = Rig::new();
         r.serve_all_ok();
         let old = r#"{"id":620,"success":2}"#;
-        put(&r.w.cache, 620, Source::StoreItems, old, now_secs());
+        put(
+            &r.w.cache,
+            620,
+            Source::StoreItems(Lang::ZhTw),
+            old,
+            now_secs(),
+        );
         r.w.process(620);
         assert_eq!(r.net.calls_to("api/appdetails"), 1);
-        assert_eq!(row_from_cache(&r.w.cache, 620, None, None).name, "Portal 2");
+        assert_eq!(
+            row_from_cache(&r.w.cache, 620, Lang::ZhTw, None, None).name,
+            "Portal 2"
+        );
     }
 
     #[test]
@@ -913,7 +984,7 @@ mod tests {
         ]}}"#;
         r.net.route("GetItems", Reply::ok(body));
         r.w.process(5);
-        let row = row_from_cache(&r.w.cache, 5, None, None);
+        let row = row_from_cache(&r.w.cache, 5, Lang::ZhTw, None, None);
         assert_eq!(row.name, "First");
         assert_eq!(row.kind.as_deref(), Some("game"));
         assert_eq!(r.net.calls_to("GetItems"), 1);
@@ -929,7 +1000,9 @@ mod tests {
         let now = now_secs();
         for id in [1, 2] {
             assert_eq!(
-                r.w.cache.get(id, Source::StoreItems, now).unwrap(),
+                r.w.cache
+                    .get(id, Source::StoreItems(Lang::ZhTw), now)
+                    .unwrap(),
                 Cached::FailedRecently,
                 "{id}"
             );
@@ -970,7 +1043,7 @@ mod tests {
                 let mut r = Rig::new();
                 r.net
                     .route("GetItems", Reply::ok(r#"{"response":{"store_items":[]}}"#));
-                r.w.handle(Job::Refresh((1..=count).collect()));
+                r.w.handle(Job::Refresh(Lang::ZhTw, (1..=count).collect()));
                 drain_queue(&mut r);
                 assert_eq!(Rig::errors_containing(&r.events(), want), 1);
             });
@@ -978,8 +1051,165 @@ mod tests {
         // Nothing is reported for 0 games.
         let mut r = Rig::new();
         r.serve_all_ok();
-        r.w.handle(Job::Refresh(vec![620]));
+        r.w.handle(Job::Refresh(Lang::ZhTw, vec![620]));
         drain_queue(&mut r);
         assert_eq!(Rig::errors_containing(&r.events(), ""), 0);
+    }
+
+    fn portal(lang: Lang) -> String {
+        let name = lang.code();
+        format!(
+            r#"{{"response":{{"store_items":[{{"id":620,"success":1,"name":"{name}","assets":
+            {{"asset_url_format":"steam/apps/620/${{FILENAME}}?t=1","header":"ab/header.jpg"}}}}]}}}}"#
+        )
+    }
+
+    fn name_in(r: &Rig, lang: Lang) -> String {
+        row_from_cache(&r.w.cache, 620, lang, None, None).name
+    }
+
+    #[test]
+    fn rate_limited_reviews_do_not_hold_up_the_cover() {
+        let mut r = Rig::new();
+        let now = now_secs();
+        let gone = r#"{"id":620,"success":15}"#;
+        put(&r.w.cache, 620, Source::StoreItems(Lang::ZhTw), gone, now);
+        let details = fx!("appdetails_ok.json");
+        put(
+            &r.w.cache,
+            620,
+            Source::AppDetails(Lang::ZhTw),
+            details,
+            now,
+        );
+        r.net.route("GetAppReviews", Reply::status(429));
+        r.net
+            .route("steamstatic", Reply::Status(200, IMAGE.to_vec()));
+        r.w.process(620);
+        assert_eq!(r.net.calls_to("GetAppReviews"), 1);
+        let evs = r.events();
+        assert!(
+            evs.iter().any(|e| matches!(e, Event::ThumbReady(620, _))),
+            "the cover's address is in the store data: {evs:?}"
+        );
+    }
+
+    #[test]
+    fn a_new_language_is_fetched_once_and_the_old_one_is_kept() {
+        let mut r = Rig::new();
+        for lang in [Lang::ZhTw, Lang::De] {
+            r.net.route(lang.steam(), Reply::ok(&portal(lang)));
+        }
+        r.net
+            .route("header.jpg", Reply::Status(200, IMAGE.to_vec()));
+        let show = |r: &mut Rig, lang| r.w.handle(Job::Refresh(lang, vec![620]));
+        show(&mut r, Lang::ZhTw);
+        drain_queue(&mut r);
+        show(&mut r, Lang::De);
+        assert_eq!(name_in(&r, Lang::De), "zh-TW", "until German is there");
+        drain_queue(&mut r);
+        assert_eq!(name_in(&r, Lang::De), "de");
+        assert_eq!(name_in(&r, Lang::ZhTw), "zh-TW");
+        for lang in [Lang::ZhTw, Lang::De] {
+            show(&mut r, lang);
+            drain_queue(&mut r);
+        }
+        let calls = r.net.calls.borrow();
+        assert_eq!(
+            calls.len(),
+            3,
+            "two store requests and one shared cover: {calls:?}"
+        );
+    }
+
+    #[test]
+    fn a_failure_in_one_language_hides_nothing_of_another() {
+        let mut r = Rig::new();
+        r.net.route("tchinese", Reply::ok(&portal(Lang::ZhTw)));
+        r.net.route("german", Reply::status(500));
+        for lang in [Lang::De, Lang::ZhTw, Lang::De] {
+            r.w.handle(Job::Refresh(lang, vec![620]));
+            drain_queue(&mut r);
+        }
+        assert_eq!(name_in(&r, Lang::De), "zh-TW");
+        assert_eq!(r.net.calls_to("german"), 1, "the next try is a day later");
+        assert_eq!(r.net.calls_to("tchinese"), 1);
+    }
+
+    /// The store items of a game that GetItems does not have are asked for in each language, the
+    /// second sources only when there is something to translate.
+    #[test]
+    fn second_sources_are_asked_only_for_games_with_texts() {
+        for (details, reviews, german) in [
+            (
+                r#"{"9":{"success":false}}"#,
+                r#"{"response":{"query_summary":{"total_reviews":0}}}"#,
+                0,
+            ),
+            (
+                r#"{"9":{"success":true,"data":{"name":"N"}}}"#,
+                fx!("reviews_ok.json"),
+                2,
+            ),
+        ] {
+            let mut r = Rig::new();
+            let gone = r#"{"response":{"store_items":[{"id":9,"success":15}]}}"#;
+            r.net.route("GetItems", Reply::ok(gone));
+            r.net.route("api/appdetails", Reply::ok(details));
+            r.net.route("GetAppReviews", Reply::ok(reviews));
+            let second = |r: &Rig| r.net.calls_to("appdetails") + r.net.calls_to("GetAppReviews");
+            for (lang, want) in [(Lang::ZhTw, 2), (Lang::De, 2 + german)] {
+                r.w.handle(Job::Refresh(lang, vec![9]));
+                drain_queue(&mut r);
+                assert_eq!(second(&r), want, "{lang:?} {details}");
+            }
+            assert_eq!(r.net.calls_to("GetItems"), 2);
+        }
+    }
+
+    #[test]
+    fn a_change_of_language_drops_what_waits_for_the_old_one() {
+        let mut r = Rig::new();
+        r.w.handle(Job::Refresh(Lang::ZhTw, (1..=100).collect()));
+        r.w.net_failed.insert(5, "host".into());
+        r.w.thumb_failed.insert(6);
+        r.events();
+        r.w.handle(Job::Refresh(Lang::De, vec![7]));
+        let evs = r.events();
+        assert!(
+            evs.contains(&Event::Progress { done: 0, total: 0 }),
+            "{evs:?}"
+        );
+        assert_eq!(r.w.queue.iter().collect::<Vec<_>>(), [7]);
+        assert!(r.w.net_failed.is_empty() && r.w.thumb_failed.is_empty());
+        // The same language again drops nothing.
+        r.w.thumb_failed.insert(6);
+        r.w.handle(Job::ForceOne(Lang::De, 8));
+        r.w.handle(Job::Prices(Lang::De, vec![9]));
+        assert_eq!(r.w.queue.iter().count(), 3);
+        assert!(r.w.thumb_failed.contains(&6));
+        r.w.handle(Job::Prices(Lang::Ja, vec![10]));
+        assert_eq!(r.w.queue.iter().collect::<Vec<_>>(), [10]);
+        r.w.handle(Job::ForceOne(Lang::En, 11));
+        assert_eq!(r.w.queue.iter().collect::<Vec<_>>(), [11]);
+        r.w.queue.pop();
+        r.w.queue.finish();
+        r.events();
+        r.w.handle(Job::TagNames(Lang::Ko));
+        assert!(r.events().is_empty(), "nothing was waiting");
+        assert_eq!(r.w.lang, Lang::Ko);
+    }
+
+    /// A price has no language: the same record serves all, and is not asked for again.
+    #[test]
+    fn prices_are_fetched_once_for_all_languages() {
+        let mut r = Rig::new();
+        r.net
+            .route("GetItems", Reply::ok(fx!("price_items_ok.json")));
+        for lang in [Lang::ZhTw, Lang::Ja, Lang::En] {
+            r.w.handle(Job::Prices(lang, vec![400]));
+            drain_queue(&mut r);
+        }
+        assert_eq!(r.net.calls_to(&http::price_items_url(&[400])), 1);
     }
 }

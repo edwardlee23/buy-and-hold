@@ -22,10 +22,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::cache::{Cache, CacheLocation, Source};
+use crate::cache::{Cache, CacheLocation};
 use crate::fetch::FetchError;
 use crate::fetch::http::Http;
 use crate::fetch::parse::{OwnedGame, WishlistItem};
+use crate::i18n::Lang;
 use crate::steam::achievements::Achievements;
 use crate::t;
 use achievements::AchievementQueue;
@@ -77,11 +78,14 @@ const NET_RETRY: Duration = if cfg!(test) {
 };
 
 /// UI 送給 worker 的工作。刻意不 derive Debug，以免 key 被印出。
+///
+/// Jobs for data that has texts say in which language. When it is another one than before, what
+/// is still queued in the old language is dropped (see use_lang).
 pub enum Job {
     /// 只補 Missing/Stale 的來源。
-    Refresh(Vec<u32>),
+    Refresh(Lang, Vec<u32>),
     /// 排在佇列最前面強制重抓；成功前保留該遊戲的舊資料與舊縮圖。
-    ForceOne(u32),
+    ForceOne(Lang, u32),
     OwnedGames {
         key: String,
         steamid64: u64,
@@ -90,20 +94,21 @@ pub enum Job {
     },
     /// key 已刪除：停止用它的好友與成就查詢，記憶體裡也不留。
     ForgetKey,
-    /// 取得標籤名稱清單（繁中與英文）；快取 30 天內的直接回報，不重抓。
-    TagNames,
+    /// 取得標籤名稱清單（這個語言與英文）；快取 30 天內的直接回報，不重抓。
+    TagNames(Lang),
     /// 抓這些好友（32 位元 accountid）的遊戲庫；快取 1 天內的直接回報，不重抓。
     FriendGames { key: String, accountids: Vec<u32> },
     /// 這個帳號的願望清單（不需 key）；快取 1 天內的直接回報，不重抓。
     Wishlist { steamid64: u64 },
     /// 要抓價格的 appid（願望清單上沒擁有的遊戲），整組取代上一次的；空的表示都不抓。
-    /// 只有這些 appid 會發出價格請求。
-    Prices(Vec<u32>),
+    /// 只有這些 appid 會發出價格請求。價格不分語言，但這些 appid 的商店資料也會一起補。
+    Prices(Lang, Vec<u32>),
     /// 要用 API 查成就的 appid，整組取代上一次的；空的表示停止查詢。
     /// 快取 7 天內的不重抓，商店資料都處理完才輪到。
     Achievements {
         key: String,
         accountid: u32,
+        lang: Lang,
         appids: Vec<u32>,
         /// 使用者主動要求：先前因個人檔案不公開而停止查詢的，也馬上再試。
         retry: bool,
@@ -155,11 +160,8 @@ pub enum Event {
         appid: u32,
         done: Option<Achievements>,
     },
-    /// 標籤名稱清單：(標籤 ID, 名稱)；抓不到又沒有舊資料時為空。
-    TagNames {
-        zh: Vec<(u32, String)>,
-        en: Vec<(u32, String)>,
-    },
+    /// 標籤名稱清單，每種手上有的語言一份：(標籤 ID, 名稱)。
+    TagNames(Vec<(Lang, Vec<(u32, String)>)>),
     Error(String),
 }
 
@@ -255,6 +257,10 @@ struct Worker {
     notify: Notify,
     tx: Sender<Event>,
     queue: JobQueue,
+    /// The language of the queue and of tag_names_wanted, from the latest job that has one.
+    lang: Lang,
+    /// Job::TagNames came and is not answered yet.
+    tag_names_wanted: bool,
     /// 本次執行中已知失敗的縮圖（已告訴 UI），不再重試也不再查快取。
     /// 下載失敗另記在快取，跨次執行 1 天內不重試。
     thumb_failed: HashSet<u32>,
@@ -302,6 +308,8 @@ impl Worker {
             notify,
             tx,
             queue: JobQueue::default(),
+            lang: Lang::En,
+            tag_names_wanted: false,
             thumb_failed: HashSet::new(),
             thumb_forced: HashSet::new(),
             net_failed: HashMap::new(),
@@ -334,6 +342,10 @@ impl Worker {
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => return,
                 }
+            }
+            if std::mem::take(&mut self.tag_names_wanted) {
+                self.send_tag_names();
+                continue;
             }
             // 好友的遊戲庫優先（通常只有幾位）；API 主機暫停中就先做其他工作。
             if !self.friends.is_empty() && !self.friend_host_paused() {
@@ -389,15 +401,34 @@ impl Worker {
         }
     }
 
+    /// Drops what is queued in another language: it is no longer shown, and what is shown comes
+    /// again in a job of the new language. So the new one does not wait for the old one.
+    fn use_lang(&mut self, lang: Lang) {
+        if self.lang == lang {
+            return;
+        }
+        self.lang = lang;
+        self.net_failed.clear();
+        self.blocked.clear();
+        // Told again, from the cache: the covers of the new language are others.
+        self.thumb_failed.clear();
+        let dropped = std::mem::take(&mut self.queue);
+        if !dropped.is_empty() {
+            self.send(Event::Progress { done: 0, total: 0 });
+        }
+    }
+
     fn handle(&mut self, job: Job) {
         match job {
-            Job::Refresh(ids) => {
+            Job::Refresh(lang, ids) => {
+                self.use_lang(lang);
                 self.net_failed.clear();
                 self.down_hosts.clear();
                 self.queue.merge(&ids);
                 self.send_progress();
             }
-            Job::ForceOne(appid) => {
+            Job::ForceOne(lang, appid) => {
+                self.use_lang(lang);
                 if let Err(e) = self.cache.expire_app(appid) {
                     self.send(Event::Error(t!("cache.not_expired", error = e)));
                 }
@@ -413,10 +444,10 @@ impl Worker {
                 self.friend_key.clear();
                 self.achievements = AchievementQueue::default();
             }
-            Job::TagNames => {
-                let zh = self.tag_list(Source::TagListZh);
-                let en = self.tag_list(Source::TagListEn);
-                self.send(Event::TagNames { zh, en });
+            // Answered once all waiting jobs are in: only the last language is asked for.
+            Job::TagNames(lang) => {
+                self.use_lang(lang);
+                self.tag_names_wanted = true;
             }
             Job::OwnedGames {
                 key,
@@ -433,7 +464,8 @@ impl Worker {
                 let result = self.fetch_wishlist(steamid64);
                 self.send(Event::Wishlist { steamid64, result });
             }
-            Job::Prices(ids) => {
+            Job::Prices(lang, ids) => {
+                self.use_lang(lang);
                 self.price_ids = ids.iter().copied().collect();
                 // 同一批的 Refresh 已排進佇列的不重複；價格新鮮的在 process 裡略過。
                 self.queue.merge(&ids);
@@ -442,9 +474,10 @@ impl Worker {
             Job::Achievements {
                 key,
                 accountid,
+                lang,
                 appids,
                 retry,
-            } => self.queue_achievements(key, accountid, appids, retry),
+            } => self.queue_achievements(key, accountid, lang, appids, retry),
             Job::FriendGames {
                 key,
                 mut accountids,
@@ -479,10 +512,11 @@ mod tests {
     use super::test_rig::{FRIEND, IMAGE, ME, Rig, TempDir, drain_queue, put};
     use super::*;
     use crate::cache::Cached;
+    use crate::cache::Source;
     use crate::fetch::FetchError;
     use crate::fetch::http;
     use crate::fetch::http::testing::{FakeTransport, Reply};
-    use crate::i18n::{Lang, with_lang};
+    use crate::i18n::with_lang;
 
     #[test]
     fn spawn_failure_becomes_error_event() {
@@ -510,9 +544,11 @@ mod tests {
         let location = CacheLocation::new_shared_memory();
         let ui = location.open().unwrap();
         let worker = open_worker_cache(&location).unwrap();
-        worker.put_ok(10, Source::StoreItems, "{}", 1).unwrap();
+        worker
+            .put_ok(10, Source::StoreItems(Lang::ZhTw), "{}", 1)
+            .unwrap();
         assert_eq!(
-            ui.get(10, Source::StoreItems, 1).unwrap(),
+            ui.get(10, Source::StoreItems(Lang::ZhTw), 1).unwrap(),
             Cached::Fresh("{}".into())
         );
     }
@@ -616,6 +652,7 @@ mod tests {
         Job::Achievements {
             key: "SECRETKEY".into(),
             accountid: 1,
+            lang: Lang::ZhTw,
             appids: appids.to_vec(),
             retry: false,
         }
@@ -630,7 +667,7 @@ mod tests {
         let first = first_reply(&mut r, Reply::Network);
         let net = r.net.clone();
         r.w.handle(ask_achievements(&[620]));
-        run_until(r.w, r.rx, Job::Refresh(vec![620]), |e| {
+        run_until(r.w, r.rx, Job::Refresh(Lang::ZhTw, vec![620]), |e| {
             matches!(e, Event::Achievements { appid: 620, .. })
         });
         assert!(first.calls.borrow()[0].contains("GetItems"), "先抓商店資料");
@@ -642,14 +679,20 @@ mod tests {
     fn run_retries_thumbs_while_achievements_remain() {
         let mut r = Rig::new();
         let body = r#"{"id":620,"success":1,"name":"N","type":0}"#;
-        put(&r.w.cache, 620, Source::StoreItems, body, now_secs());
+        put(
+            &r.w.cache,
+            620,
+            Source::StoreItems(Lang::ZhTw),
+            body,
+            now_secs(),
+        );
         r.net.route("GetPlayerAchievements", Reply::ok(ONE_DONE));
         r.net
             .route("steamstatic", Reply::Status(200, IMAGE.to_vec()));
         let first = first_reply(&mut r, Reply::Network);
         let ids: Vec<u32> = (1..=200).collect();
         r.w.handle(ask_achievements(&ids));
-        let evs = run_until(r.w, r.rx, Job::Refresh(vec![620]), |e| {
+        let evs = run_until(r.w, r.rx, Job::Refresh(Lang::ZhTw, vec![620]), |e| {
             matches!(e, Event::ThumbReady(620, _))
         });
         assert_eq!(first.calls_to("steamstatic"), 1);
@@ -673,9 +716,9 @@ mod tests {
                 r.net
                     .route("steamstatic", Reply::Status(200, IMAGE.to_vec()));
                 let first = first_reply(&mut r, Reply::Network);
-                r.w.handle(Job::Refresh(vec![3, 2]));
+                r.w.handle(Job::Refresh(Lang::ZhTw, vec![3, 2]));
                 if achievements_down {
-                    let host = http::host_of(&http::achievements_url("", 0, 0));
+                    let host = http::host_of(&http::achievements_url("", 0, 0, Lang::ZhTw));
                     r.w.down_hosts.insert(host);
                 }
                 let (mut thumb, mut found) = (false, false);
@@ -704,7 +747,7 @@ mod tests {
         let mut r = rig_with_store_items();
         r.net.route("GetItems", Reply::status(api));
         r.net.route("steamstatic", Reply::Network);
-        r.w.handle(Job::Prices(vec![3, 4]));
+        r.w.handle(Job::Prices(Lang::ZhTw, vec![3, 4]));
         for _ in 0..2 {
             let id = r.w.queue.pop().unwrap();
             match r.w.process(id) {
@@ -729,7 +772,7 @@ mod tests {
             let net = r.net.clone();
             let is_thumb = |e: &Event| matches!(e, Event::ThumbReady(..));
             let mut ready = 0;
-            let evs = run_until(r.w, r.rx, Job::Prices(vec![]), move |e| {
+            let evs = run_until(r.w, r.rx, Job::Prices(Lang::ZhTw, vec![]), move |e| {
                 ready += usize::from(is_thumb(e));
                 ready == 2
             });
@@ -791,7 +834,7 @@ mod tests {
         r.w.http =
             Http::with_transport(Box::new(r.net.clone()), Box::new(FastClock(Instant::now())));
         let (tx, rx) = mpsc::channel();
-        tx.send(Job::Refresh(vec![3])).unwrap();
+        tx.send(Job::Refresh(Lang::ZhTw, vec![3])).unwrap();
         let start = Instant::now();
         let stopper = std::thread::spawn(move || {
             std::thread::sleep(NET_RETRY * 12);
@@ -826,7 +869,7 @@ mod tests {
             r.serve_all_ok();
             let first = first_reply(&mut r, reply);
             let updated = Event::AppUpdated(620);
-            let evs = run_until(r.w, r.rx, Job::Refresh(vec![620]), |e| {
+            let evs = run_until(r.w, r.rx, Job::Refresh(Lang::ZhTw, vec![620]), |e| {
                 *e == Event::AppUpdated(620)
             });
             assert!(evs.contains(&updated), "{name}：{evs:?}");
@@ -878,7 +921,7 @@ mod tests {
     fn run_reports_progress_when_queued_and_when_done() {
         let r = Rig::new();
         r.serve_all_ok();
-        let evs = run_until(r.w, r.rx, Job::Refresh(vec![620]), |e| {
+        let evs = run_until(r.w, r.rx, Job::Refresh(Lang::ZhTw, vec![620]), |e| {
             matches!(e, Event::Progress { done: 1, .. })
         });
         let progress: Vec<_> = evs
@@ -899,7 +942,13 @@ mod tests {
             (3, r#"{"id":3,"success":1,"name":"Three","type":0}"#),
             (4, r#"{"id":4,"success":1,"name":"Four","type":0}"#),
         ] {
-            put(&r.w.cache, id, Source::StoreItems, body, now_secs());
+            put(
+                &r.w.cache,
+                id,
+                Source::StoreItems(Lang::ZhTw),
+                body,
+                now_secs(),
+            );
         }
         r
     }
@@ -907,6 +956,9 @@ mod tests {
     /// 處理一個工作與它排進的款、好友（延後的不再試）。
     fn do_job(r: &mut Rig, job: Job) {
         r.w.handle(job);
+        if std::mem::take(&mut r.w.tag_names_wanted) {
+            r.w.send_tag_names();
+        }
         if !r.w.friends.is_empty() {
             r.w.next_friend();
         }
@@ -925,10 +977,10 @@ mod tests {
     fn network_errors_are_retried_on_next_request() {
         type MakeJob = fn() -> Job;
         let cases: [(&str, MakeJob); 6] = [
-            ("GetItems", || Job::Refresh(vec![1])),
-            ("api/appdetails", || Job::Refresh(vec![2])),
-            ("steamstatic", || Job::Refresh(vec![3])),
-            ("GetTagList", || Job::TagNames),
+            ("GetItems", || Job::Refresh(Lang::ZhTw, vec![1])),
+            ("api/appdetails", || Job::Refresh(Lang::ZhTw, vec![2])),
+            ("steamstatic", || Job::Refresh(Lang::ZhTw, vec![3])),
+            ("GetTagList", || Job::TagNames(Lang::ZhTw)),
             ("GetWishlist", || Job::Wishlist { steamid64: ME }),
             ("GetOwnedGames", friend_job),
         ];
@@ -949,14 +1001,14 @@ mod tests {
         type MakeJobs = fn() -> Vec<Job>;
         let cases: [(&str, MakeJobs); 3] = [
             // 繁中、英文各一個請求。
-            ("GetTagList", || vec![Job::TagNames]),
+            ("GetTagList", || vec![Job::TagNames(Lang::ZhTw)]),
             ("GetWishlist", || {
                 vec![
                     Job::Wishlist { steamid64: ME },
                     Job::Wishlist { steamid64: ME },
                 ]
             }),
-            ("steamstatic", || vec![Job::Refresh(vec![3, 4])]),
+            ("steamstatic", || vec![Job::Refresh(Lang::ZhTw, vec![3, 4])]),
         ];
         for (url, jobs) in cases {
             let mut r = rig_with_store_items();

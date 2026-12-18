@@ -152,7 +152,7 @@ mod tests {
         assert!(app.rows[0].price_wanted);
         assert!(
             jobs.try_iter()
-                .any(|j| matches!(j, Job::Prices(ids) if ids == [7]))
+                .any(|j| matches!(j, Job::Prices(_, ids) if ids == [7]))
         );
     }
 

@@ -107,6 +107,7 @@ impl Worker {
 
 #[cfg(test)]
 mod tests {
+    use crate::i18n::Lang;
     use std::time::Duration;
 
     use super::super::Job;
@@ -353,6 +354,7 @@ mod tests {
         r.w.handle(Job::Achievements {
             key: "OLDKEY".into(),
             accountid: 1,
+            lang: Lang::ZhTw,
             appids: vec![10],
             retry: false,
         });

@@ -3,6 +3,7 @@
 
 use super::parse::FetchError;
 use crate::env::APP_ID;
+use crate::i18n::Lang;
 use crate::t;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -13,14 +14,17 @@ const STORE_HOST: &str = "store.steampowered.com";
 const STORE_INTERVAL: Duration = Duration::from_millis(1500);
 const PENALTY: Duration = Duration::from_secs(60);
 
-pub fn appdetails_url(appid: u32) -> String {
-    format!("https://store.steampowered.com/api/appdetails?appids={appid}&l=tchinese&cc=tw")
+/// The texts are in lang; the store region stays Taiwan.
+pub fn appdetails_url(appid: u32, lang: Lang) -> String {
+    let language = lang.steam();
+    format!("https://store.steampowered.com/api/appdetails?appids={appid}&l={language}&cc=tw")
 }
 
 /// IUserReviewsService/GetAppReviews：不需 key，只取評論摘要（每頁 1 則）。
-pub fn reviews_url(appid: u32) -> String {
+pub fn reviews_url(appid: u32, lang: Lang) -> String {
+    let language = lang.steam();
     let input = format!(
-        r#"{{"appid":{appid},"num_per_page":1,"languages":["all"],"purchase_type":1,"display_language":"tchinese"}}"#
+        r#"{{"appid":{appid},"num_per_page":1,"languages":["all"],"purchase_type":1,"display_language":"{language}"}}"#
     );
     format!(
         "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json={}",
@@ -42,14 +46,16 @@ fn percent_encode(s: &str) -> String {
 }
 
 /// IStoreBrowseService/GetItems：一次查多款的商店資料（名稱、種類、發行日、評價、圖片、標籤），不需 key。
-pub fn store_items_url(appids: &[u32]) -> String {
+/// The texts are in lang; the store region stays Taiwan.
+pub fn store_items_url(appids: &[u32], lang: Lang) -> String {
     let ids: Vec<String> = appids
         .iter()
         .map(|id| format!(r#"{{"appid":{id}}}"#))
         .collect();
     let input = format!(
-        r#"{{"ids":[{}],"context":{{"language":"tchinese","country_code":"TW"}},"data_request":{{"include_release":true,"include_reviews":true,"include_assets":true,"include_tag_count":20}}}}"#,
-        ids.join(",")
+        r#"{{"ids":[{}],"context":{{"language":"{}","country_code":"TW"}},"data_request":{{"include_release":true,"include_reviews":true,"include_assets":true,"include_tag_count":20}}}}"#,
+        ids.join(","),
+        lang.steam()
     );
     format!(
         "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json={}",
@@ -59,6 +65,7 @@ pub fn store_items_url(appids: &[u32]) -> String {
 
 /// GetItems 只要價格：data_request 不帶旗標時仍會回 best_purchase_option（依實驗結果），
 /// 幣別固定新台幣（country_code TW，同 appdetails 的 cc=tw）。
+/// The language is always the same: only the amounts are read, and they do not depend on it.
 pub fn price_items_url(appids: &[u32]) -> String {
     let ids: Vec<String> = appids
         .iter()
@@ -79,8 +86,9 @@ pub fn wishlist_url(steamid64: u64) -> String {
     format!("https://api.steampowered.com/IWishlistService/GetWishlist/v1/?steamid={steamid64}")
 }
 
-/// IStoreService/GetTagList：所有商店標籤的 ID 與名稱，不需 key。language 為 Steam 的語言代碼。
-pub fn tag_list_url(language: &str) -> String {
+/// IStoreService/GetTagList：所有商店標籤的 ID 與名稱，不需 key。
+pub fn tag_list_url(lang: Lang) -> String {
+    let language = lang.steam();
     format!("https://api.steampowered.com/IStoreService/GetTagList/v1/?language={language}")
 }
 
@@ -92,10 +100,11 @@ pub fn owned_games_url(key: &str, steamid64: u64) -> String {
 }
 
 /// ISteamUserStats/GetPlayerAchievements：一個帳號在一款遊戲的成就；帶 l 才有名稱與說明。
-pub fn achievements_url(key: &str, accountid: u32, appid: u32) -> String {
+pub fn achievements_url(key: &str, accountid: u32, appid: u32, lang: Lang) -> String {
     let steamid64 = STEAMID64_BASE + u64::from(accountid);
+    let language = lang.steam();
     format!(
-        "https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/?key={key}&steamid={steamid64}&appid={appid}&l=tchinese"
+        "https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/?key={key}&steamid={steamid64}&appid={appid}&l={language}"
     )
 }
 
@@ -771,19 +780,19 @@ mod tests {
     #[test]
     fn urls_match_spec() {
         assert_eq!(
-            appdetails_url(10),
+            appdetails_url(10, Lang::ZhTw),
             "https://store.steampowered.com/api/appdetails?appids=10&l=tchinese&cc=tw"
         );
         assert_eq!(
-            reviews_url(10),
+            reviews_url(10, Lang::ZhTw),
             "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A10%2C%22num_per_page%22%3A1%2C%22languages%22%3A%5B%22all%22%5D%2C%22purchase_type%22%3A1%2C%22display_language%22%3A%22tchinese%22%7D"
         );
         assert_eq!(
-            store_items_url(&[10, 20]),
+            store_items_url(&[10, 20], Lang::ZhTw),
             "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=%7B%22ids%22%3A%5B%7B%22appid%22%3A10%7D%2C%7B%22appid%22%3A20%7D%5D%2C%22context%22%3A%7B%22language%22%3A%22tchinese%22%2C%22country_code%22%3A%22TW%22%7D%2C%22data_request%22%3A%7B%22include_release%22%3Atrue%2C%22include_reviews%22%3Atrue%2C%22include_assets%22%3Atrue%2C%22include_tag_count%22%3A20%7D%7D"
         );
         assert_eq!(
-            tag_list_url("tchinese"),
+            tag_list_url(Lang::ZhTw),
             "https://api.steampowered.com/IStoreService/GetTagList/v1/?language=tchinese"
         );
         assert_eq!(
@@ -955,5 +964,28 @@ mod tests {
         h.get_bytes("https://SHARED.Akamai.SteamStatic.com/b/header.jpg")
             .unwrap();
         assert_eq!(*clock.sleeps.borrow(), vec![Duration::from_secs(1)]);
+    }
+
+    /// Only the language of the texts changes: the store region is still Taiwan.
+    #[test]
+    fn urls_ask_for_texts_in_the_language() {
+        for (lang, steam) in [
+            (Lang::En, "english"),
+            (Lang::Ja, "japanese"),
+            (Lang::De, "german"),
+            (Lang::Ko, "koreana"),
+        ] {
+            for of in [
+                (|l| appdetails_url(10, l)) as fn(Lang) -> String,
+                |l| reviews_url(10, l),
+                |l| store_items_url(&[10], l),
+                |l| tag_list_url(l),
+                |l| achievements_url("K", 1, 10, l),
+            ] {
+                let chinese = of(Lang::ZhTw);
+                assert_eq!(chinese.matches("tchinese").count(), 1);
+                assert_eq!(of(lang), chinese.replace("tchinese", steam));
+            }
+        }
     }
 }

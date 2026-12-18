@@ -165,7 +165,7 @@ impl KeyStore for FakeKeyStore {
 pub(super) fn refreshed(rx: &Receiver<Job>) -> Vec<Vec<u32>> {
     rx.try_iter()
         .filter_map(|j| match j {
-            Job::Refresh(ids) => Some(ids),
+            Job::Refresh(_, ids) => Some(ids),
             _ => None,
         })
         .collect()
@@ -366,6 +366,7 @@ mod perf {
     use crate::fetch::parse::WishlistItem;
     use crate::filter::FilterContext;
     use crate::history::{Period, PlaySource, Total};
+    use crate::i18n::Lang;
     use crate::model::{Achievements, Filter, GameRow, SortField, SortKey, filter_rows, sort_rows};
     use crate::notes::{NoteChange, NoteStatus, NotesStore};
     use crate::settings::CollectionChoice;
@@ -422,7 +423,12 @@ mod perf {
         cache.batch_for_test(|| {
             for &id in &wished {
                 cache
-                    .put_ok(id, CacheSource::StoreItems, &store_item(id), now)
+                    .put_ok(
+                        id,
+                        CacheSource::StoreItems(Lang::ZhTw),
+                        &store_item(id),
+                        now,
+                    )
                     .unwrap();
                 cache
                     .put_ok(id, CacheSource::Price, &price_item(id), now)
@@ -430,13 +436,18 @@ mod perf {
             }
             for &id in &ids {
                 cache
-                    .put_ok(id, CacheSource::StoreItems, &store_item(id), now)
+                    .put_ok(
+                        id,
+                        CacheSource::StoreItems(Lang::ZhTw),
+                        &store_item(id),
+                        now,
+                    )
                     .unwrap();
                 cache
-                    .put_ok(id, CacheSource::AppDetails, details, now)
+                    .put_ok(id, CacheSource::AppDetails(Lang::ZhTw), details, now)
                     .unwrap();
                 cache
-                    .put_ok(id, CacheSource::Reviews, reviews, now)
+                    .put_ok(id, CacheSource::Reviews(Lang::ZhTw), reviews, now)
                     .unwrap();
             }
         });

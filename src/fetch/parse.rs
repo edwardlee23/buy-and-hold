@@ -5,6 +5,7 @@ use crate::steam::achievements::Achievement;
 use crate::t;
 use chrono::TimeZone;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::fmt;
 
 /// Why external data was not fetched. Worded when shown, in the language of that moment.
@@ -434,6 +435,35 @@ pub fn parse_owned_games(json: &str) -> Result<Option<Vec<OwnedGame>>, FetchErro
 /// 官方文件沒有寫錯誤的內容：「不公開」在實機看過，「沒有成就」是社群回報。
 /// 不認得的回應一律是 Err，當成抓取失敗，保留舊資料。
 pub fn parse_player_achievements(json: &str) -> Result<Option<Vec<Achievement>>, FetchError> {
+    let list = named_achievements(json)?;
+    Ok(list.map(|l| l.into_iter().map(|(_, a)| a).collect()))
+}
+
+/// The achievements of one reply, with the texts of the replies in other languages: each has the
+/// first name and description that `texts` has for it, and its own when there is none. None when
+/// `state` has no list.
+pub fn achievements_with_texts(state: &str, texts: &[&str]) -> Option<Vec<Achievement>> {
+    let mut list = named_achievements(state).ok()??;
+    let texts: Vec<HashMap<String, Achievement>> = texts
+        .iter()
+        .filter_map(|json| Some(named_achievements(json).ok()??.into_iter().collect()))
+        .collect();
+    for (id, a) in &mut list {
+        // Without a name in the reply, the name is the id.
+        let text = texts
+            .iter()
+            .find_map(|t| t.get(id).filter(|t| t.name != *id));
+        if let Some(t) = text {
+            a.name.clone_from(&t.name);
+            a.desc.clone_from(&t.desc);
+            a.hidden = t.hidden;
+        }
+    }
+    Some(list.into_iter().map(|(_, a)| a).collect())
+}
+
+/// As parse_player_achievements, each with Steam's id for it, which is the same in all languages.
+fn named_achievements(json: &str) -> Result<Option<Vec<(String, Achievement)>>, FetchError> {
     let v = parse_json(json)?;
     let stats = v
         .get("playerstats")
@@ -453,8 +483,8 @@ pub fn parse_player_achievements(json: &str) -> Result<Option<Vec<Achievement>>,
     }
 }
 
-/// GetPlayerAchievements 的一個成就。
-fn player_achievement(v: &Value) -> Achievement {
+/// GetPlayerAchievements 的一個成就與它的 apiname。
+fn player_achievement(v: &Value) -> (String, Achievement) {
     let text = |key: &str| {
         v.get(key)
             .and_then(Value::as_str)
@@ -463,11 +493,9 @@ fn player_achievement(v: &Value) -> Achievement {
     };
     let unlocked = v.get("achieved").and_then(Value::as_u64) == Some(1);
     let desc = text("description").unwrap_or_default();
-    Achievement {
-        name: text("name")
-            .or_else(|| text("apiname"))
-            .unwrap_or_default()
-            .to_owned(),
+    let id = text("apiname").unwrap_or_default().to_owned();
+    let achievement = Achievement {
+        name: text("name").unwrap_or(&id).to_owned(),
         desc: desc.to_owned(),
         // 回應沒有說哪些是隱藏的；Steam 通常不給隱藏成就的說明，寧可多藏也不要劇透。
         hidden: desc.is_empty(),
@@ -476,7 +504,8 @@ fn player_achievement(v: &Value) -> Achievement {
             .get("unlocktime")
             .and_then(Value::as_i64)
             .filter(|&t| unlocked && t > 0),
-    }
+    };
+    (id, achievement)
 }
 
 const MONTHS: [&str; 12] = [
@@ -494,17 +523,35 @@ const MONTHS: [&str; 12] = [
     "december",
 ];
 
-/// 月份英文名（全名或至少 3 個字母的縮寫）轉 1..=12。
+const GERMAN_MONTHS: [&str; 12] = [
+    "januar",
+    "februar",
+    "märz",
+    "april",
+    "mai",
+    "juni",
+    "juli",
+    "august",
+    "september",
+    "oktober",
+    "november",
+    "dezember",
+];
+
+/// 月份的英文或德文名（全名或至少 3 個字母的縮寫）轉 1..=12。
 fn month_from_name(s: &str) -> Option<u32> {
     let s = s.to_lowercase();
-    if s.len() < 3 {
+    if s.chars().count() < 3 {
         return None;
     }
-    let i = MONTHS.iter().position(|m| m.starts_with(&s))?;
+    let i = [MONTHS, GERMAN_MONTHS]
+        .iter()
+        .find_map(|names| names.iter().position(|m| m.starts_with(&s)))?;
     u32::try_from(i + 1).ok()
 }
 
-/// 支援「2020 年 3 月 5 日」「5 Mar, 2020」「Mar 5, 2020」；回傳該日在時區 tz 的中午
+/// The date of a release in any language of the app: 「2020 年 3 月 5 日」「2020年3月5日」
+/// 「2020년 3월 5일」「5 Mar, 2020」「Mar 5, 2020」「5. März 2020」。回傳該日在時區 tz 的中午
 /// （Unix 秒）。篩選年份時以本機時區換回日期，用 UTC 午夜會讓 UTC 以西差一天；
 /// 有些時區換日光節約時間那天沒有午夜，所以取中午。
 pub fn parse_release_ts(s: &str, tz: &impl TimeZone) -> Option<i64> {
@@ -512,7 +559,7 @@ pub fn parse_release_ts(s: &str, tz: &impl TimeZone) -> Option<i64> {
     let cleaned: String = s
         .chars()
         .map(|c| {
-            if matches!(c, '年' | '月' | '日' | ',') {
+            if matches!(c, '年' | '月' | '日' | '년' | '월' | '일' | ',' | '.') {
                 ' '
             } else {
                 c
@@ -522,7 +569,7 @@ pub fn parse_release_ts(s: &str, tz: &impl TimeZone) -> Option<i64> {
     let toks: Vec<&str> = cleaned.split_whitespace().collect();
     let num = |t: &str| t.parse::<u32>().ok();
     let (y, m, d) = match toks.as_slice() {
-        [y, m, d] if s.contains('年') => (num(y)?, num(m)?, num(d)?),
+        [y, m, d] if s.contains(['年', '년']) => (num(y)?, num(m)?, num(d)?),
         [d, m, y] if num(d).is_some() => (num(y)?, month_from_name(m)?, num(d)?),
         [m, d, y] => (num(y)?, month_from_name(m)?, num(d)?),
         _ => return None,
@@ -954,6 +1001,16 @@ mod tests {
         assert_eq!(parse_release_ts("5 Mar, 2020"), want);
         assert_eq!(parse_release_ts("Mar 5, 2020"), want);
         assert_eq!(parse_release_ts("March 5, 2020"), want);
+        assert_eq!(parse_release_ts("2020년 3월 5일"), want);
+        assert_eq!(parse_release_ts("2020년3월5일"), want);
+        assert_eq!(parse_release_ts("5. März 2020"), want);
+        assert_eq!(parse_release_ts("5. Mär. 2020"), want);
+        assert_eq!(parse_release_ts("5 ma 2020"), None, "März or Mai");
+        assert_eq!(
+            parse_release_ts("5 mä 2020"),
+            None,
+            "two letters, three bytes"
+        );
         assert_eq!(parse_release_ts("1 Jan, 1970"), Some(43_200));
         assert_eq!(parse_release_ts("Coming soon"), None);
         assert_eq!(parse_release_ts(""), None);
@@ -1006,5 +1063,89 @@ mod tests {
             assert_eq!(error.to_string(), en);
             with_lang(Lang::ZhTw, || assert_eq!(error.to_string(), zh));
         }
+    }
+
+    /// As the store writes them: English, Traditional Chinese, Japanese, German, Korean.
+    #[test]
+    fn one_day_is_the_same_in_every_language() {
+        for (month, texts) in [
+            (
+                4,
+                [
+                    "18 Apr, 2011",
+                    "2011 年 4 月 18 日",
+                    "2011年4月18日",
+                    "18. Apr. 2011",
+                    "2011년 4월 18일",
+                ],
+            ),
+            (
+                10,
+                [
+                    "18 Oct, 2011",
+                    "2011 年 10 月 18 日",
+                    "2011年10月18日",
+                    "18. Okt. 2011",
+                    "2011년 10월 18일",
+                ],
+            ),
+        ] {
+            let want = chrono::Utc
+                .with_ymd_and_hms(2011, month, 18, 12, 0, 0)
+                .unwrap()
+                .timestamp();
+            for text in texts {
+                assert_eq!(parse_release_ts(text, &chrono::Utc), Some(want), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn german_months() {
+        let months = [
+            "Jan", "Feb", "März", "Apr", "Mai", "Juni", "Juli", "Aug", "Sep", "Okt", "Nov", "Dez",
+        ];
+        assert_eq!(
+            months.map(month_from_name),
+            std::array::from_fn(|i| Some(i as u32 + 1))
+        );
+    }
+
+    #[test]
+    fn achievement_texts_come_from_the_first_reply_that_has_them() {
+        let reply = |items: &str| {
+            format!(r#"{{"playerstats":{{"success":true,"achievements":[{items}]}}}}"#)
+        };
+        let newest = reply(
+            r#"{"apiname":"A","achieved":1,"unlocktime":5,"name":"eins","description":"d"},
+               {"apiname":"B","achieved":0,"name":"zwei","description":"d"},
+               {"apiname":"C","achieved":1,"name":"drei","description":""}"#,
+        );
+        let wanted = reply(
+            r#"{"apiname":"B","achieved":1,"name":"two","description":""},
+               {"apiname":"A","achieved":0,"name":"one","description":"text"},
+               {"apiname":"C","achieved":0}"#,
+        );
+        let texts = [wanted.as_str(), "broken", newest.as_str()];
+        let got: Vec<_> = achievements_with_texts(&newest, &texts)
+            .unwrap()
+            .into_iter()
+            .map(|a| (a.name, a.desc, a.hidden, a.unlocked, a.time))
+            .collect();
+        let want = |name: &str, desc: &str, hidden, unlocked, time| {
+            (name.to_owned(), desc.to_owned(), hidden, unlocked, time)
+        };
+        assert_eq!(
+            got,
+            [
+                want("one", "text", false, true, Some(5)),
+                want("two", "", true, false, None),
+                want("drei", "", true, true, None),
+            ],
+            "what is unlocked is as in the newest"
+        );
+        assert_eq!(achievements_with_texts("broken", &texts), None);
+        let private = r#"{"playerstats":{"error":"Profile is not public","success":false}}"#;
+        assert_eq!(achievements_with_texts(private, &texts), None);
     }
 }

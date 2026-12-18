@@ -37,7 +37,7 @@ use crate::cache::{Cache, CacheLocation};
 use crate::env::AppEnv;
 use crate::fetch::parse::{OwnedGame, WishlistItem};
 use crate::history::{History, PlaySource};
-use crate::i18n::join;
+use crate::i18n::{Lang, join, lang};
 use crate::model::{GameRow, Tag, migrate_legacy_tags};
 use crate::notes::{NoteMap, NotesStore};
 use crate::secrets::KeyStore;
@@ -296,7 +296,7 @@ impl App {
         for e in errors {
             app.push_error(e);
         }
-        app.send(Job::TagNames);
+        app.send(Job::TagNames(lang()));
         if app.loader.is_some() {
             app.request_accounts();
         } else {
@@ -402,9 +402,29 @@ impl App {
         self.touch(false);
     }
 
+    /// Everything on screen has been reworded; also get what Steam has in the new language. What
+    /// is in the cache is not fetched again, and other languages stand in for what is missing.
+    fn language_changed(&mut self) {
+        self.thumbs.language_changed();
+        if !self.tag_names.has(lang()) {
+            self.send(Job::TagNames(lang()));
+        }
+        self.request_achievements(false);
+    }
+
     /// 標籤名稱清單到了：舊版的英文標籤篩選換成 ID（對不上的丟掉並提示），再重建清單。
-    fn tag_names_loaded(&mut self, zh: &[(u32, String)], en: &[(u32, String)]) {
-        self.tag_names = TagNames::new(zh, en);
+    fn tag_names_loaded(&mut self, lists: Vec<(Lang, Vec<(u32, String)>)>) {
+        let mut en = Vec::new();
+        for (lang, names) in lists {
+            if names.is_empty() {
+                continue;
+            }
+            if lang == Lang::En {
+                en.clone_from(&names);
+            }
+            self.tag_names.set(lang, names);
+        }
+        let en = en.as_slice();
         if !en.is_empty() {
             // 存起來的檢視也可能帶舊版標籤；和目前的篩選一起換，切換後才不會顯示「已修改」。
             let mut dropped_by_view = Vec::new();
@@ -682,7 +702,7 @@ impl App {
                     }
                 }
                 Event::Wishlist { steamid64, result } => self.wishlist_loaded(steamid64, result),
-                Event::TagNames { zh, en } => self.tag_names_loaded(&zh, &en),
+                Event::TagNames(lists) => self.tag_names_loaded(lists),
                 Event::Error(msg) => self.push_error(msg),
             }
         }
@@ -704,7 +724,7 @@ impl App {
         }
         self.send_prices();
         if let Some(ids) = self.visible_appids().filter(|ids| !ids.is_empty()) {
-            self.send(Job::Refresh(ids));
+            self.send(Job::Refresh(lang(), ids));
         }
         // 放在上面的 Refresh 之後：沒有舊清單時，等擁有清單期間算不出顯示的 appid。
         if !self.owned.is_loading() {
@@ -712,13 +732,13 @@ impl App {
         }
         self.request_wishlist();
         self.request_achievements(true);
-        // 標籤清單沒拿到，或英文清單沒拿到而舊版標籤篩選（含檢視裡的）還沒轉換：再要一次。
+        // 目前語言的標籤清單沒拿到，或英文清單沒拿到而舊版標籤篩選（含檢視裡的）還沒轉換：再要一次。
         let s = &self.settings;
         let unconverted = std::iter::once(&s.filter)
             .chain(s.views.iter().map(|v| &v.filter))
             .any(|f| !f.legacy_tags.is_empty());
-        if self.tag_names.is_empty() || unconverted {
-            self.send(Job::TagNames);
+        if !self.tag_names.has(lang()) || unconverted {
+            self.send(Job::TagNames(lang()));
         }
         self.request_friends(true);
         self.show_loading_if_waiting();
@@ -850,7 +870,7 @@ mod tests {
         for (id, name) in [(1, "Alpha"), (2, "Beta")] {
             let body = format!(r#"{{"id":{id},"success":1,"name":"{name}","type":0}}"#);
             cache
-                .put_ok(id, crate::cache::Source::StoreItems, &body, 1)
+                .put_ok(id, crate::cache::Source::StoreItems(Lang::ZhTw), &body, 1)
                 .unwrap();
         }
         deliver(&mut app, &ev_tx, vec![Event::AppUpdated(1)]);
@@ -944,20 +964,34 @@ mod tests {
     #[test]
     fn tag_names_and_errors_are_taken() {
         let (mut app, _jobs, ev_tx) = app();
-        assert!(app.tag_names.is_empty());
+        assert!(!app.tag_names.has(Lang::ZhTw));
         deliver(
             &mut app,
             &ev_tx,
             vec![
-                Event::TagNames {
-                    zh: vec![(19, "動作".into())],
-                    en: Vec::new(),
-                },
+                Event::TagNames(vec![(Lang::ZhTw, vec![(19, "動作".into())])]),
                 Event::Error("測試錯誤".into()),
             ],
         );
-        assert!(!app.tag_names.is_empty());
+        assert!(app.tag_names.has(Lang::ZhTw));
         assert!(has_error(&app, "測試錯誤"));
+    }
+
+    /// A list that could not be fetched is empty: it does not replace one that is there.
+    #[test]
+    fn tag_names_are_added_per_language() {
+        let (mut app, _jobs, ev_tx) = app();
+        let list = |name: &str| vec![(19, name.to_owned())];
+        for lists in [
+            vec![(Lang::ZhTw, list("動作")), (Lang::En, list("Action"))],
+            vec![(Lang::Ja, list("アクション")), (Lang::En, vec![])],
+        ] {
+            deliver(&mut app, &ev_tx, vec![Event::TagNames(lists)]);
+        }
+        let name = |lang| with_lang(lang, || app.tag_names.name(19));
+        assert_eq!(name(Lang::En), "Action");
+        assert_eq!(name(Lang::ZhTw), "動作");
+        assert_eq!(name(Lang::Ja), "アクション");
     }
 
     #[test]
@@ -977,10 +1011,10 @@ mod tests {
             deliver(
                 &mut app,
                 &ev_tx,
-                vec![Event::TagNames {
-                    zh: Vec::new(),
-                    en: vec![(19, "Action".into())],
-                }],
+                vec![Event::TagNames(vec![(
+                    Lang::En,
+                    vec![(19, "Action".into())],
+                )])],
             );
             assert_eq!(app.settings.views[0].filter.tag_ids, [19]);
             assert!(app.settings_dirty.is_some(), "要存檔");
@@ -1166,17 +1200,24 @@ mod tests {
         let sent: Vec<Job> = jobs.try_iter().collect();
         assert!(
             sent.iter()
-                .any(|j| matches!(j, Job::Refresh(ids) if ids == &[1, 2]))
+                .any(|j| matches!(j, Job::Refresh(_, ids) if ids == &[1, 2]))
         );
         assert!(
-            sent.iter().any(|j| matches!(j, Job::TagNames)),
+            sent.iter().any(|j| matches!(j, Job::TagNames(_))),
             "沒有標籤清單"
         );
 
         app.tag_names = TagNames::new(&[(19, "動作".into())], &[]);
         app.act(Action::Refresh);
         assert!(
-            !jobs.try_iter().any(|j| matches!(j, Job::TagNames)),
+            jobs.try_iter()
+                .any(|j| matches!(j, Job::TagNames(Lang::En))),
+            "only the list of another language"
+        );
+        app.tag_names.set(Lang::En, vec![(19, "Action".into())]);
+        app.act(Action::Refresh);
+        assert!(
+            !jobs.try_iter().any(|j| matches!(j, Job::TagNames(_))),
             "已有標籤清單就不再要"
         );
     }
@@ -1196,17 +1237,17 @@ mod tests {
             }
             app.act(Action::Refresh);
             assert!(
-                jobs.try_iter().any(|j| matches!(j, Job::TagNames)),
+                jobs.try_iter().any(|j| matches!(j, Job::TagNames(_))),
                 "in_view={in_view}"
             );
             assert!(app.settings_dirty.is_none());
             deliver(
                 &mut app,
                 &ev_tx,
-                vec![Event::TagNames {
-                    zh: Vec::new(),
-                    en: vec![(492, "Indie".into())],
-                }],
+                vec![Event::TagNames(vec![(
+                    Lang::En,
+                    vec![(492, "Indie".into())],
+                )])],
             );
             let filter = if in_view {
                 &app.settings.views[0].filter
@@ -1280,7 +1321,7 @@ mod tests {
         );
         assert!(
             sent.iter()
-                .any(|j| matches!(j, Job::Refresh(ids) if ids == &[1, 2])),
+                .any(|j| matches!(j, Job::Refresh(_, ids) if ids == &[1, 2])),
             "顯示中的列仍要補抓"
         );
         app.act(Action::Refresh);
@@ -1765,7 +1806,7 @@ mod tests {
                 };
                 deliver(&mut app, &ev_tx, vec![failed]);
                 drop(jobs);
-                app.send(Job::TagNames);
+                app.send(Job::TagNames(Lang::En));
                 assert_eq!(app.errors.lines(), want);
             });
         }
@@ -1804,7 +1845,7 @@ mod tests {
                 app.settings.views = vec![view("A", &["Gone", "Lost"]), view("B", &["Old"])];
                 for tags in [&["X"][..], &["X", "Y"]] {
                     app.settings.filter.legacy_tags = strings(tags);
-                    app.tag_names_loaded(&[], &[(19, "Action".into())]);
+                    app.tag_names_loaded(vec![(Lang::En, vec![(19, "Action".into())])]);
                 }
                 assert_eq!(app.errors.lines(), want);
             });

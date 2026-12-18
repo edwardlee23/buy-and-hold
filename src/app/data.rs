@@ -11,6 +11,7 @@ use super::menus::effective_choice;
 use crate::cache::{Cache, Cached, Source as CacheSource};
 use crate::fetch::parse::OwnedGame;
 use crate::history::{PlayLog, PlaySource, Total};
+use crate::i18n::{Lang, lang};
 use crate::model::{GameRow, Tag, placeholder_name, sort_rows};
 use crate::score::score;
 use crate::settings::CollectionChoice;
@@ -41,8 +42,13 @@ pub(super) fn local_day(ts: i64) -> NaiveDate {
 
 /// 快取中完全沒有紀錄的來源算「尚未抓到」。商店資料與評價有 GetItems 或備援來源
 /// （appdetails、GetAppReviews）任一份紀錄就不算。
-fn pending_of(cache: &Cache, appid: u32, now: i64) -> Pending {
-    let missing = |src| matches!(cache.get(appid, src, now), Ok(Cached::Missing));
+/// An answer in another language counts, as it is shown until the one in lang is there. A
+/// failure in another language does not: lang is still going to be asked for.
+fn pending_of(cache: &Cache, appid: u32, lang: Lang, now: i64) -> Pending {
+    let missing = |of: fn(Lang) -> CacheSource| {
+        matches!(cache.get(appid, of(lang), now), Ok(Cached::Missing))
+            && (cache.in_langs(appid, of, lang)).is_ok_and(|stored| stored.is_empty())
+    };
     let store_missing = missing(CacheSource::StoreItems);
     Pending {
         details: store_missing && missing(CacheSource::AppDetails),
@@ -537,9 +543,9 @@ impl App {
             .map(|m| m.store_tags.as_slice());
         match &self.cache {
             Some(c) => {
-                let row = row_from_cache(c, appid, play, owned);
+                let row = row_from_cache(c, appid, lang(), play, owned);
                 let tags = row_tags(meta_tags, &row.tags, &self.tag_names);
-                let mut pending = pending_of(c, appid, now);
+                let mut pending = pending_of(c, appid, lang(), now);
                 // 標籤還沒有，而商店資料（GetItems，也帶標籤）還沒抓到：之後可能會有。
                 pending.tags = tags.is_empty() && pending.details;
                 (
@@ -605,7 +611,7 @@ impl App {
             self.send_prices();
         }
         if refresh && !ids.is_empty() {
-            self.send(Job::Refresh(ids));
+            self.send(Job::Refresh(lang(), ids));
         }
     }
 
@@ -1308,6 +1314,40 @@ mod tests {
         }
     }
 
+    /// A name in another language is shown while the one of this language is on its way, and a
+    /// failure in another language does not stop the waiting.
+    #[test]
+    fn rows_show_another_language_until_the_current_one_arrives() {
+        let (mut app, jobs, _events) = app();
+        let item = |name: &str| format!(r#"{{"id":1,"success":1,"name":"{name}"}}"#);
+        let cache = app.cache.as_ref().unwrap();
+        let put = |lang, name: &str| {
+            let src = CacheSource::StoreItems(lang);
+            cache.put_ok(1, src, &item(name), now_secs()).unwrap();
+        };
+        put(Lang::ZhTw, "甲");
+        cache
+            .put_failed(2, CacheSource::StoreItems(Lang::ZhTw), now_secs())
+            .unwrap();
+        let name = |app: &App| app.rows.iter().find(|r| r.appid == 1).unwrap().name.clone();
+        app.rebuild_all(true);
+        assert_eq!(name(&app), "甲");
+        assert_eq!(app.pending[&1], Pending::default());
+        assert!(app.pending[&2].details && app.pending[&2].reviews);
+        assert!(
+            jobs.try_iter()
+                .any(|j| matches!(j, Job::Refresh(Lang::En, ids) if ids == [1, 2]))
+        );
+        let cache = app.cache.as_ref().unwrap();
+        cache
+            .put_ok(1, CacheSource::StoreItems(Lang::En), &item("A"), now_secs())
+            .unwrap();
+        app.update_rows(&HashSet::from([1]));
+        assert_eq!(name(&app), "A");
+        crate::i18n::with_lang(Lang::ZhTw, || app.rebuild_all(false));
+        assert_eq!(name(&app), "甲");
+    }
+
     #[test]
     fn update_rows_clears_pending() {
         let (mut app, _jobs, _events) = app();
@@ -1316,7 +1356,7 @@ mod tests {
         // 抓過但沒有資料：改顯示「無資料」，不再是「…」。
         let cache = app.cache.as_ref().unwrap();
         cache
-            .put_failed(1, CacheSource::StoreItems, now_secs())
+            .put_failed(1, CacheSource::StoreItems(Lang::En), now_secs())
             .unwrap();
         app.update_rows(&HashSet::from([1]));
         assert_eq!(app.pending[&1], Pending::default());

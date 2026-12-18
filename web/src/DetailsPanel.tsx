@@ -118,6 +118,7 @@ export function DetailsPanel({
                 key={ui.account}
                 id={details.id}
                 completion={details.fields.find((f) => f.id === "achievements")?.value}
+                namesIn={details.achievement_lang}
             />
         </aside>
     );

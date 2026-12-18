@@ -7,6 +7,7 @@ use std::sync::mpsc::{self, Receiver};
 use super::{Event, Worker, now_secs};
 use crate::cache::{Cache, Source};
 use crate::fetch::http::testing::{FakeClock, FakeTransport, Reply, fake_http};
+use crate::i18n::Lang;
 
 macro_rules! fx {
     ($n:literal) => {
@@ -25,8 +26,20 @@ pub(super) fn put(cache: &Cache, appid: u32, src: Source, body: &str, at: i64) {
 pub(super) fn portal_cache() -> Cache {
     let c = Cache::open_in_memory().unwrap();
     let now = now_secs();
-    put(&c, 620, Source::AppDetails, fx!("appdetails_ok.json"), now);
-    put(&c, 620, Source::Reviews, fx!("reviews_ok.json"), now);
+    put(
+        &c,
+        620,
+        Source::AppDetails(Lang::ZhTw),
+        fx!("appdetails_ok.json"),
+        now,
+    );
+    put(
+        &c,
+        620,
+        Source::Reviews(Lang::ZhTw),
+        fx!("reviews_ok.json"),
+        now,
+    );
     c
 }
 
@@ -61,7 +74,7 @@ impl Rig {
         let net = FakeTransport::default();
         let clock = FakeClock::new();
         let (tx, rx) = mpsc::channel();
-        let w = Worker::new(
+        let mut w = Worker::new(
             fake_http(&net, &clock),
             cache,
             root.join("thumbs"),
@@ -70,6 +83,7 @@ impl Rig {
             tx,
             Arc::default(),
         );
+        w.lang = Lang::ZhTw;
         Self {
             w,
             net,

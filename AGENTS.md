@@ -27,6 +27,7 @@ cargo 通常在 `%USERPROFILE%\.cargo\bin\cargo.exe`，PATH 可能沒有：用�
 - 程式自己的資料放在 `%LOCALAPPDATA%\buy-and-hold\data\`（`cache.sqlite`、`thumbs\`、`settings.json`、`notes.sqlite`、`history.sqlite`）。`notes.sqlite` 是使用者的個人註記，`history.sqlite` 是累積的遊玩與價格紀錄，兩者都抓不回來，不是快取，不能當成可刪的資料。WebView2 的檔案在旁邊的 `webview\`。這些位置只由 `src/env.rs` 的 `AppEnv` 決定；手動測試時把環境變數 `LOCALAPPDATA` 設成暫存資料夾（絕對路徑），就不會用到真正的資料，也不會找到真正的舊資料（API key 仍在認證管理員）。
 - 版本號只寫在 `Cargo.toml`；`package.json` 與 `tauri.conf.json` 不寫。
 - 節流：每個主機每秒最多 1 次請求，store.steampowered.com 每 1.5 秒 1 次；收到 HTTP 429（或商店回 403、appdetails 回 `null`）該主機暫停 60 秒。
+- Steam 資料的語言跟著介面語言：worker 的工作帶著語言，回應存在請求時的語言底下；沒有時用其他語言的（`Lang::fallbacks`：目前語言、英文、繁中、其餘）。繁中的快取鍵與縮圖檔名沒有後綴，不能改，舊資料才讀得到。商店地區與語言無關。
 - 排序時無資料的值一律排在最後（不論遞增或遞減）。
 - 規則（排序、篩選、欄位文字、選單能不能選）都在 Rust 的 `src/app/`；前端只顯示與收集輸入。`src/app/snapshot.rs`、`src/app/action.rs` 與 `web/src/types.ts` 是同一份約定，要一起改。
 - API key 不傳回前端，只傳「有沒有設定」。新增 command 要同時改 `build.rs`、`src/shell/mod.rs` 與 `capabilities/main.json`。
@@ -85,12 +86,12 @@ src/backup.rs              備份檔的格式與檢查（全部帳號的註記�
 src/migrate.rs             第一次啟動時，把改名前的資料與 API key 複製過來；舊資料只讀、不變動
 src/history.rs             每天的遊玩時數、讀取日期與價格紀錄（history.sqlite）、各期間的統計與最低價的計算
 src/userdb.rs              使用者資料庫的開檔檢查與壞檔備份（註記、紀錄共用）
-src/cache.rs               SQLite 快取
+src/cache.rs               SQLite 快取（有文字的來源每種語言各存一份）
 src/secrets.rs             API key 存取（Windows 認證管理員）
 src/settings.rs            設定持久化、具名檢視（View、切換與管理）
 src/state.rs               資料來源狀態 Source<T>（未讀、讀取中、讀到、失敗但有舊資料、不可用）
-src/thumbs.rs              縮圖來源
-src/tag_names.rs           Steam 標籤 ID 對名稱（繁中、英文備援）
+src/thumbs.rs              縮圖來源：各語言的圖與共用的圖、檔名、優先順序
+src/tag_names.rs           Steam 標籤 ID 對名稱（每種語言一份，依備援順序）
 src/worker/mod.rs          背景抓取執行緒：工作與事件、主迴圈
 src/worker/queue.rs        待處理的 appid 佇列與進度
 src/worker/row.rs          從快取組出表格的一列
