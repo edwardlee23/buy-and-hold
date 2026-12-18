@@ -50,8 +50,8 @@ function Main() {
     const [showDetails, setShowDetails] = useState(false);
     const [actFailure, setActFailure] = useState<string | null>(null);
 
-    // 後端平行處理各個 command，所以一個做完才送下一個；還沒送出的輸入也要先送，
-    // 才會照操作的順序套用。
+    // The backend handles commands in parallel, so the next one is sent only after one is done;
+    // input not sent yet is sent first too, so it applies in the order of the actions.
     const last = useRef<Promise<unknown>>(Promise.resolve());
     const run = useCallback((action: Action) => {
         flushDrafts();
@@ -84,7 +84,8 @@ function Main() {
         };
     }, []);
     const editNote = useCallback((id: number) => {
-        // 詳細面板裡還沒存的備註要先存完，視窗才不會拿到舊內容。
+        // Unsaved notes in the details panel are saved first, so the dialog does not get old
+        // contents.
         flushDrafts();
         last.current
             .then(() => getNote(id))
@@ -96,7 +97,8 @@ function Main() {
                 (e) => setActFailure(String(e)),
             );
     }, []);
-    // 切換帳號就關掉，免得改到別的帳號；只藏起來的話，切回來會拿舊內容蓋掉新的。
+    // Closed when the account changes, so it does not change another account; if only hidden,
+    // switching back would overwrite the new contents with old ones.
     const account = ui?.account;
     useEffect(() => {
         if (note && note.account !== account) setNote(null);
@@ -117,14 +119,14 @@ function Main() {
     );
     const selection = useMemo(() => ({ ...selected, open, click }), [selected, open, click]);
     const editMany = useCallback(() => setBulk(true), []);
-    // 開著時選取只會變少；剩一款或換帳號就關掉。
+    // While open, the selection only shrinks; closed when one game is left or the account changes.
     const many = selected.ids.size > 1;
     useEffect(() => {
         if (bulk && !many) setBulk(false);
     }, [bulk, many]);
     const closeDetails = useCallback(() => {
         setShowDetails(false);
-        // 焦點還給清單，才能接著用方向鍵。
+        // Focus goes back to the list, so the arrow keys keep working.
         focusList();
     }, []);
 
@@ -139,7 +141,7 @@ function Main() {
                 <header>
                     <Toolbar ui={ui} run={run} open={setDialog} />
                     <SortBar ui={ui} run={run} />
-                    {/* biome-ignore lint/a11y/noNoninteractiveTabindex: 訊息多時要能用鍵盤捲動 */}
+                    {/* biome-ignore lint/a11y/noNoninteractiveTabindex: with many messages it must scroll by keyboard */}
                     <section className="errors" aria-label={t("app.messages")} tabIndex={0}>
                         <ErrorBar ui={ui} run={run} />
                         {problem && (

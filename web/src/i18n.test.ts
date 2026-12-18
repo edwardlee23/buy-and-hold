@@ -7,7 +7,7 @@ const SAMPLE = {
         named: "{name} in {place}",
         english_only: "Only {name}",
     },
-    "zh-TW": { games: { other: "{count} 款" }, named: "{place}的{name}" },
+    "zh-TW": { games: { other: "{count} 款" }, named: "{place}的{name}" }, // cjk-ok: zh-TW sample without plurals
     ja: {},
     de: { games: { one: "{count} Spiel", other: "{count} Spiele" } },
     ko: {},
@@ -18,7 +18,7 @@ test("plurals follow the count", () => {
     const shown = (lang: "en" | "zh-TW" | "de") =>
         [0, 1, 2].map((count) => lookup(SAMPLE, lang, "games", { count }));
     expect(shown("en")).toEqual(["0 games", "1 game", "2 games"]);
-    expect(shown("zh-TW")).toEqual(["0 款", "1 款", "2 款"]);
+    expect(shown("zh-TW")).toEqual(["0 款", "1 款", "2 款"]); // cjk-ok: zh-TW sample
     expect(shown("de")).toEqual(["0 Spiele", "1 Spiel", "2 Spiele"]);
     expect(lookup(SAMPLE, "en", "games", { level: 1, count: "3" })).toBe("3 games");
     expect(lookup(SAMPLE, "en", "games", { count: "1" })).toBe("1 game");
@@ -27,7 +27,7 @@ test("plurals follow the count", () => {
 test("values are filled in once", () => {
     const params = { name: "{place}", place: "$& {x}" };
     expect(lookup(SAMPLE, "en", "named", params)).toBe("{place} in $& {x}");
-    expect(lookup(SAMPLE, "zh-TW", "named", params)).toBe("$& {x}的{place}");
+    expect(lookup(SAMPLE, "zh-TW", "named", params)).toBe("$& {x}的{place}"); // cjk-ok: zh-TW sample
     expect(lookup(SAMPLE, "en", "named", { name: "a" })).toBe("a in {place}");
     expect(lookup(SAMPLE, "en", "named")).toBe("{name} in {place}");
     // Not the things that every object has.
@@ -46,7 +46,7 @@ test("the language decides the texts and the language of the page", () => {
     expect(t("bulk.selected", { count: 2 })).toBe("2 games selected");
     expect(document.documentElement.lang).toBe("en");
     setLang("ja");
-    expect(t("bulk.selected", { count: 1 })).toBe("1 本を選択中");
+    expect(t("bulk.selected", { count: 1 })).toBe("1 本を選択中"); // cjk-ok: ja wording
     expect(document.documentElement.lang).toBe("ja");
 });
 

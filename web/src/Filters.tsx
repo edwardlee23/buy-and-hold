@@ -81,7 +81,7 @@ function TagFilters({ ui, run }: Props) {
     );
 }
 
-/** 一個標籤：勾選是包含，「排除」是不顯示有這個標籤的遊戲。 */
+/** One tag: checked includes it; "exclude" hides the games that have it. */
 function TagFilter({ tag, ui, run }: Props & { tag: Option }) {
     const [pick, setPick] = useTagPick(tag.id, ui, run);
     const excluded = pick === "tag_excluded";
@@ -224,7 +224,7 @@ function Check({ label, title, on, version, send }: CheckProps) {
     );
 }
 
-/** 開或關的條件。 */
+/** An on or off condition. */
 function Flag({
     ui,
     run,
@@ -241,7 +241,7 @@ function Flag({
     );
 }
 
-/** 可以複選的清單；一次只送出勾選或取消的那一項。 */
+/** A multi-select list; only the item checked or unchecked is sent. */
 function Items({
     ui,
     run,
@@ -260,7 +260,10 @@ function Items({
     ));
 }
 
-/** 勾選後才出現數字欄，取消勾選就是不設。輸入無效時改回開始編輯前的值，離開欄位後顯示它。 */
+/**
+ * The number field appears only when checked; unchecked means not set. Invalid input reverts to the
+ * value before editing began, shown once the field loses focus.
+ */
 function OptionalNumber({
     text,
     value,

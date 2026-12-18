@@ -38,7 +38,7 @@ export function BarChart({ title, unit, bars }: { title: string; unit: Unit; bar
         <>
             {top && (
                 <div>
-                    {/* 沒有指著長條時顯示最高的一段，讀圖時就有比例。 */}
+                    {/* With no bar pointed at, the highest shows, so the chart has a scale. */}
                     <p className="readout">
                         {pointed
                             ? t("chart.bar", { date: pointed.short, time: pointed.text })

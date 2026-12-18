@@ -1,4 +1,5 @@
-// Rust 端 src/app/snapshot.rs 與 src/app/action.rs 的對應型別；兩邊要一起改。
+// The types matching src/app/snapshot.rs and src/app/action.rs on the Rust side; change both
+// together.
 
 /** A language the app is translated into. */
 export type Lang = "en" | "zh-TW" | "ja" | "de" | "ko";
@@ -41,9 +42,9 @@ export type Filter = {
     price_region: Region | null;
 };
 
-/** 篩選清單裡的一項。 */
+/** One item of a filter list. */
 export type FilterItem =
-    /** 同一個標籤只會在其中一邊；取消任一邊就是不選。 */
+    /** A tag is only ever on one side; removing it from either side unpicks it. */
     | { tag_ids: number }
     | { tag_excluded: number }
     | { features: number }
@@ -68,11 +69,14 @@ export type Ui = {
     account: number | null;
     view: { title: string; active: string | null; modified: boolean; names: string[] };
     collections: { choice: Choice; label: string; reason: string | null }[];
-    /** 畫面上實際顯示的選擇；暫時退回「所有收藏」時和存檔的不同。 */
+    /**
+     * The choice actually shown; differs from the saved one while temporarily back on "all
+     * collections".
+     */
     shown: { choice: Choice; label: string };
     sort: { field: string; label: string; descending: boolean }[];
     sort_addable: { field: string; label: string }[];
-    /** id 是固定的代碼；width 是使用者調整過的欄寬，沒調整過為 null。 */
+    /** id is a fixed code; width is the column width the user set, null when never set. */
     columns: {
         id: string;
         title: string;
@@ -81,7 +85,7 @@ export type Ui = {
         width: number | null;
     }[];
     filter: Filter;
-    /** 「更多篩選」裡生效的條件數。 */
+    /** The number of active conditions in "more filters". */
     extra_count: number;
     /** The text before and after an amount in the currency of the store region. */
     currency: { before: string; after: string };
@@ -105,91 +109,99 @@ export type Ui = {
     errors: string[];
     dropped: string | null;
     count: string;
-    /** 因為讀不到資料而暫不套用的條件。 */
+    /** Conditions not applied for now because their data could not be read. */
     note: string | null;
     has_key: boolean;
-    /** 已處理的動作數；不小於 act 回傳的數字時，才包含那次動作的結果。 */
+    /**
+     * The number of actions handled; only when it is not less than the number act returned does it
+     * include that action's result.
+     */
     version: number;
 };
 
-/** 表格的一列；欄位名稱縮短以減少傳輸量。 */
+/** One table row; field names are short to cut the transfer size. */
 export type Row = {
     id: number;
-    /** 縮圖以外的 14 欄文字。 */
+    /** The text of the 14 columns other than the thumbnail. */
     c: string[];
-    /** 縮圖版本；重新下載後加一。 */
+    /** Thumbnail version; goes up by one after a new download. */
     t: number;
-    /** 縮圖確定沒有（下載失敗）。 */
+    /** There is surely no thumbnail (download failed). */
     x: boolean;
-    /** 備註全文。 */
+    /** The full comment. */
     m: string;
-    /** 價格的標示（史低、降價）；沒有時省略。 */
+    /** The price badge (lowest ever, discount); left out when there is none. */
     s?: string;
-    /** 價格欄的滑鼠提示；沒有價格紀錄時省略。 */
+    /** The tooltip of the price column; left out when there is no price record. */
     h?: string;
 };
 
 export type Note = { status: NoteStatus | null; rating: number | null; text: string };
 
-/** 註記要改的欄位：沒有的欄位不動，null 是清除；備註用空字串清除。 */
+/**
+ * The note fields to change: missing fields stay, null clears; an empty string clears the comment.
+ */
 export type NoteChange = { status?: NoteStatus | null; rating?: number | null; text?: string };
 
 export type NoteEdit = { account: number; id: number; name: string; note: Note };
 
-/** 詳細面板的內容。 */
+/** The contents of the details panel. */
 export type Details = {
     id: number;
     name: string;
-    /** 縮圖版本與是否確定沒有，同 Row。 */
+    /** Thumbnail version and whether there is surely none, as in Row. */
     t: number;
     x: boolean;
     tags: Option[];
     /** Look fields up by id; the label is only for display. */
     fields: { id: string; label: string; value: string }[];
-    /** The language of the achievement names that came from the API; read the list again when it changes. */
+    /**
+     * The language of the achievement names that came from the API; read the list again when it
+     * changes.
+     */
     achievement_lang: string | null;
-    /** 分數各因子的值與權重，一行一個。 */
+    /** The value and weight of each score factor, one per line. */
     score: string;
     history: GameHistory;
-    /** 註記；沒讀到時為 null，原因在 note_problem。 */
+    /** The notes; null when not read, with the reason in note_problem. */
     note: NoteEdit | null;
     note_problem: string | null;
-    /** 同 Ui。 */
+    /** As in Ui. */
     version: number;
 };
 
-/** 詳細面板的一個成就；已依顯示順序排好。 */
+/** One achievement in the details panel; already in display order. */
 export type Achievement = {
     id: number;
     name: string;
     desc: string;
-    /** 隱藏且未解鎖：先不顯示內容。 */
+    /** Hidden and not unlocked: the contents are not shown yet. */
     secret: boolean;
     status: string;
 };
 
-/** 圖上的一根長條。 */
+/** One bar of the chart. */
 export type Bar = {
-    /** 完整的日期、月份或起訖日期。 */
+    /** The full date, month, or start and end dates. */
     label: string;
-    /** 圖上用的短日期。 */
+    /** The short date used on the chart. */
     short: string;
     minutes: number;
     text: string;
 };
 
-/** 統計的期間；all 是開始記錄以來。 */
+/** A statistics period; all is since recording began. */
 export type Period = "days30" | "days90" | "year" | "all";
 
 /** How long one bar of a chart is. */
 export type Unit = "day" | "week" | "month";
 
-/** 一段期間的遊玩統計。 */
+/** Play statistics of one period. */
 export type Stats = {
-    /** 從哪天開始記錄；還沒有紀錄時為 null。 */
+    /** The day recording began; null when there is no record yet. */
     since: string | null;
     total: string;
-    /** 有時數可能含這段期間以前的。 */
+    /** Hours may include time from before this period. */
     earlier: boolean;
     unit: Unit;
     bars: Bar[];
@@ -197,19 +209,19 @@ export type Stats = {
 };
 
 export type PriceItem = {
-    /** Unix 秒。 */
+    /** Unix seconds. */
     at: number;
     cents: number;
     date: string;
     price: string;
     discount: string;
-    /** 是記錄以來的最低價，而且有過更高的價格。 */
+    /** The lowest price since recording began, and there was a higher price. */
     low: boolean;
 };
 
-/** 一款遊戲的歷史。 */
+/** The history of one game. */
 export type GameHistory = {
-    /** 近一年的時數；沒有紀錄時為 null。 */
+    /** The hours of the past year; null when there is no record. */
     play: {
         since: string;
         total: string;
@@ -218,13 +230,13 @@ export type GameHistory = {
         unit: Unit;
         bars: Bar[];
     } | null;
-    /** 沒有價格紀錄時為 null。 */
+    /** null when there is no price record. */
     price: {
-        /** 依時間遞增。 */
+        /** In ascending time. */
         points: PriceItem[];
-        /** 時鐘曾調快時記的，不畫進圖。 */
+        /** Recorded while the clock was set ahead; not drawn on the chart. */
         future: PriceItem[];
-        /** 最後一次抓到價格的時間（Unix 秒）與日期；圖畫到這裡。 */
+        /** The time (Unix seconds) and date a price was last fetched; the chart runs to here. */
         until: number;
         until_date: string;
         low: string;
@@ -245,7 +257,7 @@ export type Action =
     | { type: "region"; region: Region }
     /** The widths that the user chose, in the order of Ui.columns; null has the default width. */
     | { type: "column_widths"; widths: (number | null)[] }
-    /** 只帶要改的欄位，其餘不變。 */
+    /** Carries only the fields to change; the rest stay. */
     | { type: "filter"; filter: Partial<Filter> }
     | { type: "filter_item"; item: FilterItem; on: boolean }
     | { type: "clear_extra" }
@@ -265,7 +277,10 @@ export type Action =
     | { type: "dismiss_error"; line: string }
     | { type: "dismiss_dropped" };
 
-/** ok 是 false 時動作沒有做到（註記沒存成、檢視名稱重複），原因在錯誤列。 */
+/**
+ * When ok is false the action was not done (notes not saved, duplicate view name); the reason is in
+ * the error bar.
+ */
 export type Acted = { version: number; ok: boolean };
 
 /** What was moved from the app's earlier name (Report in src/migrate.rs). */
@@ -278,5 +293,8 @@ export type MigrationReport = {
     key_failed: boolean;
 };
 
-/** 送出動作；回傳包含結果的狀態版本，沒有做到是 null（原因顯示在畫面上）。 */
+/**
+ * Sends an action; returns the state version that holds its result, or null when it was not done
+ * (the reason shows on screen).
+ */
 export type Run = (action: Action) => Promise<number | null>;

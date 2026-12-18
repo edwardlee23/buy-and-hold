@@ -6,14 +6,14 @@ import { setLang } from "../i18n";
 // The same language as in the sample state (backend.ts).
 beforeEach(() => setLang("zh-TW"));
 
-// 先卸載（會取消訂閱事件），再拿掉假的 IPC。
+// Unmount first (which unsubscribes from events), then remove the fake IPC.
 afterEach(async () => {
     cleanup();
     await new Promise((done) => setTimeout(done));
     clearMocks();
 });
 
-// jsdom 沒有這些功能。
+// jsdom lacks these features.
 vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -28,7 +28,8 @@ HTMLDialogElement.prototype.showModal = function showModal() {
     this.open = true;
     this.querySelector<HTMLElement>("button, input")?.focus();
 };
-// 和瀏覽器一樣：焦點還給開啟前的元素，稍後才送 close 事件。
+// As in a browser: focus goes back to the element focused before it opened, and the close event
+// comes later.
 HTMLDialogElement.prototype.close = function close() {
     if (!this.open) return;
     this.open = false;

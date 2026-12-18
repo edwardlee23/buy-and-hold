@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 
 const DELAY_MS = 150;
 
-/** 還有輸入沒送出的欄位。 */
+/** Fields with input not sent yet. */
 const waiting = new Set<() => void>();
 
-/** 輸入法正在組字的欄位。 */
+/** Fields where an input method is composing. */
 let composing: Element | null = null;
 document.addEventListener("compositionstart", (e) => {
     composing = e.target as Element;
@@ -15,17 +15,23 @@ document.addEventListener("compositionend", () => {
     window.setTimeout(flushDrafts, DELAY_MS);
 });
 
-/** 依輸入的順序，立刻送出所有還沒送出的輸入；組字途中先不送，除非視窗正在關閉。 */
+/**
+ * Sends all input not sent yet at once, in the order it was typed; not during composition, unless
+ * the window is closing.
+ */
 export function flushDrafts(closing = false) {
-    // 組字途中欄位被移除時不會收到 compositionend。
+    // A field removed during composition gets no compositionend.
     if (composing?.isConnected && !closing) return;
     const all = [...waiting];
-    // 先清空：送出時會再呼叫這裡，不能讓後面的先送。
+    // Cleared first: sending calls this again, and later input must not go first.
     waiting.clear();
     for (const flush of all) flush();
 }
 
-/** 回傳「有新的輸入」：停頓一下才呼叫 flush；對話框或面板關掉時也呼叫，把還沒送出的送完。 */
+/**
+ * Returns "there is new input": calls flush after a pause; also called when a dialog or panel
+ * closes, to send what is left.
+ */
 export function useDelayed(flush: () => void): () => void {
     const latest = useRef(flush);
     latest.current = flush;
@@ -50,9 +56,10 @@ export function useDelayed(flush: () => void): () => void {
 }
 
 /**
- * 輸入中的值先顯示在畫面上，停頓一下才送到後端。
- * send 回傳處理完的狀態版本；後端的值要到那一版才取代輸入，因為送出前取得的舊狀態
- * 可能比較晚到。回傳 null 是沒有做到：留著輸入，直到再次改動並送出成功。
+ * The typed value shows on screen first and goes to the backend after a pause. send returns the
+ * state version it was handled in; the backend value replaces the input only from that version on,
+ * because an old state fetched before sending may arrive later. null means it was not done: the
+ * input stays until it changes again and is sent.
  */
 export function useDraft<T>(
     value: T,
@@ -66,7 +73,7 @@ export function useDraft<T>(
         pending.current = null;
         if (!next) return;
         send(next.value).then((sent) => {
-            // 送出期間又有新的輸入時，等那一次送完。
+            // When new input comes while sending, wait until that send is done.
             setDraft((d) => (d === next ? { ...d, sent } : d));
         });
     });

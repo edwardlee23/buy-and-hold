@@ -56,7 +56,7 @@ export function Toolbar({ ui, run, open }: { ui: Ui; run: Run; open: (d: DialogN
                     ))
                 }
             </Popover>
-            {/* biome-ignore lint/a11y/useSemanticElements: 兩個切換按鈕，不是表單欄位 */}
+            {/* biome-ignore lint/a11y/useSemanticElements: two toggle buttons, not a form field */}
             <div className="inline" role="group" aria-label={t("toolbar.layout")}>
                 {layouts.map(([layout, label]) => (
                     <button
@@ -105,7 +105,7 @@ function ViewMenu({ ui, run, close }: { ui: Ui; run: Run; close: () => void }) {
     const hasActive = active !== null;
     const view = (action: Extract<Action, { type: "view" }>["action"]) =>
         run({ type: "view", action });
-    /** 名稱被拒絕時留著，等待期間又打的字也留著。 */
+    /** Kept when the name is refused, along with what was typed while waiting. */
     const named = async (action: Parameters<typeof view>[0]) => {
         if ((await view(action)) !== null) setName((now) => (now === name ? "" : now));
     };

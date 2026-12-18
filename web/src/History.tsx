@@ -3,7 +3,7 @@ import { BarChart, Total } from "./BarChart";
 import { t } from "./i18n";
 import type { GameHistory, PriceItem, Unit } from "./types";
 
-/** 詳細面板的「歷史」區：近一年的時數與全部的價格變化。 */
+/** The "history" section of the details panel: the hours of the past year and all price changes. */
 export function History({ history }: { history: GameHistory }) {
     const { play, price } = history;
     return (
@@ -77,7 +77,7 @@ function Prices({ price }: { price: NonNullable<GameHistory["price"]> }) {
     );
 }
 
-/** 新的在前。 */
+/** Newest first. */
 function PriceTable({ items }: { items: PriceItem[] }) {
     return (
         <table>
@@ -104,7 +104,10 @@ function PriceTable({ items }: { items: PriceItem[] }) {
     );
 }
 
-/** 價格階梯圖：價格維持到下一次變動，最後一段到最後一次抓到價格為止。 */
+/**
+ * Price step chart: a price holds until the next change, and the last step runs until the last time
+ * a price was fetched.
+ */
 function PriceChart({ price }: { price: NonNullable<GameHistory["price"]> }) {
     const { points, until, low } = price;
     const [shown, setShown] = useState<number | null>(null);
@@ -142,7 +145,8 @@ function PriceChart({ price }: { price: NonNullable<GameHistory["price"]> }) {
                 role="img"
                 aria-label={t("game_history.price_chart", { price: low })}
             >
-                {/* 短的排在後面，疊在上面：指向範圍有最小寬度，才不會被下一段蓋住。 */}
+                {/* Shorter ones come later and lie on top: the pointer range has a minimum */}
+                {/* width, so the next step does not cover it. */}
                 {steps
                     .toSorted((a, b) => b.width - a.width)
                     .map((s) => (

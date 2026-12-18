@@ -5,7 +5,7 @@ import { focusList } from "./list";
 import { RATINGS, Radio } from "./NoteDialog";
 import type { NoteChange, Ui } from "./types";
 
-/** 選了兩款以上時的款數與操作。 */
+/** The game count and actions when two or more games are selected. */
 export function BulkBar({
     count,
     edit,
@@ -18,7 +18,7 @@ export function BulkBar({
     const many = count > 1;
     return (
         <>
-            {/* 一直留在畫面上，內容改變時螢幕閱讀器才會讀出來。 */}
+            {/* Stays on screen, so screen readers read it out when its contents change. */}
             <span role="status">{many && t("bulk.selected", { count })}</span>
             {many && <BulkButtons edit={edit} clear={clear} />}
         </>
@@ -27,14 +27,15 @@ export function BulkBar({
 
 function BulkButtons({ edit, clear }: { edit: () => void; clear: () => void }) {
     const ref = useRef<HTMLSpanElement>(null);
-    // 按鈕消失時焦點還給清單，才能接著用方向鍵。
+    // When the buttons disappear, focus goes back to the list, so the arrow keys keep working.
     useLayoutEffect(() => {
         const el = ref.current;
         return () => {
             if (el?.contains(document.activeElement)) focusList();
         };
     }, []);
-    // 在 window 捕捉，比詳細面板先收到：先取消多選，再按一次才關面板。
+    // Captured on window, before the details panel gets it: first the multi-selection is cancelled,
+    // a second press closes the panel.
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (e.key !== "Escape" || e.isComposing) return;
@@ -58,7 +59,7 @@ function BulkButtons({ edit, clear }: { edit: () => void; clear: () => void }) {
     );
 }
 
-/** 一次改多款：選好要改的欄位，看過款數再套用。 */
+/** Changes many games at once: pick the fields to change, see the game count, then apply. */
 export function BulkDialog({
     count,
     statuses,
@@ -67,7 +68,7 @@ export function BulkDialog({
 }: {
     count: number;
     statuses: Ui["statuses"];
-    /** 沒有存成時回傳 null。 */
+    /** null when it was not saved. */
     apply: (change: NoteChange) => Promise<number | null>;
     close: () => void;
 }) {
@@ -94,7 +95,8 @@ export function BulkDialog({
                     disabled={busy || (change.status === undefined && change.rating === undefined)}
                     onClick={async () => {
                         setBusy(true);
-                        // 沒有存成時留著視窗，可以再按一次；原因在錯誤列。
+                        // When not saved, the dialog stays so it can be pressed again; the reason
+                        // is in the error bar.
                         if ((await apply(change)) !== null) close();
                         setBusy(false);
                     }}
@@ -109,7 +111,7 @@ export function BulkDialog({
     );
 }
 
-/** undefined 是不改，null 是清除。 */
+/** undefined leaves it unchanged, null clears it. */
 function Choices<T extends string | number>({
     legend,
     options,

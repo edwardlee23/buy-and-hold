@@ -6,10 +6,11 @@ import type { Row } from "./types";
 
 type Image = Pick<Row, "id" | "t" | "x">;
 
-/** 遊戲的圖；還沒有時顯示「…」，確定沒有時顯示「無資料」。 */
+/** The game image; "…" while there is none yet, "no data" once there is surely none. */
 export function Picture({ image }: { image: Image }) {
     const url = thumbUrl(image.id, image.t);
-    // 記住載入失敗的是哪個版本：重新下載後版本會變，就會再試一次。
+    // Remembers which version failed to load: a new download changes the version, so it is tried
+    // again.
     const [broken, setBroken] = useState<string | null>(null);
     return broken === url ? (
         <span>{image.x ? t("value.no_data") : "…"}</span>
@@ -19,8 +20,9 @@ export function Picture({ image }: { image: Image }) {
 }
 
 /**
- * 表格的縮圖。點一下在 Steam 應用程式開啟商店頁；鍵盤用右鍵選單裡的同一項。
- * 焦點要留在清單：捲動後這一列會移除，焦點在這裡就會跟著不見。
+ * The table thumbnail. A click opens the store page in the Steam app; on the keyboard, the same
+ * item in the context menu. Focus must stay on the list: after scrolling this row is removed, and
+ * focus here would vanish with it.
  */
 export function Thumb({ row, open }: { row: Row; open: () => void }) {
     return (
@@ -35,7 +37,7 @@ export function Thumb({ row, open }: { row: Row; open: () => void }) {
                 focusList();
             }}
             onClick={(e) => {
-                // 不要同時選取這一列、開啟詳細面板。
+                // Do not select this row and open the details panel at the same time.
                 e.stopPropagation();
                 open();
             }}

@@ -4,70 +4,70 @@ import { expect, test } from "vitest";
 import { App } from "./App";
 import { fakeBackend, sampleRows, sampleUi } from "./test/backend";
 
-const PATH = "C:\\文件\\備份.json";
+const PATH = "C:\\文件\\備份.json"; // cjk-ok: non-ASCII path sample
 
 async function openDialog() {
     const backend = fakeBackend(sampleUi(), sampleRows(1));
     Object.assign(backend.replies, {
         backup_path: () => PATH,
-        export_backup: () => "已備份",
-        check_backup: () => ["帳號：2 個", "註記：3 款"],
-        restore_backup: () => "已還原",
+        export_backup: () => "Backed up",
+        check_backup: () => ["Accounts: 2", "Notes: 3 games"],
+        restore_backup: () => "Restored",
     });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "備份…" }));
-    const dialog = await screen.findByRole("dialog", { name: "備份與還原" });
-    const all = within(within(dialog).getByRole("region", { name: "全部資料" }));
-    const input = all.getByLabelText("檔案");
+    await user.click(await screen.findByRole("button", { name: "備份…" })); // cjk-ok: zh-TW wording
+    const dialog = await screen.findByRole("dialog", { name: "備份與還原" }); // cjk-ok: zh-TW wording
+    const all = within(within(dialog).getByRole("region", { name: "全部資料" })); // cjk-ok: zh-TW wording
+    const input = all.getByLabelText("檔案"); // cjk-ok: zh-TW wording
     await waitFor(() => expect((input as HTMLInputElement).value).toBe(PATH));
     return { backend, user, dialog: within(dialog), all, input };
 }
 
-test("備份全部資料，並提醒檔案裡有什麼", async () => {
+test("backs up all data and tells what the file holds", async () => {
     const { backend, user, all } = await openDialog();
-    expect(all.getByText(/Steam 帳號代號.*請不要公開分享/)).toBeTruthy();
-    await user.click(all.getByRole("button", { name: "備份" }));
-    expect((await all.findByRole("status")).textContent).toBe("已備份");
+    expect(all.getByText(/Steam 帳號代號.*請不要公開分享/)).toBeTruthy(); // cjk-ok: zh-TW wording
+    await user.click(all.getByRole("button", { name: "備份" })); // cjk-ok: zh-TW wording
+    expect((await all.findByRole("status")).textContent).toBe("Backed up");
     expect(backend.args("export_backup")).toEqual([{ path: PATH }]);
 });
 
-test("還原前先檢查檔案、顯示摘要；改了路徑要重新檢查", async () => {
+test("checks the file and shows a summary before restoring; a changed path needs a new check", async () => {
     const { backend, user, all, input } = await openDialog();
-    expect(all.queryByRole("button", { name: "還原" })).toBeNull();
-    await user.click(all.getByRole("button", { name: "檢查檔案" }));
+    expect(all.queryByRole("button", { name: "還原" })).toBeNull(); // cjk-ok: zh-TW wording
+    await user.click(all.getByRole("button", { name: "檢查檔案" })); // cjk-ok: zh-TW wording
     const items = await all.findAllByRole("listitem");
-    expect(items.map((i) => i.textContent)).toEqual(["帳號：2 個", "註記：3 款"]);
+    expect(items.map((i) => i.textContent)).toEqual(["Accounts: 2", "Notes: 3 games"]);
     expect(backend.count("restore_backup")).toBe(0);
 
     await user.type(input, "2");
-    expect(all.queryByRole("button", { name: "還原" })).toBeNull();
-    await user.click(all.getByRole("button", { name: "檢查檔案" }));
+    expect(all.queryByRole("button", { name: "還原" })).toBeNull(); // cjk-ok: zh-TW wording
+    await user.click(all.getByRole("button", { name: "檢查檔案" })); // cjk-ok: zh-TW wording
     expect(backend.args("check_backup").at(-1)).toEqual({ path: `${PATH}2` });
-    await user.click(await all.findByRole("button", { name: "還原" }));
-    expect((await all.findByRole("status")).textContent).toBe("已還原");
-    expect(all.queryByRole("button", { name: "還原" })).toBeNull();
+    await user.click(await all.findByRole("button", { name: "還原" })); // cjk-ok: zh-TW wording
+    expect((await all.findByRole("status")).textContent).toBe("Restored");
+    expect(all.queryByRole("button", { name: "還原" })).toBeNull(); // cjk-ok: zh-TW wording
 });
 
-test("檔案不能用時顯示原因，不能還原", async () => {
+test("an unusable file shows the reason and cannot be restored", async () => {
     const { backend, user, all } = await openDialog();
     backend.replies.check_backup = () => {
-        throw "這不是本程式的備份檔";
+        throw "Not a backup of this app";
     };
-    await user.click(all.getByRole("button", { name: "檢查檔案" }));
-    expect((await all.findByRole("status")).textContent).toBe("這不是本程式的備份檔");
-    expect(all.queryByRole("button", { name: "還原" })).toBeNull();
+    await user.click(all.getByRole("button", { name: "檢查檔案" })); // cjk-ok: zh-TW wording
+    expect((await all.findByRole("status")).textContent).toBe("Not a backup of this app");
+    expect(all.queryByRole("button", { name: "還原" })).toBeNull(); // cjk-ok: zh-TW wording
 });
 
-test("註記的匯出匯入在同一個視窗", async () => {
+test("notes export and import are in the same dialog", async () => {
     const { backend, user, dialog } = await openDialog();
-    backend.replies.export_notes = () => "已匯出 1 款";
-    const notes = within(dialog.getByRole("region", { name: "只有目前帳號的註記" }));
-    await user.click(notes.getByRole("button", { name: "匯出" }));
-    expect((await notes.findByRole("status")).textContent).toBe("已匯出 1 款");
+    backend.replies.export_notes = () => "Exported 1 game";
+    const notes = within(dialog.getByRole("region", { name: "只有目前帳號的註記" })); // cjk-ok: zh-TW wording
+    await user.click(notes.getByRole("button", { name: "匯出" })); // cjk-ok: zh-TW wording
+    expect((await notes.findByRole("status")).textContent).toBe("Exported 1 game");
 });
 
-/** 讓 command 等到呼叫 done 才結束。 */
+/** Makes a command wait until done is called. */
 function pending() {
     let done = (_: { ok: string } | { error: string }) => {};
     const reply = () =>
@@ -78,66 +78,71 @@ function pending() {
 }
 
 test.each([
-    { error: "還原失敗，現有資料另存在 C:\\before-restore.json" },
-    { ok: "已還原，原本的資料另存在 C:\\before-restore.json" },
-])("還原途中關掉視窗，結果顯示在主畫面，可以關掉：%o", async (result) => {
+    { error: "Restore failed; the current data was saved in C:\\before-restore.json" },
+    { ok: "Restored; the previous data was saved in C:\\before-restore.json" },
+])("dialog closed mid-restore: result on the main screen, closable: %o", async (result) => {
     const { backend, user, all } = await openDialog();
     const { reply, finish } = pending();
     backend.replies.restore_backup = reply;
-    await user.click(all.getByRole("button", { name: "檢查檔案" }));
-    await user.click(await all.findByRole("button", { name: "還原" }));
-    await user.click(screen.getByRole("button", { name: "關閉" }));
+    await user.click(all.getByRole("button", { name: "檢查檔案" })); // cjk-ok: zh-TW wording
+    await user.click(await all.findByRole("button", { name: "還原" })); // cjk-ok: zh-TW wording
+    await user.click(screen.getByRole("button", { name: "關閉" })); // cjk-ok: zh-TW wording
     expect(screen.queryByRole("alert")).toBeNull();
     await finish(result);
     expect(screen.getByRole("alert").textContent).toContain(Object.values(result)[0]);
-    await user.click(screen.getByRole("button", { name: "關閉這則訊息" }));
+    await user.click(screen.getByRole("button", { name: "關閉這則訊息" })); // cjk-ok: zh-TW wording
     expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("處理途中關掉再開視窗，仍不能按，結果顯示在原本那一區", async () => {
+test("closed and reopened during a job, the buttons stay disabled and the result shows in its own section", async () => {
     const { backend, user, all } = await openDialog();
     const { reply, finish } = pending();
     backend.replies.export_backup = reply;
-    await user.click(all.getByRole("button", { name: "備份" }));
-    await user.click(screen.getByRole("button", { name: "關閉" }));
-    await user.click(screen.getByRole("button", { name: "備份…" }));
+    await user.click(all.getByRole("button", { name: "備份" })); // cjk-ok: zh-TW wording
+    await user.click(screen.getByRole("button", { name: "關閉" })); // cjk-ok: zh-TW wording
+    await user.click(screen.getByRole("button", { name: "備份…" })); // cjk-ok: zh-TW wording
     const section = (name: string) => within(screen.getByRole("region", { name }));
-    for (const name of ["備份", "檢查檔案", "匯出", "匯入"]) {
+    for (const name of [
+        "備份", // cjk-ok: zh-TW wording
+        "檢查檔案", // cjk-ok: zh-TW wording
+        "匯出", // cjk-ok: zh-TW wording
+        "匯入", // cjk-ok: zh-TW wording
+    ]) {
         const button = screen.getByRole("button", { name }) as HTMLButtonElement;
         expect(button.disabled, name).toBe(true);
     }
-    await finish({ ok: "已備份" });
-    expect(section("全部資料").getByRole("status").textContent).toBe("已備份");
-    expect(section("只有目前帳號的註記").queryByRole("status")).toBeNull();
+    await finish({ ok: "Backed up" });
+    expect(section("全部資料").getByRole("status").textContent).toBe("Backed up"); // cjk-ok: zh-TW wording
+    expect(section("只有目前帳號的註記").queryByRole("status")).toBeNull(); // cjk-ok: zh-TW wording
     expect(screen.queryByRole("alert")).toBeNull();
-    // 已經在視窗裡看過，關掉後不再顯示。
-    await user.click(screen.getByRole("button", { name: "關閉" }));
-    expect(screen.queryByText(/已備份/)).toBeNull();
+    // Already seen in the dialog, so not shown again after closing.
+    await user.click(screen.getByRole("button", { name: "關閉" })); // cjk-ok: zh-TW wording
+    expect(screen.queryByText(/Backed up/)).toBeNull();
 });
 
 test.each([
-    ["備份", "export_backup"],
-    ["匯出", "export_notes"],
-    ["匯入", "import_notes"],
-])("連按「%s」只送一次，結果是第一次的", async (name, cmd) => {
+    ["備份", "export_backup"], // cjk-ok: zh-TW wording
+    ["匯出", "export_notes"], // cjk-ok: zh-TW wording
+    ["匯入", "import_notes"], // cjk-ok: zh-TW wording
+])("pressing %s repeatedly sends it once; the first result shows", async (name, cmd) => {
     const { backend, user } = await openDialog();
     const { reply, finish } = pending();
     backend.replies[cmd] = reply;
-    await screen.findByDisplayValue("C:\\文件\\註記.json");
+    await screen.findByDisplayValue("C:\\文件\\註記.json"); // cjk-ok: non-ASCII path sample
     await user.dblClick(screen.getByRole("button", { name }));
     expect(backend.count(cmd)).toBe(1);
-    await finish({ ok: "完成" });
-    expect(screen.getByText("完成")).toBeTruthy();
+    await finish({ ok: "Done" });
+    expect(screen.getByText("Done")).toBeTruthy();
 });
 
-test("開始新的工作時清掉上次的結果", async () => {
+test("starting a new job clears the last result", async () => {
     const { backend, user, all } = await openDialog();
-    await user.click(all.getByRole("button", { name: "備份" }));
-    await all.findByText("已備份");
+    await user.click(all.getByRole("button", { name: "備份" })); // cjk-ok: zh-TW wording
+    await all.findByText("Backed up");
     const { reply, finish } = pending();
     backend.replies.export_backup = reply;
-    await user.click(all.getByRole("button", { name: "備份" }));
+    await user.click(all.getByRole("button", { name: "備份" })); // cjk-ok: zh-TW wording
     expect(all.queryByRole("status")).toBeNull();
-    await finish({ ok: "又備份了一次" });
-    expect(all.getByRole("status").textContent).toBe("又備份了一次");
+    await finish({ ok: "Backed up again" });
+    expect(all.getByRole("status").textContent).toBe("Backed up again");
 });

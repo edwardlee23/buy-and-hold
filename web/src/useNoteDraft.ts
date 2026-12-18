@@ -4,11 +4,11 @@ import { useDelayed } from "./useDraft";
 
 type Field = keyof Note;
 type Value = Note[Field];
-/** 一個欄位的輸入，和它送到哪一步。 */
+/** The input of one field, and how far it has been sent. */
 type Item = { value: Value; step: "new" | "sending" | "failed" | "saved" };
 type Draft = Partial<Record<Field, Item>>;
 
-/** 備註只有空白時，後端存成空的。 */
+/** A comment of only whitespace is saved as empty by the backend. */
 const plain = (v: Value) => (typeof v === "string" && !v.trim() ? "" : v);
 
 const fields = (draft: Draft) => Object.entries(draft) as [Field, Item][];
@@ -16,10 +16,10 @@ const values = (items: [Field, Item][]): NoteChange =>
     Object.fromEntries(items.map(([field, item]) => [field, item.value]));
 
 /**
- * 註記的輸入；和 useDraft 一樣先顯示、停頓一下才送，但每個欄位各自記錄送到哪一步：
- * 存成功的不再重送，沒存成的留著，下次改動時一起送。後端的值之後在別處變了就放掉輸入，
- * 才不會拿舊的蓋掉新的。
- * send 回傳處理完的狀態版本，沒有存成是 null。
+ * Note input; like useDraft it shows first and sends after a pause, but each field records how far
+ * it got: a saved one is not sent again, an unsaved one stays and goes with the next change. When
+ * the backend value later changes elsewhere, the input is dropped, so the old value does not
+ * overwrite the new one. send returns the state version it was handled in, or null when not saved.
  */
 export function useNoteDraft(
     note: Note,
@@ -27,7 +27,7 @@ export function useNoteDraft(
     send: (change: NoteChange) => Promise<number | null>,
 ): [Note, (change: NoteChange) => void] {
     const [draft, setDraft] = useState<Draft>({});
-    // 送出與收到結果都不在繪製時，要讀得到最新的輸入。
+    // Sending and receiving results happen outside rendering, and must read the latest input.
     const now = useRef(draft);
     const update = (next: Draft) => {
         now.current = next;
@@ -35,7 +35,10 @@ export function useNoteDraft(
     };
     const latest = useRef({ note, version });
     latest.current = { note, version };
-    /** 後端在那一版的值：自己最後存成功的，或存檔失敗時看到的。 */
+    /**
+     * The backend value at that version: what this field last saved, or what it saw when saving
+     * failed.
+     */
     const known = useRef<Partial<Record<Field, { value: Value; version: number }>>>({});
 
     const schedule = useDelayed(async () => {
@@ -51,18 +54,19 @@ export function useNoteDraft(
             if (done !== null) {
                 known.current[field] = { value: item.value, version: done };
             } else if (latest.current.version >= (known.current[field]?.version ?? 0)) {
-                // 自己存成功的值還沒顯示出來時不記，不然它到了會被當成別處改的。
+                // Not recorded while the value this field saved is not shown yet; otherwise its
+                // arrival would count as a change made elsewhere.
                 const { note, version } = latest.current;
                 known.current[field] = { value: note[field], version };
             }
-            // 送出期間又有新的輸入時，等那一次送完。
+            // When new input comes while sending, wait until that send is done.
             if (next[field] === item)
                 next[field] = { ...item, step: done === null ? "failed" : "saved" };
         }
         update(next);
     });
 
-    // 每次都比對：後端的值不是預期的那個，就是別處改過。
+    // Compared every time: a backend value other than the expected one was changed elsewhere.
     useEffect(() => {
         const kept = fields(draft).filter(([field, item]) => {
             const base = known.current[field];

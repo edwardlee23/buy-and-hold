@@ -8,7 +8,7 @@ import { Picture } from "./Thumb";
 import type { Details, Option, Row, Run, Ui } from "./types";
 import { useTagPick } from "./useTagPick";
 
-/** 一款遊戲的詳細面板；列有變就重新取得。 */
+/** The details panel of one game; fetched again when the row changes. */
 export function DetailsPanel({
     id,
     rows,
@@ -32,7 +32,7 @@ export function DetailsPanel({
             (d) => {
                 if (stopped) return;
                 setDetails(d);
-                // 換了收藏或帳號，清單裡已經沒有這一款。
+                // The collection or account changed, and the list no longer has this game.
                 if (!d) close();
             },
             () => {},
@@ -42,7 +42,7 @@ export function DetailsPanel({
         };
     }, [id, rows, close, lang]);
 
-    // 用捕捉階段：要在選單自己關掉之前，看到它還開著。
+    // Capture phase: it must see the menu still open before the menu closes itself.
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (e.key !== "Escape" || e.isComposing) return;
@@ -113,7 +113,7 @@ export function DetailsPanel({
             ) : (
                 <p>{details.note_problem}</p>
             )}
-            {/* 兩個帳號的完成度可能一樣，切換帳號要重讀。 */}
+            {/* Two accounts may have the same completion, so switching accounts reads it again. */}
             <AchievementList
                 key={ui.account}
                 id={details.id}

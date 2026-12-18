@@ -22,17 +22,17 @@ async function switchTo(backend: Backend, lang: Lang, withRows = false) {
 
 test("the language menu shows each language in its own name and sends the choice", async () => {
     const { backend, user } = await start();
-    await user.click(screen.getByRole("button", { name: "設定…" }));
-    const dialog = within(screen.getByRole("dialog", { name: "設定" }));
-    const menu = dialog.getByRole<HTMLSelectElement>("combobox", { name: "語言" });
+    await user.click(screen.getByRole("button", { name: "設定…" })); // cjk-ok: zh-TW wording
+    const dialog = within(screen.getByRole("dialog", { name: "設定" })); // cjk-ok: zh-TW wording
+    const menu = dialog.getByRole<HTMLSelectElement>("combobox", { name: "語言" }); // cjk-ok: zh-TW wording
     expect(menu.value).toBe("system");
     expect([...menu.options].map((o) => o.text)).toEqual([
-        "跟隨系統",
+        "跟隨系統", // cjk-ok: zh-TW wording
         "English",
-        "繁體中文",
-        "日本語",
+        "繁體中文", // cjk-ok: language name in its own language
+        "日本語", // cjk-ok: language name in its own language
         "Deutsch",
-        "한국어",
+        "한국어", // cjk-ok: language name in its own language
     ]);
     await user.selectOptions(menu, "Deutsch");
     await act(() => backend.changed(true));
@@ -41,7 +41,7 @@ test("the language menu shows each language in its own name and sends the choice
     expect(dialog.getByRole("combobox", { name: "Sprache" })).toBe(menu);
     expect(menu.value).toBe("de");
     expect(menu.options[0]?.text).toBe("Wie System");
-    expect(menu.options[2]?.text).toBe("繁體中文");
+    expect(menu.options[2]?.text).toBe("繁體中文"); // cjk-ok: language name in its own language
     expect(screen.getByRole("button", { name: "Neu abrufen" })).toBeTruthy();
     await user.selectOptions(menu, "Wie System");
     expect(backend.actions()).toEqual([
@@ -52,33 +52,33 @@ test("the language menu shows each language in its own name and sends the choice
 
 test("the store region menu sends the choice and leaves the language as it is", async () => {
     const { backend, user } = await start();
-    await user.click(screen.getByRole("button", { name: "設定…" }));
-    const dialog = within(screen.getByRole("dialog", { name: "設定" }));
-    const menu = dialog.getByRole<HTMLSelectElement>("combobox", { name: "商店地區" });
+    await user.click(screen.getByRole("button", { name: "設定…" })); // cjk-ok: zh-TW wording
+    const dialog = within(screen.getByRole("dialog", { name: "設定" })); // cjk-ok: zh-TW wording
+    const menu = dialog.getByRole<HTMLSelectElement>("combobox", { name: "商店地區" }); // cjk-ok: zh-TW wording
     expect(menu.value).toBe("TW");
     expect([...menu.options].map((o) => o.text)).toEqual([
-        "台灣（NT$）",
-        "美國（$）",
-        "歐元區（€）",
+        "台灣（NT$）", // cjk-ok: zh-TW sample state
+        "美國（$）", // cjk-ok: zh-TW sample state
+        "歐元區（€）", // cjk-ok: zh-TW sample state
     ]);
-    await user.selectOptions(menu, "美國（$）");
+    await user.selectOptions(menu, "美國（$）"); // cjk-ok: zh-TW sample state
     await act(() => backend.changed(true));
     expect(menu.value).toBe("US");
-    const language = dialog.getByRole<HTMLSelectElement>("combobox", { name: "語言" });
+    const language = dialog.getByRole<HTMLSelectElement>("combobox", { name: "語言" }); // cjk-ok: zh-TW wording
     expect(language.value).toBe("system");
     expect(backend.actions()).toEqual([{ type: "region", region: "US" }]);
 });
 
 test("a new language changes the texts on screen but keeps a note being typed", async () => {
     const { backend, user } = await start(sampleUi(), sampleRows(200));
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
-    const panel = within(await screen.findByRole("complementary", { name: "詳細資料：遊戲 1" }));
-    const note = panel.getByRole<HTMLTextAreaElement>("textbox", { name: "備註" });
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    const panel = within(await screen.findByRole("complementary", { name: "詳細資料：Game 1" })); // cjk-ok: zh-TW wording
+    const note = panel.getByRole<HTMLTextAreaElement>("textbox", { name: "備註" }); // cjk-ok: zh-TW wording
     await user.type(note, "half a sen");
-    const search = screen.getByRole<HTMLInputElement>("searchbox", { name: "搜尋名稱" });
+    const search = screen.getByRole<HTMLInputElement>("searchbox", { name: "搜尋名稱" }); // cjk-ok: zh-TW wording
     await user.type(search, "ab");
     note.focus();
-    const grid = screen.getByRole("grid", { name: "遊戲清單" });
+    const grid = screen.getByRole("grid", { name: "遊戲清單" }); // cjk-ok: zh-TW wording
     grid.scrollTop = 500;
     fireEvent.scroll(grid);
 
@@ -90,22 +90,22 @@ test("a new language changes the texts on screen but keeps a note being typed", 
     expect(search.value).toBe("ab");
     expect(screen.getByRole("grid", { name: "List of games" })).toBe(grid);
     expect(grid.scrollTop).toBe(500);
-    expect(screen.getByRole("complementary", { name: "Details: 遊戲 1" })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "Details: Game 1" })).toBeTruthy();
     expect(panel.getByRole("button", { name: "Fetch data again" })).toBeTruthy();
-    expect(screen.queryByText("重新抓取")).toBeNull();
+    expect(screen.queryByText("重新抓取")).toBeNull(); // cjk-ok: zh-TW wording
     await user.type(note, "tence");
     expect(note.value).toBe("half a sentence");
 });
 
 test("an open window stays open with what was typed in it", async () => {
     const { backend, user } = await start();
-    await user.dblClick(screen.getByRole("gridcell", { name: "遊戲 2" }));
-    const dialog = await screen.findByRole("dialog", { name: "編輯註記：遊戲 2" });
+    await user.dblClick(screen.getByRole("gridcell", { name: "Game 2" }));
+    const dialog = await screen.findByRole("dialog", { name: "編輯註記：Game 2" }); // cjk-ok: zh-TW wording
     const note = within(dialog).getByRole<HTMLTextAreaElement>("textbox");
     await user.type(note, "abc");
     await switchTo(backend, "ko", true);
-    expect(screen.getByRole("dialog", { name: "메모 편집: 遊戲 2" })).toBe(dialog);
-    expect(within(dialog).getByRole("textbox", { name: "내용" })).toBe(note);
+    expect(screen.getByRole("dialog", { name: "메모 편집: Game 2" })).toBe(dialog); // cjk-ok: ko wording
+    expect(within(dialog).getByRole("textbox", { name: "내용" })).toBe(note); // cjk-ok: ko wording
     expect(note.value).toBe("abc");
 });
 
@@ -113,19 +113,19 @@ test.each(["Table", "Cards"] as const)("%s: the rows change without new rows", a
     const { backend } = await start(sampleUi({ layout }));
     await switchTo(backend, "en");
     if (layout === "Table") {
-        const picture = screen.getByRole("button", { name: "Open 遊戲 1 in the Steam app" });
+        const picture = screen.getByRole("button", { name: "Open Game 1 in the Steam app" });
         expect(picture.title).toBe("Click to open the store page in the Steam app");
     } else {
-        expect(screen.getAllByText("Reviews: 極度好評（95%，1,234 則）")).toHaveLength(2);
-        expect(screen.getAllByText("Score: 72 · 想玩＊")).toHaveLength(2);
+        expect(screen.getAllByText("Reviews: 極度好評（95%，1,234 則）")).toHaveLength(2); // cjk-ok: zh-TW sample state
+        expect(screen.getAllByText("Score: 72 · 想玩＊")).toHaveLength(2); // cjk-ok: zh-TW sample state
     }
 });
 
 test("texts that the backend words are fetched again", async () => {
     const { backend, user } = await start();
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const panel = within(await screen.findByRole("complementary"));
-    await panel.findAllByText("未解鎖");
+    await panel.findAllByText("未解鎖"); // cjk-ok: zh-TW sample state
     backend.replies.get_details = () => ({ ...sampleDetails(1), score: "Reviews: 90 points" });
     backend.replies.get_achievements = () =>
         sampleAchievements().map((a) => ({ ...a, status: "Locked" }));
@@ -136,7 +136,7 @@ test("texts that the backend words are fetched again", async () => {
 
     await user.click(screen.getByRole("button", { name: "Statistics…" }));
     const dialog = await screen.findByRole("dialog", { name: "Playtime in the last 30 days" });
-    await within(dialog).findByText("3.5 小時");
+    await within(dialog).findByText("3.5 小時"); // cjk-ok: zh-TW sample state
     backend.replies.get_stats = () => ({ ...sampleStats(), total: "3,5 Std." });
     await switchTo(backend, "de");
     expect(await within(dialog).findByText("3,5 Std.")).toBeTruthy();
@@ -152,7 +152,7 @@ test("statistics and history in English and German", async () => {
         history: { play: { ...play, earlier: true, total: "3.0 hours" }, price },
     });
     backend.replies.get_stats = () => ({ ...sampleStats(), earlier: true, total: "3.5 hours" });
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const history = within(await screen.findByRole("region", { name: "History" }));
     expect(history.getByText("3.0 hours").parentElement?.textContent).toBe("Total: 3.0 hours");
     expect(history.getByText(/on which days earlier playtime was\. Times marked/)).toBeTruthy();
@@ -177,9 +177,9 @@ test("statistics and history in English and German", async () => {
 
 test("the number of selected games in English and German", async () => {
     const { backend, user } = await start(sampleUi({ lang: "en" }));
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     await user.keyboard("{Control>}");
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 2" }));
+    await user.click(screen.getByRole("gridcell", { name: "Game 2" }));
     await user.keyboard("{/Control}");
     expect(screen.getByText("2 games selected")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Set status and rating…" }));
@@ -207,6 +207,6 @@ test("the production code has no Chinese, Japanese or Korean texts", () => {
         });
     // The names of the languages are the same in every language.
     expect(found).toEqual(
-        ["繁體中文", "日本語", "한국어"].map((n) => `./SettingsDialog.tsx: ${n}`),
+        ["繁體中文", "日本語", "한국어"].map((n) => `./SettingsDialog.tsx: ${n}`), // cjk-ok: language names in their own language
     );
 });

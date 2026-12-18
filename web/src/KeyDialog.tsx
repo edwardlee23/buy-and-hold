@@ -3,7 +3,10 @@ import { deleteKey, setKey } from "./api";
 import { Dialog } from "./Dialog";
 import { t } from "./i18n";
 
-/** key 只往後端送，後端不會傳回；存好就關閉，畫面上不留。 */
+/**
+ * The key only goes to the backend, which never sends it back; once saved the dialog closes,
+ * leaving nothing on screen.
+ */
 export function KeyDialog({ hasKey, close }: { hasKey: boolean; close: () => void }) {
     const [key, setInput] = useState("");
     const [error, setError] = useState<string | null>(null);
