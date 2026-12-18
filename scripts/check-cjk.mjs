@@ -95,7 +95,7 @@ function filesToScan(root, args) {
         if (!stat) throw new Error(`check-cjk: no such file: ${arg}`);
         // The real path, so a folder reached through a junction, a subst drive or a short
         // name still lies under the (real) root.
-        const rel = relative(root, realpathSync(resolve(arg)));
+        const rel = relative(root, realpathSync.native(resolve(arg)));
         if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
             throw new Error(`check-cjk: outside the repository: ${arg}`);
         }
@@ -106,7 +106,7 @@ function filesToScan(root, args) {
 }
 
 function main() {
-    const root = realpathSync(git("rev-parse", "--show-toplevel").trim());
+    const root = realpathSync.native(git("rev-parse", "--show-toplevel").trim());
     const paths = filesToScan(root, process.argv.slice(2));
     const hits = paths.flatMap((path) => {
         const full = join(root, path);

@@ -13,7 +13,7 @@
         "check:cjk": "node --test scripts/check-cjk.test.mjs && node scripts/check-cjk.mjs",
         "check:web": "npm run lint && npm run build && npm test",
         "check:rust": "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test",
-        "check": "npm run check:privacy && npm run check:web && npm run check:rust",
+        "check": "npm run check:privacy && npm run check:cjk && npm run check:web && npm run check:rust",
         "check:mutants": "git diff --merge-base origin/main --output=mutants.diff -- src && cargo mutants --in-diff mutants.diff -j 4"
     },
     "dependencies": {
