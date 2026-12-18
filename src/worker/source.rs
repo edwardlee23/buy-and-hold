@@ -60,10 +60,8 @@ pub(super) fn source_url(src: Source, appid: u32) -> String {
         Source::AchievementsPrivate(accountid) => {
             http::achievements_url("", accountid, appid, Lang::En)
         }
-        // No key here either; lists.rs sends the real request.
-        Source::Owned(accountid) => {
-            http::owned_games_url("", http::STEAMID64_BASE + u64::from(accountid))
-        }
+        // Never queued per game, only there to name the source; lists.rs sends the real request.
+        Source::Owned(accountid) => http::friend_games_url("", accountid),
     }
 }
 
@@ -222,20 +220,6 @@ mod tests {
             source_url(Source::Wishlist, 1),
             http::wishlist_url(76_561_197_960_265_729)
         );
-    }
-
-    /// The owned list is kept under the 32-bit accountid; only a public list is a list.
-    #[test]
-    fn owned_list_source_is_for_the_account() {
-        assert_eq!(
-            source_url(Source::Owned(1), 0),
-            http::owned_games_url("", 76_561_197_960_265_729)
-        );
-        assert_eq!(source_kind(Source::Owned(1)), FetchKind::FriendLibrary);
-        let owned = |body| validate(Source::Owned(1), 0, body).ok();
-        assert_eq!(owned(fx!("owned_ok.json")), Some(true));
-        assert_eq!(owned(fx!("owned_private.json")), Some(false));
-        assert_eq!(owned("not json"), None);
     }
 
     #[test]

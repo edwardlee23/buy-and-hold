@@ -15,14 +15,12 @@ use crate::worker::{Job, ListError};
 impl App {
     /// Asks the worker for the current account's wishlist (not fetched again within 1 day of the cache); the last list stays while fetching.
     pub(super) fn request_wishlist(&mut self) {
-        match self.current_account().map(|a| a.steamid64) {
+        match self.current_account().map(|a| (a.steamid64, a.account_id)) {
             // Without a worker no answer comes: the list the app kept last is all there is.
-            Some(steamid64) if self.jobs.is_none() => {
-                if let Some(items) = self.saved_wishlist(steamid64) {
-                    self.wishlist = Source::Ready(items);
-                }
+            Some((_, account_id)) if self.jobs.is_none() => {
+                self.wishlist = self.saved_wishlist(account_id);
             }
-            Some(steamid64) => {
+            Some((steamid64, _)) => {
                 self.wishlist.start_loading();
                 self.send(Job::Wishlist { steamid64 });
             }
@@ -30,16 +28,23 @@ impl App {
         }
     }
 
-    /// The wishlist the app kept for this account, for an App without a worker; None when none was
-    /// kept or it cannot be read.
-    fn saved_wishlist(&self, steamid64: u64) -> Option<Vec<WishlistItem>> {
-        let accountid = u32::try_from(steamid64 & 0xFFFF_FFFF).ok()?;
-        let body = self
-            .cache
-            .as_ref()?
-            .body(accountid, CacheSource::Wishlist)
-            .ok()??;
-        parse_wishlist(&body).ok()?
+    /// The wishlist the app kept for this account, for an App without a worker, as the owned list:
+    /// Unavailable when none was kept, failed with the reason when it cannot be read.
+    fn saved_wishlist(&self, account_id: u32) -> Source<Vec<WishlistItem>> {
+        let Some(cache) = &self.cache else {
+            return Source::Unavailable(Reason::NotFound);
+        };
+        let body = match cache.body(account_id, CacheSource::Wishlist) {
+            Ok(Some(body)) => body,
+            Ok(None) => return Source::Unavailable(Reason::NotFound),
+            Err(e) => return Source::failed(t!("cache.not_read", error = e)),
+        };
+        match parse_wishlist(&body) {
+            Ok(Some(items)) => Source::Ready(items),
+            // The app does not keep one, but says the same of it.
+            Ok(None) => Source::Unavailable(Reason::EmptyOrPrivate),
+            Err(e) => Source::failed(e),
+        }
     }
 
     /// The worker reports the wishlist; a request sent before switching accounts is dropped. An empty or private list clears the old one;

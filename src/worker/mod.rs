@@ -1008,24 +1008,35 @@ mod tests {
         assert_eq!(Rig::errors_containing(&r.events(), "write to the cache"), 1);
     }
 
-    /// A private profile or a failed fetch leaves the last kept list as it is.
+    /// A private profile replaces the last kept list, as the app no longer has one either; a
+    /// failed fetch leaves it as it is, as the app keeps its last list then too.
     #[test]
-    fn owned_list_is_not_kept_without_a_list() {
-        for reply in [
-            Reply::ok(fx!("owned_private.json")),
-            Reply::status(500),
-            Reply::ok("not json"),
+    fn owned_list_is_replaced_when_private_and_kept_when_failed() {
+        let public = fx!("owned_ok.json");
+        let private = fx!("owned_private.json");
+        for (reply, kept) in [
+            (Reply::ok(private), private),
+            (Reply::status(500), public),
+            (Reply::ok("not json"), public),
         ] {
             let mut r = Rig::new();
+            let me = u32::try_from(ME & 0xFFFF_FFFF).unwrap();
+            put(&r.w.cache, 0, Source::Owned(me), public, 1);
             r.net.route("GetOwnedGames", reply);
             r.w.handle(Job::OwnedGames {
                 key: "KEY".into(),
                 steamid64: ME,
                 key_version: 0,
             });
-            assert_eq!(r.events().len(), 1);
-            let me = u32::try_from(ME & 0xFFFF_FFFF).unwrap();
-            assert_eq!(r.w.cache.body(0, Source::Owned(me)).unwrap(), None);
+            let evs = r.events();
+            assert!(
+                matches!(&evs[..], [Event::Owned { result: Err(_), .. }]),
+                "{evs:?}"
+            );
+            assert_eq!(
+                r.w.cache.body(0, Source::Owned(me)).unwrap().as_deref(),
+                Some(kept)
+            );
         }
     }
 

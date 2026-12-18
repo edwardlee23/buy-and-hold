@@ -57,7 +57,7 @@ use crate::t;
 use crate::tag_names::TagNames;
 use crate::update;
 use crate::userdb::UserData;
-use crate::worker::{self, Event, FriendResult, Job, KeyVersion, Notify};
+use crate::worker::{self, Event, FriendResult, Job, KeyVersion, ListError, Notify};
 pub use backup::default_backup_path;
 use errors::ErrorLog;
 use format::Pending;
@@ -542,6 +542,15 @@ impl App {
         }
     }
 
+    /// Err for an action that would write (the key, a restore, an import) when the App is
+    /// read-only: it must not seem to succeed while nothing is saved.
+    fn writable(&self) -> Result<(), String> {
+        if self.read_only {
+            return Err(t!("data.read_only"));
+        }
+        Ok(())
+    }
+
     /// Saves; when the original could not be read or backed up at startup, a backup must succeed before overwriting.
     /// A read-only App keeps its settings in memory and counts that as saved.
     fn try_save(&mut self) -> Result<(), String> {
@@ -717,7 +726,8 @@ impl App {
     }
 
     /// The owned list the app kept for this account, for an App without a worker; Unavailable
-    /// when none was kept.
+    /// when none was kept, and failed with the same reason as in the app when the profile was
+    /// private at the last fetch.
     fn saved_owned(&self, account_id: u32) -> Source<HashMap<u32, OwnedGame>> {
         let Some(cache) = &self.cache else {
             return Source::Unavailable(Reason::NotFound);
@@ -729,7 +739,7 @@ impl App {
         };
         match parse_owned_games(&body) {
             Ok(Some(games)) => Source::Ready(games.into_iter().map(|g| (g.appid, g)).collect()),
-            Ok(None) => Source::Unavailable(Reason::NotFound),
+            Ok(None) => Source::failed(ListError::PrivateProfile),
             Err(e) => Source::failed(e),
         }
     }
@@ -2500,6 +2510,26 @@ mod tests {
         assert!(!root.0.join("app").exists());
     }
 
+    /// A read-only App refuses what would write, rather than seem to succeed while nothing is
+    /// saved: the key stays as it is in the Credential Manager.
+    #[test]
+    fn read_only_refuses_what_would_write() {
+        let (mut app, _jobs, _ev) = app();
+        let store = FakeKeyStore::install(&mut app);
+        store.set("OLDKEY").unwrap();
+        app.read_only = true;
+        let refused = "Opened read-only, so nothing can be changed here";
+        with_lang(Lang::En, || {
+            let key = "0123456789ABCDEF0123456789ABCDEF";
+            assert_eq!(app.set_key(key).err().as_deref(), Some(refused));
+            assert_eq!(app.delete_key().err().as_deref(), Some(refused));
+            assert_eq!(app.restore_backup().err().as_deref(), Some(refused));
+            let missing = Path::new("no-such-notes.json");
+            assert_eq!(app.import_notes(missing).err().as_deref(), Some(refused));
+        });
+        assert_eq!(store.saved().as_deref(), Some("OLDKEY"));
+    }
+
     /// Without the files the app makes, nothing is made either: no notes, no records, no
     /// settings; the cache that cannot be opened is replaced by an empty one in memory.
     #[test]
@@ -2571,21 +2601,21 @@ mod tests {
                 })
                 .collect()
         };
-        // uc-dyn has no conditions, so only the games added by hand: none.
-        for (choice, empty) in [
-            (CollectionChoice::AllCollections, false),
-            (CollectionChoice::One("uc-act".into()), false),
-            (CollectionChoice::One("uc-dyn".into()), true),
-            (CollectionChoice::One("uc-unplayed".into()), false),
-            (CollectionChoice::Library, false),
-            (CollectionChoice::Wishlist, false),
+        // uc-unplayed is the dynamic collection; uc-dyn of the fixtures is empty in both, which
+        // proves nothing, so it is left out.
+        for choice in [
+            CollectionChoice::AllCollections,
+            CollectionChoice::One("uc-act".into()),
+            CollectionChoice::One("uc-unplayed".into()),
+            CollectionChoice::Library,
+            CollectionChoice::Wishlist,
         ] {
             for a in [&mut app, &mut ro] {
                 a.settings.collection = choice.clone();
                 a.rebuild_all(false);
                 assert!(!a.loading, "{choice:?}");
             }
-            assert_eq!(rows(&app).is_empty(), empty, "{choice:?}");
+            assert!(!rows(&app).is_empty(), "{choice:?}");
             assert_eq!(rows(&ro), rows(&app), "{choice:?}");
         }
         ro.close();
@@ -2646,14 +2676,46 @@ mod tests {
             owned(&mut app, Some("not json")),
             Source::Failed { last: None, .. }
         ));
-        assert_eq!(owned(&mut app, Some(private)), not_kept());
+        // As in the app, which got the private reply from its worker.
+        let private_owned = owned(&mut app, Some(private));
+        assert_eq!(private_owned, Source::failed(ListError::PrivateProfile));
+        let (shown, said) = with_lang(Lang::En, || {
+            (private_owned.error(), ListError::PrivateProfile.to_string())
+        });
+        assert_eq!(shown, Some(said));
         assert_eq!(owned(&mut app, None), not_kept());
+        let wishlist = |app: &mut App, body: Option<&str>| {
+            let cache = app.cache.as_ref().unwrap();
+            match body {
+                Some(body) => cache.put_ok(1, CacheSource::Wishlist, body, 1).unwrap(),
+                None => cache.remove(1, CacheSource::Wishlist).unwrap(),
+            }
+            app.request_wishlist();
+            app.wishlist.clone()
+        };
+        assert!(matches!(
+            wishlist(&mut app, Some("not json")),
+            Source::Failed { last: None, .. }
+        ));
+        assert_eq!(
+            wishlist(&mut app, Some(r#"{"response":{}}"#)),
+            Source::Unavailable(Reason::EmptyOrPrivate)
+        );
+        assert_eq!(wishlist(&mut app, None), not_kept());
+        wishlist(&mut app, Some(WISHLIST));
+        app.cache.as_ref().unwrap().fail_reads_for_test();
+        app.request_wishlist();
+        assert!(
+            (app.wishlist.error()).is_some_and(|e| e.contains("read the cache")),
+            "{:?}",
+            app.wishlist
+        );
         app.cache = None;
         app.wishlist = Source::NotLoaded;
         app.request_owned();
         app.request_wishlist();
         assert_eq!(app.owned, not_kept());
-        assert_eq!(app.wishlist, Source::NotLoaded);
+        assert_eq!(app.wishlist, not_kept());
         assert_eq!(friend_without_cache(&mut app), not_kept());
     }
 

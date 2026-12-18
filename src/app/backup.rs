@@ -141,6 +141,7 @@ impl App {
 
     /// Restores the backup just checked; first saves the current data aside, then writes in order. Returns the result shown in the window.
     pub fn restore_backup(&mut self) -> Result<String, String> {
+        self.writable()?;
         let backup = self
             .pending_restore
             .take()

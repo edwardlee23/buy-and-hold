@@ -280,6 +280,7 @@ impl App {
 
     /// Imports from a file into the current account, then reads the notes again and rebuilds the list.
     pub fn import_notes(&mut self, path: &Path) -> Result<String, String> {
+        self.writable()?;
         let json =
             std::fs::read_to_string(path).map_err(|e| t!("notes.import.unreadable", error = e))?;
         let account = self

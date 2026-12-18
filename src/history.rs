@@ -62,10 +62,7 @@ CREATE TABLE IF NOT EXISTS prices (
 /// lock first: another connection cannot convert, or add rows from other regions, in between.
 fn add_price_regions(conn: &mut Connection) -> rusqlite::Result<bool> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let has_region = tx
-        .prepare("SELECT 1 FROM pragma_table_info('prices') WHERE name = 'region'")?
-        .exists([])?;
-    if has_region {
+    if has_price_regions(&tx)? {
         return Ok(false);
     }
     tx.execute_batch(
@@ -85,6 +82,19 @@ fn add_price_regions(conn: &mut Connection) -> rusqlite::Result<bool> {
     )?;
     tx.commit()?;
     Ok(true)
+}
+
+/// Whether the prices table has the region column, which add_price_regions gives files from before
+/// there were store regions.
+fn has_price_regions(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.prepare("SELECT 1 FROM pragma_table_info('prices') WHERE name = 'region'")?
+        .exists([])
+}
+
+/// Whether the file has the table; files of v0.5.0 have no reads table until the app opens them.
+fn has_table(conn: &Connection, name: &str) -> rusqlite::Result<bool> {
+    conn.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1")?
+        .exists([name])
 }
 
 /// Where a total playtime comes from. The two may differ (the owned list includes time on other
@@ -927,6 +937,10 @@ fn load_play(conn: &Connection) -> rusqlite::Result<HashMap<u32, PlayLog>> {
         // Files of v0.5.0 have no reads: days with records are days that were read.
         log.reads.entry(source).or_default().add(day);
     }
+    // Only a reader, which cannot add the table, meets a file without it.
+    if !has_table(conn, "reads")? {
+        return Ok(out);
+    }
     let mut stmt = conn.prepare("SELECT accountid, source, day FROM reads ORDER BY id")?;
     let mut rows = stmt.query([])?;
     while let Some(r) = rows.next()? {
@@ -1041,8 +1055,10 @@ impl History {
     }
 
     /// Reads all records for a reader that may not write: a missing file is not created, a damaged
-    /// one is left as it is, and new records are kept only in memory. The messages are for the
-    /// error list.
+    /// one is left as it is, and new records are kept only in memory. A file from before there
+    /// were store regions cannot be converted here: its play records are read all the same, and
+    /// the messages say that the prices need the app opened once. The messages are for the error
+    /// list.
     pub fn open_read_only(path: &Path) -> (Self, Vec<String>) {
         if !path.exists() {
             return (Self::default(), Vec::new());
@@ -1052,14 +1068,33 @@ impl History {
             Err(e) => return (Self::default(), vec![UserData::History.not_opened(&e)]),
         };
         let mut problems = Vec::new();
-        let read = userdb::quick_check(&conn).and_then(|()| load(&conn));
+        let read = userdb::quick_check(&conn).and_then(|()| {
+            let play = load_play(&conn)?;
+            let prices = if has_price_regions(&conn)? {
+                Some(load_prices(&conn)?)
+            } else {
+                None
+            };
+            Ok((play, prices))
+        });
         let history = match read {
             Ok((play, prices)) => {
-                match unknown_region_rows(&conn) {
-                    Ok(0) => {}
-                    Ok(count) => problems.push(t!("history.unknown_regions", count = count)),
-                    Err(e) => problems.push(t!("history.not_read", error = e)),
-                }
+                let prices = match prices {
+                    Some(prices) => {
+                        match unknown_region_rows(&conn) {
+                            Ok(0) => {}
+                            Ok(count) => {
+                                problems.push(t!("history.unknown_regions", count = count));
+                            }
+                            Err(e) => problems.push(t!("history.not_read", error = e)),
+                        }
+                        prices
+                    }
+                    None => {
+                        problems.push(t!("history.needs_update"));
+                        PriceLogs::new()
+                    }
+                };
                 Self {
                     play,
                     prices,
@@ -2089,6 +2124,29 @@ mod tests {
         let (h, problems) = History::open_read_only(&path);
         assert!(h.play.is_empty() && problems.len() == 1, "{problems:?}");
         assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1, "no backup");
+    }
+
+    /// A file from before there were store regions (and reads) cannot be converted by a reader:
+    /// the play records are read all the same, and the prices are left out with a message that
+    /// the app has to be opened once. The file stays as it was.
+    #[test]
+    fn read_only_reads_play_records_of_a_file_that_needs_converting() {
+        let dir = TempDir::new("read-only-old");
+        let path = dir.0.join("history.sqlite");
+        write_0_5_0(&path, &[("2026-12-01", 100), ("2026-12-02", 130)]);
+        let before = std::fs::read(&path).unwrap();
+        let (h, problems) = with_lang(Lang::En, || History::open_read_only(&path));
+        assert_eq!(
+            problems,
+            [
+                "The price records are still in an older format, so they are not shown. Open the \
+              app once to update the data"
+            ]
+        );
+        assert_eq!(minutes(h.play(7).unwrap(), 1, "2026-12-02"), Some(30));
+        assert!(h.prices.is_empty());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
     }
 
     #[test]

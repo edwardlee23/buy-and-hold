@@ -13,6 +13,7 @@ impl App {
     /// Saves a new key (trimmed) and fetches the owned games and the friends' libraries again; on a wrong format or a
     /// Credential Manager failure it returns a message (fixed text, without the key) and the old key stays.
     pub fn set_key(&mut self, input: &str) -> Result<(), String> {
+        self.writable()?;
         if !validate_key_format(input) {
             return Err(t!("key.bad_format"));
         }
@@ -31,6 +32,7 @@ impl App {
 
     /// Deletes the key and clears the owned games and friends' libraries it brought; when deleting fails nothing changes.
     pub fn delete_key(&mut self) -> Result<(), String> {
+        self.writable()?;
         self.key_store.delete()?;
         // The key is really deleted: rewrite only when the selection is no longer valid.
         self.key = Source::Unavailable(Reason::NoKey);
