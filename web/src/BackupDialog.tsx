@@ -17,7 +17,7 @@ export function BackupDialog({ job, close }: { job: FileJob; close: () => void }
 function BackupSection({ job }: { job: FileJob }) {
     const { busy, result } = job;
     const [path, setPath] = useState("");
-    /** 檢查過的備份內容；有值才能還原。 */
+    /** The checked backup contents; restoring needs a value. */
     const [summary, setSummary] = useState<string[] | null>(null);
     useEffect(() => {
         backupPath().then(setPath, () => {});

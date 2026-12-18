@@ -8,45 +8,45 @@ import type { Action } from "./types";
 const filter = (patch: object) => ({ type: "filter", filter: patch }) as Action;
 
 test.each([
-    ["只顯示沒玩過", filter({ unplayed_only: true })],
-    ["顯示非遊戲", filter({ show_non_games: true })],
-    ["動作", { type: "filter_item", item: { tag_ids: 19 }, on: true }],
-    ["已安裝", filter({ installed_only: true })],
-    ["玩到一半", { type: "filter_item", item: { hidden_statuses: "playing" }, on: true }],
-    ["單人", { type: "filter_item", item: { features: 7 }, on: true }],
-    ["好評率至少", filter({ min_rating: 80 })],
-    ["評論數至少", filter({ min_reviews: 100 })],
-    ["發行年份從", filter({ year_from: 2021 })],
-    ["發行年份到", filter({ year_to: 2026 })],
-    ["遊玩時數至少", filter({ hours_min: 1 })],
-    ["遊玩時數至多", filter({ hours_max: 10 })],
-    ["成就完成度至少", filter({ achievements_min: 50 })],
-    ["成就完成度至多", filter({ achievements_max: 99 })],
-    ["特價中", filter({ on_sale_only: true })],
-    ["目前是記錄以來最低價", filter({ at_low_only: true })],
-    ["價格至多 NT$", filter({ price_max: 300 })],
-    ["繁體中文", { type: "filter_item", item: { languages: 7 }, on: true }],
-])("篩選條件接到對應的欄位：%s", async (label, action) => {
+    ["只顯示沒玩過", filter({ unplayed_only: true })], // cjk-ok: zh-TW wording
+    ["顯示非遊戲", filter({ show_non_games: true })], // cjk-ok: zh-TW wording
+    ["動作", { type: "filter_item", item: { tag_ids: 19 }, on: true }], // cjk-ok: Steam tag sample
+    ["已安裝", filter({ installed_only: true })], // cjk-ok: zh-TW wording
+    ["玩到一半", { type: "filter_item", item: { hidden_statuses: "playing" }, on: true }], // cjk-ok: zh-TW wording
+    ["單人", { type: "filter_item", item: { features: 7 }, on: true }], // cjk-ok: Steam sample in Traditional Chinese
+    ["好評率至少", filter({ min_rating: 80 })], // cjk-ok: zh-TW wording
+    ["評論數至少", filter({ min_reviews: 100 })], // cjk-ok: zh-TW wording
+    ["發行年份從", filter({ year_from: 2021 })], // cjk-ok: zh-TW wording
+    ["發行年份到", filter({ year_to: 2026 })], // cjk-ok: zh-TW wording
+    ["遊玩時數至少", filter({ hours_min: 1 })], // cjk-ok: zh-TW wording
+    ["遊玩時數至多", filter({ hours_max: 10 })], // cjk-ok: zh-TW wording
+    ["成就完成度至少", filter({ achievements_min: 50 })], // cjk-ok: zh-TW wording
+    ["成就完成度至多", filter({ achievements_max: 99 })], // cjk-ok: zh-TW wording
+    ["特價中", filter({ on_sale_only: true })], // cjk-ok: zh-TW wording
+    ["目前是記錄以來最低價", filter({ at_low_only: true })], // cjk-ok: zh-TW wording
+    ["價格至多 NT$", filter({ price_max: 300 })], // cjk-ok: zh-TW wording
+    ["繁體中文", { type: "filter_item", item: { languages: 7 }, on: true }], // cjk-ok: Steam sample in Traditional Chinese
+])("each filter condition goes to its field: %s", async (label, action) => {
     const { backend, user } = await start();
     if (!screen.queryByRole("checkbox", { name: label })) {
-        const menu = label === "動作" ? "標籤：全部" : "更多篩選…";
+        const menu = label === "動作" ? "標籤：全部" : "更多篩選…"; // cjk-ok: zh-TW wording
         await user.click(screen.getByRole("button", { name: menu }));
     }
     await user.click(screen.getByRole("checkbox", { name: label }));
     await waitFor(() => expect(backend.actions()).toEqual([action]));
 });
 
-test("清除標籤與清除更多篩選", async () => {
+test("clearing the tags and clearing more filters", async () => {
     const ui = sampleUi();
     ui.filter.tag_ids = [19];
     ui.filter.tags_all = true;
     ui.filter.tag_excluded = [492];
     ui.filter.installed_only = true;
     const { backend, user } = await start(ui);
-    await user.click(screen.getByRole("button", { name: "標籤：全部" }));
-    await user.click(screen.getByRole("button", { name: "全部清除" }));
-    await user.click(screen.getByRole("button", { name: "更多篩選…" }));
-    await user.click(screen.getByRole("button", { name: "清除這些篩選" }));
+    await user.click(screen.getByRole("button", { name: "標籤：全部" })); // cjk-ok: zh-TW wording
+    await user.click(screen.getByRole("button", { name: "全部清除" })); // cjk-ok: zh-TW wording
+    await user.click(screen.getByRole("button", { name: "更多篩選…" })); // cjk-ok: zh-TW wording
+    await user.click(screen.getByRole("button", { name: "清除這些篩選" })); // cjk-ok: zh-TW wording
     expect(backend.actions()).toEqual([
         filter({ tag_ids: [], tags_all: false, tag_excluded: [] }),
         { type: "clear_extra" },
@@ -56,11 +56,11 @@ test("清除標籤與清除更多篩選", async () => {
 const item = (list: "tag_ids" | "tag_excluded", on: boolean) =>
     ({ type: "filter_item", item: { [list]: 19 }, on }) as Action;
 
-test("標籤可以設成包含、排除或不選，後選的取代先選的", async () => {
+test("a tag can be included, excluded or not picked; the later choice replaces the earlier one", async () => {
     const { backend, user } = await start();
-    await user.click(screen.getByRole("button", { name: "標籤：全部" }));
-    const include = screen.getByRole<HTMLInputElement>("checkbox", { name: "動作" });
-    const exclude = screen.getByRole("button", { name: "排除動作" });
+    await user.click(screen.getByRole("button", { name: "標籤：全部" })); // cjk-ok: zh-TW wording
+    const include = screen.getByRole<HTMLInputElement>("checkbox", { name: "動作" }); // cjk-ok: zh-TW wording
+    const exclude = screen.getByRole("button", { name: "排除動作" }); // cjk-ok: zh-TW wording
     const state = () => [include.checked, exclude.getAttribute("aria-pressed")];
     expect(state()).toEqual([false, "false"]);
     for (const [control, shown, action] of [
@@ -81,28 +81,28 @@ test("標籤可以設成包含、排除或不選，後選的取代先選的", as
     }
 });
 
-test("標籤面板只用鍵盤也能操作", async () => {
+test("the tag panel works with the keyboard alone", async () => {
     const { backend, user } = await start();
-    screen.getByRole("button", { name: "標籤：全部" }).focus();
+    screen.getByRole("button", { name: "標籤：全部" }).focus(); // cjk-ok: zh-TW wording
     await user.keyboard("{Enter}");
     await user.tab();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "全部清除" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "全部清除" })); // cjk-ok: zh-TW wording
     await user.tab();
-    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "任一符合" }));
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "任一符合" })); // cjk-ok: zh-TW wording
     await user.keyboard("{ArrowDown}");
-    expect(screen.getByRole("radio", { name: "全部符合", checked: true })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "全部符合", checked: true })).toBeTruthy(); // cjk-ok: zh-TW wording
     await waitFor(() => expect(backend.actions()).toEqual([filter({ tags_all: true })]));
     await user.tab();
     await user.keyboard(" ");
-    expect(screen.getByRole("checkbox", { name: "動作", checked: true })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "動作", checked: true })).toBeTruthy(); // cjk-ok: zh-TW wording
     await user.tab();
     await user.keyboard(" ");
-    const exclude = screen.getByRole("button", { name: "排除動作", pressed: true });
+    const exclude = screen.getByRole("button", { name: "排除動作", pressed: true }); // cjk-ok: zh-TW wording
     expect(document.activeElement).toBe(exclude);
     await waitFor(() => expect(backend.state.ui.filter.tag_excluded).toEqual([19]));
     expect(backend.state.ui.filter).toMatchObject({ tag_ids: [], tags_all: true });
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("checkbox", { name: "動作" })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "動作" })).toBeNull(); // cjk-ok: zh-TW wording
 });
 
 test("the number filters read as one sentence in each language", async () => {
@@ -135,7 +135,7 @@ test("the number filters read as one sentence in each language", async () => {
         await act(() => backend.changed(false));
         await waitFor(() => expect(document.documentElement.lang).toBe(lang));
         expect(new Set(names()).size, lang).toBe(9);
-        for (const name of names()) expect(name, lang).toMatch(/^[^\s({（]/);
+        for (const name of names()) expect(name, lang).toMatch(/^[^\s({（]/); // cjk-ok: full-width parenthesis
         const checks = screen
             .getAllByRole("checkbox")
             .map((box) => box.closest("label")?.textContent?.trim());

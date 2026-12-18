@@ -42,11 +42,13 @@ function chartTitle(unit: Unit): string {
     }
 }
 
-/** 一段期間的遊玩統計：總時數與玩最多的遊戲。 */
+/** Play statistics of one period: total hours and the most played games. */
 export function StatsDialog({ close }: { close: () => void }) {
     const lang = useLang();
     const [period, setPeriod] = useState<Period>("days30");
-    /** 目前顯示的內容；換期間時留著舊的，等新的到了才換。 */
+    /**
+     * The contents shown now; when the period changes the old ones stay until the new ones arrive.
+     */
     const [result, setResult] = useState<{ period: Period; stats: Stats } | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
     // biome-ignore lint/correctness/useExhaustiveDependencies: the backend words the numbers in lang

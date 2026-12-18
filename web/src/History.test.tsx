@@ -14,99 +14,99 @@ async function open(history: GameHistory, other: GameHistory = none) {
         history: id === 1 ? history : other,
         version: version(),
     });
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
-    const region = within(await screen.findByRole("region", { name: "歷史" }));
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    const region = within(await screen.findByRole("region", { name: "歷史" })); // cjk-ok: zh-TW wording
     return { backend, user, region };
 }
 
-test("歷史：時數長條圖與表格", async () => {
+test("history: the hours bar chart and table", async () => {
     const { user, region } = await open(sampleHistory());
-    expect(region.getByText(/從 2026-10-05\s*開始記錄/)).toBeTruthy();
+    expect(region.getByText(/從 2026-10-05\s*開始記錄/)).toBeTruthy(); // cjk-ok: zh-TW wording
     const chart = region.getByRole("img", {
-        name: /每週遊玩時數長條圖，最多的是 2026-12-07～2026-12-13/,
+        name: /每週遊玩時數長條圖，最多的是 2026-12-07～2026-12-13/, // cjk-ok: zh-TW wording
     });
     const bars = [...chart.querySelectorAll("span")].map((b) => b.style.height);
     expect(bars).toEqual(["100%", "50%"]);
     await user.hover(chart.children[1] as HTMLElement);
-    expect(region.getByText("12/14～12/16：1.0 小時")).toBeTruthy();
-    const table = within(region.getByText("每週時數表").closest("details") as HTMLElement);
+    expect(region.getByText("12/14～12/16：1.0 小時")).toBeTruthy(); // cjk-ok: zh-TW wording
+    const table = within(region.getByText("每週時數表").closest("details") as HTMLElement); // cjk-ok: zh-TW wording
     expect(table.getAllByRole("row", { hidden: true })).toHaveLength(3);
 });
 
-test("歷史：價格階梯圖標出最低價，指到時顯示那一段的價格", async () => {
+test("history: the price step chart marks the lowest price and shows the price of the step pointed at", async () => {
     const { user, region } = await open(sampleHistory());
-    const chart = region.getByRole("img", { name: /價格階梯圖.*最低 NT\$ 80（2026-12-04）/ });
-    expect(region.getByText("記錄以來最低：NT$ 80（2026-12-04）")).toBeTruthy();
-    expect(chart.querySelectorAll("i"), "只標最低價").toHaveLength(1);
-    // 寬 72 天：60 天處降價，70 天處漲回。
+    const chart = region.getByRole("img", { name: /價格階梯圖.*最低 NT\$ 80（2026-12-04）/ }); // cjk-ok: zh-TW wording
+    expect(region.getByText("記錄以來最低：NT$ 80（2026-12-04）")).toBeTruthy(); // cjk-ok: zh-TW wording
+    expect(chart.querySelectorAll("i"), "only the lowest price is marked").toHaveLength(1);
+    // 72 days wide: the price drops at day 60 and goes back up at day 70.
     const left = [...chart.querySelectorAll<HTMLElement>(".step")].map((s) => s.style.left);
     expect(left.map((l) => Math.round(Number.parseFloat(l)))).toEqual([0, 83, 97]);
     await user.hover(chart.querySelectorAll(".step")[1] as HTMLElement);
-    expect(region.getByText("2026-12-04 起：NT$ 80（原價 NT$ 268）")).toBeTruthy();
-    const table = within(region.getByText("價格表").closest("details") as HTMLElement);
+    expect(region.getByText("2026-12-04 起：NT$ 80（原價 NT$ 268）")).toBeTruthy(); // cjk-ok: zh-TW wording
+    const table = within(region.getByText("價格表").closest("details") as HTMLElement); // cjk-ok: zh-TW wording
     const rows = table.getAllByRole("row", { hidden: true }).map((r) => r.textContent);
     expect(rows).toEqual([
-        "日期售價折扣",
+        "日期售價折扣", // cjk-ok: zh-TW wording
         "2026-12-14NT$ 2680%",
-        "2026-12-04NT$ 80（原價 NT$ 268）最低-70%",
+        "2026-12-04NT$ 80（原價 NT$ 268）最低-70%", // cjk-ok: zh-TW wording
         "2026-10-05NT$ 2680%",
     ]);
 });
 
-test("歷史：沒有紀錄、沒玩或只有一筆價格時不畫圖", async () => {
+test("history: no chart without records, without play or with only one price", async () => {
     const { play, price } = sampleHistory();
-    if (!play || !price) throw new Error("樣本要有資料");
+    if (!play || !price) throw new Error("the sample needs data");
     const { backend, region } = await open(none);
-    expect(region.getByText(/還沒有這款遊戲的遊玩紀錄/)).toBeTruthy();
+    expect(region.getByText(/還沒有這款遊戲的遊玩紀錄/)).toBeTruthy(); // cjk-ok: zh-TW wording
     expect(region.queryByRole("img")).toBeNull();
     const only = price.points.slice(0, 1);
     backend.replies.get_details = () => ({
         ...sampleDetails(1),
         history: {
-            play: { ...play, minutes: 0, total: "沒玩" },
+            play: { ...play, minutes: 0, total: "沒玩" }, // cjk-ok: zh-TW wording
             price: { ...price, points: only, future: price.points.slice(1, 2) },
         },
     });
     await act(() => backend.changed(true));
-    expect(await region.findByText(/近一年沒有增加時數/)).toBeTruthy();
-    expect(region.getByText(/只有一種價格：NT\$ 268（2026-10-05 起）/)).toBeTruthy();
-    expect(region.getByText(/電腦時鐘曾經調快/)).toBeTruthy();
+    expect(await region.findByText(/近一年沒有增加時數/)).toBeTruthy(); // cjk-ok: zh-TW wording
+    expect(region.getByText(/只有一種價格：NT\$ 268（2026-10-05 起）/)).toBeTruthy(); // cjk-ok: zh-TW wording
+    expect(region.getByText(/電腦時鐘曾經調快/)).toBeTruthy(); // cjk-ok: zh-TW wording
     expect(region.queryByRole("img")).toBeNull();
 });
 
-test("歷史：換一款遊戲或切換帳號就換成新的內容", async () => {
+test("history: another game or another account brings new contents", async () => {
     const other = sampleHistory();
-    if (other.play) other.play.total = "9.0 小時";
+    if (other.play) other.play.total = "9.0 小時"; // cjk-ok: zh-TW wording
     const { backend, user, region } = await open(sampleHistory(), other);
-    expect(region.getByText("3.0 小時")).toBeTruthy();
-    await user.hover(region.getByRole("img", { name: /長條圖/ }).children[1] as HTMLElement);
-    // 用鍵盤換一款，滑鼠還停在長條上。
+    expect(region.getByText("3.0 小時")).toBeTruthy(); // cjk-ok: zh-TW wording
+    await user.hover(region.getByRole("img", { name: /長條圖/ }).children[1] as HTMLElement); // cjk-ok: zh-TW wording
+    // Switch games by keyboard while the mouse stays on a bar.
     await user.keyboard("{ArrowDown}");
-    await screen.findByText("9.0 小時");
-    expect(screen.queryByText("3.0 小時")).toBeNull();
-    expect(screen.getByText(/最多：12\/07～12\/13/), "不留著上一款指到的長條").toBeTruthy();
+    await screen.findByText("9.0 小時"); // cjk-ok: zh-TW wording
+    expect(screen.queryByText("3.0 小時")).toBeNull(); // cjk-ok: zh-TW wording
+    expect(screen.getByText(/最多：12\/07～12\/13/), "previous game's bar not kept").toBeTruthy(); // cjk-ok: zh-TW wording
 
     backend.replies.get_details = () => ({ ...sampleDetails(2), history: none });
     backend.state.ui.account = 2;
     backend.state.rows = backend.state.rows.map((r) => ({ ...r }));
     await act(() => backend.changed(true));
-    await waitFor(() => expect(screen.queryByText("9.0 小時")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("9.0 小時")).toBeNull()); // cjk-ok: zh-TW wording
 });
 
-test("歷史：指著最低價的圓點時讀出最低價；短的特價疊在長的上面", async () => {
+test("history: pointing at the dot of the lowest price reads it out; short sales lie on top of long ones", async () => {
     const history = sampleHistory();
     const [first, sale, last] = history.price?.points ?? [];
-    if (!history.price || !first || !sale || !last) throw new Error("樣本要有資料");
-    // 特價只有一天，之後的原價很長。
+    if (!history.price || !first || !sale || !last) throw new Error("the sample needs data");
+    // The sale lasts one day, and the regular price after it lasts long.
     history.price.points = [first, sale, { ...last, at: sale.at + 86_400 }];
     history.price.until = sale.at + 300 * 86_400;
     const { user, region } = await open(history);
-    const chart = region.getByRole("img", { name: /價格階梯圖/ });
+    const chart = region.getByRole("img", { name: /價格階梯圖/ }); // cjk-ok: zh-TW wording
     const widths = [...chart.querySelectorAll<HTMLElement>(".step")].map((s) =>
         Number.parseFloat(s.style.width),
     );
     expect(widths).toEqual(widths.toSorted((a, b) => b - a));
-    const sales = /2026-12-04 起：NT\$ 80/;
+    const sales = /2026-12-04 起：NT\$ 80/; // cjk-ok: zh-TW wording
     const steps = chart.querySelectorAll(".step");
     await user.hover(steps[2] as HTMLElement);
     expect(region.getByText(sales)).toBeTruthy();
@@ -116,10 +116,10 @@ test("歷史：指著最低價的圓點時讀出最低價；短的特價疊在�
     expect(region.getByText(sales)).toBeTruthy();
 });
 
-test("歷史：階梯線、圓點與右側日期的位置", async () => {
+test("history: positions of the step line, the dots and the dates on the right", async () => {
     const { region } = await open(sampleHistory());
-    const chart = region.getByRole("img", { name: /價格階梯圖/ });
-    // 268 元在最上面（0），80 元在 70%；最後一段畫到圖的右緣（100）。
+    const chart = region.getByRole("img", { name: /價格階梯圖/ }); // cjk-ok: zh-TW wording
+    // The price 268 is at the top (0), 80 at 70%; the last step runs to the right edge of the chart (100).
     const d = chart.querySelector("path")?.getAttribute("d") ?? "";
     expect(d.match(/[MHV]/g)?.join("")).toBe("MHVHVH");
     expect(d.match(/[\d.]+/g)?.map((n) => Math.round(Number(n)))).toEqual([
@@ -133,22 +133,22 @@ test("歷史：階梯線、圓點與右側日期的位置", async () => {
     expect(chart.nextElementSibling?.textContent).toBe(`2026-10-05${until_date}`);
 });
 
-test("歷史：只有時數可能含更早的時候才說明", async () => {
+test("history: explains only when the hours may include earlier time", async () => {
     const history = sampleHistory();
     const { region } = await open(history);
-    expect(region.queryByText(/含更早/)).toBeNull();
+    expect(region.queryByText(/含更早/)).toBeNull(); // cjk-ok: zh-TW wording
     cleanup();
     if (history.play) history.play.earlier = true;
     const again = await open(history);
-    expect(again.region.getByText(/含更早.*可能有一年以前玩的/)).toBeTruthy();
+    expect(again.region.getByText(/含更早.*可能有一年以前玩的/)).toBeTruthy(); // cjk-ok: zh-TW wording
 });
 
-test("歷史：滑鼠移開後恢復成預設文字", async () => {
+test("history: the default text comes back once the mouse leaves", async () => {
     const { user, region } = await open(sampleHistory());
     for (const [name, bar, text] of [
-        [/長條圖/, ".day:nth-child(2)", "最多：12/07～12/13，2.0 小時"],
-        [/價格階梯圖/, ".step", "記錄以來最低：NT$ 80（2026-12-04）"],
-        [/價格階梯圖/, "i", "記錄以來最低：NT$ 80（2026-12-04）"],
+        [/長條圖/, ".day:nth-child(2)", "最多：12/07～12/13，2.0 小時"], // cjk-ok: zh-TW wording
+        [/價格階梯圖/, ".step", "記錄以來最低：NT$ 80（2026-12-04）"], // cjk-ok: zh-TW wording
+        [/價格階梯圖/, "i", "記錄以來最低：NT$ 80（2026-12-04）"], // cjk-ok: zh-TW wording
     ] as const) {
         const part = region.getByRole("img", { name }).querySelector(bar) as HTMLElement;
         await user.hover(part);
@@ -158,12 +158,12 @@ test("歷史：滑鼠移開後恢復成預設文字", async () => {
     }
 });
 
-test("歷史：後來漲價時，最高的價格在圖的最上面", async () => {
+test("history: when the price later rises, the highest price is at the top of the chart", async () => {
     const history = sampleHistory();
     const cents = [10_000, 8_000, 20_000];
     for (const [i, p] of (history.price?.points ?? []).entries()) p.cents = cents[i] ?? 0;
     const { region } = await open(history);
-    const chart = region.getByRole("img", { name: /價格階梯圖/ });
+    const chart = region.getByRole("img", { name: /價格階梯圖/ }); // cjk-ok: zh-TW wording
     const d = chart.querySelector("path")?.getAttribute("d") ?? "";
     const heights = [...d.matchAll(/(?:M\S+ |V)([\d.-]+)/g)].map((m) => Math.round(Number(m[1])));
     expect(heights).toEqual([50, 60, 0]);

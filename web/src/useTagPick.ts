@@ -1,10 +1,10 @@
 import type { Run, Ui } from "./types";
 import { useDraft } from "./useDraft";
 
-/** 標籤在篩選裡的狀態：包含、排除，或不選（null）。 */
+/** A tag's state in the filter: included, excluded, or not picked (null). */
 export type TagPick = "tag_ids" | "tag_excluded" | null;
 
-/** 一個標籤的篩選狀態；工具列的標籤面板與詳細面板共用。 */
+/** One tag's filter state; shared by the tag panel of the toolbar and the details panel. */
 export function useTagPick(id: number, ui: Ui, run: Run) {
     const { tag_ids, tag_excluded } = ui.filter;
     const pick = tag_ids.includes(id)

@@ -3,7 +3,7 @@ import { exportNotes, importNotes, notesPath } from "./api";
 import { t } from "./i18n";
 import type { FileJob } from "./useFileJob";
 
-/** 備份視窗裡，只處理目前帳號註記的那一區。 */
+/** The section of the backup dialog that handles only the current account's notes. */
 export function NotesFileSection({ job }: { job: FileJob }) {
     const { busy, result } = job;
     const [path, setPath] = useState("");

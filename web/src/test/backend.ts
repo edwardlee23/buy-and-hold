@@ -3,21 +3,21 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import type { Achievement, Action, Details, GameHistory, Region, Row, Stats, Ui } from "../types";
 
 const COLUMNS: [string, string, string | null][] = [
-    ["thumbnail", "縮圖", null],
-    ["name", "名稱", "Name"],
-    ["score", "分數", "Score"],
-    ["tags", "標籤", "Tag"],
-    ["rating", "評價", "Rating"],
-    ["updated", "最近更新", "LastUpdate"],
-    ["released", "發行日", "Release"],
-    ["playtime", "時數", "Playtime"],
-    ["recent", "近 30 天", "Recent"],
-    ["last_played", "最後玩", "LastPlayed"],
-    ["achievements", "成就", "Achievements"],
-    ["status", "狀態", "Status"],
-    ["my_rating", "自評", "MyRating"],
-    ["price", "價格", "Price"],
-    ["discount", "折扣", "Discount"],
+    ["thumbnail", "縮圖", null], // cjk-ok: zh-TW sample state
+    ["name", "名稱", "Name"], // cjk-ok: zh-TW sample state
+    ["score", "分數", "Score"], // cjk-ok: zh-TW sample state
+    ["tags", "標籤", "Tag"], // cjk-ok: zh-TW sample state
+    ["rating", "評價", "Rating"], // cjk-ok: zh-TW sample state
+    ["updated", "最近更新", "LastUpdate"], // cjk-ok: zh-TW sample state
+    ["released", "發行日", "Release"], // cjk-ok: zh-TW sample state
+    ["playtime", "時數", "Playtime"], // cjk-ok: zh-TW sample state
+    ["recent", "近 30 天", "Recent"], // cjk-ok: zh-TW sample state
+    ["last_played", "最後玩", "LastPlayed"], // cjk-ok: zh-TW sample state
+    ["achievements", "成就", "Achievements"], // cjk-ok: zh-TW sample state
+    ["status", "狀態", "Status"], // cjk-ok: zh-TW sample state
+    ["my_rating", "自評", "MyRating"], // cjk-ok: zh-TW sample state
+    ["price", "價格", "Price"], // cjk-ok: zh-TW sample state
+    ["discount", "折扣", "Discount"], // cjk-ok: zh-TW sample state
 ];
 
 /** Around an amount, for the regions of the sample. */
@@ -26,7 +26,7 @@ const CURRENCIES: Partial<Record<Region, Ui["currency"]>> = {
     DE: { before: "", after: " €" },
 };
 
-/** 自編的畫面狀態。 */
+/** An invented screen state. */
 export function sampleUi(patch: Partial<Ui> = {}): Ui {
     return {
         lang: "zh-TW",
@@ -34,44 +34,44 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
             language: "system",
             region: "TW",
             regions: [
-                { code: "TW", name: "台灣（NT$）" },
-                { code: "US", name: "美國（$）" },
-                { code: "DE", name: "歐元區（€）" },
+                { code: "TW", name: "台灣（NT$）" }, // cjk-ok: zh-TW sample state
+                { code: "US", name: "美國（$）" }, // cjk-ok: zh-TW sample state
+                { code: "DE", name: "歐元區（€）" }, // cjk-ok: zh-TW sample state
             ],
         },
         loading: false,
         layout: "Table",
         accounts: [
-            { id: 1, name: "帳號甲" },
-            { id: 2, name: "帳號乙" },
+            { id: 1, name: "Account A" },
+            { id: 2, name: "Account B" },
         ],
         account: 1,
         view: {
-            title: "檢視：清庫存",
-            active: "清庫存",
+            title: "檢視：Backlog", // cjk-ok: zh-TW sample state
+            active: "Backlog",
             modified: false,
-            names: ["清庫存", "口碑"],
+            names: ["Backlog", "Acclaimed"],
         },
         collections: [
-            { choice: "AllCollections", label: "所有收藏", reason: null },
-            { choice: { One: "uc-1" }, label: "解謎", reason: null },
+            { choice: "AllCollections", label: "所有收藏", reason: null }, // cjk-ok: zh-TW sample state
+            { choice: { One: "uc-1" }, label: "解謎", reason: null }, // cjk-ok: Steam collection sample
             {
                 choice: { One: "uc-2" },
-                label: "合作（動態，需要擁有清單）",
-                reason: "需要 API key",
+                label: "合作（動態，需要擁有清單）", // cjk-ok: Steam collection sample
+                reason: "需要 API key", // cjk-ok: zh-TW sample state
             },
         ],
-        shown: { choice: "AllCollections", label: "所有收藏" },
+        shown: { choice: "AllCollections", label: "所有收藏" }, // cjk-ok: zh-TW sample state
         sort: [
-            { field: "Rating", label: "好評%", descending: true },
-            { field: "Name", label: "名稱", descending: false },
+            { field: "Rating", label: "好評%", descending: true }, // cjk-ok: zh-TW sample state
+            { field: "Name", label: "名稱", descending: false }, // cjk-ok: zh-TW sample state
         ],
-        sort_addable: [{ field: "Score", label: "分數" }],
+        sort_addable: [{ field: "Score", label: "分數" }], // cjk-ok: zh-TW sample state
         columns: COLUMNS.map(([id, title, field]) => ({
             id,
             title,
             field,
-            hint: "點擊：只依此欄排序",
+            hint: "點擊：只依此欄排序", // cjk-ok: zh-TW sample state
             width: null,
         })),
         filter: {
@@ -100,31 +100,31 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
         },
         extra_count: 0,
         currency: { before: "NT$ ", after: "" },
-        tag_text: "標籤：全部",
-        tag_options: [{ id: 19, name: "動作" }],
-        features: [{ id: 7, name: "單人" }],
-        languages: [{ id: 7, name: "繁體中文" }],
+        tag_text: "標籤：全部", // cjk-ok: zh-TW sample state
+        tag_options: [{ id: 19, name: "動作" }], // cjk-ok: Steam tag sample
+        features: [{ id: 7, name: "單人" }], // cjk-ok: Steam sample in Traditional Chinese
+        languages: [{ id: 7, name: "繁體中文" }], // cjk-ok: Steam sample in Traditional Chinese
         statuses: [
-            { value: "want", label: "想玩" },
-            { value: "playing", label: "玩到一半" },
+            { value: "want", label: "想玩" }, // cjk-ok: zh-TW sample state
+            { value: "playing", label: "玩到一半" }, // cjk-ok: zh-TW sample state
         ],
         this_year: 2026,
         score: {
             presets: [
-                { id: "balanced", label: "均衡" },
-                { id: "acclaimed", label: "口碑優先" },
+                { id: "balanced", label: "均衡" }, // cjk-ok: zh-TW sample state
+                { id: "acclaimed", label: "口碑優先" }, // cjk-ok: zh-TW sample state
             ],
             preset: "balanced",
-            weights: [{ label: "好評（信賴修正）", value: 4 }],
+            weights: [{ label: "好評（信賴修正）", value: 4 }], // cjk-ok: zh-TW sample state
             weight_max: 10,
-            tags: [{ id: 19, name: "動作", pref: 1 }],
+            tags: [{ id: 19, name: "動作", pref: 1 }], // cjk-ok: Steam tag sample
             pref_max: 3,
-            addable: [{ id: 492, name: "獨立" }],
+            addable: [{ id: 492, name: "獨立" }], // cjk-ok: Steam tag sample
         },
         progress: null,
         errors: [],
         dropped: null,
-        count: "共 2 款",
+        count: "共 2 款", // cjk-ok: zh-TW sample state
         note: null,
         has_key: false,
         version: 0,
@@ -135,17 +135,17 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
 export function sampleStats(): Stats {
     return {
         since: "2026-12-01",
-        total: "3.5 小時",
+        total: "3.5 小時", // cjk-ok: zh-TW sample state
         earlier: false,
         unit: "day",
         bars: [
-            { label: "2026-12-14", short: "12/14", minutes: 60, text: "1.0 小時" },
-            { label: "2026-12-15", short: "12/15", minutes: 0, text: "沒玩" },
-            { label: "2026-12-16", short: "12/16", minutes: 150, text: "2.5 小時" },
+            { label: "2026-12-14", short: "12/14", minutes: 60, text: "1.0 小時" }, // cjk-ok: zh-TW sample state
+            { label: "2026-12-15", short: "12/15", minutes: 0, text: "沒玩" }, // cjk-ok: zh-TW sample state
+            { label: "2026-12-16", short: "12/16", minutes: 150, text: "2.5 小時" }, // cjk-ok: zh-TW sample state
         ],
         games: [
-            { id: 1, name: "遊戲 1", minutes: 150, text: "2.5 小時" },
-            { id: 2, name: "遊戲 2", minutes: 60, text: "1.0 小時" },
+            { id: 1, name: "Game 1", minutes: 150, text: "2.5 小時" }, // cjk-ok: zh-TW sample state
+            { id: 2, name: "Game 2", minutes: 60, text: "1.0 小時" }, // cjk-ok: zh-TW sample state
         ],
     };
 }
@@ -155,22 +155,22 @@ export function sampleHistory(): GameHistory {
     return {
         play: {
             since: "2026-10-05",
-            total: "3.0 小時",
+            total: "3.0 小時", // cjk-ok: zh-TW sample state
             minutes: 180,
             earlier: false,
             unit: "week",
             bars: [
                 {
-                    label: "2026-12-07～2026-12-13",
-                    short: "12/07～12/13",
+                    label: "2026-12-07～2026-12-13", // cjk-ok: zh-TW sample state
+                    short: "12/07～12/13", // cjk-ok: zh-TW sample state
                     minutes: 120,
-                    text: "2.0 小時",
+                    text: "2.0 小時", // cjk-ok: zh-TW sample state
                 },
                 {
-                    label: "2026-12-14～2026-12-16",
-                    short: "12/14～12/16",
+                    label: "2026-12-14～2026-12-16", // cjk-ok: zh-TW sample state
+                    short: "12/14～12/16", // cjk-ok: zh-TW sample state
                     minutes: 60,
-                    text: "1.0 小時",
+                    text: "1.0 小時", // cjk-ok: zh-TW sample state
                 },
             ],
         },
@@ -188,7 +188,7 @@ export function sampleHistory(): GameHistory {
                     at: 60 * day,
                     cents: 8_000,
                     date: "2026-12-04",
-                    price: "NT$ 80（原價 NT$ 268）",
+                    price: "NT$ 80（原價 NT$ 268）", // cjk-ok: zh-TW sample state
                     discount: "-70%",
                     low: true,
                 },
@@ -204,7 +204,7 @@ export function sampleHistory(): GameHistory {
             future: [],
             until: 72 * day,
             until_date: "2026-12-16",
-            low: "NT$ 80（2026-12-04）",
+            low: "NT$ 80（2026-12-04）", // cjk-ok: zh-TW sample state
         },
     };
 }
@@ -212,24 +212,24 @@ export function sampleHistory(): GameHistory {
 export function sampleDetails(id: number): Details {
     return {
         id,
-        name: `遊戲 ${id}`,
+        name: `Game ${id}`,
         t: 0,
         x: false,
         tags: [
-            { id: 19, name: "動作" },
-            { id: 492, name: "獨立" },
+            { id: 19, name: "動作" }, // cjk-ok: Steam tag sample
+            { id: 492, name: "獨立" }, // cjk-ok: Steam tag sample
         ],
         fields: [
-            { id: "playtime", label: "時數", value: "12.5 小時" },
-            { id: "languages", label: "語言", value: "無資料" },
+            { id: "playtime", label: "時數", value: "12.5 小時" }, // cjk-ok: zh-TW sample state
+            { id: "languages", label: "語言", value: "無資料" }, // cjk-ok: zh-TW sample state
         ],
         achievement_lang: null,
-        score: "好評（信賴修正）：90 分 × 權重 4\n沒玩過：0 分 × 權重 2",
+        score: "好評（信賴修正）：90 分 × 權重 4\n沒玩過：0 分 × 權重 2", // cjk-ok: zh-TW sample state
         history: { play: null, price: null },
         note: {
             account: 1,
             id,
-            name: `遊戲 ${id}`,
+            name: `Game ${id}`,
             note: { status: null, rating: null, text: "" },
         },
         note_problem: null,
@@ -240,37 +240,37 @@ export function sampleDetails(id: number): Details {
 export function sampleAchievements(): Achievement[] {
     const item = (id: number, patch: Partial<Achievement>): Achievement => ({
         id,
-        name: `成就 ${id}`,
-        desc: `說明 ${id}`,
+        name: `Achievement ${id}`,
+        desc: `Description ${id}`,
         secret: false,
-        status: "未解鎖",
+        status: "未解鎖", // cjk-ok: zh-TW sample state
         ...patch,
     });
-    return [item(0, {}), item(2, { secret: true }), item(1, { status: "2026-10-01 解鎖" })];
+    return [item(0, {}), item(2, { secret: true }), item(1, { status: "2026-10-01 解鎖" })]; // cjk-ok: zh-TW sample state
 }
 
 export function sampleRows(count: number): Row[] {
     return Array.from({ length: count }, (_, i) => ({
         id: i + 1,
         c: [
-            `遊戲 ${i + 1}`,
+            `Game ${i + 1}`,
             "72",
-            "動作、獨立",
-            "極度好評（95%，1,234 則）",
+            "動作、獨立", // cjk-ok: Steam tag sample
+            "極度好評（95%，1,234 則）", // cjk-ok: zh-TW sample state
             "2026-11-02",
             "2019-05-01",
-            "12.5 小時",
-            "1.5 小時",
+            "12.5 小時", // cjk-ok: zh-TW sample state
+            "1.5 小時", // cjk-ok: zh-TW sample state
             "2026-10-01",
-            "12/40（30%）",
-            "想玩＊",
+            "12/40（30%）", // cjk-ok: zh-TW sample state
+            "想玩＊", // cjk-ok: zh-TW sample state
             "★★★",
             "",
             "",
         ],
         t: 0,
         x: false,
-        m: "朋友推薦",
+        m: "Recommended by a friend",
     }));
 }
 
@@ -310,7 +310,10 @@ function apply(ui: Ui, action: Action) {
     }
 }
 
-/** 假的後端：記下收到的 command 並套用篩選，狀態可以中途換掉。 */
+/**
+ * A fake backend: records the commands it gets and applies filters; the state can be swapped
+ * midway.
+ */
 export function fakeBackend(ui: Ui, rows: Row[]) {
     const state = { ui, rows };
     const calls: { cmd: string; args: Record<string, unknown> }[] = [];
@@ -322,11 +325,11 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
             apply(state.ui, action as Action);
             return { version: version(), ok: true };
         },
-        explain: () => "好評（信賴修正）：90 分 × 權重 4",
+        explain: () => "好評（信賴修正）：90 分 × 權重 4", // cjk-ok: zh-TW sample state
         get_note: ({ id }) => ({
             account: 1,
             id,
-            name: `遊戲 ${id}`,
+            name: `Game ${id}`,
             note: { status: null, rating: null, text: "" },
         }),
         get_stats: () => sampleStats(),
@@ -334,14 +337,14 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
         get_achievements: () => sampleAchievements(),
         finish_close: () => undefined,
         get_migration: () => "none",
-        notes_path: () => "C:\\文件\\註記.json",
+        notes_path: () => "C:\\文件\\註記.json", // cjk-ok: non-ASCII path sample
     };
     mockIPC(
         (cmd, args) => {
             const a = (args ?? {}) as Record<string, unknown>;
             calls.push({ cmd, args: a });
             const reply = replies[cmd];
-            if (!reply) throw new Error(`沒有這個 command：${cmd}`);
+            if (!reply) throw new Error(`no such command: ${cmd}`);
             return reply(a);
         },
         { shouldMockEvents: true },
@@ -350,10 +353,13 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
         state,
         replies,
         version,
-        /** 下一次呼叫 cmd 時先算好回覆，等到呼叫回傳的函式才送回前端。 */
+        /**
+         * Works out the reply at the next call of cmd, but sends it to the front end only when the
+         * returned function is called.
+         */
         hold: (cmd: string) => {
             const reply = replies[cmd];
-            if (!reply) throw new Error(`沒有這個 command：${cmd}`);
+            if (!reply) throw new Error(`no such command: ${cmd}`);
             let release = () => {};
             const released = new Promise<void>((done) => {
                 release = done;

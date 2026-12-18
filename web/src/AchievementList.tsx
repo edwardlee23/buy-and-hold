@@ -12,7 +12,10 @@ type Props = {
     namesIn: string | null;
 };
 
-/** 詳細面板的成就清單；收合時不讀檔。面板常因別款更新而重畫，用 memo 讓清單不跟著畫。 */
+/**
+ * The achievement list in the details panel; not read while collapsed. The panel often redraws for
+ * updates to other games, so memo keeps the list from redrawing with it.
+ */
 export const AchievementList = memo(({ id, completion, namesIn }: Props) => {
     const lang = useLang();
     const [open, setOpen] = useState(true);
@@ -47,7 +50,7 @@ export const AchievementList = memo(({ id, completion, namesIn }: Props) => {
 function Content({ result }: { result: Result }) {
     if (result.problem) return <p>{result.problem}</p>;
     return (
-        // 換一款遊戲就重建，看過的隱藏成就才會恢復隱藏。
+        // Rebuilt for each game, so hidden achievements that were shown are hidden again.
         <ul className="achievements" key={result.id}>
             {result.items.map((a) => (
                 <li key={a.id}>

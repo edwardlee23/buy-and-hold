@@ -7,7 +7,7 @@ export function SortBar({ ui, run }: { ui: Ui; run: (a: Action) => void }) {
         <div className="bar">
             <span>{t("sort.title")}</span>
             {ui.sort.map((k, i) => (
-                // biome-ignore lint/a11y/useSemanticElements: 一層排序的幾個按鈕，不是表單欄位
+                // biome-ignore lint/a11y/useSemanticElements: the buttons of one sort level, not a form field
                 <span key={k.field} className="sort-key" role="group" aria-label={k.label}>
                     {i > 0 && (
                         <button

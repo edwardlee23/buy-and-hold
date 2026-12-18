@@ -4,8 +4,9 @@ import { setLang } from "./i18n";
 import type { Row, Ui } from "./types";
 
 /**
- * 後端狀態的鏡像。收到通知就重新取得；取得期間又有通知時，結束後再取一次，
- * 不會同時有兩個請求，也就不會被較慢的舊結果蓋掉。
+ * A mirror of the backend state. A notice fetches it again; a notice during a fetch fetches once
+ * more after it ends, so two requests never run at once, and a slower old result never overwrites a
+ * newer one.
  */
 export function useBackend(): { ui: Ui | null; rows: Row[]; failure: string | null } {
     const [ui, setUi] = useState<Ui | null>(null);
@@ -38,7 +39,7 @@ export function useBackend(): { ui: Ui | null; rows: Row[]; failure: string | nu
                     if (nextRows) setRows(nextRows);
                     setFailure(null);
                 } catch (e) {
-                    // 這次沒讀到的列，下一次更新時再讀。
+                    // Rows not read this time are read at the next update.
                     wantRows ||= includeRows;
                     if (!stopped) setFailure(String(e));
                 }
@@ -46,7 +47,7 @@ export function useBackend(): { ui: Ui | null; rows: Row[]; failure: string | nu
             busy = false;
         };
 
-        // 先訂閱再取第一份，才不會漏掉中間的變更。
+        // Subscribe before fetching the first state, so no change in between is missed.
         const unlisten = onChanged(load);
         unlisten.then(
             () => load(true),

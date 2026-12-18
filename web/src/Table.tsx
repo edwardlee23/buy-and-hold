@@ -21,7 +21,7 @@ import { Thumb } from "./Thumb";
 import type { Action, Row, Run, Ui } from "./types";
 import { useDraft } from "./useDraft";
 
-/** 標題列的高度，同 style.css 的 .head。 */
+/** The height of the header row, as .head in style.css. */
 const HEAD_HEIGHT = 28;
 const MIN_WIDTH = 50;
 /** Default widths of the image and the 14 text columns, in the order of ui.columns. */
@@ -79,7 +79,7 @@ export function Table({
     } as CSSProperties;
     return (
         <>
-            {/* biome-ignore lint/a11y/useSemanticElements: 只建立可見的列，原生 table 的排版做不到 */}
+            {/* biome-ignore lint/a11y/useSemanticElements: only visible rows are built, which a native table layout cannot do */}
             <div
                 className="table"
                 role="grid"
@@ -92,8 +92,8 @@ export function Table({
                 style={style}
                 {...keys}
             >
-                {/* biome-ignore lint/a11y/useSemanticElements: 同上 */}
-                {/* biome-ignore lint/a11y/useFocusableInteractive: 標題列裡的按鈕可以取得焦點 */}
+                {/* biome-ignore lint/a11y/useSemanticElements: as above */}
+                {/* biome-ignore lint/a11y/useFocusableInteractive: the buttons in the header row can take focus */}
                 <div className="row head" role="row">
                     {ui.columns.map((c, i) => (
                         <Header
@@ -127,7 +127,7 @@ export function Table({
                     ))}
                 </div>
             </div>
-            {/* 放在清單外面，選單的按鍵才不會也移動清單的選取。 */}
+            {/* Outside the list, so the menu keys do not also move the list selection. */}
             {menu && (
                 <RowMenu
                     menu={menu}
@@ -173,8 +173,8 @@ function Header({
         );
     };
     return (
-        // biome-ignore lint/a11y/useSemanticElements: 同表格
-        // biome-ignore lint/a11y/useFocusableInteractive: 欄標題裡的按鈕可以取得焦點
+        // biome-ignore lint/a11y/useSemanticElements: as in the table
+        // biome-ignore lint/a11y/useFocusableInteractive: the button in the column title can take focus
         <div role="columnheader" aria-sort={key && (key.descending ? "descending" : "ascending")}>
             {field ? (
                 <button
@@ -217,9 +217,9 @@ const GameRow = memo(function GameRow({
         openMenu({ id: row.id, x: e.clientX, y: e.clientY });
     };
     return (
-        // biome-ignore lint/a11y/useSemanticElements: 同表格
-        // biome-ignore lint/a11y/useFocusableInteractive: 焦點在清單上，用 aria-activedescendant 指到這裡
-        // biome-ignore lint/a11y/useKeyWithClickEvents: 鍵盤由清單處理
+        // biome-ignore lint/a11y/useSemanticElements: as in the table
+        // biome-ignore lint/a11y/useFocusableInteractive: focus is on the list, which points here with aria-activedescendant
+        // biome-ignore lint/a11y/useKeyWithClickEvents: the list handles the keyboard
         <div
             role="row"
             id={`game-${row.id}`}
@@ -229,18 +229,19 @@ const GameRow = memo(function GameRow({
             style={{ transform: `translateY(${index * ROW_HEIGHT}px)` }}
             onMouseDown={modifiedDown}
             onClick={(e) => {
-                // 拖曳選取文字後放開不算點擊；Ctrl 與 Shift 不會選到文字，之前選的文字不算。
+                // Releasing after dragging to select text is not a click; Ctrl and Shift do not
+                // select text, so text selected before does not count.
                 const modified = e.ctrlKey || e.shiftKey;
                 if (modified || window.getSelection()?.isCollapsed !== false) click(e, row.id);
             }}
             onDoubleClick={(e) => {
-                // 連續按住 Ctrl 或 Shift 點是在選取。
+                // Clicks with Ctrl or Shift held are selecting.
                 if (!e.ctrlKey && !e.shiftKey) editNote(row.id);
             }}
             onContextMenu={context}
         >
-            {/* biome-ignore lint/a11y/useSemanticElements: 同表格 */}
-            {/* biome-ignore lint/a11y/useFocusableInteractive: 以列為單位選取 */}
+            {/* biome-ignore lint/a11y/useSemanticElements: as in the table */}
+            {/* biome-ignore lint/a11y/useFocusableInteractive: selected row by row */}
             <div role="gridcell">
                 <Thumb row={row} open={() => run({ type: "open_steam", id: row.id })} />
             </div>
@@ -248,9 +249,9 @@ const GameRow = memo(function GameRow({
                 i === SCORE_CELL ? (
                     <ScoreCell key="score" id={row.id} text={text} />
                 ) : (
-                    // biome-ignore lint/a11y/useSemanticElements: 同表格
-                    // biome-ignore lint/a11y/useFocusableInteractive: 以列為單位選取
-                    // biome-ignore lint/suspicious/noArrayIndexKey: 欄位的順序與數量固定
+                    // biome-ignore lint/a11y/useSemanticElements: as in the table
+                    // biome-ignore lint/a11y/useFocusableInteractive: selected row by row
+                    // biome-ignore lint/suspicious/noArrayIndexKey: the column order and count are fixed
                     <div role="gridcell" key={i} title={cellHint(row, i)}>
                         {i === PRICE_CELL && row.s && <span className="mark">{row.s}</span>}
                         {text}
@@ -261,19 +262,22 @@ const GameRow = memo(function GameRow({
     );
 });
 
-/** 備註與價格紀錄放在滑鼠提示；其他欄提示全文，欄寬不夠時才看得完。 */
+/**
+ * Comments and price records go in the tooltip; other columns show their full text there, to read
+ * it when the column is too narrow.
+ */
 function cellHint(row: Row, i: number): string | undefined {
     if (i === STATUS_CELL && row.m) return row.m;
     if (i === PRICE_CELL && row.h) return `${row.c[i]}\n${row.h}`;
     return row.c[i];
 }
 
-/** 滑鼠移上來才向後端要各因子的明細。 */
+/** Asks the backend for the factor details only on mouse-over. */
 function ScoreCell({ id, text }: { id: number; text: string }) {
     const [hint, setHint] = useState("");
     return (
-        // biome-ignore lint/a11y/useSemanticElements: 同表格
-        // biome-ignore lint/a11y/useFocusableInteractive: 以列為單位選取
+        // biome-ignore lint/a11y/useSemanticElements: as in the table
+        // biome-ignore lint/a11y/useFocusableInteractive: selected row by row
         <div
             role="gridcell"
             title={hint}

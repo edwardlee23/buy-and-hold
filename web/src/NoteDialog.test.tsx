@@ -4,7 +4,10 @@ import { sampleDetails } from "./test/backend";
 import { start } from "./test/start";
 import type { Action, Note, NoteChange } from "./types";
 
-/** 開著遊戲 1 的詳細面板；後端照 NoteChange 的規則存註記，fail 時存檔失敗。 */
+/**
+ * The details panel of Game 1 open; the backend saves notes by the rules of NoteChange, and saving
+ * fails while fail is set.
+ */
 async function open() {
     const { backend, user } = await start();
     const control = { fail: false };
@@ -24,8 +27,8 @@ async function open() {
         if (details.note) details.note.note = { ...note };
         return details;
     };
-    backend.replies.get_note = () => ({ account: 1, id: 1, name: "遊戲 1", note: { ...note } });
-    /** 等送出第 n 個動作；refresh 再讓面板重新取得資料。 */
+    backend.replies.get_note = () => ({ account: 1, id: 1, name: "Game 1", note: { ...note } });
+    /** Waits until the nth action is sent; refresh then makes the panel fetch its data again. */
     const sent = (n: number) => waitFor(() => expect(backend.actions()).toHaveLength(n));
     const refresh = async () => {
         const before = backend.count("get_details");
@@ -33,18 +36,18 @@ async function open() {
         await waitFor(() => expect(backend.count("get_details")).toBe(before + 1));
         await act(async () => {});
     };
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const panel = within(await screen.findByRole("complementary"));
     const dialog = () => within(screen.getByRole("dialog"));
-    const text = panel.getByRole("textbox", { name: "備註" }) as HTMLTextAreaElement;
+    const text = panel.getByRole("textbox", { name: "備註" }) as HTMLTextAreaElement; // cjk-ok: zh-TW wording
     const checked = (name: string) =>
         (panel.getByRole("radio", { name }) as HTMLInputElement).checked;
     const bulk = async (name: string) => {
         act(() => screen.getByRole("grid").focus());
         await user.keyboard("{Control>}a{/Control}");
-        await user.click(screen.getByRole("button", { name: "設定狀態與自評…" }));
+        await user.click(screen.getByRole("button", { name: "設定狀態與自評…" })); // cjk-ok: zh-TW wording
         await user.click(dialog().getByRole("radio", { name }));
-        await user.click(dialog().getByRole("button", { name: "套用到 2 款" }));
+        await user.click(dialog().getByRole("button", { name: "套用到 2 款" })); // cjk-ok: zh-TW wording
     };
     return {
         backend,
@@ -62,59 +65,59 @@ async function open() {
     };
 }
 
-test("沒存成的備註在註記視窗重寫過，之後改自評不會把舊的送出去", async () => {
+test("a comment that was not saved and was rewritten in the notes dialog is not sent in its old form after a rating change", async () => {
     const { user, control, note, sent, refresh, panel, dialog, text } = await open();
     control.fail = true;
-    await user.type(text, "舊");
+    await user.type(text, "old");
     await sent(1);
     await refresh();
     control.fail = false;
-    await user.dblClick(screen.getByRole("gridcell", { name: "遊戲 1" }));
+    await user.dblClick(screen.getByRole("gridcell", { name: "Game 1" }));
     await screen.findByRole("dialog");
-    await user.type(dialog().getByRole("textbox", { name: "備註" }), "重寫的長心得");
-    await user.click(dialog().getByRole("button", { name: "關閉" }));
-    await waitFor(() => expect(note.text).toBe("重寫的長心得"));
+    await user.type(dialog().getByRole("textbox", { name: "備註" }), "A long rewritten review"); // cjk-ok: zh-TW wording
+    await user.click(dialog().getByRole("button", { name: "關閉" })); // cjk-ok: zh-TW wording
+    await waitFor(() => expect(note.text).toBe("A long rewritten review"));
     await refresh();
-    expect(text.value).toBe("重寫的長心得");
+    expect(text.value).toBe("A long rewritten review");
     await user.click(panel.getByRole("radio", { name: "★★" }));
     await waitFor(() => expect(note.rating).toBe(2));
-    expect(note).toEqual({ status: null, rating: 2, text: "重寫的長心得" });
+    expect(note).toEqual({ status: null, rating: 2, text: "A long rewritten review" });
 });
 
-test("沒存成的狀態用多選改過，之後打備註不會把舊的送出去", async () => {
+test("a status that was not saved and was changed by multi-selection is not sent in its old form after typing a comment", async () => {
     const { user, control, note, sent, refresh, panel, text, checked, bulk } = await open();
     control.fail = true;
-    await user.click(panel.getByRole("radio", { name: "想玩" }));
+    await user.click(panel.getByRole("radio", { name: "想玩" })); // cjk-ok: zh-TW wording
     await sent(1);
     control.fail = false;
-    await bulk("玩到一半");
+    await bulk("玩到一半"); // cjk-ok: zh-TW wording
     await sent(2);
     await refresh();
-    expect(checked("玩到一半")).toBe(true);
+    expect(checked("玩到一半")).toBe(true); // cjk-ok: zh-TW wording
     await user.type(text, "x");
     await sent(3);
     expect(note).toEqual({ status: "playing", rating: null, text: "x" });
 });
 
-test("存成功的狀態不再重送，面板還沒重新取得資料時也一樣", async () => {
+test("a saved status is not sent again, even before the panel fetches its data again", async () => {
     const { backend, user, note, sent, refresh, panel, text, checked, bulk } = await open();
-    await user.click(panel.getByRole("radio", { name: "想玩" }));
+    await user.click(panel.getByRole("radio", { name: "想玩" })); // cjk-ok: zh-TW wording
     await sent(1);
     await refresh();
-    await bulk("玩到一半");
+    await bulk("玩到一半"); // cjk-ok: zh-TW wording
     await sent(2);
     await user.type(text, "x");
     await sent(3);
     expect(backend.actions()[2]).toMatchObject({ change: { text: "x" } });
     expect(note).toEqual({ status: "playing", rating: null, text: "x" });
     await refresh();
-    expect(checked("玩到一半")).toBe(true);
+    expect(checked("玩到一半")).toBe(true); // cjk-ok: zh-TW wording
 });
 
 test.each([
-    ["想玩", "玩到一半"],
+    ["想玩", "玩到一半"], // cjk-ok: zh-TW wording
     ["★★", "★★★★"],
-])("存成功的「%s」在別處改成「%s」後，面板跟著更新", async (from, to) => {
+])('a saved "%s" changed to "%s" elsewhere updates the panel', async (from, to) => {
     const { user, sent, refresh, panel, checked, bulk } = await open();
     await user.click(panel.getByRole("radio", { name: from }));
     await sent(1);
@@ -125,47 +128,48 @@ test.each([
     expect(checked(to)).toBe(true);
 });
 
-test("狀態與自評選「未設定」就清除", async () => {
+test('picking "not set" for status or rating clears it', async () => {
     const { user, note, save, sent, refresh, panel, backend } = await open();
     save({ status: "want", rating: 2 });
     await refresh();
     for (const [group, field] of [
-        ["狀態", "status"],
-        ["自評", "rating"],
+        ["狀態", "status"], // cjk-ok: zh-TW wording
+        ["自評", "rating"], // cjk-ok: zh-TW wording
     ] as const) {
         const box = within(panel.getByRole("group", { name: group }));
         const before = backend.actions().length;
-        await user.click(box.getByRole("radio", { name: "未設定" }));
+        await user.click(box.getByRole("radio", { name: "未設定" })); // cjk-ok: zh-TW wording
         await sent(before + 1);
         expect(backend.actions().at(-1)).toMatchObject({ change: { [field]: null } });
     }
     expect(note).toEqual({ status: null, rating: null, text: "" });
 });
 
-test("前一次存成功、面板還沒更新就存檔失敗：更新後輸入仍留著，下次改動時送出", async () => {
+test("the last save succeeded and saving fails before the panel updates: the input stays after the update and is sent with the next change", async () => {
     const { user, control, note, sent, refresh, panel, text } = await open();
-    await user.type(text, "甲");
+    await user.type(text, "A");
     await sent(1);
     control.fail = true;
-    await user.type(text, "乙");
+    await user.type(text, "B");
     await sent(2);
-    // 這時後端的值從空白變成「甲」，是自己存的，不是別處改的。
+    // By now the backend value has changed from empty to "A", saved by this panel, not changed
+    // elsewhere.
     await refresh();
-    expect(text.value).toBe("甲乙");
+    expect(text.value).toBe("AB");
     control.fail = false;
     await user.click(panel.getByRole("radio", { name: "★★" }));
     await sent(3);
-    expect(note).toEqual({ status: null, rating: 2, text: "甲乙" });
+    expect(note).toEqual({ status: null, rating: 2, text: "AB" });
 });
 
-test("前一個欄位還在存就改下一個：不重送，前一個失敗了也留著輸入", async () => {
+test("changing the next field while the previous one is still saving: nothing is sent again, and the input stays if the previous one fails", async () => {
     const { backend, user, control, note, sent, refresh, panel, text } = await open();
     control.fail = true;
     const release = backend.hold("act");
-    await user.type(text, "心得");
+    await user.type(text, "Review");
     await sent(1);
     await user.click(panel.getByRole("radio", { name: "★★" }));
-    // 等到自評也排進去，再讓備註的存檔失敗。
+    // Wait until the rating is queued too, then make the comment's save fail.
     await act(() => new Promise((done) => setTimeout(done, 200)));
     control.fail = false;
     await act(async () => release());
@@ -173,28 +177,28 @@ test("前一個欄位還在存就改下一個：不重送，前一個失敗了�
     expect(backend.actions()[1]).toMatchObject({ change: { rating: 2 } });
     expect(note).toEqual({ status: null, rating: 2, text: "" });
     await refresh();
-    expect(text.value).toBe("心得");
+    expect(text.value).toBe("Review");
 });
 
-test("存檔還沒回來就繼續打字，結果回來後新打的字還在，也會送出", async () => {
+test("typing on before the save returns: the newly typed text stays after the result and is sent too", async () => {
     const { backend, user, note, sent, text } = await open();
     const release = backend.hold("act");
-    await user.type(text, "甲");
+    await user.type(text, "A");
     await sent(1);
-    await user.type(text, "乙");
+    await user.type(text, "B");
     await act(async () => release());
-    expect(text.value).toBe("甲乙");
+    expect(text.value).toBe("AB");
     await sent(2);
-    expect(note.text).toBe("甲乙");
+    expect(note.text).toBe("AB");
 });
 
-test("沒存成之後沒有再改，關掉面板不會自己重送", async () => {
+test("after a failed save with no further change, closing the panel does not resend by itself", async () => {
     const { backend, user, control, sent, panel, text } = await open();
     control.fail = true;
-    await user.type(text, "甲");
+    await user.type(text, "A");
     await sent(1);
     await act(async () => {});
-    await user.click(panel.getByRole("button", { name: "關閉" }));
+    await user.click(panel.getByRole("button", { name: "關閉" })); // cjk-ok: zh-TW wording
     expect(screen.queryByRole("complementary")).toBeNull();
     await act(() => new Promise((done) => setTimeout(done, 50)));
     expect(backend.actions()).toHaveLength(1);

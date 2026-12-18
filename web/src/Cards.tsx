@@ -8,19 +8,19 @@ import type { Row, Run, Ui } from "./types";
 
 const GAP = 10;
 const MIN_WIDTH = 220;
-/** 圖下方文字的高度；願望清單多一行價格。 */
+/** The height of the text below the image; the wishlist has one more line for the price. */
 const TEXT_HEIGHT = 76;
 const PRICE_HEIGHT = 22;
 const OVERSCAN = 2;
 
-/** Row.c 的位置。 */
+/** Positions in Row.c. */
 const NAME = 0;
 const SCORE = 1;
 const RATING = 3;
 const STATUS = 10;
 const PRICE = 12;
 
-/** 依容器寬度決定一列幾張與每張的大小；圖的比例是 460×215。 */
+/** Cards per row and card size from the container width; the image ratio is 460x215. */
 export function cardLayout(width: number, textHeight: number) {
     const columns = Math.max(1, Math.floor((width - GAP) / (MIN_WIDTH + GAP)));
     const cardWidth = Math.max(MIN_WIDTH, (width - GAP * (columns + 1)) / columns);
@@ -86,7 +86,7 @@ export function Cards({
                     ))}
                 </div>
             </div>
-            {/* 放在清單外面，選單的按鍵才不會也移動清單的選取。 */}
+            {/* Outside the list, so the menu keys do not also move the list selection. */}
             {menu && (
                 <RowMenu
                     menu={menu}
@@ -136,8 +136,8 @@ const Card = memo(function Card({
         openMenu({ id: row.id, x: e.clientX, y: e.clientY });
     };
     return (
-        // biome-ignore lint/a11y/useFocusableInteractive: 焦點在清單上，用 aria-activedescendant 指到這裡
-        // biome-ignore lint/a11y/useKeyWithClickEvents: 鍵盤由清單處理
+        // biome-ignore lint/a11y/useFocusableInteractive: focus is on the list, which points here with aria-activedescendant
+        // biome-ignore lint/a11y/useKeyWithClickEvents: the list handles the keyboard
         <div
             role="option"
             id={`game-${row.id}`}

@@ -1,9 +1,9 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-/** 面板和視窗右緣至少留這麼寬。 */
+/** The minimum gap between the panel and the right edge of the window. */
 const MARGIN = 8;
 
-/** 按鈕加下拉面板；點外面或按 Esc 關閉。 */
+/** A button with a drop-down panel; a click outside or Esc closes it. */
 export function Popover({
     label,
     name,
@@ -21,7 +21,8 @@ export function Popover({
     const button = useRef<HTMLButtonElement>(null);
     const panel = useRef<HTMLDivElement>(null);
 
-    // 靠左對齊按鈕，超出視窗右緣時往左移。面板的內容與按鈕的位置都可能在開啟後改變。
+    // Aligned to the left of the button, moved left when past the right edge of the window. The
+    // panel contents and the button position may both change after opening.
     useLayoutEffect(() => {
         const [around, el] = [box.current, panel.current];
         if (!open || !around || !el) return;

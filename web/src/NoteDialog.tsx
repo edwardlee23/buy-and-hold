@@ -15,19 +15,22 @@ type Props = {
 export function NoteDialog({ close, ...props }: Props & { close: () => void }) {
     return (
         <Dialog title={t("note.edit_title", { game: props.edit.name })} close={close}>
-            {/* 內容是開視窗時取得的，不會更新，所以一直顯示輸入的文字。 */}
+            {/* Fetched when the dialog opened and never updated, so the typed text always shows. */}
             <NoteFields {...props} version={0} />
         </Dialog>
     );
 }
 
-/** 註記的輸入欄；每次改動都會存檔。換帳號或遊戲時要換 key，才不會存到別的地方。 */
+/**
+ * The note input fields; every change is saved. The key changes with the account or game, so
+ * nothing is saved to the wrong place.
+ */
 export function NoteFields({ edit, version, statuses, run }: Props & { version: number }) {
     const { account, id } = edit;
     const [note, set] = useNoteDraft(edit.note, version, (change) =>
         run({ type: "save_note", account, id, change }),
     );
-    // 編輯視窗與詳細面板可能同時開著，各用各的單選群組。
+    // The edit dialog and the details panel may be open at once; each has its own radio group.
     const group = useId();
     return (
         <>

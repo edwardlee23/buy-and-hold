@@ -33,7 +33,7 @@ body {
     margin: 0;
     background: var(--bg);
     color: var(--text);
-    /* 像桌面程式：介面文字不可選取，表格與輸入欄除外。 */
+    /* Like a desktop app: interface text cannot be selected, except the table and input fields. */
     user-select: none;
 }
 
@@ -200,19 +200,19 @@ header + .center {
     color: var(--error);
 }
 
-/* 訊息再多，最小的視窗也要留幾列給清單。 */
+/* However many messages there are, even the smallest window keeps a few rows for the list. */
 .errors {
     max-height: 20vh;
     overflow-y: auto;
 }
 
-/* 沒有訊息時，Tab 不停在這裡。 */
+/* With no messages, Tab does not stop here. */
 .errors:empty {
     display: none;
 }
 
 .count {
-    /* 固定高度，選取時出現按鈕才不會把清單往下推。 */
+    /* Fixed height, so the buttons that appear on selection do not push the list down. */
     min-height: 30px;
     padding: 4px 10px;
     color: var(--muted);
@@ -280,7 +280,8 @@ header + .center {
 
 .menu {
     position: fixed;
-    /* 先放在游標位置再量寬度；不指定的話，靠近右緣時量到的是被擠窄的寬度。 */
+    /* Placed at the pointer before measuring the width; otherwise near the right edge it measures a
+       squeezed width. */
     width: max-content;
 }
 
@@ -300,7 +301,7 @@ button[aria-pressed="true"] {
     display: flex;
     flex: 1;
     min-height: 0;
-    /* 詳細面板從右邊滑進來時，頁面才不會出現捲軸。 */
+    /* So the page shows no scroll bar while the details panel slides in from the right. */
     overflow: clip;
 }
 
@@ -315,7 +316,7 @@ button[aria-pressed="true"] {
     user-select: text;
 }
 
-/* 固定留捲軸的位置，寬度才不會隨捲軸出現而來回變。 */
+/* Always keeps room for the scroll bar, so the width does not change as the bar comes and goes. */
 .cards {
     overflow: hidden scroll;
 }
@@ -416,7 +417,7 @@ button[aria-pressed="true"] {
     list-style: none;
 }
 
-/* 有的遊戲有幾百個成就：畫面外的不排版也不繪製。 */
+/* Some games have hundreds of achievements: those off screen are neither laid out nor painted. */
 .achievements li {
     padding: 6px 0;
     border-bottom: 1px solid var(--line);
@@ -623,7 +624,8 @@ form {
     color: var(--muted);
 }
 
-/* 圖上方的說明固定一行高，指到長條時版面不會跳動。 */
+/* The caption above the chart is fixed to one line high, so the layout does not jump when a bar is
+   pointed at. */
 .readout {
     min-height: 1.4em;
 }
@@ -647,7 +649,7 @@ form {
     border-radius: 4px 4px 0 0;
 }
 
-/* 整條高度都能指到，矮的長條也不難對準。 */
+/* The full height can be pointed at, so low bars are easy to hit. */
 .day {
     display: flex;
     flex: 1;
@@ -670,14 +672,14 @@ form {
     height: 90px;
 }
 
-/* 上面留空間給線寬，右邊留給最後一段的指向範圍。 */
+/* Room above for the line width, and on the right for the pointer range of the last step. */
 .prices {
     position: relative;
     margin: 6px 8px 0 4px;
     border-bottom: 1px solid var(--line);
 }
 
-/* 特價常常只有幾天，太窄的也要指得到。 */
+/* Sales often last only a few days; the narrow ones must still be easy to point at. */
 .step {
     position: absolute;
     top: 0;
@@ -705,7 +707,7 @@ form {
     vector-effect: non-scaling-stroke;
 }
 
-/* 最低價的圓點，外圈用底色和線分開。 */
+/* The dot of the lowest price; its outer ring parts it from the line with the background color. */
 .prices i {
     position: absolute;
     width: 12px;
@@ -767,12 +769,13 @@ td {
     text-align: left;
 }
 
-/* 面板窄：日期與折扣不斷行，讓售價那一欄換行。 */
+/* Narrow panel: dates and discounts do not wrap, so the price column wraps. */
 .history td:not(:nth-child(2)) {
     white-space: nowrap;
 }
 
-/* 高對比模式把底色都換成同一色，也拿掉陰影：靠底色畫的圖與選取的卡片要另外標出來。 */
+/* High contrast mode turns all backgrounds into one color and drops shadows: charts drawn with
+   background colors and selected cards must be marked another way. */
 @media (forced-colors: active) {
     .bars span,
     .track span,

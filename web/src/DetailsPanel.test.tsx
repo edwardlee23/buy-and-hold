@@ -4,16 +4,16 @@ import { sampleDetails } from "./test/backend";
 import { start } from "./test/start";
 import type { Note } from "./types";
 
-test("註記的全部清除", async () => {
+test("clearing all of the notes", async () => {
     const { backend, user } = await start();
     backend.replies.get_details = () => {
         const d = sampleDetails(1);
-        if (d.note) d.note.note = { status: "want", rating: 3, text: "好玩" };
+        if (d.note) d.note.note = { status: "want", rating: 3, text: "Fun" };
         return d;
     };
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const panel = within(await screen.findByRole("complementary"));
-    await user.click(panel.getByRole("button", { name: "全部清除" }));
+    await user.click(panel.getByRole("button", { name: "全部清除" })); // cjk-ok: zh-TW wording
     await waitFor(() =>
         expect(backend.actions()).toEqual([
             {
@@ -32,17 +32,17 @@ test("the completion is found by field id, whatever the labels say", async () =>
         backend.replies.get_details = () => ({
             ...sampleDetails(1),
             fields: [
-                { id: "playtime", label: "成就", value: "1.0 小時" },
+                { id: "playtime", label: "成就", value: "1.0 小時" }, // cjk-ok: zh-TW wording
                 { id: "achievements", label: "Any text", value },
             ],
         });
     };
-    show("1/3（33%）");
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
+    show("1/3（33%）"); // cjk-ok: zh-TW wording
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const panel = within(await screen.findByRole("complementary"));
     await panel.findAllByRole("listitem");
     const before = backend.count("get_achievements");
-    show("2/3（66%）");
+    show("2/3（66%）"); // cjk-ok: zh-TW wording
     await act(() => backend.changed(true));
     await waitFor(() => expect(backend.count("get_achievements")).toBe(before + 1));
 });
@@ -53,7 +53,7 @@ test("the achievements are read again when their names arrive in the new languag
         backend.replies.get_details = () => ({ ...sampleDetails(1), achievement_lang });
     };
     show("zh-TW");
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const panel = within(await screen.findByRole("complementary"));
     await panel.findAllByRole("listitem");
     const before = backend.count("get_achievements");
@@ -63,155 +63,155 @@ test("the achievements are read again when their names arrive in the new languag
     await waitFor(() => expect(backend.count("get_achievements")).toBe(before + 1));
 });
 
-test("上一款的資料比較晚到時不會蓋掉目前這一款", async () => {
+test("data of the previous game arriving late does not overwrite the current one", async () => {
     const { backend, user } = await start();
     const release = backend.hold("get_details");
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 2" }));
-    await screen.findByRole("complementary", { name: "詳細資料：遊戲 2" });
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    await user.click(screen.getByRole("gridcell", { name: "Game 2" }));
+    await screen.findByRole("complementary", { name: "詳細資料：Game 2" }); // cjk-ok: zh-TW wording
     await act(async () => release());
-    expect(screen.getByRole("complementary", { name: "詳細資料：遊戲 2" })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "詳細資料：Game 2" })).toBeTruthy(); // cjk-ok: zh-TW wording
 });
 
 test.each([
-    ["後端沒存成", (version: number) => ({ version, ok: false })],
+    ["the backend did not save it", (version: number) => ({ version, ok: false })],
     [
-        "沒有送到後端",
+        "it never reached the backend",
         () => {
-            throw "連線中斷";
+            throw "connection lost";
         },
     ],
-])("%s時留著輸入的備註，直到之後存成功", async (_, fail) => {
+])("when %s, the typed comment stays until a later save succeeds", async (_, fail) => {
     const { backend, user } = await start();
     const saved = backend.replies.act as (args: Record<string, unknown>) => unknown;
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
-    const input = (await screen.findByRole("textbox", { name: "備註" })) as HTMLTextAreaElement;
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    const input = (await screen.findByRole("textbox", { name: "備註" })) as HTMLTextAreaElement; // cjk-ok: zh-TW wording
     backend.replies.act = () => fail(backend.version());
-    await user.type(input, "很長的心得");
+    await user.type(input, "A long review");
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
-    /** 列更新後，面板重新取得的是後端的舊內容。 */
+    /** After the row updates, the panel fetches the old contents of the backend. */
     const refresh = async () => {
         const before = backend.count("get_details");
         await act(() => backend.changed(true));
         await waitFor(() => expect(backend.count("get_details")).toBe(before + 1));
     };
     await refresh();
-    expect(input.value).toBe("很長的心得");
-    // 別的動作成功也不能放開。
+    expect(input.value).toBe("A long review");
+    // Another action succeeding must not drop it either.
     backend.replies.act = saved;
-    await user.click(screen.getByRole("button", { name: "重新抓取" }));
+    await user.click(screen.getByRole("button", { name: "重新抓取" })); // cjk-ok: zh-TW wording
     await refresh();
-    expect(input.value).toBe("很長的心得");
-    await user.type(input, "！");
+    expect(input.value).toBe("A long review");
+    await user.type(input, "!");
     await waitFor(() => expect(backend.actions()).toHaveLength(3));
-    expect(backend.actions()[2]).toMatchObject({ change: { text: "很長的心得！" } });
+    expect(backend.actions()[2]).toMatchObject({ change: { text: "A long review!" } });
     await refresh();
     await waitFor(() => expect(input.value).toBe(""));
 });
 
-test("註記視窗：沒存成時留著輸入，原因只在錯誤列", async () => {
+test("notes dialog: when not saved, the input stays and the reason is only in the error bar", async () => {
     const { backend, user } = await start();
     backend.replies.act = () => {
-        backend.state.ui.errors = ["註記存檔失敗：database is locked"];
+        backend.state.ui.errors = ["Saving notes failed: database is locked"];
         return { version: backend.version(), ok: false };
     };
-    await user.dblClick(screen.getByRole("gridcell", { name: "遊戲 1" }));
+    await user.dblClick(screen.getByRole("gridcell", { name: "Game 1" }));
     const dialog = within(await screen.findByRole("dialog"));
-    const input = dialog.getByRole("textbox", { name: "備註" }) as HTMLTextAreaElement;
-    await user.type(input, "心得");
+    const input = dialog.getByRole("textbox", { name: "備註" }) as HTMLTextAreaElement; // cjk-ok: zh-TW wording
+    await user.type(input, "Review");
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     await act(() => backend.changed(true));
     expect(await screen.findAllByRole("alert", { hidden: true })).toHaveLength(1);
     expect(screen.getByText(/database is locked/)).toBeTruthy();
-    expect(input.value).toBe("心得");
+    expect(input.value).toBe("Review");
 });
 
-test("備註還沒送出就換一款，存到原本那一款", async () => {
+test("a comment not sent yet when switching games is saved to the first game", async () => {
     const { backend, user } = await start();
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
-    const input = await screen.findByRole("textbox", { name: "備註" });
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    const input = await screen.findByRole("textbox", { name: "備註" }); // cjk-ok: zh-TW wording
     const release = backend.hold("get_details");
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 2" }));
-    fireEvent.change(input, { target: { value: "給遊戲 1" } });
-    // 在自動送出之前換成遊戲 2。
+    await user.click(screen.getByRole("gridcell", { name: "Game 2" }));
+    fireEvent.change(input, { target: { value: "For Game 1" } });
+    // Switch to Game 2 before it is sent automatically.
     await act(async () => release());
-    await screen.findByRole("complementary", { name: "詳細資料：遊戲 2" });
-    expect((screen.getByRole("textbox", { name: "備註" }) as HTMLTextAreaElement).value).toBe("");
+    await screen.findByRole("complementary", { name: "詳細資料：Game 2" }); // cjk-ok: zh-TW wording
+    expect((screen.getByRole("textbox", { name: "備註" }) as HTMLTextAreaElement).value).toBe(""); // cjk-ok: zh-TW wording
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     expect(backend.actions()).toMatchObject([
-        { type: "save_note", id: 1, change: { text: "給遊戲 1" } },
+        { type: "save_note", id: 1, change: { text: "For Game 1" } },
     ]);
 });
 
-test("組字中的欄位被移除後，其他輸入照常送出", async () => {
+test("after a composing field is removed, other input is sent as usual", async () => {
     const { backend, user } = await start();
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
-    fireEvent.compositionStart(await screen.findByRole("textbox", { name: "備註" }));
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    fireEvent.compositionStart(await screen.findByRole("textbox", { name: "備註" })); // cjk-ok: zh-TW wording
     backend.replies.get_details = () => null;
     await act(() => backend.changed(true));
     await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
-    await user.type(screen.getByRole("searchbox", { name: "搜尋名稱" }), "a");
+    await user.type(screen.getByRole("searchbox", { name: "搜尋名稱" }), "a"); // cjk-ok: zh-TW wording
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
 });
 
 test.each([
-    ["狀態", { status: "want", rating: null }, "想玩"],
-    ["自評", { status: null, rating: 4 }, "★★★★"],
-] as const)("別處改了%s，存過備註的面板跟著更新", async (_, patch, name) => {
+    ["狀態", { status: "want", rating: null }, "想玩"], // cjk-ok: zh-TW wording
+    ["自評", { status: null, rating: 4 }, "★★★★"], // cjk-ok: zh-TW wording
+] as const)("%s changed elsewhere updates a panel that saved a comment", async (_, patch, name) => {
     const { backend, user } = await start();
     const reply = (note: Partial<Note>) => {
         backend.replies.get_details = () => {
             const d = sampleDetails(1);
-            if (d.note) Object.assign(d.note.note, { text: "好玩" }, note);
+            if (d.note) Object.assign(d.note.note, { text: "Fun" }, note);
             return { ...d, version: backend.version() };
         };
         return act(() => backend.changed(true));
     };
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const panel = within(await screen.findByRole("complementary"));
-    await user.type(panel.getByRole("textbox", { name: "備註" }), "好玩");
+    await user.type(panel.getByRole("textbox", { name: "備註" }), "Fun"); // cjk-ok: zh-TW wording
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     await reply(patch);
     const radio = panel.getByRole("radio", { name }) as HTMLInputElement;
     await waitFor(() => expect(radio.checked).toBe(true));
 });
 
-test("組字中或焦點在工具列時，Esc 不關面板", async () => {
+test("Esc during composition or with focus in the toolbar does not close the panel", async () => {
     const { user } = await start();
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
-    const input = await screen.findByRole("textbox", { name: "備註" });
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    const input = await screen.findByRole("textbox", { name: "備註" }); // cjk-ok: zh-TW wording
     fireEvent.keyDown(input, { key: "Escape", isComposing: true });
-    fireEvent.keyDown(screen.getByRole("searchbox", { name: "搜尋名稱" }), { key: "Escape" });
+    fireEvent.keyDown(screen.getByRole("searchbox", { name: "搜尋名稱" }), { key: "Escape" }); // cjk-ok: zh-TW wording
     expect(screen.getByRole("complementary")).toBeTruthy();
     fireEvent.keyDown(input, { key: "Escape" });
     expect(screen.queryByRole("complementary")).toBeNull();
 });
 
-test("關閉面板後焦點回到清單", async () => {
+test("after the panel closes, focus goes back to the list", async () => {
     const { user } = await start();
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const panel = within(await screen.findByRole("complementary"));
-    await user.click(panel.getByRole("button", { name: "關閉" }));
+    await user.click(panel.getByRole("button", { name: "關閉" })); // cjk-ok: zh-TW wording
     expect(document.activeElement).toBe(screen.getByRole("grid"));
 });
 
-test("備註沒存成之後，別處改好的狀態照樣顯示，也不會被蓋回去", async () => {
+test("after a comment fails to save, a status changed elsewhere still shows and is not overwritten", async () => {
     const { backend, user } = await start();
     const saved = backend.replies.act as (args: Record<string, unknown>) => unknown;
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
-    const input = (await screen.findByRole("textbox", { name: "備註" })) as HTMLTextAreaElement;
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    const input = (await screen.findByRole("textbox", { name: "備註" })) as HTMLTextAreaElement; // cjk-ok: zh-TW wording
     backend.replies.act = () => ({ version: backend.version(), ok: false });
-    await user.type(input, "心得");
+    await user.type(input, "Review");
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     backend.replies.act = saved;
 
-    // 用多選改好狀態。
+    // Change the status through the multi-selection.
     act(() => screen.getByRole("grid").focus());
     await user.keyboard("{Control>}a{/Control}");
-    await user.click(screen.getByRole("button", { name: "設定狀態與自評…" }));
+    await user.click(screen.getByRole("button", { name: "設定狀態與自評…" })); // cjk-ok: zh-TW wording
     const dialog = within(screen.getByRole("dialog"));
-    await user.click(dialog.getByRole("radio", { name: "玩到一半" }));
-    await user.click(dialog.getByRole("button", { name: "套用到 2 款" }));
+    await user.click(dialog.getByRole("radio", { name: "玩到一半" })); // cjk-ok: zh-TW wording
+    await user.click(dialog.getByRole("button", { name: "套用到 2 款" })); // cjk-ok: zh-TW wording
     backend.replies.get_details = () => {
         const d = sampleDetails(1);
         if (d.note) d.note.note.status = "playing";
@@ -219,39 +219,39 @@ test("備註沒存成之後，別處改好的狀態照樣顯示，也不會被�
     };
     await act(() => backend.changed(true));
     const panel = within(screen.getByRole("complementary"));
-    const playing = panel.getByRole("radio", { name: "玩到一半" }) as HTMLInputElement;
+    const playing = panel.getByRole("radio", { name: "玩到一半" }) as HTMLInputElement; // cjk-ok: zh-TW wording
     await waitFor(() => expect(playing.checked).toBe(true));
-    expect(input.value).toBe("心得");
+    expect(input.value).toBe("Review");
 
-    await user.type(input, "二");
+    await user.type(input, " 2");
     await waitFor(() => expect(backend.actions()).toHaveLength(3));
     expect(backend.actions()[2]).toEqual({
         type: "save_note",
         account: 1,
         id: 1,
-        change: { text: "心得二" },
+        change: { text: "Review 2" },
     });
 });
 
-test("沒存成的欄位和之後改的欄位一起送出", async () => {
+test("an unsaved field is sent together with a field changed later", async () => {
     const { backend, user } = await start();
     const saved = backend.replies.act as (args: Record<string, unknown>) => unknown;
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
-    const input = await screen.findByRole("textbox", { name: "備註" });
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    const input = await screen.findByRole("textbox", { name: "備註" }); // cjk-ok: zh-TW wording
     backend.replies.act = () => ({ version: backend.version(), ok: false });
-    await user.type(input, "心得");
+    await user.type(input, "Review");
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     backend.replies.act = saved;
     await user.click(screen.getByRole("radio", { name: "★★" }));
     await waitFor(() => expect(backend.actions()).toHaveLength(2));
-    expect(backend.actions()[1]).toMatchObject({ change: { text: "心得", rating: 2 } });
+    expect(backend.actions()[1]).toMatchObject({ change: { text: "Review", rating: 2 } });
 });
 
-test("面板與註記視窗同時開著時，單選鈕各用各的群組", async () => {
+test("with the panel and the notes dialog open at once, each has its own radio group", async () => {
     const { user } = await start();
-    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const panel = await screen.findByRole("complementary");
-    await user.dblClick(screen.getByRole("gridcell", { name: "遊戲 1" }));
+    await user.dblClick(screen.getByRole("gridcell", { name: "Game 1" }));
     const dialog = await screen.findByRole("dialog");
     const groups = (box: HTMLElement) =>
         new Set([...box.querySelectorAll<HTMLInputElement>("[type=radio]")].map((r) => r.name));

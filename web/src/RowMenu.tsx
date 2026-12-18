@@ -9,7 +9,10 @@ import { t } from "./i18n";
 import type { Menu } from "./Table";
 import type { Action } from "./types";
 
-/** 列的右鍵選單；點外面、捲動或按 Esc、Tab 關閉，焦點回到開啟前的元素。 */
+/**
+ * The context menu of a row; a click outside, scrolling, Esc or Tab closes it, and focus goes back
+ * to the element focused before it opened.
+ */
 export function RowMenu({
     menu,
     many,
@@ -19,7 +22,7 @@ export function RowMenu({
     close,
 }: {
     menu: Menu;
-    /** 點在多選的範圍內時是選取的款數，否則是 1。 */
+    /** The selected game count when clicked inside a multi-selection, otherwise 1. */
     many: number;
     run: (a: Action) => void;
     editNote: (id: number) => void;
@@ -29,7 +32,7 @@ export function RowMenu({
     const ref = useRef<HTMLDivElement>(null);
     const [at, setAt] = useState({ left: menu.x, top: menu.y });
 
-    // 要在下面移動焦點之前記住。
+    // Remembered before focus moves below.
     useLayoutEffect(() => {
         const from = document.activeElement as HTMLElement | null;
         return () => from?.focus({ preventScroll: true });
@@ -38,7 +41,7 @@ export function RowMenu({
     useLayoutEffect(() => {
         const el = ref.current;
         if (!el) return;
-        // 靠近視窗邊緣時往回移，選單才不會被切掉。
+        // Moved back near the window edge, so the menu is not cut off.
         const { width, height } = el.getBoundingClientRect();
         setAt({
             left: Math.max(0, Math.min(menu.x, window.innerWidth - width)),

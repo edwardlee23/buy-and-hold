@@ -15,7 +15,7 @@ import type {
 
 export const getUi = () => invoke<Ui>("get_ui");
 
-/** 列以位元組傳回，省掉 IPC 對大量資料的重複編碼。 */
+/** Rows come back as bytes, which saves IPC encoding large data again. */
 export async function getRows(): Promise<Row[]> {
     const bytes = await invoke<ArrayBuffer>("get_rows");
     return JSON.parse(new TextDecoder().decode(bytes));
@@ -32,7 +32,7 @@ export const importNotes = (path: string) => invoke<string>("import_notes", { pa
 
 export const backupPath = () => invoke<string>("backup_path");
 export const exportBackup = (path: string) => invoke<string>("export_backup", { path });
-/** 回傳內容的摘要；restoreBackup 還原的就是這一份。 */
+/** Returns a summary of the contents; restoreBackup restores this one. */
 export const checkBackup = (path: string) => invoke<string[]>("check_backup", { path });
 export const restoreBackup = () => invoke<string>("restore_backup");
 
@@ -41,22 +41,25 @@ export const getMigration = () => invoke<"none" | "pending">("get_migration");
 export const runMigration = () => invoke<MigrationReport>("run_migration");
 export const skipMigration = () => invoke<void>("skip_migration");
 
-/** 後端狀態有變；payload 為 true 表示表格的列也變了。 */
+/** The backend state changed; a payload of true means the table rows changed too. */
 export const onChanged = (f: (rows: boolean) => void) =>
     listen<boolean>("changed", (e) => f(e.payload));
 
-/** 視窗要關閉了；送完輸入後呼叫 finishClose，太久沒呼叫時後端會直接關閉。 */
+/**
+ * The window is about to close; call finishClose once input is sent. If it is not called for too
+ * long, the backend closes anyway.
+ */
 export const onClosing = (f: () => void) => listen("closing", f);
 export const finishClose = () => invoke<void>("finish_close");
 
-/** 縮圖網址（src/shell/thumb.rs 的自訂協定）。 */
+/** The thumbnail URL (the custom protocol of src/shell/thumb.rs). */
 export const thumbUrl = (id: number, version: number) =>
     `http://thumb.localhost/${id}?v=${version}`;
 
-/** 不在目前的清單裡時為 null。 */
+/** null when not in the current list. */
 export const getDetails = (id: number) => invoke<Details | null>("get_details", { id });
 
-/** 沒有清單可顯示時以原因拒絕。 */
+/** Rejects with the reason when there is no list to show. */
 export const getAchievements = (id: number) => invoke<Achievement[]>("get_achievements", { id });
 
 export const getStats = (period: Period) => invoke<Stats>("get_stats", { period });

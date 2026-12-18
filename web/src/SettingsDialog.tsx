@@ -5,10 +5,10 @@ import type { Lang, LangChoice, Region, Run, Ui } from "./types";
 /** Each in its own language, so that everyone finds theirs whatever the app is set to. */
 const NAMES: Record<Lang, string> = {
     en: "English",
-    "zh-TW": "繁體中文",
-    ja: "日本語",
+    "zh-TW": "繁體中文", // cjk-ok: language name in its own language
+    ja: "日本語", // cjk-ok: language name in its own language
     de: "Deutsch",
-    ko: "한국어",
+    ko: "한국어", // cjk-ok: language name in its own language
 };
 
 /** Changes apply at once and are saved by the backend. Language and store region are
