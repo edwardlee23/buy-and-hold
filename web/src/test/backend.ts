@@ -207,6 +207,7 @@ export function sampleDetails(id: number): Details {
             { id: "playtime", label: "時數", value: "12.5 小時" },
             { id: "languages", label: "語言", value: "無資料" },
         ],
+        achievement_lang: null,
         score: "好評（信賴修正）：90 分 × 權重 4\n沒玩過：0 分 × 權重 2",
         history: { play: null, price: null },
         note: {

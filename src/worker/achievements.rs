@@ -4,11 +4,13 @@ use std::collections::VecDeque;
 use std::time::Instant;
 
 use super::report::{ErrorKind, FetchKind, scrub_key};
+use super::source::known_empty;
 use super::{Event, ListError, Worker, now_secs};
 use crate::cache::{Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http::{self, host_of};
 use crate::fetch::parse::parse_player_achievements;
+use crate::i18n::Lang;
 use crate::steam::achievements::{Achievement, Achievements};
 use crate::t;
 
@@ -18,10 +20,11 @@ const DENIED_LIMIT: u32 = 3;
 const ACCOUNT_DENIED: u32 = 0;
 
 /// 等著查成就的遊戲。刻意不 derive Debug，以免 key 被印出。
-#[derive(Default)]
 pub(super) struct AchievementQueue {
     key: String,
     accountid: u32,
+    /// The language of the names and descriptions.
+    lang: Lang,
     pending: VecDeque<u32>,
     /// 連續幾款回「不公開」。
     denied: u32,
@@ -29,12 +32,26 @@ pub(super) struct AchievementQueue {
     told: bool,
 }
 
+impl Default for AchievementQueue {
+    fn default() -> Self {
+        Self {
+            key: String::new(),
+            accountid: 0,
+            lang: Lang::En,
+            pending: VecDeque::new(),
+            denied: 0,
+            told: false,
+        }
+    }
+}
+
 impl AchievementQueue {
-    pub(super) fn replace(&mut self, key: String, accountid: u32, appids: Vec<u32>) {
+    pub(super) fn replace(&mut self, key: String, accountid: u32, lang: Lang, appids: Vec<u32>) {
         *self = Self {
             told: self.told && self.key == key && self.accountid == accountid,
             key,
             accountid,
+            lang,
             pending: appids.into(),
             denied: 0,
         };
@@ -52,6 +69,7 @@ impl Worker {
         &mut self,
         key: String,
         accountid: u32,
+        lang: Lang,
         mut appids: Vec<u32>,
         retry: bool,
     ) {
@@ -64,18 +82,19 @@ impl Worker {
             Ok(_) => {}
             Err(e) => self.report_cache_read(&e),
         }
-        self.achievements.replace(key, accountid, appids);
+        self.achievements.replace(key, accountid, lang, appids);
     }
 
     /// 還有要查的，而且主機連得上；連不上時等它恢復，或等主迴圈定期試探。
     pub(super) fn achievements_waiting(&self) -> bool {
-        let host = host_of(&http::achievements_url("", 0, 0));
+        let host = host_of(&http::achievements_url("", 0, 0, self.achievements.lang));
         !self.achievements.is_empty() && !self.down_hosts.contains(&host)
     }
 
     /// 現在就可以查：主機也沒有因限流暫停。
     pub(super) fn achievements_ready(&self) -> bool {
-        self.achievements_waiting() && !self.http.is_paused(&http::achievements_url("", 0, 0))
+        let url = http::achievements_url("", 0, 0, self.achievements.lang);
+        self.achievements_waiting() && !self.http.is_paused(&url)
     }
 
     /// 查佇列最前面的一款並存進快取；快取沒過期或 1 天內失敗過的不查。
@@ -84,7 +103,8 @@ impl Worker {
             return;
         };
         let accountid = self.achievements.accountid;
-        let src = Source::Achievements(accountid);
+        let lang = self.achievements.lang;
+        let src = Source::Achievements(accountid, lang);
         let private = Source::AchievementsPrivate(accountid);
         // 讀取失敗時，下面讀成就也會失敗並回報。
         if let Ok(Cached::FailedRecently) = self.cache.get(appid, private, now_secs()) {
@@ -98,19 +118,29 @@ impl Worker {
                 return;
             }
         }
-        let url = http::achievements_url(&self.achievements.key, accountid, appid);
+        if known_empty(
+            &self.cache,
+            appid,
+            |l| Source::Achievements(accountid, l),
+            lang,
+        ) {
+            return;
+        }
+        let url = http::achievements_url(&self.achievements.key, accountid, appid, lang);
         let fetched = self.http.get_any_status(&url);
         self.note_response(&url, &fetched);
         let stored = match fetched.and_then(|(status, body)| read_reply(status, body)) {
             Ok((body, Some(list))) => {
                 self.achievements.denied = 0;
                 let done = Achievements::of(&list);
+                // Store first, then tell the UI: it reads the names and descriptions from the cache.
+                let stored = self.cache.put_ok(appid, src, &body, now_secs());
                 self.send(Event::Achievements {
                     accountid,
                     appid,
                     done,
                 });
-                self.cache.put_ok(appid, src, &body, now_secs())
+                stored
             }
             Ok((_, None)) => {
                 self.achievements.denied += 1;
@@ -181,11 +211,11 @@ mod tests {
     use std::time::Duration;
 
     use super::super::Job;
-    use super::super::test_rig::{Rig, drain_queue, put};
+    use super::super::test_rig::{Rig, TempDir, drain_queue, put};
     use super::*;
-    use crate::cache::{CacheLocation, FAILURE_TTL_SECS};
+    use crate::cache::{Cache, CacheLocation, FAILURE_TTL_SECS};
     use crate::fetch::http::testing::Reply;
-    use crate::i18n::{Lang, with_lang};
+    use crate::i18n::with_lang;
 
     /// 自編的帳號（不是真實帳號）。
     const ME: u32 = 1;
@@ -213,6 +243,7 @@ mod tests {
         r.w.handle(Job::Achievements {
             key: key.into(),
             accountid,
+            lang: Lang::ZhTw,
             appids: appids.to_vec(),
             retry,
         });
@@ -230,7 +261,7 @@ mod tests {
     }
 
     fn cached(r: &Rig, accountid: u32, appid: u32) -> Cached {
-        let src = Source::Achievements(accountid);
+        let src = Source::Achievements(accountid, Lang::ZhTw);
         r.w.cache.get(appid, src, now_secs()).unwrap()
     }
 
@@ -274,14 +305,23 @@ mod tests {
                 ),
             ] {
                 let mut r = Rig::new();
-                put(&r.w.cache, 10, Source::Achievements(ME), HALF, 0);
+                put(
+                    &r.w.cache,
+                    10,
+                    Source::Achievements(ME, Lang::ZhTw),
+                    HALF,
+                    0,
+                );
                 r.net.route(API, reply(status, body));
                 ask(&mut r, ME, &[10]);
                 let evs = r.events();
                 assert_eq!(evs.len(), 1, "{status} {body}");
                 assert_eq!(Rig::errors_containing(&evs, "抓取成就失敗"), 1);
                 assert_eq!(cached(&r, ME, 10), Cached::FailedRecently);
-                let old = r.w.cache.body(10, Source::Achievements(ME)).unwrap();
+                let old =
+                    r.w.cache
+                        .body(10, Source::Achievements(ME, Lang::ZhTw))
+                        .unwrap();
                 assert_eq!(old.as_deref(), Some(HALF));
                 ask(&mut r, ME, &[10]);
                 assert_eq!(r.net.calls_to(API), 1);
@@ -455,7 +495,7 @@ mod tests {
         r.serve_all_ok();
         r.net.route(API, reply(200, HALF));
         ask(&mut r, ME, &[620]);
-        r.w.handle(Job::ForceOne(620));
+        r.w.handle(Job::ForceOne(Lang::ZhTw, 620));
         drain_queue(&mut r);
         ask(&mut r, ME, &[620]);
         assert_eq!(r.net.calls_to(API), 2);
@@ -511,7 +551,7 @@ mod tests {
         r.serve_all_ok();
         r.net.route(API, reply(200, HALF));
         r.net.route("GetItems", Reply::Network);
-        r.w.handle(Job::Refresh(vec![620]));
+        r.w.handle(Job::Refresh(Lang::ZhTw, vec![620]));
         drain_queue(&mut r);
         ask(&mut r, ME, &[1, 2]);
         assert_eq!(r.net.calls_to(API), 0);
@@ -533,5 +573,59 @@ mod tests {
         ask(&mut r, ME, &[1, 2]);
         ask(&mut r, ME, &[]);
         assert!(r.w.achievements.is_empty());
+    }
+
+    fn ask_in(r: &mut Rig, lang: Lang, appids: &[u32]) {
+        r.w.handle(Job::Achievements {
+            key: "SECRETKEY".into(),
+            accountid: ME,
+            lang,
+            appids: appids.to_vec(),
+            retry: false,
+        });
+        while r.w.achievements_ready() {
+            r.w.next_achievement();
+        }
+    }
+
+    /// The names need a request in each language; that a game has none does not.
+    #[test]
+    fn each_language_is_fetched_once_and_kept_apart() {
+        let mut r = Rig::new();
+        r.net.route(API, reply(200, HALF));
+        r.net.route("appid=20&", reply(400, NO_STATS));
+        for _ in 0..2 {
+            for lang in [Lang::ZhTw, Lang::Ja] {
+                ask_in(&mut r, lang, &[10, 20]);
+            }
+        }
+        assert_eq!(r.net.calls_to("appid=10&l=tchinese"), 1);
+        assert_eq!(r.net.calls_to("appid=10&l=japanese"), 1);
+        assert_eq!(r.net.calls_to("appid=20&"), 1);
+        let src = Source::Achievements(ME, Lang::Ja);
+        let stored = r.w.cache.body(10, src).unwrap();
+        assert_eq!(stored.as_deref(), Some(HALF));
+    }
+
+    /// The details panel reads the names from the cache as soon as it is told.
+    #[test]
+    fn the_reply_is_stored_before_it_is_told() {
+        let root =
+            TempDir(std::env::temp_dir().join(format!("scs-ach-order-{}", std::process::id())));
+        std::fs::create_dir_all(&root.0).unwrap();
+        let path = root.0.join("cache.sqlite");
+        let mut r = Rig::with_cache(Cache::open(&path).unwrap());
+        r.net.route(API, reply(200, HALF));
+        let stored = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = stored.clone();
+        r.w.notify = std::sync::Arc::new(move || {
+            let cache = Cache::open(&path).unwrap();
+            let body = cache.body(10, Source::Achievements(ME, Lang::Ja)).unwrap();
+            seen.lock().unwrap().push(body.is_some());
+        });
+        ask_in(&mut r, Lang::Ja, &[10]);
+        assert_eq!(r.events(), [found(ME, 10, 1, 2)]);
+        assert_eq!(*stored.lock().unwrap(), [true]);
+        drop(r);
     }
 }

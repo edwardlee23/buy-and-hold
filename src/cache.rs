@@ -6,7 +6,9 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use crate::i18n::Lang;
 use crate::t;
+use crate::thumbs::Picture;
 
 /// 開啟快取時的錯誤。
 #[derive(thiserror::Error, Debug)]
@@ -55,22 +57,22 @@ impl CacheLocation {
 }
 
 /// 資料來源；對應資料庫中穩定的 TEXT 值。
+/// A source with texts is kept once per language, each with its own age and failures.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Source {
     /// IStoreBrowseService/GetItems 的一款（名稱、種類、發行日、評價、圖片、標籤）。
-    StoreItems,
-    AppDetails,
-    Reviews,
-    /// IStoreService/GetTagList（繁中）；appid 固定為 0。
-    TagListZh,
-    /// IStoreService/GetTagList（英文，只用來轉換舊版設定的英文標籤篩選）；appid 固定為 0。
-    TagListEn,
-    /// GetItems 只要價格的一款（願望清單上沒擁有的遊戲）。
+    StoreItems(Lang),
+    AppDetails(Lang),
+    Reviews(Lang),
+    /// IStoreService/GetTagList；appid 固定為 0。英文的也用來轉換舊版設定的英文標籤篩選。
+    TagList(Lang),
+    /// GetItems for the price of one game only (a game on the wishlist that is not owned). The same
+    /// for every language.
     Price,
     /// IWishlistService/GetWishlist 的回應；appid 欄存帳號的 32 位元 accountid。
     Wishlist,
     /// 一個帳號（32 位元 accountid）的 GetPlayerAchievements 回應。
-    Achievements(u32),
+    Achievements(u32, Lang),
     /// 一個帳號的成就請求回「不公開」的款，只有失敗紀錄。和其他原因的失敗分開記，
     /// 使用者改成公開後才能只清掉這些。
     AchievementsPrivate(u32),
@@ -81,10 +83,10 @@ impl Source {
     /// 願望清單 1 天，價格 6 小時（變動快）。
     pub fn ttl_secs(self) -> i64 {
         match self {
-            Source::AppDetails | Source::TagListZh | Source::TagListEn => 30 * 86_400,
-            Source::StoreItems
-            | Source::Reviews
-            | Source::Achievements(_)
+            Source::AppDetails(_) | Source::TagList(_) => 30 * 86_400,
+            Source::StoreItems(_)
+            | Source::Reviews(_)
+            | Source::Achievements(..)
             | Source::AchievementsPrivate(_) => 7 * 86_400,
             Source::Wishlist => 86_400,
             Source::Price => 6 * 3_600,
@@ -93,22 +95,41 @@ impl Source {
 
     /// 資料庫中儲存的穩定文字值。
     fn as_str(self) -> Cow<'static, str> {
-        Cow::Borrowed(match self {
-            Source::StoreItems => "store_items",
-            Source::AppDetails => "appdetails",
+        match self {
+            Source::StoreItems(lang) => with_language("store_items", lang),
+            Source::AppDetails(lang) => with_language("appdetails", lang),
             // v2：舊的 appreviews 端點（2026-10-22 停用）留下的紀錄不再被讀到。
-            Source::Reviews => "reviews_v2",
-            Source::TagListZh => "tag_list_tchinese",
-            Source::TagListEn => "tag_list_english",
-            Source::Price => "price",
-            Source::Wishlist => "wishlist",
-            Source::Achievements(accountid) => {
-                return Cow::Owned(format!("achievements_{accountid}"));
+            Source::Reviews(lang) => with_language("reviews_v2", lang),
+            Source::TagList(lang) => format!("tag_list_{}", lang.steam()).into(),
+            Source::Price => "price".into(),
+            Source::Wishlist => "wishlist".into(),
+            Source::Achievements(accountid, lang) => {
+                with_language(format!("achievements_{accountid}"), lang)
             }
             Source::AchievementsPrivate(accountid) => {
-                return Cow::Owned(format!("achievements_private_{accountid}"));
+                format!("achievements_private_{accountid}").into()
             }
-        })
+        }
+    }
+}
+
+/// Traditional Chinese has no suffix: before there were other languages everything was in it, and
+/// those records stay valid.
+fn with_language(name: impl Into<Cow<'static, str>>, lang: Lang) -> Cow<'static, str> {
+    let name = name.into();
+    match lang {
+        Lang::ZhTw => name,
+        _ => format!("{name}:{}", lang.code()).into(),
+    }
+}
+
+/// Where the failed download of a cover is noted in entries. None: in thumb_failures, the table
+/// from before there were other languages.
+fn thumb_source(picture: Picture) -> Option<Cow<'static, str>> {
+    match picture {
+        Picture::Of(Lang::ZhTw) => None,
+        Picture::Of(lang) => Some(with_language("thumb", lang)),
+        Picture::Shared => Some("thumb".into()),
     }
 }
 
@@ -130,6 +151,14 @@ pub enum Cached {
     Stale(String),
     FailedRecently,
     Missing,
+}
+
+/// What is stored of a source in one language.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stored {
+    pub lang: Lang,
+    pub body: String,
+    pub fetched_at: i64,
 }
 
 pub struct Cache {
@@ -231,11 +260,52 @@ impl Cache {
         Ok(body.flatten())
     }
 
-    /// 一個來源存過的所有內容：(appid, 內容)，不看失敗紀錄與新舊。
-    pub fn bodies(&self, src: Source) -> rusqlite::Result<Vec<(u32, String)>> {
+    /// What is stored of a source in every language that has it, whatever its age and failures:
+    /// first lang, then the others in the order in which they stand in for it. `of` is the
+    /// source in a language, such as `Source::StoreItems`.
+    pub fn in_langs(
+        &self,
+        appid: u32,
+        of: impl Fn(Lang) -> Source,
+        lang: Lang,
+    ) -> rusqlite::Result<Vec<Stored>> {
+        let keys = lang.fallbacks().map(|l| of(l).as_str());
+        let [a, b, c, d, e] = &keys;
+        let mut rows: Vec<(String, String, i64)> = self
+            .conn
+            .prepare_cached(
+                "SELECT source, body, ABS(fetched_at) FROM entries
+                 WHERE appid = ?1 AND source IN (?2, ?3, ?4, ?5, ?6) AND body IS NOT NULL",
+            )?
+            .query_map((appid, a, b, c, d, e), |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(lang
+            .fallbacks()
+            .into_iter()
+            .zip(&keys)
+            .filter_map(|(lang, key)| {
+                let i = rows.iter().position(|(source, ..)| source == key)?;
+                let (_, body, fetched_at) = rows.swap_remove(i);
+                Some(Stored {
+                    lang,
+                    body,
+                    fetched_at,
+                })
+            })
+            .collect())
+    }
+
+    /// 一個來源存過的所有內容，各語言都算：(appid, 內容, 抓取時間)，不看失敗紀錄與新舊。
+    pub fn bodies(&self, of: impl Fn(Lang) -> Source) -> rusqlite::Result<Vec<(u32, String, i64)>> {
+        let keys = Lang::ALL.map(|l| of(l).as_str());
         self.conn
-            .prepare("SELECT appid, body FROM entries WHERE source = ?1 AND body IS NOT NULL")?
-            .query_map((src.as_str(),), |r| Ok((r.get(0)?, r.get(1)?)))?
+            .prepare(
+                "SELECT appid, body, ABS(fetched_at) FROM entries
+                 WHERE source IN (?1, ?2, ?3, ?4, ?5) AND body IS NOT NULL",
+            )?
+            .query_map(keys, |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect()
     }
 
@@ -275,10 +345,14 @@ impl Cache {
 
     /// 只記失敗時間，不覆蓋既有成功內容。
     pub fn put_failed(&self, appid: u32, src: Source, now: i64) -> rusqlite::Result<()> {
+        self.put_failed_as(appid, &src.as_str(), now)
+    }
+
+    fn put_failed_as(&self, appid: u32, source: &str, now: i64) -> rusqlite::Result<()> {
         self.conn.execute(
             "INSERT INTO entries (appid, source, failed_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(appid, source) DO UPDATE SET failed_at = excluded.failed_at",
-            (appid, src.as_str(), now),
+            (appid, source, now),
         )?;
         Ok(())
     }
@@ -319,8 +393,12 @@ impl Cache {
         self.conn.execute_batch("DROP TABLE entries;").unwrap();
     }
 
-    /// 記下縮圖下載失敗的時間。
-    pub fn put_thumb_failed(&self, appid: u32, now: i64) -> rusqlite::Result<()> {
+    /// Notes when the download of a cover failed. A cover that failed says nothing about those of
+    /// other languages.
+    pub fn put_thumb_failed(&self, appid: u32, picture: Picture, now: i64) -> rusqlite::Result<()> {
+        if let Some(source) = thumb_source(picture) {
+            return self.put_failed_as(appid, &source, now);
+        }
         self.conn.execute(
             "INSERT INTO thumb_failures (appid, failed_at) VALUES (?1, ?2)
              ON CONFLICT(appid) DO UPDATE SET failed_at = excluded.failed_at",
@@ -330,16 +408,28 @@ impl Cache {
     }
 
     /// 縮圖是否在失敗紀錄的有效期間（1 天）內下載失敗過；與其他來源的失敗規則一致。
-    pub fn thumb_failed_recently(&self, appid: u32, now: i64) -> rusqlite::Result<bool> {
-        let failed_at: Option<i64> = self
-            .conn
-            .query_row(
+    pub fn thumb_failed_recently(
+        &self,
+        appid: u32,
+        picture: Picture,
+        now: i64,
+    ) -> rusqlite::Result<bool> {
+        let failed_at: Option<Option<i64>> = match thumb_source(picture) {
+            Some(source) => self.conn.query_row(
+                "SELECT failed_at FROM entries WHERE appid = ?1 AND source = ?2",
+                (appid, source),
+                |r| r.get(0),
+            ),
+            None => self.conn.query_row(
                 "SELECT failed_at FROM thumb_failures WHERE appid = ?1",
                 (appid,),
                 |r| r.get(0),
-            )
-            .optional()?;
-        Ok(failed_at.is_some_and(|t| within(t, now, FAILURE_TTL_SECS)))
+            ),
+        }
+        .optional()?;
+        Ok(failed_at
+            .flatten()
+            .is_some_and(|t| within(t, now, FAILURE_TTL_SECS)))
     }
 
     /// 好友遊戲庫的快取；判斷順序同 get：近期失敗 → 新鮮（1 天內）→ 過期 → 無資料。
@@ -400,7 +490,7 @@ impl Cache {
         Ok(())
     }
 
-    /// 把某遊戲所有來源標為必須重抓，並清掉縮圖失敗的紀錄（強制更新單列用）。
+    /// 把某遊戲所有來源（每種語言）標為必須重抓，並清掉縮圖失敗的紀錄（強制更新單列用）。
     /// 內容留著：抓取成功前照樣顯示舊資料，失敗也不會遺失。抓取時間改成負數而不是清掉，
     /// 畫面上的更新時間與價格紀錄的比對才不會消失；不加欄位，舊的快取檔能直接用。
     /// 願望清單的 appid 欄存的是 accountid，不是這一款，不動。
@@ -459,14 +549,15 @@ mod tests {
     fn clear_failures_touches_only_one_source() {
         let c = Cache::open_in_memory().unwrap();
         let sources = [
-            Source::Achievements(1),
-            Source::Achievements(2),
-            Source::StoreItems,
+            Source::Achievements(1, Lang::ZhTw),
+            Source::Achievements(2, Lang::ZhTw),
+            Source::StoreItems(Lang::ZhTw),
         ];
         for src in sources {
             c.put_failed(10, src, 1_000).unwrap();
         }
-        c.clear_failures(Source::Achievements(1)).unwrap();
+        c.clear_failures(Source::Achievements(1, Lang::ZhTw))
+            .unwrap();
         assert_eq!(
             sources.map(|src| c.get(10, src, 1_000).unwrap()),
             [
@@ -480,18 +571,25 @@ mod tests {
     #[test]
     fn achievements_are_kept_per_account() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_ok(10, Source::Achievements(1), "a", 1_000).unwrap();
-        c.put_ok(20, Source::Achievements(1), "b", 1_000).unwrap();
-        c.put_ok(10, Source::Achievements(2), "c", 1_000).unwrap();
-        c.put_failed(30, Source::Achievements(1), 1_000).unwrap();
-        let at = |account, t| c.get(10, Source::Achievements(account), t).unwrap();
+        c.put_ok(10, Source::Achievements(1, Lang::ZhTw), "a", 1_000)
+            .unwrap();
+        c.put_ok(20, Source::Achievements(1, Lang::ZhTw), "b", 1_000)
+            .unwrap();
+        c.put_ok(10, Source::Achievements(2, Lang::ZhTw), "c", 1_000)
+            .unwrap();
+        c.put_failed(30, Source::Achievements(1, Lang::ZhTw), 1_000)
+            .unwrap();
+        let at = |account, t| {
+            c.get(10, Source::Achievements(account, Lang::ZhTw), t)
+                .unwrap()
+        };
         assert_eq!(at(1, 1_000 + 7 * DAY - 1), Cached::Fresh("a".into()));
         assert_eq!(at(1, 1_000 + 7 * DAY), Cached::Stale("a".into()));
         assert_eq!(at(2, 1_000), Cached::Fresh("c".into()));
         assert_eq!(at(3, 1_000), Cached::Missing);
-        let mut all = c.bodies(Source::Achievements(1)).unwrap();
+        let mut all = c.bodies(|l| Source::Achievements(1, l)).unwrap();
         all.sort();
-        assert_eq!(all, [(10, "a".into()), (20, "b".into())]);
+        assert_eq!(all, [(10, "a".into(), 1_000), (20, "b".into(), 1_000)]);
     }
 
     #[test]
@@ -513,16 +611,17 @@ mod tests {
     #[test]
     fn fresh_then_stale_after_ttl() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_ok(10, Source::AppDetails, "{}", 1_000).unwrap();
+        c.put_ok(10, Source::AppDetails(Lang::ZhTw), "{}", 1_000)
+            .unwrap();
         let ttl = 30 * DAY;
         assert!(
-            matches!(c.get(10, Source::AppDetails, 1_000 + ttl - 1).unwrap(), Cached::Fresh(b) if b == "{}")
+            matches!(c.get(10, Source::AppDetails(Lang::ZhTw), 1_000 + ttl - 1).unwrap(), Cached::Fresh(b) if b == "{}")
         );
         assert!(
-            matches!(c.get(10, Source::AppDetails, 1_000 + ttl + 1).unwrap(), Cached::Stale(b) if b == "{}")
+            matches!(c.get(10, Source::AppDetails(Lang::ZhTw), 1_000 + ttl + 1).unwrap(), Cached::Stale(b) if b == "{}")
         );
         assert!(matches!(
-            c.get(10, Source::Reviews, 1_000).unwrap(),
+            c.get(10, Source::Reviews(Lang::ZhTw), 1_000).unwrap(),
             Cached::Missing
         ));
     }
@@ -530,13 +629,16 @@ mod tests {
     #[test]
     fn failure_suppresses_retry_for_a_day() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_failed(20, Source::Reviews, 5_000).unwrap();
+        c.put_failed(20, Source::Reviews(Lang::ZhTw), 5_000)
+            .unwrap();
         assert!(matches!(
-            c.get(20, Source::Reviews, 5_000 + DAY - 1).unwrap(),
+            c.get(20, Source::Reviews(Lang::ZhTw), 5_000 + DAY - 1)
+                .unwrap(),
             Cached::FailedRecently
         ));
         assert!(matches!(
-            c.get(20, Source::Reviews, 5_000 + DAY + 1).unwrap(),
+            c.get(20, Source::Reviews(Lang::ZhTw), 5_000 + DAY + 1)
+                .unwrap(),
             Cached::Missing
         ));
     }
@@ -544,26 +646,32 @@ mod tests {
     #[test]
     fn failure_keeps_old_body() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_ok(30, Source::Reviews, "old", 1_000).unwrap();
-        c.put_failed(30, Source::Reviews, 8 * DAY).unwrap();
+        c.put_ok(30, Source::Reviews(Lang::ZhTw), "old", 1_000)
+            .unwrap();
+        c.put_failed(30, Source::Reviews(Lang::ZhTw), 8 * DAY)
+            .unwrap();
         assert!(matches!(
-            c.get(30, Source::Reviews, 8 * DAY + 10).unwrap(),
+            c.get(30, Source::Reviews(Lang::ZhTw), 8 * DAY + 10)
+                .unwrap(),
             Cached::FailedRecently
         ));
         assert!(
-            matches!(c.get(30, Source::Reviews, 9 * DAY + 10).unwrap(), Cached::Stale(b) if b == "old")
+            matches!(c.get(30, Source::Reviews(Lang::ZhTw), 9 * DAY + 10).unwrap(), Cached::Stale(b) if b == "old")
         );
     }
 
     #[test]
     fn body_ignores_failure_and_age() {
         let c = Cache::open_in_memory().unwrap();
-        assert_eq!(c.body(31, Source::Reviews).unwrap(), None);
-        c.put_failed(31, Source::Reviews, 100).unwrap();
-        assert_eq!(c.body(31, Source::Reviews).unwrap(), None);
-        c.put_ok(32, Source::Reviews, "old", 1).unwrap();
-        c.put_failed(32, Source::Reviews, 100).unwrap();
-        assert_eq!(c.body(32, Source::Reviews).unwrap().as_deref(), Some("old"));
+        assert_eq!(c.body(31, Source::Reviews(Lang::ZhTw)).unwrap(), None);
+        c.put_failed(31, Source::Reviews(Lang::ZhTw), 100).unwrap();
+        assert_eq!(c.body(31, Source::Reviews(Lang::ZhTw)).unwrap(), None);
+        c.put_ok(32, Source::Reviews(Lang::ZhTw), "old", 1).unwrap();
+        c.put_failed(32, Source::Reviews(Lang::ZhTw), 100).unwrap();
+        assert_eq!(
+            c.body(32, Source::Reviews(Lang::ZhTw)).unwrap().as_deref(),
+            Some("old")
+        );
     }
 
     #[test]
@@ -582,11 +690,11 @@ mod tests {
             )
             .unwrap();
         assert!(matches!(
-            c.get(60, Source::Reviews, 2).unwrap(),
+            c.get(60, Source::Reviews(Lang::ZhTw), 2).unwrap(),
             Cached::Missing
         ));
         assert!(matches!(
-            c.get(61, Source::Reviews, 2).unwrap(),
+            c.get(61, Source::Reviews(Lang::ZhTw), 2).unwrap(),
             Cached::Missing
         ));
     }
@@ -629,36 +737,41 @@ mod tests {
     #[test]
     fn put_ok_clears_failure() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_failed(40, Source::Reviews, 100).unwrap();
-        c.put_ok(40, Source::Reviews, "new", 200).unwrap();
-        assert!(matches!(c.get(40, Source::Reviews, 300).unwrap(), Cached::Fresh(b) if b == "new"));
+        c.put_failed(40, Source::Reviews(Lang::ZhTw), 100).unwrap();
+        c.put_ok(40, Source::Reviews(Lang::ZhTw), "new", 200)
+            .unwrap();
+        assert!(
+            matches!(c.get(40, Source::Reviews(Lang::ZhTw), 300).unwrap(), Cached::Fresh(b) if b == "new")
+        );
     }
 
     #[test]
     fn expire_app_marks_all_sources_for_refetch_and_keeps_bodies() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_ok(50, Source::AppDetails, "a", 1).unwrap();
-        c.put_ok(50, Source::Reviews, "n", 1).unwrap();
-        c.put_ok(51, Source::Reviews, "other", 1).unwrap();
-        c.put_failed(50, Source::Reviews, 1).unwrap();
-        c.put_failed(50, Source::StoreItems, 1).unwrap();
+        c.put_ok(50, Source::AppDetails(Lang::ZhTw), "a", 1)
+            .unwrap();
+        c.put_ok(50, Source::Reviews(Lang::ZhTw), "n", 1).unwrap();
+        c.put_ok(51, Source::Reviews(Lang::ZhTw), "other", 1)
+            .unwrap();
+        c.put_failed(50, Source::Reviews(Lang::ZhTw), 1).unwrap();
+        c.put_failed(50, Source::StoreItems(Lang::ZhTw), 1).unwrap();
         c.expire_app(50).unwrap();
         assert_eq!(
-            c.get(50, Source::AppDetails, 2).unwrap(),
+            c.get(50, Source::AppDetails(Lang::ZhTw), 2).unwrap(),
             Cached::Stale("a".into())
         );
         assert_eq!(
-            c.get(50, Source::Reviews, 2).unwrap(),
+            c.get(50, Source::Reviews(Lang::ZhTw), 2).unwrap(),
             Cached::Stale("n".into()),
             "失敗紀錄也清掉，才會馬上重抓"
         );
         assert_eq!(
-            c.get(50, Source::StoreItems, 2).unwrap(),
+            c.get(50, Source::StoreItems(Lang::ZhTw), 2).unwrap(),
             Cached::Missing,
             "只有失敗紀錄的沒有內容可留"
         );
         assert!(matches!(
-            c.get(51, Source::Reviews, 2).unwrap(),
+            c.get(51, Source::Reviews(Lang::ZhTw), 2).unwrap(),
             Cached::Fresh(_)
         ));
     }
@@ -688,20 +801,33 @@ mod tests {
     #[test]
     fn thumb_failure_lasts_one_day_and_clears_with_expire_app() {
         let c = Cache::open_in_memory().unwrap();
-        assert!(!c.thumb_failed_recently(70, 1000).unwrap());
-        c.put_thumb_failed(70, 1000).unwrap();
-        assert!(c.thumb_failed_recently(70, 1000).unwrap());
         assert!(
-            c.thumb_failed_recently(70, 1000 + FAILURE_TTL_SECS - 1)
+            !c.thumb_failed_recently(70, Picture::Of(Lang::ZhTw), 1000)
+                .unwrap()
+        );
+        c.put_thumb_failed(70, Picture::Of(Lang::ZhTw), 1000)
+            .unwrap();
+        assert!(
+            c.thumb_failed_recently(70, Picture::Of(Lang::ZhTw), 1000)
                 .unwrap()
         );
         assert!(
-            !c.thumb_failed_recently(70, 1000 + FAILURE_TTL_SECS)
+            c.thumb_failed_recently(70, Picture::Of(Lang::ZhTw), 1000 + FAILURE_TTL_SECS - 1)
                 .unwrap()
         );
-        assert!(!c.thumb_failed_recently(71, 1000).unwrap());
+        assert!(
+            !c.thumb_failed_recently(70, Picture::Of(Lang::ZhTw), 1000 + FAILURE_TTL_SECS)
+                .unwrap()
+        );
+        assert!(
+            !c.thumb_failed_recently(71, Picture::Of(Lang::ZhTw), 1000)
+                .unwrap()
+        );
         c.expire_app(70).unwrap();
-        assert!(!c.thumb_failed_recently(70, 1000).unwrap());
+        assert!(
+            !c.thumb_failed_recently(70, Picture::Of(Lang::ZhTw), 1000)
+                .unwrap()
+        );
     }
 
     #[test]
@@ -730,7 +856,10 @@ mod tests {
         assert_eq!(c.friend_body(111).unwrap().as_deref(), Some("games"));
         assert_eq!(c.friend_body(222).unwrap(), None);
         // 與遊戲的快取分開：同一個數字的 appid 不受影響，強制更新遊戲也不會動到好友。
-        assert_eq!(c.get(111, Source::AppDetails, 0).unwrap(), Cached::Missing);
+        assert_eq!(
+            c.get(111, Source::AppDetails(Lang::ZhTw), 0).unwrap(),
+            Cached::Missing
+        );
         c.put_friend_ok(111, "games", 6 * DAY).unwrap();
         c.expire_app(111).unwrap();
         assert_eq!(
@@ -742,10 +871,11 @@ mod tests {
     #[test]
     fn future_fetched_at_counts_as_stale() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_ok(80, Source::Reviews, "x", 1_000 + 365 * DAY)
+        c.put_ok(80, Source::Reviews(Lang::ZhTw), "x", 1_000 + 365 * DAY)
             .unwrap();
         assert_eq!(
-            c.get(80, Source::Reviews, 1_000 + 8 * DAY).unwrap(),
+            c.get(80, Source::Reviews(Lang::ZhTw), 1_000 + 8 * DAY)
+                .unwrap(),
             Cached::Stale("x".into()),
             "抓取時間在未來（時鐘調回）應視為過期"
         );
@@ -757,9 +887,11 @@ mod tests {
         let name = "scs-test-shared-memory";
         let ui = Cache::open_shared_memory(name).unwrap();
         let worker = Cache::open_shared_memory(name).unwrap();
-        worker.put_ok(10, Source::StoreItems, "{}", 1).unwrap();
+        worker
+            .put_ok(10, Source::StoreItems(Lang::ZhTw), "{}", 1)
+            .unwrap();
         assert_eq!(
-            ui.get(10, Source::StoreItems, 1).unwrap(),
+            ui.get(10, Source::StoreItems(Lang::ZhTw), 1).unwrap(),
             Cached::Fresh("{}".into())
         );
     }
@@ -777,7 +909,7 @@ mod tests {
             for batch in 0..20 {
                 for i in 0..50 {
                     let appid = batch * 50 + i;
-                    if let Err(e) = worker.put_ok(appid, Source::StoreItems, &body, 1) {
+                    if let Err(e) = worker.put_ok(appid, Source::StoreItems(Lang::ZhTw), &body, 1) {
                         errors.push(e.to_string());
                     }
                     tx.send(appid).unwrap();
@@ -787,7 +919,11 @@ mod tests {
         });
         let mut unread = 0;
         for appid in rx {
-            if ui.body(appid, Source::StoreItems).unwrap().is_none() {
+            if ui
+                .body(appid, Source::StoreItems(Lang::ZhTw))
+                .unwrap()
+                .is_none()
+            {
                 unread += 1;
             }
         }
@@ -804,10 +940,11 @@ mod tests {
     #[test]
     fn future_failed_at_allows_retry() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_failed(81, Source::Reviews, 1_000 + 365 * DAY)
+        c.put_failed(81, Source::Reviews(Lang::ZhTw), 1_000 + 365 * DAY)
             .unwrap();
         assert_eq!(
-            c.get(81, Source::Reviews, 1_000 + 2 * DAY).unwrap(),
+            c.get(81, Source::Reviews(Lang::ZhTw), 1_000 + 2 * DAY)
+                .unwrap(),
             Cached::Missing,
             "失敗時間在未來（時鐘調回）應視為已過重試期"
         );
@@ -816,9 +953,11 @@ mod tests {
     #[test]
     fn future_thumb_failure_allows_retry() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_thumb_failed(82, 1_000 + 365 * DAY).unwrap();
+        c.put_thumb_failed(82, Picture::Of(Lang::ZhTw), 1_000 + 365 * DAY)
+            .unwrap();
         assert!(
-            !c.thumb_failed_recently(82, 1_000 + 2 * DAY).unwrap(),
+            !c.thumb_failed_recently(82, Picture::Of(Lang::ZhTw), 1_000 + 2 * DAY)
+                .unwrap(),
             "縮圖失敗時間在未來應視為已過重試期"
         );
     }
@@ -848,14 +987,16 @@ mod tests {
         let ui = a.open().unwrap();
         let worker = a.open().unwrap();
         let other = b.open().unwrap();
-        worker.put_ok(11, Source::Reviews, "r", 1).unwrap();
+        worker
+            .put_ok(11, Source::Reviews(Lang::ZhTw), "r", 1)
+            .unwrap();
         assert_eq!(
-            ui.get(11, Source::Reviews, 1).unwrap(),
+            ui.get(11, Source::Reviews(Lang::ZhTw), 1).unwrap(),
             Cached::Fresh("r".into()),
             "同一位置的兩條連線共用資料"
         );
         assert_eq!(
-            other.get(11, Source::Reviews, 1).unwrap(),
+            other.get(11, Source::Reviews(Lang::ZhTw), 1).unwrap(),
             Cached::Missing,
             "不同位置互不影響"
         );
@@ -885,11 +1026,11 @@ mod tests {
         let path = dir.join("sub").join("cache.sqlite");
         {
             let c = Cache::open(&path).unwrap();
-            c.put_ok(1, Source::AppDetails, "x", 1).unwrap();
+            c.put_ok(1, Source::AppDetails(Lang::ZhTw), "x", 1).unwrap();
         }
         let c = Cache::open(&path).unwrap();
         assert!(matches!(
-            c.get(1, Source::AppDetails, 2).unwrap(),
+            c.get(1, Source::AppDetails(Lang::ZhTw), 2).unwrap(),
             Cached::Fresh(_)
         ));
         drop(c);
@@ -908,5 +1049,136 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             assert_eq!(folder.to_string(), "無法建立快取資料夾 a：x");
         });
+    }
+
+    /// Written to the database: a change would lose what is stored.
+    #[test]
+    fn chinese_keeps_the_keys_from_before_there_were_languages() {
+        let keys = |lang| {
+            [
+                Source::StoreItems(lang),
+                Source::AppDetails(lang),
+                Source::Reviews(lang),
+                Source::TagList(lang),
+                Source::Achievements(7, lang),
+            ]
+            .map(|src| src.as_str().into_owned())
+        };
+        assert_eq!(
+            keys(Lang::ZhTw),
+            [
+                "store_items",
+                "appdetails",
+                "reviews_v2",
+                "tag_list_tchinese",
+                "achievements_7"
+            ]
+        );
+        assert_eq!(
+            keys(Lang::En),
+            [
+                "store_items:en",
+                "appdetails:en",
+                "reviews_v2:en",
+                "tag_list_english",
+                "achievements_7:en"
+            ]
+        );
+        assert_eq!(
+            [Lang::Ja, Lang::De, Lang::Ko].map(|l| keys(l)[0].clone()),
+            ["store_items:ja", "store_items:de", "store_items:ko"]
+        );
+    }
+
+    /// A file of the previous version, which knew no languages.
+    #[test]
+    fn old_records_are_fresh_in_chinese_only() {
+        let c = Cache::open_in_memory().unwrap();
+        c.conn
+            .execute_batch(
+                "INSERT INTO entries (appid, source, body, fetched_at) VALUES
+                     (10, 'store_items', 'i', 1000), (10, 'reviews_v2', 'r', 1000),
+                     (0, 'tag_list_tchinese', 'z', 1000), (0, 'tag_list_english', 'e', 1000);
+                 INSERT INTO thumb_failures VALUES (10, 1000);",
+            )
+            .unwrap();
+        let at = |appid, src| c.get(appid, src, 1_001).unwrap();
+        for (appid, of, body) in [
+            (10, Source::StoreItems as fn(Lang) -> Source, "i"),
+            (10, Source::Reviews, "r"),
+            (0, Source::TagList, "z"),
+        ] {
+            assert_eq!(at(appid, of(Lang::ZhTw)), Cached::Fresh(body.into()));
+            assert_eq!(at(appid, of(Lang::Ja)), Cached::Missing);
+        }
+        assert_eq!(at(0, Source::TagList(Lang::En)), Cached::Fresh("e".into()));
+        let failed = |p| c.thumb_failed_recently(10, p, 1_001).unwrap();
+        assert!(failed(Picture::Of(Lang::ZhTw)));
+        assert!(!failed(Picture::Of(Lang::En)) && !failed(Picture::Shared));
+    }
+
+    #[test]
+    fn languages_are_listed_in_fallback_order() {
+        let c = Cache::open_in_memory().unwrap();
+        for (lang, at) in [(Lang::Ko, 1), (Lang::ZhTw, 2), (Lang::En, 3), (Lang::De, 4)] {
+            c.put_ok(10, Source::StoreItems(lang), lang.code(), at)
+                .unwrap();
+        }
+        c.put_failed(10, Source::StoreItems(Lang::Ja), 5).unwrap();
+        c.put_ok(11, Source::StoreItems(Lang::Ja), "another app", 5)
+            .unwrap();
+        c.put_ok(10, Source::Reviews(Lang::Ja), "another source", 5)
+            .unwrap();
+        let shown = |lang| -> Vec<(Lang, String, i64)> {
+            let stored = c.in_langs(10, Source::StoreItems, lang).unwrap();
+            (stored.into_iter().map(|s| (s.lang, s.body, s.fetched_at))).collect()
+        };
+        let row = |lang: Lang, at| (lang, lang.code().to_owned(), at);
+        assert_eq!(
+            shown(Lang::Ja),
+            [
+                row(Lang::En, 3),
+                row(Lang::ZhTw, 2),
+                row(Lang::De, 4),
+                row(Lang::Ko, 1)
+            ],
+            "what failed is left out"
+        );
+        assert_eq!(shown(Lang::De)[0], row(Lang::De, 4));
+        c.expire_app(10).unwrap();
+        assert_eq!(
+            shown(Lang::De)[0],
+            row(Lang::De, 4),
+            "still shown, same time"
+        );
+        for lang in [Lang::De, Lang::ZhTw] {
+            let now = c.get(10, Source::StoreItems(lang), 4).unwrap();
+            assert_eq!(now, Cached::Stale(lang.code().into()));
+        }
+        let mut all = c.bodies(Source::StoreItems).unwrap();
+        all.sort();
+        assert_eq!(
+            all[..2],
+            [(10, "de".into(), 4), (10, "en".into(), 3)],
+            "every language, with the time it was fetched"
+        );
+        assert_eq!(all.len(), 5);
+    }
+
+    #[test]
+    fn thumb_failures_are_kept_per_picture() {
+        let all = Picture::order(Lang::En);
+        for failed in all {
+            let c = Cache::open_in_memory().unwrap();
+            c.put_thumb_failed(10, failed, 1_000).unwrap();
+            for p in all {
+                let at = |t| c.thumb_failed_recently(10, p, t).unwrap();
+                assert_eq!(at(1_000), p == failed, "{failed:?} {p:?}");
+                assert!(!at(1_000 + FAILURE_TTL_SECS));
+            }
+            assert!(!c.thumb_failed_recently(11, failed, 1_000).unwrap());
+            c.expire_app(10).unwrap();
+            assert!(!c.thumb_failed_recently(10, failed, 1_000).unwrap());
+        }
     }
 }

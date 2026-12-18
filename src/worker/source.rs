@@ -2,7 +2,6 @@
 
 use super::now_secs;
 use super::report::FetchKind;
-use super::row::cached_body;
 use crate::cache::{Cache, Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http;
@@ -10,6 +9,9 @@ use crate::fetch::parse::{
     parse_appdetails, parse_player_achievements, parse_reviews, parse_store_item, parse_tag_list,
     parse_wishlist,
 };
+use crate::i18n::Lang;
+use crate::steam::appinfo::LANGUAGES;
+use crate::thumbs::Picture;
 
 /// 單一來源這一輪要做什麼。
 #[derive(Debug, PartialEq, Eq)]
@@ -32,77 +34,170 @@ pub(super) fn source_step(cached: &Cached, host_paused: bool) -> Step {
 /// The kind that names this source in errors, and limits how often they are reported.
 pub(super) fn source_kind(src: Source) -> FetchKind {
     match src {
-        Source::StoreItems | Source::AppDetails => FetchKind::StoreData,
-        Source::Reviews => FetchKind::Reviews,
-        Source::TagListZh | Source::TagListEn => FetchKind::TagList,
+        Source::StoreItems(_) | Source::AppDetails(_) => FetchKind::StoreData,
+        Source::Reviews(_) => FetchKind::Reviews,
+        Source::TagList(_) => FetchKind::TagList,
         Source::Price => FetchKind::Price,
         Source::Wishlist => FetchKind::Wishlist,
-        Source::Achievements(_) | Source::AchievementsPrivate(_) => FetchKind::Achievements,
+        Source::Achievements(..) | Source::AchievementsPrivate(_) => FetchKind::Achievements,
     }
 }
 
 pub(super) fn source_url(src: Source, appid: u32) -> String {
     match src {
-        Source::StoreItems => http::store_items_url(&[appid]),
-        Source::AppDetails => http::appdetails_url(appid),
-        Source::Reviews => http::reviews_url(appid),
-        Source::TagListZh => http::tag_list_url("tchinese"),
-        Source::TagListEn => http::tag_list_url("english"),
+        Source::StoreItems(lang) => http::store_items_url(&[appid], lang),
+        Source::AppDetails(lang) => http::appdetails_url(appid, lang),
+        Source::Reviews(lang) => http::reviews_url(appid, lang),
+        Source::TagList(lang) => http::tag_list_url(lang),
         Source::Price => http::price_items_url(&[appid]),
         // 願望清單的 appid 欄是 accountid。
         Source::Wishlist => http::wishlist_url(http::STEAMID64_BASE + u64::from(appid)),
         // 這裡沒有 key；實際的請求由 achievements.rs 送出。
-        Source::Achievements(accountid) | Source::AchievementsPrivate(accountid) => {
-            http::achievements_url("", accountid, appid)
+        Source::Achievements(accountid, lang) => http::achievements_url("", accountid, appid, lang),
+        // Only a note about the requests above.
+        Source::AchievementsPrivate(accountid) => {
+            http::achievements_url("", accountid, appid, Lang::En)
         }
     }
 }
 
-/// 縮圖下載網址：快取的 GetItems 圖片、appdetails 的 header_image 依序找，指向 Steam
-/// 圖片主機就用它；都沒有（缺少、非 https、其他主機）則用舊的 CDN 網址。
-pub(super) fn thumb_download_url(cache: &Cache, appid: u32) -> String {
-    let now = now_secs();
-    let store = || {
-        cached_body(cache, appid, Source::StoreItems, now)
-            .and_then(|b| parse_store_item(&b).ok().flatten())
-            .and_then(|s| s.header_image)
-            .filter(|u| http::is_steam_image_url(u))
+/// Where to download the cover of a game.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct CoverSource {
+    pub(super) url: String,
+    /// Which cover it is.
+    pub(super) picture: Picture,
+    /// The language of the store data that names it; None for the fixed address.
+    pub(super) named_in: Option<Lang>,
+}
+
+impl CoverSource {
+    /// The old fixed address; only older games have a picture there.
+    pub(super) fn fixed(appid: u32) -> Self {
+        Self {
+            url: http::thumb_url(appid),
+            picture: Picture::Shared,
+            named_in: None,
+        }
+    }
+}
+
+/// 縮圖下載網址：每種語言（lang 優先）依序找快取的 GetItems 圖片、appdetails 的 header_image，
+/// 指向 Steam 圖片主機就用它；都沒有（缺少、非 https、其他主機）則用舊的 CDN 網址。
+pub(super) fn cover_source(cache: &Cache, appid: u32, lang: Lang) -> CoverSource {
+    let named = named_covers(cache, appid, lang).into_iter().next();
+    named.unwrap_or_else(|| CoverSource::fixed(appid))
+}
+
+/// Where to look when the cover for lang is not on the image host: the covers that the store
+/// data of the other languages names, the shared one first, then the others in the order of
+/// lang.fallbacks(). The fixed address comes last, and only when no language names a shared cover.
+pub(super) fn fallback_covers(cache: &Cache, appid: u32, lang: Lang) -> Vec<CoverSource> {
+    let named = named_covers(cache, appid, lang);
+    let (mut covers, others): (Vec<_>, Vec<_>) = named
+        .into_iter()
+        .partition(|c| c.picture == Picture::Shared);
+    let fixed = covers.is_empty().then(|| CoverSource::fixed(appid));
+    covers.extend(others);
+    covers.extend(fixed);
+    covers
+}
+
+/// The cover that the store data of each language names, in the order of lang.fallbacks().
+fn named_covers(cache: &Cache, appid: u32, lang: Lang) -> Vec<CoverSource> {
+    let images = |of: fn(Lang) -> Source, image: &dyn Fn(&str) -> Option<String>| {
+        let stored = cache.in_langs(appid, of, lang).unwrap_or_default();
+        let usable = stored.into_iter().filter_map(|s| {
+            let url = image(&s.body).filter(|u| http::is_steam_image_url(u))?;
+            Some((s.lang, url))
+        });
+        usable.collect::<Vec<_>>()
     };
-    let details = || {
-        cached_body(cache, appid, Source::AppDetails, now)
-            .and_then(|b| parse_appdetails(appid, &b).ok().flatten())
-            .and_then(|d| d.header_image)
-            .filter(|u| http::is_steam_image_url(u))
-    };
-    store()
-        .or_else(details)
-        .unwrap_or_else(|| http::thumb_url(appid))
+    let mut found = images(Source::StoreItems, &|b| {
+        parse_store_item(b).ok()??.header_image
+    });
+    found.extend(images(Source::AppDetails, &|b| {
+        parse_appdetails(appid, b).ok()??.header_image
+    }));
+    let named = lang.fallbacks().into_iter().filter_map(|l| {
+        let (named_in, url) = found.iter().find(|(named_in, _)| *named_in == l)?;
+        Some(CoverSource {
+            url: url.clone(),
+            picture: picture_at(url, *named_in),
+            named_in: Some(*named_in),
+        })
+    });
+    named.collect()
+}
+
+/// The cover at the address that the store gave for lang: header_<language>.jpg is made for that
+/// language, any other name is the same picture for all languages without their own.
+fn picture_at(url: &str, lang: Lang) -> Picture {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    let file = path.rsplit('/').next().unwrap_or(path);
+    let name = file.rsplit_once('.').map_or(file, |(name, _)| name);
+    let localized = name
+        .rsplit_once('_')
+        .is_some_and(|(_, language)| LANGUAGES.contains(&language));
+    if localized {
+        Picture::Of(lang)
+    } else {
+        Picture::Shared
+    }
 }
 
 /// GetItems 已回應，但沒有這一款可用的資料：要改用 appdetails 與 GetAppReviews。
 /// 舊版會把暫時的錯誤代碼也當成查無存進快取，所以解析不了的內容也算。
-pub(super) fn store_item_missing(cache: &Cache, appid: u32) -> bool {
-    matches!(
-        cache.body(appid, Source::StoreItems),
-        Ok(Some(b)) if !matches!(parse_store_item(&b), Ok(Some(_)))
-    )
+///
+/// Whether GetItems has a game does not depend on the language. When it had the game in another
+/// language, the game has gone since: that old item stays in use, as it does in one language.
+pub(super) fn store_item_missing(cache: &Cache, appid: u32, lang: Lang) -> bool {
+    let stored = cache
+        .in_langs(appid, Source::StoreItems, lang)
+        .unwrap_or_default();
+    stored.first().is_some_and(|s| s.lang == lang)
+        && !(stored.iter()).any(|s| matches!(parse_store_item(&s.body), Ok(Some(_))))
+}
+
+/// Another language has a fresh answer that the game has nothing here: it is not in the store,
+/// has no reviews or no achievements. Such an answer has no texts and is the same in lang, so
+/// asking again would be a wasted request.
+pub(super) fn known_empty(
+    cache: &Cache,
+    appid: u32,
+    of: impl Fn(Lang) -> Source,
+    lang: Lang,
+) -> bool {
+    let empty = |src, body: &str| match src {
+        Source::AppDetails(_) => matches!(parse_appdetails(appid, body), Ok(None)),
+        Source::Reviews(_) => matches!(parse_reviews(body), Ok(None)),
+        Source::Achievements(..) => {
+            matches!(parse_player_achievements(body), Ok(Some(list)) if list.is_empty())
+        }
+        _ => false,
+    };
+    let now = now_secs();
+    lang.fallbacks()[1..].iter().any(|&l| {
+        let src = of(l);
+        matches!(cache.get(appid, src, now), Ok(Cached::Fresh(b)) if empty(src, &b))
+    })
 }
 
 /// 商店資料（縮圖網址也從這裡來）的來源。
 pub(super) fn is_details(src: Source) -> bool {
-    matches!(src, Source::StoreItems | Source::AppDetails)
+    matches!(src, Source::StoreItems(_) | Source::AppDetails(_))
 }
 
 /// 解析得了才算成功，存進快取的一定是讀得懂的內容。回傳回應裡有沒有這一款（false 是查無）。
 pub(super) fn validate(src: Source, appid: u32, body: &str) -> Result<bool, FetchError> {
     match src {
-        Source::StoreItems | Source::Price => parse_store_item(body).map(|s| s.is_some()),
-        Source::AppDetails => parse_appdetails(appid, body).map(|d| d.is_some()),
-        Source::Reviews => parse_reviews(body).map(|_| true),
-        Source::TagListZh | Source::TagListEn => parse_tag_list(body).map(|_| true),
+        Source::StoreItems(_) | Source::Price => parse_store_item(body).map(|s| s.is_some()),
+        Source::AppDetails(_) => parse_appdetails(appid, body).map(|d| d.is_some()),
+        Source::Reviews(_) => parse_reviews(body).map(|_| true),
+        Source::TagList(_) => parse_tag_list(body).map(|_| true),
         Source::Wishlist => parse_wishlist(body).map(|_| true),
         // 空的清單是「沒有成就」，不是查無。
-        Source::Achievements(_) | Source::AchievementsPrivate(_) => {
+        Source::Achievements(..) | Source::AchievementsPrivate(_) => {
             parse_player_achievements(body).map(|_| true)
         }
     }
@@ -110,14 +205,14 @@ pub(super) fn validate(src: Source, appid: u32, body: &str) -> Result<bool, Fetc
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_rig::{portal_cache, put};
+    use super::super::test_rig::{fx, portal_cache, put};
     use super::*;
 
     #[test]
     fn thumb_download_url_prefers_header_image() {
         let c = portal_cache();
         assert_eq!(
-            thumb_download_url(&c, 620),
+            cover_source(&c, 620, Lang::ZhTw).url,
             "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/0123456789abcdef0123456789abcdef01234567/header_tchinese.jpg?t=1700000000"
         );
     }
@@ -161,28 +256,28 @@ mod tests {
             let body = format!(
                 r#"{{"{appid}":{{"success":true,"data":{{"name":"X","header_image":"{url}"}}}}}}"#
             );
-            put(&c, appid, Source::AppDetails, &body, now_secs());
+            put(&c, appid, Source::AppDetails(Lang::ZhTw), &body, now_secs());
             let want = if *trusted {
                 (*url).to_string()
             } else {
                 http::thumb_url(appid)
             };
-            assert_eq!(thumb_download_url(&c, appid), want, "{url}");
+            assert_eq!(cover_source(&c, appid, Lang::ZhTw).url, want, "{url}");
         }
     }
 
     #[test]
     fn thumb_download_url_falls_back_to_cdn() {
         let c = Cache::open_in_memory().unwrap();
-        assert_eq!(thumb_download_url(&c, 10), http::thumb_url(10));
+        assert_eq!(cover_source(&c, 10, Lang::ZhTw).url, http::thumb_url(10));
         let fail = r#"{"11":{"success":false}}"#;
-        put(&c, 11, Source::AppDetails, fail, now_secs());
-        assert_eq!(thumb_download_url(&c, 11), http::thumb_url(11));
+        put(&c, 11, Source::AppDetails(Lang::ZhTw), fail, now_secs());
+        assert_eq!(cover_source(&c, 11, Lang::ZhTw).url, http::thumb_url(11));
         // 不是 https 的網址不用。
         let odd =
             r#"{"12":{"success":true,"data":{"name":"X","header_image":"file:///C:/x.jpg"}}}"#;
-        put(&c, 12, Source::AppDetails, odd, now_secs());
-        assert_eq!(thumb_download_url(&c, 12), http::thumb_url(12));
+        put(&c, 12, Source::AppDetails(Lang::ZhTw), odd, now_secs());
+        assert_eq!(cover_source(&c, 12, Lang::ZhTw).url, http::thumb_url(12));
     }
 
     #[test]
@@ -195,5 +290,124 @@ mod tests {
         assert_eq!(source_step(&Cached::Stale(body()), false), Step::Fetch);
         assert_eq!(source_step(&Cached::Missing, true), Step::Defer);
         assert_eq!(source_step(&Cached::Stale(body()), true), Step::Defer);
+    }
+
+    fn store_item(header: &str) -> String {
+        format!(
+            r#"{{"id":10,"success":1,"name":"N","assets":{{"asset_url_format":"steam/apps/10/${{FILENAME}}?t=1","header":"{header}"}}}}"#
+        )
+    }
+
+    #[test]
+    fn covers_are_those_of_the_language_first() {
+        let c = Cache::open_in_memory().unwrap();
+        let now = now_secs();
+        let cover = |lang| {
+            let s = cover_source(&c, 10, lang);
+            let file = s.url.rsplit_once('/').unwrap().1.to_owned();
+            (file, s.picture, s.named_in)
+        };
+        let want = |file: &str, picture, named_in| (file.to_owned(), picture, named_in);
+        assert_eq!(cover(Lang::De), want("header.jpg", Picture::Shared, None));
+        let item = |lang, body: &str| put(&c, 10, Source::StoreItems(lang), body, now);
+        item(Lang::ZhTw, &store_item("ab/header_tchinese.jpg"));
+        let chinese = Picture::Of(Lang::ZhTw);
+        assert_eq!(
+            cover(Lang::De),
+            want("header_tchinese.jpg?t=1", chinese, Some(Lang::ZhTw)),
+            "better than the fixed address, which newer games do not have"
+        );
+        // The store names the cover of one language only in that language's data.
+        item(Lang::Ja, &store_item("ab/header.jpg"));
+        assert_eq!(
+            cover(Lang::Ja),
+            want("header.jpg?t=1", Picture::Shared, Some(Lang::Ja))
+        );
+        assert_eq!(cover(Lang::De).1, chinese, "Chinese is before Japanese");
+        // The language itself, even from the second source.
+        let details = r#"{"10":{"success":true,"data":{"name":"N","header_image":
+            "https://shared.akamai.steamstatic.com/x/header_german.jpg?t=1"}}}"#;
+        put(&c, 10, Source::AppDetails(Lang::De), details, now);
+        assert_eq!(
+            cover(Lang::De),
+            want(
+                "header_german.jpg?t=1",
+                Picture::Of(Lang::De),
+                Some(Lang::De)
+            )
+        );
+        item(Lang::De, r#"{"id":10,"success":15}"#);
+        assert_eq!(cover(Lang::De).1, Picture::Of(Lang::De));
+    }
+
+    #[test]
+    fn a_cover_with_a_language_in_its_name_is_not_shared() {
+        for (url, shared) in [
+            ("https://h/a/header.jpg", true),
+            ("https://h/a/header.jpg?t=1_german", true),
+            ("https://h/a_german/header.jpg", true),
+            ("https://h/a/header_alt_assets_2.jpg", true),
+            ("https://h/a/header", true),
+            ("https://h/a/header_german.jpg?t=1", false),
+            ("https://h/a/header_alt_assets_2_german.jpg", false),
+            // Steam's own fallback for the language.
+            ("https://h/a/header_english.jpg", false),
+            ("https://h/a/header_schinese.jpg#x", false),
+        ] {
+            let want = if shared {
+                Picture::Shared
+            } else {
+                Picture::Of(Lang::De)
+            };
+            assert_eq!(picture_at(url, Lang::De), want, "{url}");
+        }
+    }
+
+    #[test]
+    fn missing_in_one_language_only_counts_when_no_language_has_the_game() {
+        let c = Cache::open_in_memory().unwrap();
+        let gone = r#"{"id":10,"success":15}"#;
+        let item = |lang, body: &str, at| put(&c, 10, Source::StoreItems(lang), body, at);
+        let missing = |lang| store_item_missing(&c, 10, lang);
+        assert!(!missing(Lang::De), "not asked yet");
+        item(Lang::ZhTw, gone, 1);
+        assert!(missing(Lang::ZhTw));
+        assert!(!missing(Lang::De), "German is still to be asked for");
+        item(Lang::De, gone, 1);
+        assert!(missing(Lang::De));
+        item(Lang::En, r#"{"id":10,"success":1,"name":"N"}"#, 1);
+        assert!(!missing(Lang::De) && !missing(Lang::ZhTw));
+    }
+
+    #[test]
+    fn empty_answers_count_for_every_language_while_they_are_fresh() {
+        let no_stats = r#"{"playerstats":{"error":"Requested app has no stats","success":false}}"#;
+        let some = r#"{"playerstats":{"success":true,"achievements":[{"achieved":1}]}}"#;
+        let private = r#"{"playerstats":{"error":"Profile is not public","success":false}}"#;
+        let details = fx!("appdetails_ok.json");
+        let reviews = fx!("reviews_ok.json");
+        let no_reviews = r#"{"response":{"query_summary":{"total_reviews":0}}}"#;
+        assert!(validate(Source::Reviews(Lang::En), 620, no_reviews).is_ok());
+        type Of = fn(Lang) -> Source;
+        let cases: [(Of, &str, bool); 8] = [
+            (Source::AppDetails, r#"{"620":{"success":false}}"#, true),
+            (Source::AppDetails, details, false),
+            (Source::Reviews, no_reviews, true),
+            (Source::Reviews, reviews, false),
+            (|l| Source::Achievements(1, l), no_stats, true),
+            (|l| Source::Achievements(1, l), some, false),
+            (|l| Source::Achievements(1, l), private, false),
+            (Source::StoreItems, r#"{"id":620,"success":15}"#, false),
+        ];
+        for (of, body, want) in cases {
+            let c = Cache::open_in_memory().unwrap();
+            let known = |lang| known_empty(&c, 620, of, lang);
+            assert!(!known(Lang::De), "{body}");
+            put(&c, 620, of(Lang::Ko), body, now_secs());
+            assert_eq!(known(Lang::De), want, "{body}");
+            assert!(!known(Lang::Ko), "its own answer is for the cache to judge");
+            put(&c, 620, of(Lang::Ko), body, 1);
+            assert!(!known(Lang::De), "old: {body}");
+        }
     }
 }

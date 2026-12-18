@@ -169,6 +169,7 @@ mod tests {
     use crate::cache::Source;
     use crate::fetch::http::testing::Reply;
     use crate::i18n::{Lang, with_lang};
+    use crate::thumbs::Picture;
     use crate::worker::source::source_kind;
 
     #[test]
@@ -247,13 +248,13 @@ mod tests {
         put(
             &r.w.cache,
             1,
-            Source::StoreItems,
+            Source::StoreItems(Lang::ZhTw),
             r#"{"id":1,"success":1,"name":"One","type":0}"#,
             now_secs(),
         );
         r.net.route("steamstatic", Reply::Network);
         r.net.route("GetItems", Reply::Network);
-        r.w.handle(Job::Refresh(vec![1, 2]));
+        r.w.handle(Job::Refresh(Lang::ZhTw, vec![1, 2]));
         drain_queue(&mut r);
         assert_eq!(r.w.net_failed.len(), 2);
         r.serve_all_ok();
@@ -288,7 +289,13 @@ mod tests {
         let r = Rig::new();
         for id in ids {
             let body = format!(r#"{{"id":{id},"success":1,"name":"N","type":0}}"#);
-            put(&r.w.cache, id, Source::StoreItems, &body, now_secs());
+            put(
+                &r.w.cache,
+                id,
+                Source::StoreItems(Lang::ZhTw),
+                &body,
+                now_secs(),
+            );
         }
         r
     }
@@ -299,7 +306,7 @@ mod tests {
         let ids: Vec<u32> = (1..=100).collect();
         let mut r = rig_missing_thumbs(ids.clone());
         r.net.route("steamstatic", Reply::Network);
-        r.w.handle(Job::Refresh(ids.clone()));
+        r.w.handle(Job::Refresh(Lang::ZhTw, ids.clone()));
         drain_queue(&mut r);
         assert_eq!(r.net.calls_to("steamstatic"), 1);
         r.net
@@ -308,7 +315,8 @@ mod tests {
         drain_queue(&mut r);
         assert!(r.w.net_failed.is_empty());
         for id in ids {
-            assert!(r.w.thumbs_dir.join(format!("{id}.jpg")).exists(), "{id}");
+            let name = Picture::Shared.file_name(id);
+            assert!(r.w.thumbs_dir.join(name).exists(), "{id}");
         }
         assert_eq!(r.net.calls_to("steamstatic"), 101, "每款補抓一次");
     }
@@ -318,9 +326,9 @@ mod tests {
     fn force_one_asks_down_host_again() {
         let mut r = Rig::new();
         r.net.route("GetItems", Reply::Network);
-        r.w.handle(Job::Refresh(vec![1]));
+        r.w.handle(Job::Refresh(Lang::ZhTw, vec![1]));
         drain_queue(&mut r);
-        r.w.handle(Job::ForceOne(1));
+        r.w.handle(Job::ForceOne(Lang::ZhTw, 1));
         drain_queue(&mut r);
         assert_eq!(r.net.calls_to("GetItems"), 2);
     }
@@ -332,7 +340,7 @@ mod tests {
         r.serve_all_ok();
         r.net.route("steamstatic", Reply::Network);
         r.w.cache.fail_writes_for_test();
-        r.w.handle(Job::Refresh(vec![1, 2]));
+        r.w.handle(Job::Refresh(Lang::ZhTw, vec![1, 2]));
         for _ in 0..10 {
             if let Some(id) = r.w.queue.pop() {
                 r.w.process(id);
@@ -351,7 +359,7 @@ mod tests {
         r.net
             .route("steamstatic", Reply::Status(200, IMAGE.to_vec()));
         r.net.route("/apps/1/", Reply::Network);
-        r.w.handle(Job::Refresh(ids));
+        r.w.handle(Job::Refresh(Lang::ZhTw, ids));
         drain_queue(&mut r);
         for _ in 0..2 {
             r.w.probe_network();
@@ -371,13 +379,13 @@ mod tests {
     fn sources_of_the_same_data_share_one_cooldown() {
         for (first, second, want) in [
             (
-                Source::StoreItems,
-                Source::AppDetails,
+                Source::StoreItems(Lang::ZhTw),
+                Source::AppDetails(Lang::ZhTw),
                 "Could not fetch the store data: x",
             ),
             (
-                Source::TagListZh,
-                Source::TagListEn,
+                Source::TagList(Lang::ZhTw),
+                Source::TagList(Lang::En),
                 "Could not fetch the list of tags: x",
             ),
         ] {

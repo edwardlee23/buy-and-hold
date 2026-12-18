@@ -5,6 +5,7 @@ use super::data::now_secs;
 use super::format::Pending;
 use crate::cache::{Cached, Source as CacheSource};
 use crate::fetch::parse::{WishlistItem, parse_price};
+use crate::i18n::lang;
 use crate::model::{GameRow, Price};
 use crate::settings::CollectionChoice;
 use crate::state::{Reason, Source};
@@ -142,7 +143,7 @@ impl App {
             .filter(|r| r.price_wanted)
             .map(|r| r.appid)
             .collect();
-        self.send(Job::Prices(ids));
+        self.send(Job::Prices(lang(), ids));
     }
 }
 
@@ -172,7 +173,7 @@ mod tests {
     fn prices(jobs: &Receiver<Job>) -> Vec<Vec<u32>> {
         jobs.try_iter()
             .filter_map(|j| match j {
-                Job::Prices(ids) => Some(ids),
+                Job::Prices(_, ids) => Some(ids),
                 _ => None,
             })
             .collect()
@@ -197,7 +198,7 @@ mod tests {
         let prices: Vec<&Vec<u32>> = sent
             .iter()
             .filter_map(|j| match j {
-                Job::Prices(ids) => Some(ids),
+                Job::Prices(_, ids) => Some(ids),
                 _ => None,
             })
             .collect();
@@ -207,7 +208,7 @@ mod tests {
         assert_eq!(p, [7, 9], "已擁有的不抓價格");
         assert!(
             sent.iter()
-                .any(|j| matches!(j, Job::Refresh(ids) if ids == &[2, 7, 9]))
+                .any(|j| matches!(j, Job::Refresh(_, ids) if ids == &[2, 7, 9]))
         );
         let row = |id| app.rows.iter().find(|r| r.appid == id).unwrap();
         assert!(!row(2).price_wanted && row(7).price_wanted);

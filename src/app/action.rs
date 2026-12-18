@@ -194,8 +194,13 @@ impl App {
                 self.settings.language = choice;
                 self.mark_dirty();
                 // Also for the same choice: the system may have another language by now.
+                let before = i18n::lang();
                 i18n::apply(choice);
-                self.rebuild_all(false);
+                let changed = i18n::lang() != before;
+                self.rebuild_all(changed);
+                if changed {
+                    self.language_changed();
+                }
             }
             Action::ColumnWidths { widths } => {
                 self.settings.column_widths = (COLUMNS.iter().zip(widths))
@@ -299,7 +304,7 @@ impl App {
             Action::Force { id } => {
                 self.thumbs.retry(id);
                 self.touch(true);
-                self.send(Job::ForceOne(id));
+                self.send(Job::ForceOne(i18n::lang(), id));
                 if self.wanted_achievements().contains(&id) {
                     self.request_achievements(true);
                 }
@@ -718,7 +723,7 @@ mod tests {
         assert!(!app.thumbs.is_failed(2));
         assert_eq!(app.take_changes(), Some(true));
         let sent: Vec<Job> = jobs.try_iter().collect();
-        assert!(matches!(sent[..], [Job::ForceOne(2)]));
+        assert!(matches!(sent[..], [Job::ForceOne(_, 2)]));
     }
 
     #[test]
@@ -775,7 +780,17 @@ mod tests {
             assert_eq!(ui["tag_options"][0]["name"], tag, "the menus are rebuilt");
             assert_eq!(app.rows[0].tags[0].name, tag, "the rows are rebuilt");
             assert_eq!(ui["errors"], serde_json::json!(["an old message"]));
-            assert!(refreshed(&jobs).is_empty(), "nothing is fetched for it");
+            let sent: Vec<Job> = jobs.try_iter().collect();
+            let l = i18n::lang();
+            if choice == "system" {
+                assert!(sent.is_empty(), "the language is the same as before");
+            } else {
+                assert!(matches!(
+                    &sent[..],
+                    [Job::Prices(a, _), Job::Refresh(b, ids), Job::TagNames(c), Job::Achievements { lang: d, .. }]
+                        if [a, b, c, d] == [&l; 4] && ids == &[1, 2]
+                ));
+            }
         }
         let unknown = serde_json::json!({"type": "language", "choice": "fr"});
         assert!(serde_json::from_value::<Action>(unknown).is_err());

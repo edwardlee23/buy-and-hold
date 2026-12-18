@@ -9,7 +9,7 @@ use super::game_history::GameHistory;
 use super::notes::NoteEdit;
 use super::snapshot::Item;
 use crate::filter::LANGUAGE_OPTIONS;
-use crate::i18n::join;
+use crate::i18n::{Lang, join};
 use crate::model::SortField;
 use crate::steam::appinfo::AppMeta;
 use crate::t;
@@ -33,6 +33,9 @@ pub struct Details {
     /// 全部標籤（表格只顯示前幾個）。
     tags: Vec<Item>,
     fields: Vec<Field>,
+    /// The language of the achievement names that came from the API; the list is read again when
+    /// it changes.
+    achievement_lang: Option<Lang>,
     /// 分數各因子的值與權重，一行一個。
     score: String,
     pub(super) history: GameHistory,
@@ -124,6 +127,7 @@ impl App {
             x: self.no_thumb_coming(appid),
             tags: r.tags.iter().map(Item::of).collect(),
             fields,
+            achievement_lang: self.api_list_lang(appid),
             score: self.explain(appid),
             history: self.game_history(appid),
             note,

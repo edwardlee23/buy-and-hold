@@ -1,8 +1,9 @@
-//! 商店標籤名稱：以 Steam 的標籤 ID 查名稱。名稱來自 IStoreService/GetTagList，
-//! 優先用繁中，沒有才用英文；兩份都還沒拿到時顯示替代文字。
+//! 商店標籤名稱：以 Steam 的標籤 ID 查名稱。名稱來自 IStoreService/GetTagList，每種語言一份；
+//! 目前的語言沒有時依備援順序用其他語言的，都還沒拿到時顯示替代文字。
 
 use std::collections::HashMap;
 
+use crate::i18n::{Lang, lang};
 use crate::model::Tag;
 use crate::t;
 
@@ -12,29 +13,36 @@ pub const SHOWN_TAGS: usize = 5;
 /// 標籤 ID 對名稱。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TagNames {
-    zh: HashMap<u32, String>,
-    en: HashMap<u32, String>,
+    /// In the order of Lang::ALL; empty for a language whose list has not arrived.
+    by_lang: [HashMap<u32, String>; 5],
 }
 
 impl TagNames {
+    #[cfg(test)]
     pub fn new(zh: &[(u32, String)], en: &[(u32, String)]) -> Self {
-        Self {
-            zh: zh.iter().cloned().collect(),
-            en: en.iter().cloned().collect(),
-        }
+        let mut names = Self::default();
+        names.set(Lang::ZhTw, zh.to_vec());
+        names.set(Lang::En, en.to_vec());
+        names
     }
 
-    /// 沒有任何名稱（標籤清單還沒拿到或抓取失敗）。
-    pub fn is_empty(&self) -> bool {
-        self.zh.is_empty() && self.en.is_empty()
+    /// Takes the list of one language; the others stay.
+    pub fn set(&mut self, lang: Lang, names: Vec<(u32, String)>) {
+        self.by_lang[lang as usize] = names.into_iter().collect();
     }
 
-    /// The Chinese name, else the English one, else a placeholder in the current language. The
-    /// table's rows keep these names, so a change of language has to rebuild them.
+    /// Whether the list of this language has arrived.
+    pub fn has(&self, lang: Lang) -> bool {
+        !self.by_lang[lang as usize].is_empty()
+    }
+
+    /// The name in the current language, else in another one, else a placeholder. The table's
+    /// rows keep these names, so a change of language has to rebuild them.
     pub fn name(&self, id: u32) -> String {
-        self.zh
-            .get(&id)
-            .or_else(|| self.en.get(&id))
+        lang()
+            .fallbacks()
+            .into_iter()
+            .find_map(|l| self.by_lang[l as usize].get(&id))
             .cloned()
             .unwrap_or_else(|| t!("tag.unknown", id = id))
     }
@@ -65,8 +73,8 @@ mod tests {
             assert_eq!(names.name(19), "動作");
             assert_eq!(names.name(492), "Indie");
             assert_eq!(names.name(7), "標籤 #7");
-            assert!(!names.is_empty());
-            assert!(TagNames::default().is_empty());
+            assert!(names.has(Lang::ZhTw) && names.has(Lang::En));
+            assert!(!names.has(Lang::Ja));
             assert_eq!(
                 names.tags(&[492, 19]),
                 [
@@ -81,6 +89,28 @@ mod tests {
                 ]
             );
         });
+    }
+
+    #[test]
+    fn missing_names_come_from_english_then_chinese_then_the_rest() {
+        let list = |ids: &[u32], lang: Lang| -> Vec<_> {
+            ids.iter().map(|&id| (id, lang.code().to_owned())).collect()
+        };
+        let mut names = TagNames::default();
+        names.set(Lang::Ja, list(&[1], Lang::Ja));
+        names.set(Lang::En, list(&[1, 2], Lang::En));
+        names.set(Lang::ZhTw, list(&[1, 2, 3], Lang::ZhTw));
+        names.set(Lang::Ko, list(&[1, 2, 3, 4], Lang::Ko));
+        let shown =
+            |names: &TagNames, lang| with_lang(lang, || [1, 2, 3, 4].map(|id| names.name(id)));
+        assert_eq!(shown(&names, Lang::Ja), ["ja", "en", "zh-TW", "ko"]);
+        assert_eq!(shown(&names, Lang::De), ["en", "en", "zh-TW", "ko"]);
+        names.set(Lang::Ja, list(&[4], Lang::Ja));
+        assert_eq!(
+            shown(&names, Lang::Ja),
+            ["en", "en", "zh-TW", "ja"],
+            "replaced as a whole"
+        );
     }
 
     #[test]

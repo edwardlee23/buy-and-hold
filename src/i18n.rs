@@ -14,7 +14,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use windows_sys::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
 
 /// A language the app is translated into.
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Lang {
     #[serde(rename = "en")]
     En,
@@ -31,6 +31,26 @@ pub enum Lang {
 impl Lang {
     /// In the order of the declaration: `ALL[lang as usize] == lang`.
     pub const ALL: [Self; 5] = [Self::En, Self::ZhTw, Self::Ja, Self::De, Self::Ko];
+
+    /// The code in the settings, in the cache and in file names.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::ZhTw => "zh-TW",
+            Self::Ja => "ja",
+            Self::De => "de",
+            Self::Ko => "ko",
+        }
+    }
+
+    /// Where to look for data that each language has its own copy of: this language, then
+    /// English, Traditional Chinese and the rest.
+    pub fn fallbacks(self) -> [Self; 5] {
+        let mut all = Self::ALL;
+        // Stable: the others keep their order.
+        all.sort_by_key(|l| *l != self);
+        all
+    }
 
     /// What Steam calls it.
     pub fn steam(self) -> &'static str {
@@ -295,6 +315,29 @@ mod tests {
 
     fn args(list: &[(&'static str, &str)]) -> Vec<(&'static str, String)> {
         list.iter().map(|(n, v)| (*n, v.to_string())).collect()
+    }
+
+    #[test]
+    fn data_falls_back_to_english_then_chinese_then_the_rest() {
+        use Lang::*;
+        for (lang, want) in [
+            (En, [En, ZhTw, Ja, De, Ko]),
+            (ZhTw, [ZhTw, En, Ja, De, Ko]),
+            (Ja, [Ja, En, ZhTw, De, Ko]),
+            (De, [De, En, ZhTw, Ja, Ko]),
+            (Ko, [Ko, En, ZhTw, Ja, De]),
+        ] {
+            assert_eq!(lang.fallbacks(), want);
+        }
+    }
+
+    /// Also in the settings, so a change would lose the setting and the cache.
+    #[test]
+    fn codes_are_those_of_the_settings() {
+        for lang in Lang::ALL {
+            assert_eq!(serde_json::to_value(lang).unwrap(), lang.code());
+        }
+        assert_eq!(Lang::ALL.map(Lang::code), ["en", "zh-TW", "ja", "de", "ko"]);
     }
 
     #[test]

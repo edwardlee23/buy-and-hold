@@ -1,6 +1,7 @@
 //! 詳細面板的成就清單（開啟面板時才讀那一款的兩個檔案），以及用 API 補的完成度。
 
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
@@ -8,8 +9,9 @@ use serde::Serialize;
 
 use super::App;
 use super::format::format_date;
-use crate::cache::Source as CacheSource;
-use crate::fetch::parse::parse_player_achievements;
+use crate::cache::{Source as CacheSource, Stored};
+use crate::fetch::parse::{achievements_with_texts, parse_player_achievements};
+use crate::i18n::{Lang, lang};
 use crate::steam::SteamError;
 use crate::steam::achievements::{Achievement, Achievements, load_achievement_list};
 use crate::t;
@@ -48,19 +50,20 @@ pub struct AchievementSource {
     root: PathBuf,
     account_id: u32,
     appid: u32,
-    /// 快取裡 API 的回應；本機沒有清單時才用。
-    api: Option<String>,
+    /// The language of the names and descriptions.
+    lang: Lang,
+    /// 快取裡 API 查到的清單；本機沒有清單時才用。
+    api: Option<Vec<Achievement>>,
 }
 
 impl AchievementSource {
     /// 未解鎖在前，已解鎖依時間由新到舊；沒有清單可顯示時回傳原因。
     pub fn read(&self) -> Result<Vec<AchievementItem>, String> {
-        let local = load_achievement_list(&self.root, self.account_id, self.appid);
-        let api = || parse_player_achievements(self.api.as_deref()?).ok()?;
+        let local = load_achievement_list(&self.root, self.account_id, self.appid, self.lang);
         let list = match local {
             Ok(list) if !list.is_empty() => list,
-            local => match api() {
-                Some(list) => list,
+            local => match &self.api {
+                Some(list) => list.clone(),
                 None => local.map_err(|e| match e {
                     SteamError::Io(_, e) if e.kind() == ErrorKind::NotFound => {
                         t!("achievements.not_here")
@@ -81,6 +84,14 @@ impl AchievementSource {
     }
 }
 
+/// One list from the replies in several languages, the preferred one first: what is unlocked is
+/// the same in all, so the newest reply says that, whatever language it is in.
+fn merged(replies: &[Stored]) -> Option<Vec<Achievement>> {
+    let newest = replies.iter().min_by_key(|s| Reverse(s.fetched_at))?;
+    let texts: Vec<&str> = replies.iter().map(|s| s.body.as_str()).collect();
+    achievements_with_texts(&newest.body, &texts)
+}
+
 impl App {
     pub fn achievement_source(&self, appid: u32) -> Result<AchievementSource, String> {
         let root = self.thumb_dirs.steam_root.clone();
@@ -91,15 +102,26 @@ impl App {
                 .ok_or_else(|| t!("notes.no_account"))?
                 .account_id,
             appid,
-            api: self.cached_achievements(appid),
+            lang: lang(),
+            api: merged(&self.api_replies(appid)),
         })
     }
 
-    /// 快取裡目前帳號這一款的 API 回應；沒有 key 時不用。
-    fn cached_achievements(&self, appid: u32) -> Option<String> {
-        self.key.value()?;
-        let src = CacheSource::Achievements(self.current_account()?.account_id);
-        self.cache.as_ref()?.body(appid, src).ok()?
+    /// 快取裡目前帳號這一款的 API 回應，各語言都算，目前的語言在前；沒有 key 時不用。
+    fn api_replies(&self, appid: u32) -> Vec<Stored> {
+        let (Some(_), Some(account), Some(cache)) =
+            (self.key.value(), self.current_account(), &self.cache)
+        else {
+            return Vec::new();
+        };
+        let of = |l| CacheSource::Achievements(account.account_id, l);
+        cache.in_langs(appid, of, lang()).unwrap_or_default()
+    }
+
+    /// The language that the names in the API's list are in. It changes when the list arrives
+    /// in the language asked for, which the completion does not show.
+    pub(super) fn api_list_lang(&self, appid: u32) -> Option<Lang> {
+        self.api_replies(appid).first().map(|s| s.lang)
     }
 
     /// 要用 API 查成就的遊戲：有 key、擁有、玩過，而且本機沒有完成度。
@@ -135,12 +157,13 @@ impl App {
         self.send(Job::Achievements {
             key: self.key.value().cloned().unwrap_or_default(),
             accountid,
+            lang: lang(),
             appids,
             retry,
         });
     }
 
-    /// 從快取讀出目前帳號查過的完成度；沒有 key 時清空。
+    /// 從快取讀出目前帳號查過的完成度，不論查的時候是什麼語言，用最新的；沒有 key 時清空。
     pub(super) fn load_api_achievements(&mut self) {
         self.api_achievements.clear();
         let (Some(_), Some(account), Some(cache)) =
@@ -148,14 +171,19 @@ impl App {
         else {
             return;
         };
-        match cache.bodies(CacheSource::Achievements(account.account_id)) {
-            Ok(bodies) => {
-                self.api_achievements = bodies
+        match cache.bodies(|l| CacheSource::Achievements(account.account_id, l)) {
+            Ok(mut bodies) => {
+                // The newer answer for a game is handled last and replaces the older one.
+                bodies.sort_by_key(|(.., fetched_at)| *fetched_at);
+                let newest: HashMap<u32, _> = bodies
                     .into_iter()
-                    .filter_map(|(appid, body)| {
-                        let list = parse_player_achievements(&body).ok()??;
-                        Some((appid, Achievements::of(&list)?))
+                    .filter_map(|(appid, body, _)| {
+                        Some((appid, parse_player_achievements(&body).ok()??))
                     })
+                    .collect();
+                self.api_achievements = newest
+                    .into_iter()
+                    .filter_map(|(appid, list)| Some((appid, Achievements::of(&list)?)))
                     .collect();
             }
             Err(e) => self.push_error(t!("cache.not_read", error = e)),
@@ -241,6 +269,7 @@ mod tests {
             root: root.0.clone(),
             account_id: 1,
             appid: 10,
+            lang: Lang::En,
             api: None,
         };
         let list = source.read().unwrap();
@@ -258,7 +287,7 @@ mod tests {
             let (mut app, _jobs, _ev) = app();
             app.thumb_dirs.steam_root = Some(root.0.clone());
             let put = |app: &App, account, body| {
-                let src = CacheSource::Achievements(account);
+                let src = CacheSource::Achievements(account, Lang::ZhTw);
                 app.cache
                     .as_ref()
                     .unwrap()
@@ -273,6 +302,10 @@ mod tests {
             put(&app, 1, r#"{"playerstats":{"success":true}}"#);
             assert_eq!(read(&app).unwrap_err(), "這款遊戲沒有成就");
             put(&app, 1, API_LIST);
+            let empty = encode(&Kv::Obj("cache", vec![]));
+            root.write("UserGameStatsSchema_10.bin", &empty);
+            root.write("UserGameStats_1_10.bin", &empty);
+            assert_eq!(read(&app).unwrap()[0].name, "遠方", "an empty local list");
             root.write("UserGameStatsSchema_10.bin", &list_schema());
             root.write("UserGameStats_1_10.bin", &list_user());
             assert_eq!(read(&app).unwrap().len(), 35, "本機優先");
@@ -344,7 +377,7 @@ mod tests {
         app.act(Action::Force { id: 2 });
         let sent: Vec<Job> = jobs.try_iter().collect();
         assert!(
-            matches!(&sent[..], [Job::ForceOne(2), Job::Achievements { appids, .. }] if appids == &[2])
+            matches!(&sent[..], [Job::ForceOne(_, 2), Job::Achievements { appids, .. }] if appids == &[2])
         );
     }
 
@@ -412,7 +445,7 @@ mod tests {
         FakeKeyStore::install(&mut app);
         let cache = app.cache.as_ref().unwrap();
         for (appid, account) in [(1, 1), (2, 2)] {
-            let src = CacheSource::Achievements(account);
+            let src = CacheSource::Achievements(account, Lang::ZhTw);
             cache.put_ok(appid, src, API_LIST, 1).unwrap();
         }
         let ids = |app: &App| app.api_achievements.keys().copied().collect::<Vec<_>>();
@@ -511,7 +544,7 @@ mod tests {
                 let read = |app: &App| app.achievement_source(10)?.read();
                 let not_here = read(&app).unwrap_err();
                 let none = r#"{"playerstats":{"success":true,"achievements":[]}}"#;
-                let src = CacheSource::Achievements(1);
+                let src = CacheSource::Achievements(1, Lang::ZhTw);
                 let cache = app.cache.as_ref().unwrap();
                 cache.put_ok(10, src, none, 1).unwrap();
                 let empty = read(&app).unwrap_err();
@@ -532,5 +565,48 @@ mod tests {
                 assert_eq!(shown, want);
             });
         }
+    }
+
+    fn store(app: &App, lang: Lang, body: &str, at: i64) {
+        let src = CacheSource::Achievements(1, lang);
+        let cache = app.cache.as_ref().unwrap();
+        cache.put_ok(10, src, body, at).unwrap();
+    }
+
+    fn one(name: &str, achieved: u8) -> String {
+        format!(
+            r#"{{"playerstats":{{"success":true,"achievements":[
+            {{"apiname":"A","achieved":{achieved},"name":"{name}","description":"d"}}]}}}}"#
+        )
+    }
+
+    /// What is unlocked is known from any language, the names only from their own.
+    #[test]
+    fn completion_is_the_newest_and_names_are_in_the_language() {
+        let (mut app, _jobs, _ev) = app();
+        app.thumb_dirs.steam_root = Some(std::env::temp_dir().join("scs-no-steam-here"));
+        store(&app, Lang::ZhTw, &one("遠方", 1), 2);
+        store(&app, Lang::Ko, &one("먼 곳", 0), 1);
+        let shown = |app: &App, lang| {
+            with_lang(lang, || {
+                let list = app.achievement_source(10).unwrap().read().unwrap();
+                (list[0].name.clone(), app.api_list_lang(10))
+            })
+        };
+        assert_eq!(shown(&app, Lang::Ja), ("遠方".into(), Some(Lang::ZhTw)));
+        assert_eq!(shown(&app, Lang::Ko), ("먼 곳".into(), Some(Lang::Ko)));
+        let unlocked = |app: &App| {
+            let api = app.achievement_source(10).unwrap().api.unwrap();
+            (api[0].unlocked, app.api_achievements[&10].unlocked)
+        };
+        app.load_api_achievements();
+        assert_eq!(unlocked(&app), (true, 1));
+        store(&app, Lang::Ko, &one("먼 곳", 0), 3);
+        app.load_api_achievements();
+        assert_eq!(unlocked(&app), (false, 0));
+        app.rebuild_all(false);
+        assert_eq!(app.api_list_lang(99), None);
+        app.key = Source::Unavailable(Reason::NoKey);
+        assert_eq!(app.api_list_lang(10), None);
     }
 }

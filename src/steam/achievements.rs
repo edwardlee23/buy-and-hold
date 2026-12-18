@@ -17,6 +17,7 @@ use std::time::SystemTime;
 
 use super::paths::read_bytes_with_retry;
 use super::{ParseProblem, SteamError};
+use crate::i18n::Lang;
 
 /// 一款遊戲的成就完成度。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,11 +121,11 @@ impl<'a> Node<'a> {
         (!s.is_empty()).then(|| s.to_string())
     }
 
-    /// 「語言 → 文字」區塊的文字：繁中優先，其次英文。
-    fn localized(&self) -> Option<String> {
-        [&b"tchinese"[..], b"english"]
+    /// 「語言 → 文字」區塊的文字：lang 優先，其次依備援順序。
+    fn localized(&self, lang: Lang) -> Option<String> {
+        lang.fallbacks()
             .iter()
-            .find_map(|lang| self.child(lang)?.text())
+            .find_map(|lang| self.child(lang.steam().as_bytes())?.text())
     }
 }
 
@@ -251,7 +252,7 @@ pub fn completion(
 }
 
 /// 依定義檔的順序列出每個成就；是否解鎖和完成度一樣以 data 的位元為準。
-fn achievement_list(schema: &Node, user: &Node) -> Vec<Achievement> {
+fn achievement_list(schema: &Node, user: &Node, lang: Lang) -> Vec<Achievement> {
     let mut out = Vec::new();
     for (id, stat) in schema.child(b"stats").map_or(&[][..], Node::children) {
         let Some(bits) = stat.child(b"bits") else {
@@ -273,14 +274,12 @@ fn achievement_list(schema: &Node, user: &Node) -> Vec<Achievement> {
                 _ => None,
             };
             let display = |field: &[u8]| ach.child(b"display")?.child(field);
+            let text = |field: &[u8]| display(field)?.localized(lang);
             out.push(Achievement {
-                name: display(b"name")
-                    .and_then(Node::localized)
+                name: text(b"name")
                     .or_else(|| ach.child(b"name")?.text())
                     .unwrap_or_default(),
-                desc: display(b"desc")
-                    .and_then(Node::localized)
-                    .unwrap_or_default(),
+                desc: text(b"desc").unwrap_or_default(),
                 // 兩種型別都有。
                 hidden: matches!(display(b"hidden"), Some(Node::Int(1) | Node::Str(b"1"))),
                 unlocked,
@@ -291,11 +290,12 @@ fn achievement_list(schema: &Node, user: &Node) -> Vec<Achievement> {
     out
 }
 
-/// 讀一款遊戲的成就清單（唯讀）；沒有成就的遊戲是空的。
+/// 讀一款遊戲的成就清單（唯讀），文字用 lang；沒有成就的遊戲是空的。
 pub fn load_achievement_list(
     root: &Path,
     account_id: u32,
     appid: u32,
+    lang: Lang,
 ) -> Result<Vec<Achievement>, SteamError> {
     let dir = stats_dir(root);
     let schema_path = dir.join(format!("{SCHEMA_PREFIX}{appid}.bin"));
@@ -305,7 +305,7 @@ pub fn load_achievement_list(
     let damaged = |path| SteamError::Parse(path, ParseProblem::Damaged);
     let schema = parse_root(&schema).ok_or_else(|| damaged(schema_path))?;
     let user = parse_root(&user).ok_or_else(|| damaged(user_path))?;
-    Ok(achievement_list(&schema, &user))
+    Ok(achievement_list(&schema, &user, lang))
 }
 
 /// `<Steam>\appcache\stats`。
@@ -748,7 +748,11 @@ pub(crate) mod tests {
     #[test]
     fn list_has_names_hidden_and_unlock_times() {
         let (schema, user) = (list_schema(), list_user());
-        let list = achievement_list(&parse_root(&schema).unwrap(), &parse_root(&user).unwrap());
+        let list = achievement_list(
+            &parse_root(&schema).unwrap(),
+            &parse_root(&user).unwrap(),
+            Lang::ZhTw,
+        );
         let ach = |name: &str, desc: &str, hidden, unlocked, time| Achievement {
             name: name.into(),
             desc: desc.into(),
@@ -783,9 +787,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn list_texts_follow_the_language() {
+        let (schema, user) = (list_schema(), list_user());
+        let names = |lang| {
+            let list = achievement_list(
+                &parse_root(&schema).unwrap(),
+                &parse_root(&user).unwrap(),
+                lang,
+            );
+            let text = |i: usize| (list[i].name.clone(), list[i].desc.clone());
+            let unlocked: Vec<bool> = list.iter().map(|a| a.unlocked).collect();
+            (text(0), text(2), unlocked)
+        };
+        let english = names(Lang::En);
+        assert_eq!(english.0, ("First".into(), "Start".into()));
+        assert_eq!(english.1, ("ACH_C".into(), String::new()));
+        assert_eq!(names(Lang::Ja), english, "English stands in for Japanese");
+        assert_eq!(names(Lang::ZhTw).2, english.2);
+    }
+
+    #[test]
     fn list_reports_missing_and_damaged_files() {
         let root = TempRoot::new("list");
-        let load = || load_achievement_list(&root.0, 7, 10);
+        let load = || load_achievement_list(&root.0, 7, 10, Lang::ZhTw);
         let missing =
             |r| matches!(r, Err(SteamError::Io(_, e)) if e.kind() == std::io::ErrorKind::NotFound);
         assert!(missing(load()), "兩個檔案都沒有");

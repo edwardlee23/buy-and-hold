@@ -219,6 +219,7 @@ impl App {
     fn replace_settings(&mut self, settings: Settings) {
         let current = self.settings.account_id;
         self.settings = settings;
+        let before = i18n::lang();
         i18n::apply(self.settings.language);
         self.settings_loss = None;
         self.restored_choice = Some(self.settings.collection.clone());
@@ -239,12 +240,15 @@ impl App {
             self.fix_choice();
             self.rebuild_all(true);
         }
+        if i18n::lang() != before {
+            self.language_changed();
+        }
         let s = &self.settings;
         if (s.views.iter().map(|v| &v.filter))
             .chain([&s.filter])
             .any(|f| !f.legacy_tags.is_empty())
         {
-            self.send(Job::TagNames);
+            self.send(Job::TagNames(i18n::lang()));
         }
         self.save_now();
     }
@@ -476,6 +480,11 @@ mod tests {
         assert!(msg.starts_with(start), "all in the new language: {msg}");
         assert_eq!(i18n::lang(), Lang::De);
         assert_eq!(new.app.all_tags[0].name, "Tag Nr. 7", "rows are rebuilt");
+        let jobs: Vec<Job> = new.jobs.try_iter().collect();
+        let asked = |job: fn(&Job) -> bool| jobs.iter().any(job);
+        assert!(asked(|j| matches!(j, Job::TagNames(Lang::De))));
+        assert!(asked(|j| matches!(j, Job::Refresh(Lang::De, _))));
+        assert_eq!(new.app.thumbs.version(1), 1, "the covers too");
         assert_eq!(new.app.settings.language, german);
         assert_eq!(load_settings(&new.app.paths.settings).language, german);
     }
@@ -1089,7 +1098,7 @@ mod tests {
             let file = old.back_up("backup.json");
             let mut pc = Pc::new(&format!("tags-{i}"));
             pc.restore(&file).unwrap();
-            let asked = pc.jobs.try_iter().any(|j| matches!(j, Job::TagNames));
+            let asked = pc.jobs.try_iter().any(|j| matches!(j, Job::TagNames(_)));
             assert_eq!(asked, in_view.is_some(), "{in_view:?}");
         }
     }

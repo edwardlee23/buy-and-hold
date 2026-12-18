@@ -1,14 +1,15 @@
 //! 整份的清單：擁有的遊戲、標籤名稱、願望清單。
 
 use super::report::{ErrorKind, FetchKind, scrub_key};
-use super::source::{source_kind, source_url};
-use super::{ListError, Worker, now_secs};
+use super::source::{Step, source_kind, source_step, source_url};
+use super::{Event, ListError, Worker, now_secs};
 use crate::cache::{Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http;
 use crate::fetch::parse::{
     OwnedGame, WishlistItem, parse_owned_games, parse_tag_list, parse_wishlist,
 };
+use crate::i18n::Lang;
 
 impl Worker {
     pub(super) fn fetch_owned(
@@ -32,9 +33,35 @@ impl Worker {
         }
     }
 
+    /// The answer to Job::TagNames: the lists of the language and of English, and what the cache
+    /// has of other languages, for tags without a name in those. When a list has to be fetched
+    /// first, what is at hand is sent before it.
+    pub(super) fn send_tag_names(&mut self) {
+        let mut wanted = vec![self.lang, Lang::En];
+        wanted.dedup();
+        let stored = self.cache.in_langs(0, Source::TagList, self.lang);
+        let mut lists: Vec<_> = (stored.unwrap_or_default().into_iter())
+            .filter_map(|s| Some((s.lang, parse_tag_list(&s.body).ok()?)))
+            .collect();
+        let waits = wanted.iter().any(|&lang| {
+            let src = Source::TagList(lang);
+            let paused = self.http.is_paused(&source_url(src, 0));
+            (self.cache.get(0, src, now_secs()))
+                .is_ok_and(|c| source_step(&c, paused) == Step::Fetch)
+        });
+        if waits && !lists.is_empty() {
+            self.send(Event::TagNames(lists.clone()));
+        }
+        lists.retain(|(lang, _)| !wanted.contains(lang));
+        for lang in wanted {
+            lists.push((lang, self.tag_list(Source::TagList(lang))));
+        }
+        self.send(Event::TagNames(lists));
+    }
+
     /// 標籤名稱清單（存在快取的 appid 0）：新鮮就用快取；過期或沒有就抓，抓不到（限流、
     /// 網路錯誤、一天內失敗過）時用舊的。
-    pub(super) fn tag_list(&mut self, src: Source) -> Vec<(u32, String)> {
+    fn tag_list(&mut self, src: Source) -> Vec<(u32, String)> {
         let now = now_secs();
         let stale = |w: &Self| {
             w.cache
@@ -329,12 +356,18 @@ mod tests {
             put(&r.w.cache, 1, Source::Wishlist, list, old);
             r.net.route("GetTagList", Reply::status(500));
             r.net.route("GetWishlist", Reply::status(500));
-            r.w.handle(Job::TagNames);
+            ask(&mut r);
             r.w.handle(Job::Wishlist { steamid64: ME });
             let evs = r.events();
             assert_eq!(Rig::errors_containing(&evs, "標籤清單"), 1);
             assert_eq!(Rig::errors_containing(&evs, "願望清單"), 1);
         });
+    }
+
+    fn ask(r: &mut Rig) {
+        r.w.handle(Job::TagNames(Lang::ZhTw));
+        assert!(std::mem::take(&mut r.w.tag_names_wanted));
+        r.w.send_tag_names();
     }
 
     #[test]
@@ -348,13 +381,13 @@ mod tests {
             "language=english",
             Reply::ok(r#"{"response":{"tags":[{"tagid":19,"name":"Action"}]}}"#),
         );
-        let want = Event::TagNames {
-            zh: vec![(19, "動作".into())],
-            en: vec![(19, "Action".into())],
-        };
-        r.w.handle(Job::TagNames);
+        let want = Event::TagNames(vec![
+            (Lang::ZhTw, vec![(19, "動作".into())]),
+            (Lang::En, vec![(19, "Action".into())]),
+        ]);
+        ask(&mut r);
         assert_eq!(r.events(), std::slice::from_ref(&want));
-        r.w.handle(Job::TagNames);
+        ask(&mut r);
         assert_eq!(r.events(), [want], "30 天內用快取");
         assert_eq!(r.net.calls_to("GetTagList"), 2, "繁中、英文各一次");
     }
@@ -367,20 +400,64 @@ mod tests {
             put(
                 &r.w.cache,
                 0,
-                Source::TagListZh,
+                Source::TagList(Lang::ZhTw),
                 old,
                 now_secs() - 31 * 86_400,
             );
             r.net.route("GetTagList", Reply::status(500));
-            r.w.handle(Job::TagNames);
+            ask(&mut r);
             let evs = r.events();
-            assert!(evs.contains(&Event::TagNames {
-                zh: vec![(19, "動作".into())],
-                en: vec![],
-            }));
+            assert!(evs.contains(&Event::TagNames(vec![
+                (Lang::ZhTw, vec![(19, "動作".into())]),
+                (Lang::En, vec![])
+            ])));
             assert_eq!(Rig::errors_containing(&evs, "標籤清單"), 1);
-            r.w.handle(Job::TagNames);
+            ask(&mut r);
             assert_eq!(r.net.calls_to("GetTagList"), 2, "失敗後一天內不重抓");
         });
+    }
+
+    /// Only the last of several languages is fetched, after what is at hand has been sent.
+    #[test]
+    fn tag_names_of_the_last_language_are_fetched() {
+        let tags =
+            |name: &str| format!(r#"{{"response":{{"tags":[{{"tagid":19,"name":"{name}"}}]}}}}"#);
+        let list = |name: &str| vec![(19, name.to_owned())];
+        let mut r = Rig::new();
+        for (lang, name) in [(Lang::ZhTw, "動作"), (Lang::En, "Action")] {
+            put(
+                &r.w.cache,
+                0,
+                Source::TagList(lang),
+                &tags(name),
+                now_secs(),
+            );
+        }
+        r.net
+            .route("language=japanese", Reply::ok(&tags("アクション")));
+        for lang in [Lang::De, Lang::Ja] {
+            r.w.handle(Job::TagNames(lang));
+        }
+        assert_eq!(r.net.calls_to("GetTagList"), 0);
+        r.w.send_tag_names();
+        let en = (Lang::En, list("Action"));
+        let zh = (Lang::ZhTw, list("動作"));
+        let ja = (Lang::Ja, list("アクション"));
+        assert_eq!(
+            r.events(),
+            [
+                Event::TagNames(vec![en.clone(), zh.clone()]),
+                Event::TagNames(vec![zh.clone(), ja.clone(), en.clone()]),
+            ]
+        );
+        assert_eq!(r.net.calls_to("GetTagList"), 1, "only Japanese");
+        r.w.handle(Job::TagNames(Lang::En));
+        r.w.send_tag_names();
+        assert_eq!(
+            r.events(),
+            [Event::TagNames(vec![zh, ja, en])],
+            "all from the cache, once"
+        );
+        assert_eq!(r.net.calls_to("GetTagList"), 1);
     }
 }

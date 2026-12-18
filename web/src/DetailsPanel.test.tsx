@@ -47,6 +47,22 @@ test("the completion is found by field id, whatever the labels say", async () =>
     await waitFor(() => expect(backend.count("get_achievements")).toBe(before + 1));
 });
 
+test("the achievements are read again when their names arrive in the new language", async () => {
+    const { backend, user } = await start();
+    const show = (achievement_lang: string) => {
+        backend.replies.get_details = () => ({ ...sampleDetails(1), achievement_lang });
+    };
+    show("zh-TW");
+    await user.click(screen.getByRole("gridcell", { name: "遊戲 1" }));
+    const panel = within(await screen.findByRole("complementary"));
+    await panel.findAllByRole("listitem");
+    const before = backend.count("get_achievements");
+    await act(() => backend.changed(true));
+    show("ja");
+    await act(() => backend.changed(true));
+    await waitFor(() => expect(backend.count("get_achievements")).toBe(before + 1));
+});
+
 test("上一款的資料比較晚到時不會蓋掉目前這一款", async () => {
     const { backend, user } = await start();
     const release = backend.hold("get_details");

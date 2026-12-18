@@ -732,7 +732,9 @@ mod tests {
                  INSERT INTO prices VALUES (620, 5, 8000, 26800, 70);",
             );
             let cache = Cache::open(&pc.old("cache.sqlite")).unwrap();
-            cache.put_ok(620, Source::StoreItems, "body", 5).unwrap();
+            cache
+                .put_ok(620, Source::StoreItems(Lang::ZhTw), "body", 5)
+                .unwrap();
             std::fs::write(
                 pc.old("settings.json"),
                 r#"{"account_id": 1, "column_widths": {"名稱": 300}}"#,
@@ -863,7 +865,10 @@ mod tests {
         assert_eq!(pc.new_notes(), [(620, note(620)), (730, note(730))].into());
         let cache = Cache::open(&pc.new_file("cache.sqlite")).unwrap();
         assert_eq!(
-            cache.body(620, Source::StoreItems).unwrap().as_deref(),
+            cache
+                .body(620, Source::StoreItems(Lang::ZhTw))
+                .unwrap()
+                .as_deref(),
             Some("body")
         );
         let (settings, problems, ..) = load_settings_report(&pc.new_file("settings.json"));

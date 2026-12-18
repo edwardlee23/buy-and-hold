@@ -5,13 +5,20 @@ import type { Achievement } from "./types";
 
 type Result = { id: number; items: Achievement[]; problem: string | null };
 
+type Props = {
+    id: number;
+    completion?: string;
+    /** See Details.achievement_lang. */
+    namesIn: string | null;
+};
+
 /** 詳細面板的成就清單；收合時不讀檔。面板常因別款更新而重畫，用 memo 讓清單不跟著畫。 */
-export const AchievementList = memo(({ id, completion }: { id: number; completion?: string }) => {
+export const AchievementList = memo(({ id, completion, namesIn }: Props) => {
     const lang = useLang();
     const [open, setOpen] = useState(true);
     const [result, setResult] = useState<Result | null>(null);
 
-    // biome-ignore lint/correctness/useExhaustiveDependencies: a new completion means new unlocked achievements, and the backend words the status in lang
+    // biome-ignore lint/correctness/useExhaustiveDependencies: a new completion means new unlocked achievements, namesIn that the names came in another language, and the backend words the status in lang
     useEffect(() => {
         if (!open) return;
         let stopped = false;
@@ -25,7 +32,7 @@ export const AchievementList = memo(({ id, completion }: { id: number; completio
         return () => {
             stopped = true;
         };
-    }, [id, completion, open, lang]);
+    }, [id, completion, namesIn, open, lang]);
 
     return (
         <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
