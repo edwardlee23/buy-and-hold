@@ -81,7 +81,7 @@ mod tests {
             log.push("a".into());
             log.push("b".into());
             log.push("a".into());
-            assert_eq!(log.lines(), ["b", "a（×2）"]);
+            assert_eq!(log.lines(), ["b", "a（×2）"]); // cjk-ok: zh-TW wording
         });
     }
 
@@ -95,7 +95,7 @@ mod tests {
             assert_eq!(log.lines(), ["2", "3", "4", "5", "6"]);
             assert_eq!(
                 log.dropped_note().as_deref(),
-                Some("另有 2 則較早的錯誤已省略")
+                Some("另有 2 則較早的錯誤已省略") // cjk-ok: zh-TW wording
             );
             log.clear_dropped();
             assert_eq!(log.dropped_note(), None);
@@ -110,11 +110,11 @@ mod tests {
             log.push("b".into());
             log.push("b".into());
             log.dismiss("a");
-            assert_eq!(log.lines(), ["b（×2）"]);
-            // 畫面上還是舊的次數：不關錯別則。
+            assert_eq!(log.lines(), ["b（×2）"]); // cjk-ok: zh-TW wording
+            // The screen still shows the old count: do not close the wrong line.
             log.dismiss("b");
-            assert_eq!(log.lines(), ["b（×2）"]);
-            log.dismiss("b（×2）");
+            assert_eq!(log.lines(), ["b（×2）"]); // cjk-ok: zh-TW wording
+            log.dismiss("b（×2）"); // cjk-ok: zh-TW wording
             assert!(log.lines().is_empty());
         });
     }

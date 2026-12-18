@@ -1,4 +1,4 @@
-//! 從 Steam 檔案與快取組出目前要顯示的清單。
+//! Builds the list to show from the Steam files and the cache.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -32,7 +32,7 @@ pub(super) fn now_secs() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
-/// Unix 秒在本機時區的日期。
+/// The date of Unix seconds in the local time zone.
 pub(super) fn local_day(ts: i64) -> NaiveDate {
     chrono::DateTime::from_timestamp(ts, 0)
         .unwrap_or_default()
@@ -40,8 +40,8 @@ pub(super) fn local_day(ts: i64) -> NaiveDate {
         .date_naive()
 }
 
-/// 快取中完全沒有紀錄的來源算「尚未抓到」。商店資料與評價有 GetItems 或備援來源
-/// （appdetails、GetAppReviews）任一份紀錄就不算。
+/// A source with no record at all in the cache counts as "not fetched yet". Store data and reviews do not, once there is any record of GetItems
+/// or of a fallback source (appdetails, GetAppReviews).
 /// An answer in another language counts, as it is shown until the one in lang is there. A
 /// failure in another language does not: lang is still going to be asked for.
 fn pending_of(cache: &Cache, appid: u32, lang: Lang, now: i64) -> Pending {
@@ -53,15 +53,15 @@ fn pending_of(cache: &Cache, appid: u32, lang: Lang, now: i64) -> Pending {
     Pending {
         details: store_missing && missing(CacheSource::AppDetails),
         reviews: store_missing && missing(CacheSource::Reviews),
-        // 標籤也可能來自 appinfo，由 build_row 決定。
+        // Tags may also come from appinfo; build_row decides.
         tags: false,
-        // 價格只有願望清單的列才要，由 build_row 決定。
+        // Only wishlist rows need a price; build_row decides.
         price: false,
     }
 }
 
-/// 標籤：appinfo 有這一款的標籤就用它（和動態收藏同一份資料），否則用 GetItems 的；
-/// 名稱由標籤清單查。
+/// Tags: the appinfo tags of this game when there are any (the same data as dynamic collections), else those of GetItems;
+/// names are looked up in the tag list.
 fn row_tags(meta_tags: Option<&[u32]>, store: &[Tag], names: &TagNames) -> Vec<Tag> {
     match meta_tags.filter(|t| !t.is_empty()) {
         Some(ids) => names.tags(ids),
@@ -72,8 +72,8 @@ fn row_tags(meta_tags: Option<&[u32]>, store: &[Tag], names: &TagNames) -> Vec<T
     }
 }
 
-/// 清單中出現過的標籤：依名稱排序，同一個 ID 只留一個（名稱不同時取最小的）。
-/// 先以 ID 去重、只複製不重複的標籤；5,000 款各 20 個標籤時，複製全部再排序要十幾 ms。
+/// Tags that appear in the list: sorted by name, one per ID (the smallest name when names differ).
+/// IDs are deduplicated first and only unique tags copied; with 5,000 games of 20 tags each, copying all and then sorting takes over ten ms.
 fn unique_tags(rows: &[GameRow]) -> Vec<Tag> {
     let mut by_id: HashMap<u32, &Tag> = HashMap::new();
     for t in rows.iter().flat_map(|r| &r.tags) {
@@ -91,30 +91,30 @@ fn unique_tags(rows: &[GameRow]) -> Vec<Tag> {
     tags
 }
 
-/// 最近更新：appinfo 裡公開分支最後一次發佈的時間；appinfo 沒讀到或沒有這一款時為 None。
+/// Last update: when appinfo's public branch was last released; None when appinfo was not read or lacks the game.
 fn app_updated(meta: Option<&AppMetaMap>, appid: u32) -> Option<i64> {
     meta?.get(&appid)?.updated
 }
 
-/// 選擇已不存在（收藏被刪、key 被移除）時該換成什麼；仍有效則為 None。
-/// has_key 為 None 表示認證管理員讀不到、不知道有沒有 key；collections 為 None 表示收藏沒讀到。
-/// 不知道的情況一律當成仍有效：暫時讀不到只改變顯示（effective_choice），不改寫設定。
+/// What to switch to when the selection no longer exists (a deleted collection, a removed key); None while it is still valid.
+/// has_key None means Credential Manager cannot be read, so whether there is a key is unknown; collections None means the collections were not read.
+/// Anything unknown counts as still valid: a read that fails for now changes only what is shown (effective_choice), never the settings.
 fn fallback_choice(
     choice: &CollectionChoice,
     has_key: Option<bool>,
     collections: Option<&[Collection]>,
 ) -> Option<CollectionChoice> {
     let Some(has_key) = has_key else {
-        // 不知道有沒有 key：只能檢查收藏是否還在。
+        // Unknown whether there is a key: only check that the collection is still there.
         return fallback_choice(choice, Some(true), collections);
     };
     let valid = match (choice, collections) {
         (CollectionChoice::AllCollections, _) => true,
-        // 願望清單取不到只是暫時（空的、不公開、網路），不改寫選擇。
+        // A wishlist that cannot be fetched is only temporary (empty, private, network), so the selection stays.
         (CollectionChoice::Wishlist, _) => true,
         (CollectionChoice::Library, _) => has_key,
         (CollectionChoice::One(_), None) => true,
-        // 動態收藏要條件都支援，且有 key 才拿得到擁有清單。
+        // A dynamic collection needs all its conditions supported, and a key to get the owned games.
         (CollectionChoice::One(id), Some(collections)) => collections.iter().any(|c| {
             &c.id == id
                 && c.filter
@@ -125,7 +125,7 @@ fn fallback_choice(
     (!valid).then_some(CollectionChoice::AllCollections)
 }
 
-/// 選擇是否需要擁有清單：「整個收藏庫」與動態收藏。
+/// Whether the selection needs the owned games: "whole library" and dynamic collections.
 pub(super) fn needs_owned(choice: &CollectionChoice, collections: &[Collection]) -> bool {
     match choice {
         CollectionChoice::Library => true,
@@ -134,8 +134,8 @@ pub(super) fn needs_owned(choice: &CollectionChoice, collections: &[Collection])
     }
 }
 
-/// 把一份讀取結果放進 slot；回傳（可用的資料是否有變, 要顯示的錯誤）。
-/// 失敗時有上次的資料就沿用（Failed 帶著它）並在錯誤後註明；切換帳號後還沒讀到過就沒有資料。
+/// Puts one read result into slot; returns (whether the usable data changed, the error to show).
+/// On failure the last data stays when there is some (Failed carries it) and the error says so; after switching accounts there is no data until a read succeeds.
 fn take_result<T: PartialEq>(
     slot: &mut Source<T>,
     result: Result<T, crate::steam::SteamError>,
@@ -157,11 +157,11 @@ fn take_result<T: PartialEq>(
     }
 }
 
-/// 目前選擇的 appid（遞增、去重）；None 表示還在載入（本機檔案讀取中，或「整個收藏庫」、
-/// 動態收藏還在等擁有清單），表格顯示「載入中」。擁有清單取得失敗時先顯示所有收藏。
-/// facts 是擁有清單上給動態收藏條件看的資料，有擁有清單時才有；
-/// known 表示 facts 用到的 appinfo、安裝資料是否已讀到（沒讀到的條件算不出來）。
-/// 跟 Steam 一樣不顯示「隱藏」收藏裡的遊戲（選的就是「隱藏」時除外）。
+/// Appids of the current selection (ascending, deduplicated); None means still loading (local files being read, or "whole library"
+/// and dynamic collections waiting for the owned games), and the table shows "loading". When fetching the owned games failed, all collections show for now.
+/// facts is the data of the owned games for dynamic conditions, present only with the owned games;
+/// known tells whether the appinfo and install data facts uses were read (conditions on unread data cannot be evaluated).
+/// Like Steam, games in the "hidden" collection are not shown (except when "hidden" itself is selected).
 fn choose_ids(
     choice: &CollectionChoice,
     collections: &[Collection],
@@ -170,7 +170,7 @@ fn choose_ids(
     known: Known,
     local_loading: bool,
 ) -> Option<Vec<u32>> {
-    // 等擁有清單：只有還沒有任何清單（沒有上次的資料）時才顯示「載入中」。
+    // Waiting for the owned games: show "loading" only when there is no list yet (no last data).
     let waiting_owned = match owned {
         Source::Loading { last: None } => true,
         Source::NotLoaded
@@ -182,7 +182,7 @@ fn choose_ids(
     if local_loading || (needs_owned(choice, collections) && waiting_owned) {
         return None;
     }
-    // 選的動態收藏還在等好友的遊戲庫（有擁有清單才會去抓）：也顯示「載入中」。
+    // The selected dynamic collection still waits for friends' libraries (fetched only with the owned games): also show "loading".
     let friends_loading = matches!(choice, CollectionChoice::One(id)
         if collections.iter().any(|c| &c.id == id
             && c.filter.as_ref().and_then(|f| f.missing_data(known))
@@ -213,9 +213,9 @@ fn choose_ids(
     Some(ids)
 }
 
-/// 把不分帳號的讀取結果放進 slot；回傳（可用的資料是否有變, 要顯示的錯誤）。
-/// 讀到過就沿用上次的資料並註明；從沒讀到過則沒有資料（相關條件無法計算）。
-/// 檔案不存在（沒裝或還沒產生）且沒有舊資料時是 Unavailable，不另外提示。
+/// Puts a read result that is not per account into slot; returns (whether the usable data changed, the error to show).
+/// Once read, the last data stays and the error says so; never read means no data (conditions on it cannot be evaluated).
+/// A missing file (not installed or not created yet) without old data is Unavailable, with no message.
 fn take_global<T: PartialEq>(
     slot: &mut Source<T>,
     result: Result<T, crate::steam::SteamError>,
@@ -231,8 +231,8 @@ fn take_global<T: PartialEq>(
 }
 
 impl App {
-    /// 清掉目前帳號的資料，請背景讀收藏與遊玩資料（唯讀）；有 key 就要擁有的遊戲。
-    /// 讀完由 apply_load 重建清單，讀取期間表格顯示「載入中」。
+    /// Clears the current account's data and asks the background to read the collections and play data (read-only); with a key it also asks for the owned games.
+    /// When reading is done apply_load rebuilds the list; while reading, the table shows "loading".
     pub(super) fn load_account(&mut self) {
         self.collections = Source::NotLoaded;
         self.local = Source::NotLoaded;
@@ -268,10 +268,10 @@ impl App {
         self.rebuild_all(true);
     }
 
-    /// 套用背景讀完的收藏與遊玩資料；切換帳號前送出的舊結果直接丟掉。
-    /// 重讀時資料沒變就不重建清單。
+    /// Applies the collections and play data read in the background; an old result sent before switching accounts is dropped.
+    /// A reload with unchanged data does not rebuild the list.
     pub(super) fn apply_load(&mut self, load: LocalLoad) {
-        // appinfo 與安裝資料不分帳號；appinfo 背景只在檔案有變時送一次，舊帳號的結果也要收下。
+        // appinfo and install data are not per account; the background sends appinfo only once when the file changes, so a result for the old account is taken too.
         let (meta_changed, meta_err) = match load.app_meta {
             Some(r) => {
                 if let Ok(l) = &r {
@@ -297,7 +297,7 @@ impl App {
             }
             None => (false, None),
         };
-        // 同一個檔案沒變、又是同樣的錯誤：使用者可能已經關掉提示，不再提示一次。
+        // Same file unchanged with the same error: the user may have closed the message already, so do not show it again.
         let [cols_repeated, local_repeated, inst_repeated] = load.repeated;
         let (inst_changed, inst_err) = take_global(&mut self.installed, load.installed);
         for e in [meta_err, inst_err.filter(|_| !inst_repeated)]
@@ -313,15 +313,15 @@ impl App {
             }
             return;
         }
-        // 重讀失敗沿用上次的資料（Failed 帶著它）。
+        // A failed reload keeps the last data (Failed carries it).
         let (cols_changed, cols_err) = take_result(&mut self.collections, load.collections);
         let local_read = load.local.is_ok();
         let (local_changed, local_err) = take_result(&mut self.local, load.local);
-        // 讀取失敗時手上是以前的資料，不能記成今天讀到的。
+        // When reading failed, the data in hand is older and must not be recorded as read today.
         if local_read {
             self.record_play(PlaySource::Local);
         }
-        // 成就：None 表示統計檔沒變，沿用。
+        // Achievements: None means the stats files did not change; keep them.
         let (ach_changed, ach_err) = match load.achievements {
             Some(r) => {
                 let result = r.map(|l| self.keep_unreadable(l));
@@ -346,14 +346,14 @@ impl App {
             || global_changed
         {
             self.fix_choice();
-            // 收藏可能多了新的好友條件。
+            // The collections may have new friend conditions.
             self.request_friends(false);
             self.rebuild_all(true);
             self.request_achievements(false);
         }
     }
 
-    /// 統計檔讀不到的遊戲補上舊值（有的話）並提示；回傳要採用的成就資料。
+    /// For games whose stats file cannot be read, fills in old values (if any) and reports it; returns the achievement data to use.
     fn keep_unreadable(&mut self, load: AchievementLoad) -> AchievementMap {
         let AchievementLoad {
             mut map,
@@ -382,7 +382,7 @@ impl App {
         map
     }
 
-    /// 有沒有 API key；認證管理員讀不到（或還沒讀）時為 None，不知道。
+    /// Whether there is an API key; None when Credential Manager cannot be read (or has not been read yet), so it is unknown.
     fn has_key(&self) -> Option<bool> {
         match &self.key {
             Source::Ready(_) => Some(true),
@@ -391,21 +391,21 @@ impl App {
         }
     }
 
-    /// 這個選擇只是因為沒有 API key 才無效（有 key 就有效）。
+    /// This selection is invalid only because there is no API key (it is valid with a key).
     pub(super) fn only_lacks_key(&self, choice: &CollectionChoice) -> bool {
         let fallback =
             |has_key| fallback_choice(choice, has_key, self.collections.value().map(Vec::as_slice));
         fallback(self.has_key()).is_some() && fallback(Some(true)).is_none()
     }
 
-    /// 這個選擇確定不能用。
+    /// This selection surely cannot be used.
     pub(super) fn is_unusable(&self, choice: &CollectionChoice) -> bool {
         let collections = self.collections.value().map(Vec::as_slice);
         fallback_choice(choice, self.has_key(), collections).is_some()
     }
 
-    /// 選擇已不存在（收藏被刪、key 被移除）時退回「所有收藏」；回傳選擇是否有變。
-    /// 收藏或 key 暫時讀不到時不改寫，下次讀到再判斷。
+    /// Falls back to "all collections" when the selection no longer exists (a deleted collection, a removed key); returns whether the selection changed.
+    /// When the collections or the key cannot be read for now, nothing is rewritten; it is decided at the next successful read.
     pub(super) fn fix_choice(&mut self) -> bool {
         let fallback = fallback_choice(
             &self.settings.collection,
@@ -420,7 +420,7 @@ impl App {
         changed
     }
 
-    /// 擁有清單上每個遊戲給動態收藏條件看的資料；還沒取得擁有清單時為 None。
+    /// Data of each owned game for dynamic conditions; None while the owned games are not fetched yet.
     fn game_facts(&self) -> Option<Vec<GameFacts<'_>>> {
         let owned = self.owned.value()?;
         Some(
@@ -432,7 +432,7 @@ impl App {
                     GameFacts {
                         appid: o.appid,
                         name: &o.name,
-                        // 時數為 0 時，Steam 把最後遊玩時間也當成沒有（裝過但沒玩過的遊戲）。
+                        // With 0 hours Steam treats the last played time as missing too (installed but never played).
                         played: playtime_min > 0 && last_played.is_some(),
                         installed: self.installed.value().is_some_and(|s| s.contains(&o.appid)),
                         meta: self.app_meta.value().and_then(|m| m.get(&o.appid)),
@@ -442,7 +442,7 @@ impl App {
         )
     }
 
-    /// 動態收藏條件需要的資料是否已取得。
+    /// Whether the data dynamic conditions need has been fetched.
     pub(super) fn known(&self) -> Known<'_> {
         Known {
             appinfo: self.app_meta.value().is_some(),
@@ -451,7 +451,7 @@ impl App {
         }
     }
 
-    /// 目前選擇的 appid；None 表示還在載入。
+    /// Appids of the current selection; None means still loading.
     pub(super) fn visible_appids(&self) -> Option<Vec<u32>> {
         if let Some(ids) = self.wishlist_ids() {
             return ids;
@@ -467,15 +467,15 @@ impl App {
         )
     }
 
-    /// 送出抓取後呼叫：所選的清單變成要等新資料時改顯示「載入中」，不留著退回時顯示的清單，
-    /// 免得選單寫的和表格不是同一份。
+    /// Called after sending fetches: when the selected list now waits for new data, show "loading" instead of keeping the fallback list,
+    /// so the menu and the table never disagree.
     pub(super) fn show_loading_if_waiting(&mut self) {
         if self.visible_appids().is_none() {
             self.rebuild_all(false);
         }
     }
 
-    /// 一列的資料與分數（分數依目前的權重，在建列當下算好）。
+    /// A row's data and score (the score uses the current weights, computed when the row is built).
     pub(super) fn build_row(&self, appid: u32, now: i64) -> (GameRow, Pending) {
         let (mut row, mut pending) = self.build_row_data(appid, now);
         self.fill_wishlist(&mut row, &mut pending, now);
@@ -492,12 +492,12 @@ impl App {
         (row, pending)
     }
 
-    /// 目前帳號的遊玩紀錄。
+    /// Play records of the current account.
     pub(super) fn play_log(&self) -> Option<&PlayLog> {
         self.history.play(self.current_account()?.account_id)
     }
 
-    /// 記下剛從 source 讀到的累計遊玩時數（有變的才寫入）。
+    /// Records the total play time just read from source (writing only changes).
     pub(super) fn record_play(&mut self, source: PlaySource) {
         let Some(account) = self.current_account().map(|a| a.account_id) else {
             return;
@@ -523,7 +523,7 @@ impl App {
         self.history.record_play(account, source, totals, today);
     }
 
-    /// 權重改了：重算所有列的分數，再重新排序。
+    /// The weights changed: recompute every row's score, then sort again.
     pub(super) fn rescore(&mut self) {
         let now = now_secs();
         for r in &mut self.rows {
@@ -532,7 +532,7 @@ impl App {
         self.resort();
     }
 
-    /// 依目前的排序設定重排。
+    /// Sorts again by the current sort settings.
     pub(super) fn resort(&mut self) {
         sort_rows(&mut self.rows, &self.settings.sort);
         self.touch(true);
@@ -560,7 +560,7 @@ impl App {
                 let row = row_from_cache(c, appid, lang(), play, owned);
                 let tags = row_tags(meta_tags, &row.tags, &self.tag_names);
                 let mut pending = pending_of(c, appid, lang(), now);
-                // 標籤還沒有，而商店資料（GetItems，也帶標籤）還沒抓到：之後可能會有。
+                // No tags yet, and the store data (GetItems, which also carries tags) is not fetched yet: they may come later.
                 pending.tags = tags.is_empty() && pending.details;
                 (
                     GameRow {
@@ -573,7 +573,7 @@ impl App {
                     pending,
                 )
             }
-            // 連暫時快取都開不了：只顯示本機資料與遊玩紀錄。
+            // Not even a temporary cache can be opened: show only local data and play records.
             None => (
                 GameRow {
                     appid,
@@ -601,7 +601,7 @@ impl App {
         }
     }
 
-    /// 重建整份清單；refresh 為 true 時請 worker 補齊這些 appid。
+    /// Rebuilds the whole list; with refresh true, asks the worker to fill in these appids.
     pub(super) fn rebuild_all(&mut self, refresh: bool) {
         let ids = self.visible_appids();
         self.loading = ids.is_none();
@@ -621,7 +621,7 @@ impl App {
         self.update_tags();
         self.touch(true);
         if refresh {
-            // 價格的 appid 先送：worker 處理這批時才知道哪些要抓價格。
+            // Send the price appids first: the worker knows which to price only when it handles this batch.
             self.send_prices();
         }
         if refresh && !ids.is_empty() {
@@ -629,9 +629,9 @@ impl App {
         }
     }
 
-    /// 只重建有更新的列，再重新排序一次（handle_events 已把同一幀的事件合併成一批）。
-    /// 標籤清單只在有列的標籤變了才重算：第一次載入時標籤多半來自 appinfo、不會變，
-    /// 每批都重算會讓 5,000 款的清單每幀多花幾 ms。
+    /// Rebuilds only the updated rows, then sorts once (handle_events already merged one frame's events into one batch).
+    /// The tag list is recomputed only when a row's tags changed: on the first load tags mostly come from appinfo and do not change,
+    /// and recomputing for every batch would add a few ms per frame for a list of 5,000 games.
     pub(super) fn update_rows(&mut self, ids: &HashSet<u32>) {
         let now = now_secs();
         let mut changed = false;
@@ -670,7 +670,7 @@ mod tests {
 
     #[test]
     fn tags_prefer_appinfo_then_store_items() {
-        let names = TagNames::new(&[(19, "動作".into()), (492, "獨立".into())], &[]);
+        let names = TagNames::new(&[(19, "動作".into()), (492, "獨立".into())], &[]); // cjk-ok: zh-TW sample tags
         let store = [Tag {
             id: 492,
             name: String::new(),
@@ -680,15 +680,15 @@ mod tests {
         assert_eq!(
             ids(row_tags(Some(&[]), &store, &names)),
             [492],
-            "appinfo 沒標籤"
+            "appinfo has no tags"
         );
         assert_eq!(
             ids(row_tags(None, &store, &names)),
             [492],
-            "appinfo 沒這一款"
+            "appinfo lacks the game"
         );
         assert!(row_tags(None, &[], &names).is_empty());
-        assert_eq!(row_tags(Some(&[19]), &[], &names)[0].name, "動作");
+        assert_eq!(row_tags(Some(&[19]), &[], &names)[0].name, "動作"); // cjk-ok: zh-TW sample tags
     }
 
     #[test]
@@ -719,13 +719,13 @@ mod tests {
             price_trend: None,
         };
         let rows = [
-            row(1, vec![tag(19, "動作"), tag(492, "獨立")]),
-            row(2, vec![tag(492, "獨立"), tag(7, "冒險")]),
+            row(1, vec![tag(19, "動作"), tag(492, "獨立")]), // cjk-ok: zh-TW sample tags
+            row(2, vec![tag(492, "獨立"), tag(7, "冒險")]),  // cjk-ok: zh-TW sample tags
             row(3, Vec::new()),
         ];
         assert_eq!(
             unique_tags(&rows),
-            [tag(7, "冒險"), tag(19, "動作"), tag(492, "獨立")]
+            [tag(7, "冒險"), tag(19, "動作"), tag(492, "獨立")] // cjk-ok: zh-TW sample tags
         );
         assert!(unique_tags(&[]).is_empty());
     }
@@ -742,12 +742,16 @@ mod tests {
         };
         app.app_meta = Source::Ready([(1, meta(&[19, 492]))].into());
         app.update_rows(&HashSet::from([1]));
-        assert_eq!(tag_ids(&app), [19, 492], "名稱都是替代文字，依 ID 排");
+        assert_eq!(
+            tag_ids(&app),
+            [19, 492],
+            "all names are fallback texts, so sorted by ID"
+        );
         app.update_rows(&HashSet::from([2]));
-        assert_eq!(tag_ids(&app), [19, 492], "標籤沒變");
+        assert_eq!(tag_ids(&app), [19, 492], "the tags did not change");
         app.app_meta = Source::Ready([(1, meta(&[]))].into());
         app.update_rows(&HashSet::from([1]));
-        assert!(tag_ids(&app).is_empty(), "標籤沒了");
+        assert!(tag_ids(&app).is_empty(), "the tags are gone");
     }
 
     #[test]
@@ -764,9 +768,13 @@ mod tests {
         ]
         .into();
         assert_eq!(app_updated(Some(&meta), 1), Some(1_700_000_000));
-        assert_eq!(app_updated(Some(&meta), 2), None, "appinfo 沒有更新時間");
-        assert_eq!(app_updated(Some(&meta), 3), None, "appinfo 沒有這一款");
-        assert_eq!(app_updated(None, 1), None, "appinfo 還沒讀到");
+        assert_eq!(
+            app_updated(Some(&meta), 2),
+            None,
+            "appinfo has no update time"
+        );
+        assert_eq!(app_updated(Some(&meta), 3), None, "appinfo lacks the game");
+        assert_eq!(app_updated(None, 1), None, "appinfo is not read yet");
     }
 
     fn col(id: &str, apps: &[u32]) -> Collection {
@@ -780,7 +788,7 @@ mod tests {
     }
 
     fn io_err() -> crate::steam::SteamError {
-        crate::steam::SteamError::Io("x.json".into(), std::io::Error::other("被鎖住"))
+        crate::steam::SteamError::Io("x.json".into(), std::io::Error::other("locked"))
     }
 
     #[test]
@@ -792,16 +800,16 @@ mod tests {
             assert_eq!(
                 cols.value(),
                 Some(&vec![col("uc-a", &[1])]),
-                "沿用上次的資料"
+                "keeps the last data"
             );
-            assert!(cols.error().is_some(), "仍記下失敗");
-            assert!(msg.unwrap().ends_with("（沿用上次的資料）"));
+            assert!(cols.error().is_some(), "the failure is still recorded");
+            assert!(msg.unwrap().ends_with("（沿用上次的資料）")); // cjk-ok: zh-TW wording
 
-            // 切換帳號後還沒讀到過：讀不到就沒有資料。
+            // Not read since switching accounts: a failed read means no data.
             let mut fresh = Source::<Vec<Collection>>::Loading { last: None };
             let (changed, msg) = take_result(&mut fresh, Err(io_err()));
             assert!(!changed && fresh.value().is_none());
-            assert!(!msg.unwrap().contains("沿用"));
+            assert!(!msg.unwrap().contains("沿用")); // cjk-ok: zh-TW wording
         });
     }
 
@@ -852,9 +860,9 @@ mod tests {
                 false
             ),
             None,
-            "等擁有清單"
+            "waits for the owned games"
         );
-        // 取得失敗（不再等待）：先顯示所有收藏。
+        // Fetching failed (no more waiting): show all collections for now.
         assert_eq!(
             choose_ids(&lib, &cols, &Source::failed("x"), None, Known::ALL, false),
             Some(vec![1])
@@ -900,9 +908,9 @@ mod tests {
                 false
             ),
             None,
-            "等擁有清單時顯示載入中"
+            "shows loading while waiting for the owned games"
         );
-        // 取得失敗（不再等待）：先顯示所有收藏。
+        // Fetching failed (no more waiting): show all collections for now.
         assert_eq!(
             choose_ids(&d, &cols, &Source::failed("x"), None, Known::ALL, false),
             Some(vec![1])
@@ -966,7 +974,7 @@ mod tests {
             ),
             Some(vec![5])
         );
-        // 沒有 appinfo 的標籤資料：不算（不當成沒有遊戲符合），先顯示所有收藏。
+        // No appinfo tag data: it does not count (not as no matching games); show all collections for now.
         assert_eq!(
             choose_ids(
                 &g,
@@ -980,13 +988,13 @@ mod tests {
         );
     }
 
-    /// 兩個來源合併後時數大於 0、而且有最後遊玩時間，才算玩過。
+    /// Played only when the hours of both sources together are above 0 and there is a last played time.
     #[test]
     fn played_needs_playtime_and_last_played_from_either_source() {
         use crate::steam::localconfig::LocalPlay;
         let (mut app, _jobs, _events) = app();
         let time = Some(1_700_000_000);
-        // （擁有清單, 本機）的（時數, 最後遊玩時間）；本機為 None 表示沒有紀錄。
+        // (hours, last played) of (owned games, local); local None means no record.
         for (owned, local, want) in [
             ((0, time), None, false),
             ((60, None), None, false),
@@ -1015,7 +1023,7 @@ mod tests {
     #[test]
     fn friend_dynamic_collection_waits_for_friend_libraries() {
         use crate::steam::collections::{FriendLibraries, FriendLibrary};
-        // 自編的好友 accountid（不是真實帳號）。
+        // An invented friend accountid (not a real account).
         let spec = serde_json::json!({
             "nFormatVersion": 2,
             "filterGroups": [
@@ -1061,28 +1069,32 @@ mod tests {
                 false,
             )
         };
-        assert_eq!(pick(&FriendLibraries::new()), None, "抓取中顯示載入中");
+        assert_eq!(
+            pick(&FriendLibraries::new()),
+            None,
+            "shows loading while fetching"
+        );
         let owns: FriendLibraries =
             [(111, Source::Ready(FriendLibrary::Owned([6, 9].into())))].into();
         assert_eq!(pick(&owns), Some(vec![6]));
-        // 好友的遊戲庫未公開：不計算，先顯示所有收藏（不當成沒有遊戲符合）。
+        // A friend's library is private: not computed; show all collections for now (not as no matching games).
         let private: FriendLibraries = [(111, Source::Ready(FriendLibrary::Private))].into();
         assert_eq!(pick(&private), Some(vec![1]));
     }
 
-    /// 擁有清單取得失敗時不會去抓好友的遊戲庫，不能一直顯示「載入中」。
+    /// When fetching the owned games failed, friends' libraries are never fetched, so "loading" must not show forever.
     #[test]
     fn friend_collection_is_not_loading_when_owned_list_failed() {
         let (mut app, _jobs, _events) = app();
         add_collection(&mut app, friend_col("uc-f"));
         app.settings.collection = CollectionChoice::One("uc-f".into());
-        app.owned = Source::failed("HTTP 錯誤：500");
+        app.owned = Source::failed("HTTP error: 500");
         app.rebuild_all(true);
         assert!(!app.loading);
-        assert_eq!(shown(&app), [1, 2], "先顯示所有收藏");
+        assert_eq!(shown(&app), [1, 2], "shows all collections for now");
     }
 
-    /// 讀完本機檔案才知道哪些遊戲缺成就，這時要請 worker 去查。
+    /// Which games lack achievements is known only after reading the local files; then ask the worker to look them up.
     #[test]
     fn local_load_requests_missing_achievements() {
         let (mut app, jobs, _events) = app();
@@ -1136,15 +1148,15 @@ mod tests {
             assert_eq!(
                 take_global(&mut slot, Err(missing())),
                 (false, None),
-                "檔案不存在不提示"
+                "a missing file gives no message"
             );
             assert_eq!(slot, Source::Unavailable(Reason::NotFound));
             let (changed, _) = take_global(&mut slot, Ok(HashSet::from([1])));
             assert!(changed);
             let (changed, msg) = take_global(&mut slot, Err(io_err()));
-            assert!(!changed && msg.unwrap().ends_with("（沿用上次的資料）"));
+            assert!(!changed && msg.unwrap().ends_with("（沿用上次的資料）")); // cjk-ok: zh-TW wording
             assert_eq!(slot.value(), Some(&HashSet::from([1])));
-            // 讀到過之後檔案不見：沿用，不提示。
+            // The file disappears after it was read once: keep the data, no message.
             assert_eq!(take_global(&mut slot, Err(missing())), (false, None));
             assert_eq!(slot.value(), Some(&HashSet::from([1])));
         });
@@ -1161,7 +1173,7 @@ mod tests {
         assert_eq!(
             fallback_choice(&all, Some(false), cols),
             None,
-            "沒變就不必重抓"
+            "unchanged, so no new fetch"
         );
         let gone = CollectionChoice::One("uc-x".into());
         assert_eq!(fallback_choice(&gone, Some(true), cols), Some(all.clone()));
@@ -1174,12 +1186,20 @@ mod tests {
         let lib = CollectionChoice::Library;
         let gone = CollectionChoice::One("uc-x".into());
         let cols = [col("uc-a", &[1])];
-        assert_eq!(fallback_choice(&lib, None, Some(&cols)), None, "key 讀不到");
-        assert_eq!(fallback_choice(&gone, Some(true), None), None, "收藏讀不到");
+        assert_eq!(
+            fallback_choice(&lib, None, Some(&cols)),
+            None,
+            "the key cannot be read"
+        );
+        assert_eq!(
+            fallback_choice(&gone, Some(true), None),
+            None,
+            "the collections cannot be read"
+        );
         assert_eq!(
             fallback_choice(&gone, None, Some(&cols)),
             Some(CollectionChoice::AllCollections),
-            "key 讀不到，但收藏確實不存在"
+            "the key cannot be read, but the collection is surely gone"
         );
     }
 
@@ -1211,10 +1231,10 @@ mod tests {
             app.settings.collection,
             CollectionChoice::One("uc-a".into())
         );
-        assert!(app.settings_dirty.is_none(), "不存檔");
+        assert!(app.settings_dirty.is_none(), "not saved");
         assert!(
             !app.loading && shown(&app).is_empty(),
-            "暫時顯示所有收藏（空的）"
+            "shows all collections for now (empty)"
         );
         app.apply_load(load(
             g,
@@ -1228,7 +1248,11 @@ mod tests {
             app.settings.collection,
             CollectionChoice::One("uc-a".into())
         );
-        assert_eq!(shown(&app), [1, 2], "讀到後顯示所選的收藏");
+        assert_eq!(
+            shown(&app),
+            [1, 2],
+            "shows the selected collection once read"
+        );
         assert_eq!(refreshed(&jobs).last(), Some(&vec![1, 2]));
     }
 
@@ -1255,10 +1279,13 @@ mod tests {
             Ok(vec![test_col("uc-z", &[9], false)]),
         );
         app.apply_load(old);
-        assert_eq!(app.collections, before, "切換帳號前的結果不收");
+        assert_eq!(
+            app.collections, before,
+            "a result from before switching accounts is not taken"
+        );
         assert!(refreshed(&jobs).is_empty());
 
-        // 不分帳號的安裝資料照收，並重建清單。
+        // Install data is not per account, so it is taken and the list rebuilt.
         old = load(app.load_gen - 1, LoadKind::Initial, Err(io_err()));
         old.installed = Ok(HashSet::from([1]));
         app.apply_load(old);
@@ -1273,7 +1300,10 @@ mod tests {
         let g = app.load_gen;
         let same = app.cols().to_vec();
         app.apply_load(load(g, LoadKind::Reload, Ok(same)));
-        assert!(refreshed(&jobs).is_empty(), "資料沒變不重抓");
+        assert!(
+            refreshed(&jobs).is_empty(),
+            "unchanged data is not fetched again"
+        );
         app.apply_load(load(
             g,
             LoadKind::Reload,
@@ -1283,7 +1313,7 @@ mod tests {
         assert_eq!(refreshed(&jobs), [vec![1, 2, 3]]);
     }
 
-    /// 關掉的錯誤不因別的檔案變動而再次出現；不是重複的才再提示。
+    /// A closed error does not come back because another file changed; only a new one is shown again.
     #[test]
     fn repeated_read_errors_are_shown_once() {
         let (mut app, _jobs, _events) = app();
@@ -1302,11 +1332,7 @@ mod tests {
                 }
                 lines.len()
             };
-            assert_eq!(
-                [false, true, false].map(&mut read),
-                [1, 0, 1],
-                "第 {i} 個檔案"
-            );
+            assert_eq!([false, true, false].map(&mut read), [1, 0, 1], "file {i}");
         }
     }
 
@@ -1339,13 +1365,13 @@ mod tests {
             let src = CacheSource::StoreItems(lang);
             cache.put_ok(1, src, &item(name), now_secs()).unwrap();
         };
-        put(Lang::ZhTw, "甲");
+        put(Lang::ZhTw, "甲"); // cjk-ok: a name in the stored language
         cache
             .put_failed(2, CacheSource::StoreItems(Lang::ZhTw), now_secs())
             .unwrap();
         let name = |app: &App| app.rows.iter().find(|r| r.appid == 1).unwrap().name.clone();
         app.rebuild_all(true);
-        assert_eq!(name(&app), "甲");
+        assert_eq!(name(&app), "甲"); // cjk-ok: a name in the stored language
         assert_eq!(app.pending[&1], Pending::default());
         assert!(app.pending[&2].details && app.pending[&2].reviews);
         assert!(
@@ -1359,7 +1385,7 @@ mod tests {
         app.update_rows(&HashSet::from([1]));
         assert_eq!(name(&app), "A");
         crate::i18n::with_lang(Lang::ZhTw, || app.rebuild_all(false));
-        assert_eq!(name(&app), "甲");
+        assert_eq!(name(&app), "甲"); // cjk-ok: a name in the stored language
     }
 
     /// The reverse: Traditional Chinese has no data yet, so English is shown until it arrives.
@@ -1382,9 +1408,9 @@ mod tests {
                 jobs.try_iter()
                     .any(|j| matches!(j, Job::Refresh(Lang::ZhTw, ids) if ids.contains(&1)))
             );
-            put(&app, Lang::ZhTw, "甲");
+            put(&app, Lang::ZhTw, "甲"); // cjk-ok: a name in the stored language
             app.update_rows(&HashSet::from([1]));
-            assert_eq!(name(&app), "甲");
+            assert_eq!(name(&app), "甲"); // cjk-ok: a name in the stored language
         });
     }
 
@@ -1393,14 +1419,14 @@ mod tests {
         let (mut app, _jobs, _events) = app();
         app.rebuild_all(false);
         assert!(app.pending[&1].details && app.pending[&1].reviews);
-        // 抓過但沒有資料：改顯示「無資料」，不再是「…」。
+        // Fetched but without data: show "no data" instead of "…".
         let cache = app.cache.as_ref().unwrap();
         cache
             .put_failed(1, CacheSource::StoreItems(Lang::En), now_secs())
             .unwrap();
         app.update_rows(&HashSet::from([1]));
         assert_eq!(app.pending[&1], Pending::default());
-        assert!(app.pending[&2].details, "沒更新的列不變");
+        assert!(app.pending[&2].details, "rows not updated stay the same");
     }
 
     #[test]
@@ -1421,18 +1447,18 @@ mod tests {
         app.apply_load(l);
         let row = |app: &App, id| app.rows.iter().find(|r| r.appid == id).unwrap().clone();
         assert_eq!(row(&app, 1).achievements, Some(a));
-        assert_eq!(row(&app, 2).achievements, None, "沒有統計檔：無資料");
-        assert_eq!(refreshed(&jobs).len(), 1, "成就變了就重建");
-        // 統計檔沒變（None）：沿用，不重建。
+        assert_eq!(row(&app, 2).achievements, None, "no stats file: no data");
+        assert_eq!(refreshed(&jobs).len(), 1, "changed achievements rebuild");
+        // The stats files did not change (None): keep, no rebuild.
         app.apply_load(load(g, LoadKind::Reload, Ok(cols.clone())));
         assert_eq!(row(&app, 1).achievements, Some(a));
         assert!(refreshed(&jobs).is_empty());
-        // 重讀失敗：沿用上次的資料。
+        // A failed reload: keep the last data.
         let mut l = load(g, LoadKind::Reload, Ok(cols));
         l.achievements = Some(Err(io_err()));
         app.apply_load(l);
         assert_eq!(row(&app, 1).achievements, Some(a));
-        // 切換帳號：清空。
+        // Switching accounts: cleared.
         app.load_account();
         assert!(app.achievements.value().is_none());
     }
@@ -1452,8 +1478,7 @@ mod tests {
             ),
             (
                 Lang::ZhTw,
-                "找不到 Steam 的 appinfo 資料（appcache\\appinfo.vdf 與 appcache\\appinfo 裡的檔案都沒有）：\
-                 沒有標籤、最近更新、功能與語言資料，要用到它們的動態收藏也算不出來",
+                "找不到 Steam 的 appinfo 資料（appcache\\appinfo.vdf 與 appcache\\appinfo 裡的檔案都沒有）：沒有標籤、最近更新、功能與語言資料，要用到它們的動態收藏也算不出來", // cjk-ok: zh-TW wording
             ),
         ] {
             with_lang(lang, || {
@@ -1487,7 +1512,7 @@ mod tests {
         }
     }
 
-    /// appinfo 有幾款看不懂時照用其他款，並提示款數。
+    /// When appinfo has a few unreadable games, the others are still used, and the count is reported.
     #[test]
     fn skipped_appinfo_entries_are_reported() {
         with_lang(Lang::ZhTw, || {
@@ -1507,11 +1532,11 @@ mod tests {
             assert!(send(0).is_empty());
             let errors = send(3);
             assert_eq!(errors.len(), 1, "{errors:?}");
-            assert!(errors[0].contains("3 款"), "{errors:?}");
+            assert!(errors[0].contains("3 款"), "{errors:?}"); // cjk-ok: zh-TW wording
         });
     }
 
-    /// 統計檔讀不到的遊戲沿用舊值並提示；其他遊戲照用新結果。
+    /// Games whose stats file cannot be read keep their old values with a message; other games use the new result.
     #[test]
     fn unreadable_achievements_keep_old_values() {
         with_lang(Lang::ZhTw, || {
@@ -1535,26 +1560,26 @@ mod tests {
                 (cell(1), cell(2), app.errors.lines())
             };
             send(&[(1, a(1)), (2, a(1))], &[]);
-            // 1 讀不到：沿用舊值並提示；2 用新值。
+            // 1 cannot be read: keeps the old value with a message; 2 uses the new value.
             let (one, two, errors) = send(&[(2, a(3))], &[1]);
             assert_eq!((one, two), (Some(a(1)), Some(a(3))));
             assert_eq!(errors.len(), 1, "{errors:?}");
-            assert!(errors[0].contains("1 款") && errors[0].contains("沿用上次的資料"));
-            // 檔案真的不在了（沒有列為讀不到）：變成無資料。
+            assert!(errors[0].contains("1 款") && errors[0].contains("沿用上次的資料")); // cjk-ok: zh-TW wording
+            // The file is really gone (not listed as unreadable): it becomes no data.
             let (one, _, _) = send(&[(2, a(3))], &[]);
             assert_eq!(one, None);
-            // 沒有舊值可沿用：無資料，但仍要提示。
+            // No old value to keep: no data, but still a message.
             let (one, _, errors) = send(&[(2, a(3))], &[1]);
             assert_eq!(one, None);
             let last = errors.last().unwrap();
             assert!(
-                last.contains("重新抓取") && !last.contains("沿用"),
+                last.contains("重新抓取") && !last.contains("沿用"), // cjk-ok: zh-TW wording
                 "{last}"
             );
         });
     }
 
-    /// 關掉的提示不因別款的統計檔有變而再次出現，但仍沿用舊值。
+    /// A closed message does not come back because another game's stats file changed, but the old values are still kept.
     #[test]
     fn repeated_unreadable_achievements_are_shown_once() {
         use crate::model::Achievements;
@@ -1589,7 +1614,7 @@ mod tests {
         let (mut app, _jobs, _events) = app();
         let g = app.load_gen;
         app.settings.collection = CollectionChoice::Library;
-        app.key = Source::failed("認證管理員讀取失敗");
+        app.key = Source::failed("Credential Manager read failed");
         app.collections = Source::Loading { last: None };
         app.apply_load(load(
             g,
@@ -1597,9 +1622,9 @@ mod tests {
             Ok(vec![test_col("uc-a", &[1, 2], false)]),
         ));
         assert_eq!(app.settings.collection, CollectionChoice::Library);
-        assert!(app.settings_dirty.is_none(), "不存檔");
-        assert_eq!(shown(&app), [1, 2], "暫時顯示所有收藏");
-        // 使用者確實刪除 key 後才改寫。
+        assert!(app.settings_dirty.is_none(), "not saved");
+        assert_eq!(shown(&app), [1, 2], "shows all collections for now");
+        // Rewritten only after the user really deletes the key.
         app.key = Source::Unavailable(crate::state::Reason::NoKey);
         assert!(app.fix_choice());
         assert_eq!(app.settings.collection, CollectionChoice::AllCollections);
@@ -1641,15 +1666,15 @@ mod tests {
             (
                 Lang::ZhTw,
                 [
-                    "Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）有 1 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料",
-                    "Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）有 2 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料",
-                    "appcache\\appinfo 有 1 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料，可按「重新抓取」再試",
-                    "appcache\\appinfo 有 2 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料，可按「重新抓取」再試",
-                    "有 1 款遊戲的成就統計檔讀不到，可按「重新抓取」再試",
-                    "有 2 款遊戲的成就統計檔讀不到，可按「重新抓取」再試",
-                    "有 1 款遊戲的成就統計檔讀不到（沿用上次的資料），可按「重新抓取」再試",
-                    "有 2 款遊戲的成就統計檔讀不到（沿用上次的資料），可按「重新抓取」再試",
-                    "<error>（沿用上次的資料）",
+                    "Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）有 1 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料", // cjk-ok: zh-TW wording
+                    "Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）有 2 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料", // cjk-ok: zh-TW wording
+                    "appcache\\appinfo 有 1 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料，可按「重新抓取」再試", // cjk-ok: zh-TW wording
+                    "appcache\\appinfo 有 2 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料，可按「重新抓取」再試", // cjk-ok: zh-TW wording
+                    "有 1 款遊戲的成就統計檔讀不到，可按「重新抓取」再試", // cjk-ok: zh-TW wording
+                    "有 2 款遊戲的成就統計檔讀不到，可按「重新抓取」再試", // cjk-ok: zh-TW wording
+                    "有 1 款遊戲的成就統計檔讀不到（沿用上次的資料），可按「重新抓取」再試", // cjk-ok: zh-TW wording
+                    "有 2 款遊戲的成就統計檔讀不到（沿用上次的資料），可按「重新抓取」再試", // cjk-ok: zh-TW wording
+                    "<error>（沿用上次的資料）", // cjk-ok: zh-TW wording
                 ],
             ),
         ] {

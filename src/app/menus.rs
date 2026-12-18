@@ -1,4 +1,4 @@
-//! 工具列選單的內容：檢視標題、收藏選單、標籤選項與筆數。
+//! Contents of the toolbar menus: the view title, the collection menu, the tag options and the counts.
 
 use serde::Serialize;
 
@@ -10,7 +10,7 @@ use crate::steam::paths::Account;
 use crate::t;
 use crate::tag_names::TagNames;
 
-/// 「檢視」下拉框的文字：目前檢視的名稱，狀態和存檔不同時加「（已修改）」。
+/// Text of the "views" drop-down: the current view's name, with "(modified)" when the state differs from the saved one.
 pub fn view_title(s: &Settings) -> String {
     match s.active() {
         None => t!("view.title_unsaved"),
@@ -19,18 +19,18 @@ pub fn view_title(s: &Settings) -> String {
     }
 }
 
-/// 收藏選單需要的資料。
+/// Data the collection menu needs.
 pub struct CollectionView<'a> {
     pub collections: &'a [Collection],
-    /// 已取得擁有的遊戲，或有 key 且還在取得中，可選「整個收藏庫」；取得失敗或沒有 key 時為 false。
+    /// The owned games were fetched, or there is a key and they are still being fetched, so "whole library" can be selected; false when fetching failed or there is no key.
     pub library_available: bool,
-    /// 收藏選單的「願望清單」：None 表示沒有帳號（不顯示）；Err 是不能選的原因（滑鼠提示）。
+    /// "Wishlist" in the collection menu: None means no account (not shown); Err is the reason it cannot be selected (tooltip).
     pub wishlist: Option<Result<(), String>>,
-    /// 已讀到（或還在讀）動態收藏條件需要的本機資料。
+    /// The local data the dynamic collection conditions need was read (or is still being read).
     pub known: Known<'a>,
 }
 
-/// 收藏選單的一項；reason 是不能選的原因，能選時為 None。
+/// One item of the collection menu; reason is why it cannot be selected, None when it can.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct CollectionEntry {
     pub choice: CollectionChoice,
@@ -38,7 +38,7 @@ pub struct CollectionEntry {
     pub reason: Option<String>,
 }
 
-/// 收藏選單：所有收藏、各收藏（含動態）、整個收藏庫、願望清單。
+/// The collection menu: all collections, each collection (dynamic ones too), the whole library, the wishlist.
 pub fn collection_entries(view: &CollectionView) -> Vec<CollectionEntry> {
     let entry = |choice, label: String, reason| CollectionEntry {
         choice,
@@ -81,7 +81,7 @@ pub fn collection_entries(view: &CollectionView) -> Vec<CollectionEntry> {
     out
 }
 
-/// 標籤篩選下拉框的文字：沒有條件為「全部」，否則列出所選與排除的標籤名稱。
+/// Text of the tag filter drop-down: "all" without conditions, else the names of the selected and excluded tags.
 pub fn tag_filter_text(f: &Filter, names: &TagNames) -> String {
     let list = |ids: &[u32]| {
         let names: Vec<String> = ids.iter().map(|&id| names.name(id)).collect();
@@ -101,8 +101,8 @@ pub fn tag_filter_text(f: &Filter, names: &TagNames) -> String {
     }
 }
 
-/// 標籤下拉選單的選項：目前清單的標籤，加上已選或已排除但目前清單沒有的（才能取消），
-/// 依名稱排序，同名再依 ID。
+/// Options of the tag drop-down: the tags of the current list, plus selected or excluded ones the current list lacks (so they can be unselected),
+/// sorted by name, then by ID for equal names.
 pub fn tag_options(all_tags: &[Tag], selected: &[u32], names: &TagNames) -> Vec<Tag> {
     let mut tags: Vec<Tag> = all_tags.to_vec();
     let missing: Vec<u32> = selected
@@ -124,8 +124,8 @@ pub fn account_label(a: &Account) -> String {
     }
 }
 
-/// 畫面上實際顯示的集合：「整個收藏庫」或動態收藏需要擁有清單，動態收藏的條件可能還需要
-/// appinfo 或安裝資料；還沒取得（或取得失敗）時先顯示所有收藏，但不改設定，下次啟動仍會再試。
+/// The set actually shown: "whole library" and dynamic collections need the owned games, and dynamic conditions may also need
+/// appinfo or install data; until it is fetched (or when fetching failed) all collections show, but the setting stays and the next start tries again.
 pub fn effective_choice(
     choice: &CollectionChoice,
     library_available: bool,
@@ -138,13 +138,13 @@ pub fn effective_choice(
             .iter()
             .find(|c| &c.id == id)
             .and_then(|c| c.filter.as_ref())
-            // 還在等好友的遊戲庫時不退回，表格顯示「載入中」。
+            // While still waiting for a friend's library, do not fall back; the table shows "loading".
             .map_or((false, false), |f| {
                 let m = f.missing_data(known);
                 (true, m.is_some() && m != Some(MissingData::FriendsLoading))
             }),
         CollectionChoice::AllCollections => (false, false),
-        // 願望清單能不能顯示由呼叫端判斷（見 wishlist_shown）；到這裡表示還沒有，先顯示所有收藏。
+        // Whether the wishlist can show is decided by the caller (see wishlist_shown); reaching here means not yet, so show all collections.
         CollectionChoice::Wishlist => (false, true),
     };
     if (needs_library && !library_available) || missing {
@@ -154,7 +154,7 @@ pub fn effective_choice(
     }
 }
 
-/// 下拉框顯示的選擇：選了願望清單且可選時就是它，否則同 effective_choice。
+/// The selection the drop-down shows: the wishlist when it is selected and selectable, else the same as effective_choice.
 pub fn shown_choice(choice: &CollectionChoice, view: &CollectionView) -> CollectionChoice {
     match (choice, &view.wishlist) {
         (CollectionChoice::Wishlist, Some(Ok(()))) => CollectionChoice::Wishlist,
@@ -162,7 +162,7 @@ pub fn shown_choice(choice: &CollectionChoice, view: &CollectionView) -> Collect
     }
 }
 
-/// 動態收藏在下拉選單的標籤，以及不能選時的原因（滑鼠提示）；能選時原因為 None。
+/// Label of a dynamic collection in the drop-down, and why it cannot be selected (tooltip); the reason is None when it can.
 pub fn dynamic_entry(
     c: &Collection,
     library_available: bool,
@@ -170,7 +170,7 @@ pub fn dynamic_entry(
 ) -> (String, Option<String>) {
     let unsupported = c.filter.as_ref().filter(|f| !f.is_supported());
     let missing = c.filter.as_ref().and_then(|f| f.missing_data(known));
-    // 好友的遊戲庫要有擁有清單（有 key）才會去抓：沒有擁有清單時先說明缺擁有清單。
+    // Friends' libraries are fetched only with the owned games (a key): without the owned games, say that they are missing.
     let loading = missing == Some(MissingData::FriendsLoading);
     if let Some(f) = unsupported {
         (
@@ -199,7 +199,7 @@ pub fn dynamic_entry(
     }
 }
 
-/// 目前清單的筆數：經工具列篩選後顯示幾款、清單共幾款（可和 Steam 收藏標題旁的數字比對）。
+/// Count of the current list: how many games show after the toolbar filters, and how many the list has (comparable with the number next to the Steam collection title).
 pub fn count_text(shown: usize, total: usize) -> String {
     if shown == total {
         t!("games.all", count = total)
@@ -230,9 +230,9 @@ mod tests {
     fn names() -> TagNames {
         TagNames::new(
             &[
-                (19, "動作".into()),
-                (21, "冒險".into()),
-                (1664, "解謎".into()),
+                (19, "動作".into()),   // cjk-ok: zh-TW sample tag
+                (21, "冒險".into()),   // cjk-ok: zh-TW sample tag
+                (1664, "解謎".into()), // cjk-ok: zh-TW sample tag
             ],
             &[(1755, "Space".into())],
         )
@@ -250,15 +250,15 @@ mod tests {
             let w = CollectionChoice::Wishlist;
             assert_eq!(shown_choice(&w, &view(Some(Ok(())))), w);
             assert_eq!(
-                shown_choice(&w, &view(Some(Err("不公開".into())))),
+                shown_choice(&w, &view(Some(Err("不公開".into())))), // cjk-ok: zh-TW wording
                 CollectionChoice::AllCollections,
-                "取不到時暫時顯示所有收藏"
+                "shows all collections for now when it cannot be fetched"
             );
             assert_eq!(
                 shown_choice(&w, &view(None)),
                 CollectionChoice::AllCollections
             );
-            assert_eq!(choice_label(&w, &[]), "願望清單");
+            assert_eq!(choice_label(&w, &[]), "願望清單"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -266,14 +266,14 @@ mod tests {
     fn view_title_shows_name_and_modified() {
         with_lang(Lang::ZhTw, || {
             let mut s = Settings::default();
-            assert_eq!(view_title(&s), "檢視：（未儲存）");
-            s.view_action(ViewAction::SaveAs("短的單人".into()))
+            assert_eq!(view_title(&s), "檢視：（未儲存）"); // cjk-ok: zh-TW wording
+            s.view_action(ViewAction::SaveAs("短的單人".into())) // cjk-ok: zh-TW wording
                 .unwrap();
-            assert_eq!(view_title(&s), "檢視：短的單人");
+            assert_eq!(view_title(&s), "檢視：短的單人"); // cjk-ok: zh-TW wording
             s.filter.unplayed_only = true;
-            assert_eq!(view_title(&s), "檢視：短的單人（已修改）");
+            assert_eq!(view_title(&s), "檢視：短的單人（已修改）"); // cjk-ok: zh-TW wording
             s.view_action(ViewAction::Delete).unwrap();
-            assert_eq!(view_title(&s), "檢視：（未儲存）");
+            assert_eq!(view_title(&s), "檢視：（未儲存）"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -289,18 +289,22 @@ mod tests {
                 };
                 tag_filter_text(&f, &names())
             };
-            assert_eq!(text(&[], false, &[]), "標籤：全部");
-            assert_eq!(text(&[], true, &[]), "標籤：全部");
+            assert_eq!(text(&[], false, &[]), "標籤：全部"); // cjk-ok: zh-TW wording
+            assert_eq!(text(&[], true, &[]), "標籤：全部"); // cjk-ok: zh-TW wording
             assert_eq!(
                 text(&[1664, 1755, 7], false, &[]),
-                "標籤：解謎、Space、標籤 #7"
+                "標籤：解謎、Space、標籤 #7" // cjk-ok: zh-TW wording
             );
-            assert_eq!(text(&[1664, 1755], true, &[]), "標籤：同時有解謎、Space");
-            assert_eq!(text(&[1664], true, &[]), "標籤：解謎", "只有一個時沒有差別");
-            assert_eq!(text(&[], false, &[1664, 7]), "標籤：排除解謎、標籤 #7");
+            assert_eq!(text(&[1664, 1755], true, &[]), "標籤：同時有解謎、Space"); // cjk-ok: zh-TW wording
+            assert_eq!(
+                text(&[1664], true, &[]),
+                "標籤：解謎", // cjk-ok: zh-TW wording
+                "no difference with only one"
+            );
+            assert_eq!(text(&[], false, &[1664, 7]), "標籤：排除解謎、標籤 #7"); // cjk-ok: zh-TW wording
             assert_eq!(
                 text(&[1664, 1755], true, &[7]),
-                "標籤：同時有解謎、Space；排除標籤 #7"
+                "標籤：同時有解謎、Space；排除標籤 #7" // cjk-ok: zh-TW wording
             );
         });
     }
@@ -309,12 +313,12 @@ mod tests {
     fn tag_options_sorted_by_name_and_keep_selected() {
         let n = names();
         let all = n.tags(&[1664, 19]);
-        // 選了目前清單沒有的 21（冒險），也要列出；已在清單的 19 不重複。
+        // Selected 21 (Adventure) that the current list lacks must be listed too; 19, already in the list, is not repeated.
         let got = tag_options(&all, &[21, 19], &n);
         let ids: Vec<u32> = got.iter().map(|t| t.id).collect();
         let mut sorted = got.clone();
         sorted.sort_by(|a, b| a.name.cmp(&b.name));
-        assert_eq!(got, sorted, "應依名稱排序");
+        assert_eq!(got, sorted, "sorted by name");
         assert_eq!(ids.len(), 3);
         assert!(ids.contains(&21));
     }
@@ -322,7 +326,7 @@ mod tests {
     fn collection(id: &str, filter: Option<serde_json::Value>) -> Collection {
         Collection {
             id: id.into(),
-            name: format!("名稱{id}"),
+            name: format!("Name {id}"),
             apps: Vec::new(),
             removed: Vec::new(),
             filter: filter.as_ref().map(parse_filter_spec),
@@ -377,23 +381,27 @@ mod tests {
             assert_eq!(
                 list(view(true, Some(Ok(())))),
                 own(&[
-                    ("所有收藏", true),
-                    ("名稱uc-a", true),
-                    ("名稱uc-d（動態）", true),
-                    ("整個收藏庫", true),
-                    ("願望清單", true),
+                    ("所有收藏", true), // cjk-ok: zh-TW wording
+                    ("Name uc-a", true),
+                    ("Name uc-d（動態）", true), // cjk-ok: zh-TW wording
+                    ("整個收藏庫", true),        // cjk-ok: zh-TW wording
+                    ("願望清單", true),          // cjk-ok: zh-TW wording
                 ])
             );
             assert_eq!(
-                list(view(false, Some(Err("不公開".into())))),
+                list(view(false, Some(Err("不公開".into())))), // cjk-ok: zh-TW wording
                 own(&[
-                    ("所有收藏", true),
-                    ("名稱uc-a", true),
-                    ("名稱uc-d（動態，需要擁有清單）", false),
-                    ("願望清單（無法取得）", false),
+                    ("所有收藏", true), // cjk-ok: zh-TW wording
+                    ("Name uc-a", true),
+                    ("Name uc-d（動態，需要擁有清單）", false), // cjk-ok: zh-TW wording
+                    ("願望清單（無法取得）", false),            // cjk-ok: zh-TW wording
                 ])
             );
-            assert_eq!(list(view(false, None)).len(), 3, "沒有帳號時不列願望清單");
+            assert_eq!(
+                list(view(false, None)).len(),
+                3,
+                "no wishlist without an account"
+            );
         });
     }
 
@@ -423,10 +431,10 @@ mod tests {
                 ),
             );
             let (label, why) = dynamic_entry(&ok, true, Known::ALL);
-            assert_eq!(label, "名稱uc-d（動態）");
+            assert_eq!(label, "Name uc-d（動態）"); // cjk-ok: zh-TW wording
             assert_eq!(why, None);
             let (label, why) = dynamic_entry(&ok, false, Known::ALL);
-            assert_eq!(label, "名稱uc-d（動態，需要擁有清單）");
+            assert_eq!(label, "Name uc-d（動態，需要擁有清單）"); // cjk-ok: zh-TW wording
             assert!(why.unwrap().contains("API key"));
 
             let tags = collection(
@@ -436,8 +444,8 @@ mod tests {
                 ),
             );
             let (label, why) = dynamic_entry(&tags, true, Known::ALL);
-            assert_eq!(label, "名稱uc-t（動態，含不支援的條件）");
-            assert_eq!(why.as_deref(), Some("不支援的條件：訂閱服務"));
+            assert_eq!(label, "Name uc-t（動態，含不支援的條件）"); // cjk-ok: zh-TW wording
+            assert_eq!(why.as_deref(), Some("不支援的條件：訂閱服務")); // cjk-ok: zh-TW wording
         });
     }
 
@@ -446,7 +454,7 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             use crate::state::Source;
             use crate::steam::collections::{FriendLibraries, FriendLibrary};
-            // 自編的好友 accountid（不是真實帳號）。
+            // An invented friend accountid (not a real account).
             let c = collection(
                 "uc-f",
                 spec(
@@ -459,22 +467,22 @@ mod tests {
             };
             let none = FriendLibraries::new();
             let (label, why) = dynamic_entry(&c, true, known(&none));
-            assert_eq!(label, "名稱uc-f（動態，等待好友的遊戲庫…）");
-            assert!(why.unwrap().contains("抓取中"));
-            // 沒有擁有清單（沒有 key）就不會去抓：說明缺擁有清單，而不是一直等。
+            assert_eq!(label, "Name uc-f（動態，等待好友的遊戲庫…）"); // cjk-ok: zh-TW wording
+            assert!(why.unwrap().contains("抓取中")); // cjk-ok: zh-TW wording
+            // Without the owned games (no key) nothing is fetched: say the owned games are missing instead of waiting forever.
             let (label, _) = dynamic_entry(&c, false, known(&none));
-            assert_eq!(label, "名稱uc-f（動態，需要擁有清單）");
+            assert_eq!(label, "Name uc-f（動態，需要擁有清單）"); // cjk-ok: zh-TW wording
             let private: FriendLibraries = [
                 (111, Source::Ready(FriendLibrary::Owned([1].into()))),
                 (222, Source::Ready(FriendLibrary::Private)),
             ]
             .into();
             let (label, why) = dynamic_entry(&c, true, known(&private));
-            assert_eq!(label, "名稱uc-f（動態，好友的遊戲庫未公開）");
-            assert!(why.unwrap().contains("不是公開的"));
-            let failed: FriendLibraries = [(111, Source::failed("逾時"))].into();
+            assert_eq!(label, "Name uc-f（動態，好友的遊戲庫未公開）"); // cjk-ok: zh-TW wording
+            assert!(why.unwrap().contains("不是公開的")); // cjk-ok: zh-TW wording
+            let failed: FriendLibraries = [(111, Source::failed("timed out"))].into();
             let (label, _) = dynamic_entry(&c, true, known(&failed));
-            assert_eq!(label, "名稱uc-f（動態，好友的遊戲庫抓取失敗）");
+            assert_eq!(label, "Name uc-f（動態，好友的遊戲庫抓取失敗）"); // cjk-ok: zh-TW wording
             let both: FriendLibraries = [
                 (111, Source::Ready(FriendLibrary::Owned([1].into()))),
                 (222, Source::Ready(FriendLibrary::Owned([].into()))),
@@ -482,9 +490,9 @@ mod tests {
             .into();
             assert_eq!(
                 dynamic_entry(&c, true, known(&both)),
-                ("名稱uc-f（動態）".to_string(), None)
+                ("Name uc-f（動態）".to_string(), None) // cjk-ok: zh-TW wording
             );
-            // 抓取中選了它：不退回所有收藏（表格顯示載入中）；未公開才退回。
+            // Selected while fetching: do not fall back to all collections (the table shows loading); fall back only when private.
             let cols = [c];
             let f = CollectionChoice::One("uc-f".into());
             assert_eq!(effective_choice(&f, true, known(&none), &cols), f);
@@ -498,9 +506,9 @@ mod tests {
     #[test]
     fn count_text_shows_filtered_and_total() {
         with_lang(Lang::ZhTw, || {
-            assert_eq!(count_text(12, 12), "共 12 款");
-            assert_eq!(count_text(3, 12), "顯示 3 款／共 12 款");
-            assert_eq!(count_text(0, 0), "共 0 款");
+            assert_eq!(count_text(12, 12), "共 12 款"); // cjk-ok: zh-TW wording
+            assert_eq!(count_text(3, 12), "顯示 3 款／共 12 款"); // cjk-ok: zh-TW wording
+            assert_eq!(count_text(0, 0), "共 0 款"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -516,7 +524,7 @@ mod tests {
                 ..Known::ALL
             };
             let (label, why) = dynamic_entry(&c, true, no_install);
-            assert_eq!(label, "名稱uc-i（動態，需要 Steam 的安裝資料）");
+            assert_eq!(label, "Name uc-i（動態，需要 Steam 的安裝資料）"); // cjk-ok: zh-TW wording
             assert!(why.unwrap().contains("libraryfolders.vdf"));
         });
     }
@@ -535,12 +543,12 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let c = tag_collection();
             let (label, why) = dynamic_entry(&c, true, Known::ALL);
-            assert_eq!(label, "名稱uc-g（動態）");
+            assert_eq!(label, "Name uc-g（動態）"); // cjk-ok: zh-TW wording
             assert_eq!(why, None);
             let (label, why) = dynamic_entry(&c, true, Known::default());
-            assert_eq!(label, "名稱uc-g（動態，需要 Steam 的 appinfo 資料）");
+            assert_eq!(label, "Name uc-g（動態，需要 Steam 的 appinfo 資料）"); // cjk-ok: zh-TW wording
             assert!(why.unwrap().contains("appinfo.vdf"));
-            // 選了但目前沒有標籤資料：先顯示所有收藏，不改設定。
+            // Selected but no tag data yet: show all collections for now, keep the setting.
             let cols = [c];
             let g = CollectionChoice::One("uc-g".into());
             assert_eq!(effective_choice(&g, true, Known::ALL, &cols), g);
@@ -617,9 +625,9 @@ mod tests {
             labels,
             [
                 "All collections",
-                "名稱a",
-                "名稱d (dynamic)",
-                "名稱t (dynamic, has unsupported conditions)",
+                "Name a",
+                "Name d (dynamic)",
+                "Name t (dynamic, has unsupported conditions)",
                 "Entire library",
                 "Wishlist",
             ]
@@ -627,7 +635,7 @@ mod tests {
         let why = all[3].1.as_deref().unwrap();
         assert!(why.starts_with("Unsupported conditions: "), "{why}");
         let some = list(false, Some(Err("why".into())));
-        assert_eq!(some[2].0, "名稱d (dynamic, needs the list of owned games)");
+        assert_eq!(some[2].0, "Name d (dynamic, needs the list of owned games)");
         assert!(some[2].1.as_ref().unwrap().contains("needs an API key"));
         let wishlist = ("Wishlist (unavailable)".to_string(), Some("why".into()));
         assert_eq!(some[4], wishlist);
@@ -635,7 +643,7 @@ mod tests {
             (CollectionChoice::AllCollections, "All collections"),
             (CollectionChoice::Library, "Entire library"),
             (CollectionChoice::Wishlist, "Wishlist"),
-            (CollectionChoice::One("a".into()), "名稱a"),
+            (CollectionChoice::One("a".into()), "Name a"),
             (CollectionChoice::One("gone".into()), "gone"),
         ] {
             assert_eq!(choice_label(&choice, &cols), label);

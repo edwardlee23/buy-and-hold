@@ -1,4 +1,4 @@
-//! 給前端的畫面狀態（對應 web/src/types.ts 的 Ui 與 Row，兩邊要一起改）。
+//! Screen state for the front end (matches Ui and Row in web/src/types.ts; change both together).
 
 use serde::Serialize;
 
@@ -19,7 +19,7 @@ use crate::settings::{CollectionChoice, Layout};
 use crate::steam::collections::Known;
 use crate::t;
 
-/// 選單的一個選項。
+/// One option of a menu.
 #[derive(Serialize)]
 pub struct Item {
     id: u32,
@@ -78,7 +78,7 @@ struct Column {
     title: String,
     field: Option<SortField>,
     hint: String,
-    /// 使用者調整過的欄寬。
+    /// Column widths the user adjusted.
     width: Option<u16>,
 }
 
@@ -141,26 +141,26 @@ struct Currency {
     after: String,
 }
 
-/// 表格以外的全部畫面狀態。不含 API key，只有「有沒有設定」。
+/// All screen state other than the table. It holds no API key, only whether one is set.
 #[derive(Serialize)]
 pub struct Ui<'a> {
     /// The language of all texts in here; the front end uses the same one.
     lang: Lang,
     settings: Choices,
     loading: bool,
-    /// 表格或卡片。
+    /// Table or cards.
     layout: Layout,
     accounts: Vec<Item>,
     account: Option<u32>,
     view: Views<'a>,
     collections: Vec<CollectionEntry>,
-    /// 畫面上實際顯示的選擇；暫時退回「所有收藏」時和存檔的不同。
+    /// The selection actually shown; differs from the saved one while falling back to "all collections" for now.
     shown: Shown,
     sort: Vec<SortLayer>,
     sort_addable: Vec<FieldItem>,
     columns: Vec<Column>,
     filter: &'a Filter,
-    /// 「更多篩選」裡生效的條件數。
+    /// Number of active conditions in "more filters".
     extra_count: usize,
     /// Around the price limit: in the currency of the region it was set in, which is not the
     /// current one when it was set in another (it is never converted); without a limit, in the
@@ -177,29 +177,29 @@ pub struct Ui<'a> {
     errors: Vec<String>,
     dropped: Option<String>,
     count: String,
-    /// 因為讀不到資料而暫不套用的條件。
+    /// Conditions not applied for now because their data cannot be read.
     note: Option<String>,
     has_key: bool,
-    /// 已處理的動作數（見 App::act）。
+    /// Number of actions handled (see App::act).
     version: u64,
 }
 
-/// 表格的一列；欄位名稱縮短以減少傳輸量。
+/// A table row; field names are short to send less data.
 #[derive(Serialize)]
 pub struct Row<'a> {
     id: u32,
-    /// 縮圖以外的 14 欄文字。
+    /// The text of the 14 columns other than the thumbnail.
     c: [String; 14],
-    /// 縮圖版本；重新下載後加一。
+    /// Thumbnail version; goes up by one after a new download.
     t: u32,
-    /// 縮圖下載失敗。
+    /// The thumbnail download failed.
     x: bool,
-    /// 備註全文。
+    /// The full note text.
     m: &'a str,
-    /// 價格的標示（史低、降價）。
+    /// The price mark (historical low, price drop).
     #[serde(skip_serializing_if = "String::is_empty")]
     s: String,
-    /// 價格欄的滑鼠提示。
+    /// Tooltip of the price column.
     #[serde(skip_serializing_if = "Option::is_none")]
     h: Option<String>,
 }
@@ -213,7 +213,7 @@ impl App {
         }
     }
 
-    /// 篩選後的列，依目前的排序；還在載入時沒有列。
+    /// The filtered rows in the current sort order; no rows while still loading.
     pub(super) fn visible(&self) -> Vec<&GameRow> {
         filter_rows(&self.rows, &self.settings.filter, &self.filter_context())
     }
@@ -221,10 +221,10 @@ impl App {
     fn collection_view(&self) -> CollectionView<'_> {
         CollectionView {
             collections: self.cols(),
-            // 還在等擁有清單時也能選「整個收藏庫」，表格顯示「載入中」。
+            // "Whole library" can be selected while still waiting for the owned games; the table shows "loading".
             library_available: self.owned.value().is_some() || self.owned.is_loading(),
             wishlist: self.wishlist_menu(),
-            // 讀取中先當成有，讀完才知道。
+            // While reading, assume it is there; that is known only once reading is done.
             known: Known {
                 appinfo: self.app_meta.value().is_some() || self.local_loading(),
                 installed: self.installed.value().is_some() || self.local_loading(),
@@ -377,7 +377,7 @@ impl App {
         }
     }
 
-    /// 表格的列（篩選、排序後）。
+    /// Table rows (filtered and sorted).
     pub fn table(&self) -> Vec<Row<'_>> {
         self.visible()
             .into_iter()
@@ -393,7 +393,7 @@ impl App {
             .collect()
     }
 
-    /// 分數欄的滑鼠提示：各因子的值與權重；清單裡沒有這一款時是空的。
+    /// Tooltip of the score column: the value and weight of each factor; empty when the game is not in the list.
     pub fn explain(&self, appid: u32) -> String {
         self.rows
             .iter()
@@ -430,15 +430,15 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let (mut app, _jobs, _ev) = app();
             app.settings.collection = CollectionChoice::Library;
-            app.owned = Source::failed("HTTP 錯誤：500");
+            app.owned = Source::failed("HTTP error: 500");
             app.rebuild_all(false);
             let json = ui(&app);
             assert_eq!(json["shown"]["choice"], "AllCollections");
-            assert_eq!(json["count"], "共 2 款");
+            assert_eq!(json["count"], "共 2 款"); // cjk-ok: zh-TW wording
             assert_eq!(
                 json["columns"].as_array().unwrap().len(),
                 1 + app.table()[0].c.len(),
-                "縮圖加上每一欄文字"
+                "the thumbnail plus the text of each column"
             );
             app.owned = Source::Loading { last: None };
             app.rebuild_all(false);
@@ -464,21 +464,21 @@ mod tests {
             assert_eq!(
                 columns,
                 [
-                    ("thumbnail", "縮圖"),
-                    ("name", "名稱"),
-                    ("score", "分數"),
-                    ("tags", "標籤"),
-                    ("rating", "評價"),
-                    ("updated", "最近更新"),
-                    ("released", "發行日"),
-                    ("playtime", "時數"),
-                    ("recent", "近 30 天"),
-                    ("last_played", "最後玩"),
-                    ("achievements", "成就"),
-                    ("status", "狀態"),
-                    ("my_rating", "自評"),
-                    ("price", "價格"),
-                    ("discount", "折扣"),
+                    ("thumbnail", "縮圖"),     // cjk-ok: zh-TW wording
+                    ("name", "名稱"),          // cjk-ok: zh-TW wording
+                    ("score", "分數"),         // cjk-ok: zh-TW wording
+                    ("tags", "標籤"),          // cjk-ok: zh-TW wording
+                    ("rating", "評價"),        // cjk-ok: zh-TW wording
+                    ("updated", "最近更新"),   // cjk-ok: zh-TW wording
+                    ("released", "發行日"),    // cjk-ok: zh-TW wording
+                    ("playtime", "時數"),      // cjk-ok: zh-TW wording
+                    ("recent", "近 30 天"),    // cjk-ok: zh-TW wording
+                    ("last_played", "最後玩"), // cjk-ok: zh-TW wording
+                    ("achievements", "成就"),  // cjk-ok: zh-TW wording
+                    ("status", "狀態"),        // cjk-ok: zh-TW wording
+                    ("my_rating", "自評"),     // cjk-ok: zh-TW wording
+                    ("price", "價格"),         // cjk-ok: zh-TW wording
+                    ("discount", "折扣"),      // cjk-ok: zh-TW wording
                 ]
             );
         });
@@ -489,7 +489,7 @@ mod tests {
         let (mut app, _jobs, _ev) = app();
         let file = format!("bah-old-widths-{}.json", std::process::id());
         let path = std::env::temp_dir().join(file);
-        std::fs::write(&path, r#"{"column_widths": {"名稱": 300}}"#).unwrap();
+        std::fs::write(&path, r#"{"column_widths": {"名稱": 300}}"#).unwrap(); // cjk-ok: an old column title
         app.settings = crate::settings::load_settings(&path);
         std::fs::remove_file(&path).unwrap();
         let json = ui(&app);
@@ -506,10 +506,10 @@ mod tests {
             assert_eq!(
                 ui(&app)["score"]["presets"],
                 serde_json::json!([
-                    {"id": "balanced", "label": "均衡"},
-                    {"id": "acclaimed", "label": "口碑優先"},
-                    {"id": "newest", "label": "新作優先"},
-                    {"id": "backlog", "label": "清庫存"},
+                    {"id": "balanced", "label": "均衡"}, // cjk-ok: zh-TW wording
+                    {"id": "acclaimed", "label": "口碑優先"}, // cjk-ok: zh-TW wording
+                    {"id": "newest", "label": "新作優先"}, // cjk-ok: zh-TW wording
+                    {"id": "backlog", "label": "清庫存"}, // cjk-ok: zh-TW wording
                 ])
             );
             for (id, weights) in PRESETS {
@@ -521,7 +521,7 @@ mod tests {
         });
     }
 
-    /// 排除了目前清單沒有的標籤也要列出，才能取消。
+    /// A tag that is excluded must be listed even when the current list lacks it, so it can be unselected.
     #[test]
     fn excluded_tag_stays_in_the_options() {
         let (mut app, _jobs, _ev) = app();
@@ -535,11 +535,11 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let (mut app, _jobs, _ev) = app();
             app.settings.filter.installed_only = true;
-            assert!(ui(&app)["note"].is_null(), "有安裝資料");
+            assert!(ui(&app)["note"].is_null(), "installed data is there");
             app.installed = Source::Unavailable(Reason::NotFound);
             let json = ui(&app);
             assert!(
-                json["note"].as_str().unwrap().contains("暫不套用"),
+                json["note"].as_str().unwrap().contains("暫不套用"), // cjk-ok: zh-TW wording
                 "{json}"
             );
         });
@@ -553,7 +553,7 @@ mod tests {
                 [(
                     2,
                     Note {
-                        text: " 朋友推薦\n".into(),
+                        text: " Recommended by a friend\n".into(),
                         ..Note::default()
                     },
                 )]
@@ -569,12 +569,12 @@ mod tests {
             );
             assert_eq!(
                 (&rows[1]["id"], &rows[1]["t"], &rows[1]["m"]),
-                (&2.into(), &1.into(), &"朋友推薦".into())
+                (&2.into(), &1.into(), &"Recommended by a friend".into())
             );
             app.settings.filter.name_query = "App 1".into();
             assert_eq!(app.table().len(), 1);
-            assert_eq!(ui(&app)["count"], "顯示 1 款／共 2 款");
-            assert!(app.explain(1).contains("分 × 權重"));
+            assert_eq!(ui(&app)["count"], "顯示 1 款／共 2 款"); // cjk-ok: zh-TW wording
+            assert!(app.explain(1).contains("分 × 權重")); // cjk-ok: zh-TW wording
             assert_eq!(app.explain(999), "");
         });
     }

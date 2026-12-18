@@ -1,4 +1,4 @@
-//! API key 的儲存與刪除。key 只存在記憶體與 Windows 認證管理員，不傳回前端。
+//! Saving and deleting the API key. The key lives only in memory and in Windows Credential Manager and never goes back to the front end.
 
 use std::sync::atomic::Ordering;
 
@@ -9,8 +9,8 @@ use crate::t;
 use crate::worker::Job;
 
 impl App {
-    /// 存新的 key（去頭尾空白）並重抓擁有清單與好友的遊戲庫；格式不對或認證管理員失敗時
-    /// 回傳訊息（固定文字，不含 key），原本的 key 不變。
+    /// Saves a new key (trimmed) and fetches the owned games and the friends' libraries again; on a wrong format or a
+    /// Credential Manager failure it returns a message (fixed text, without the key) and the old key stays.
     pub fn set_key(&mut self, input: &str) -> Result<(), String> {
         if !validate_key_format(input) {
             return Err(t!("key.bad_format"));
@@ -28,21 +28,21 @@ impl App {
         Ok(())
     }
 
-    /// 刪除 key，並清掉靠它取得的擁有清單與好友的遊戲庫；刪除失敗時都不變。
+    /// Deletes the key and clears the owned games and friends' libraries it brought; when deleting fails nothing changes.
     pub fn delete_key(&mut self) -> Result<(), String> {
         self.key_store.delete()?;
-        // key 確實被刪除：之後選擇不再有效時才改寫。
+        // The key is really deleted: rewrite only when the selection is no longer valid.
         self.key = Source::Unavailable(Reason::NoKey);
         self.key_version.fetch_add(1, Ordering::Relaxed);
         self.owned = Source::Unavailable(Reason::NoKey);
         self.friends.clear();
-        // 選擇沒變時清單的 appid 不變，只重組列（去掉擁有清單的時數），不重抓。
+        // When the selection did not change the list's appids stay the same: only rebuild the rows (without the owned games' hours), fetch nothing.
         let changed = self.fix_choice();
         self.load_api_achievements();
         self.send(Job::ForgetKey);
         self.rebuild_all(changed);
         if !changed {
-            // 願望清單裡靠擁有清單才知道已擁有的遊戲，現在要顯示價格。
+            // Wishlist games known as owned only through the owned games list now show prices.
             self.send_prices();
         }
         Ok(())
@@ -67,7 +67,7 @@ mod tests {
             let store = FakeKeyStore::install(&mut app);
             assert_eq!(
                 app.set_key("abc"),
-                Err("格式不對：應為 32 個 16 進位字元".to_string())
+                Err("格式不對：應為 32 個 16 進位字元".to_string()) // cjk-ok: zh-TW wording
             );
             let english = with_lang(Lang::En, || app.set_key("abc"));
             assert_eq!(
@@ -90,25 +90,28 @@ mod tests {
         app.set_key(&format!("  {KEY}\n")).unwrap();
         assert_eq!(app.key, Source::Ready(KEY.into()));
         assert_eq!(store.saved().as_deref(), Some(KEY));
-        assert!(app.friends.is_empty(), "換了 key 就重新判斷好友的遊戲庫");
-        assert!(app.loading, "等新的擁有清單");
+        assert!(
+            app.friends.is_empty(),
+            "a new key checks the friends' libraries again"
+        );
+        assert!(app.loading, "waits for the new owned games");
         let sent: Vec<Job> = jobs.try_iter().collect();
         assert!(
             sent.iter()
                 .any(|j| matches!(j, Job::OwnedGames { key, .. } if key == KEY))
         );
-        // 先前的「不公開」紀錄不擋新的 key。
+        // An earlier "private" record does not block the new key.
         assert!(
             sent.iter()
                 .any(|j| matches!(j, Job::Achievements { key, retry: true, .. } if key == KEY))
         );
     }
 
-    /// 所選的動態收藏要等新資料時顯示「載入中」，不留著退回時顯示的所有收藏。
+    /// A selected dynamic collection that waits for new data shows "loading" instead of keeping the fallback to all collections.
     #[test]
     fn saving_shows_loading_for_dynamic_collections() {
         for (id, owned) in [
-            ("uc-d", Source::failed("逾時")),
+            ("uc-d", Source::failed("timed out")),
             ("uc-f", Source::Ready(Default::default())),
         ] {
             let (mut app, jobs, _ev) = app();
@@ -116,19 +119,22 @@ mod tests {
             add_collection(&mut app, friend_col("uc-f"));
             app.settings.collection = CollectionChoice::One(id.into());
             app.owned = owned;
-            app.friends.insert(111, Source::failed("逾時"));
+            app.friends.insert(111, Source::failed("timed out"));
             app.rebuild_all(false);
-            assert_eq!(app.rows.len(), 2, "{id}：退回所有收藏");
+            assert_eq!(app.rows.len(), 2, "{id}: falls back to all collections");
             app.set_key(KEY).unwrap();
             assert!(app.loading && app.rows.is_empty(), "{id}");
             let asked = jobs.try_iter().any(|j| {
                 matches!(j, Job::FriendGames { key, accountids } if key == KEY && accountids == [111])
             });
-            assert!(asked, "{id}：用新的 key 抓好友的遊戲庫");
+            assert!(
+                asked,
+                "{id}: fetches the friends' libraries with the new key"
+            );
         }
     }
 
-    /// 靠擁有清單才知道已擁有的遊戲，刪除 key 後變成要顯示價格，要送出抓取。
+    /// Games known as owned only through the owned games list show prices once the key is deleted, so a fetch is sent.
     #[test]
     fn deleting_requests_prices_that_became_wanted() {
         let (mut app, jobs, _ev) = app();
@@ -172,7 +178,7 @@ mod tests {
         assert_eq!(refreshed(&jobs), [vec![1, 2]]);
     }
 
-    /// 刪除 key 之前排隊的擁有清單，版本和之後的不同，worker 才會丟掉它。
+    /// Owned games queued before the key was deleted have a different version from later ones, so the worker drops them.
     #[test]
     fn deleting_outdates_queued_owned_requests() {
         let (mut app, jobs, _ev) = app();

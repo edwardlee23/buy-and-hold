@@ -1,4 +1,4 @@
-//! 表格的欄位與欄標題排序。
+//! Table columns and sorting by column header.
 
 use chrono::NaiveDate;
 
@@ -7,7 +7,7 @@ use crate::model::{GameRow, SortField, SortKey};
 use crate::region::Region;
 use crate::t;
 
-/// 可排序欄位，依「+ 加一層」選單的順序。
+/// Sortable columns, in the order of the "+ add level" menu.
 pub const ALL_FIELDS: [SortField; 16] = [
     SortField::Name,
     SortField::Score,
@@ -101,7 +101,8 @@ pub fn field_label(f: SortField) -> String {
     }
 }
 
-/// 新加入的排序層預設方向：文字、註記狀態（想玩在前）與價格（便宜的在前）遞增，其餘數值與日期遞減（大的、新的在前）。
+/// Default direction of a new sort level: text, note status (want to play first) and price (cheapest first) ascending;
+/// other numbers and dates descending (largest and newest first).
 pub fn default_key(field: SortField) -> SortKey {
     SortKey {
         field,
@@ -112,7 +113,7 @@ pub fn default_key(field: SortField) -> SortKey {
     }
 }
 
-/// 「價格」欄標題的滑鼠提示：價格多久更新一次，以及表格裡最新一筆的抓取時間。
+/// Tooltip of the "price" column header: how often prices are updated and when the newest one in the table was fetched.
 /// The prices are those of the store region.
 pub fn price_hint(rows: &[&GameRow], region: Region) -> String {
     let base = t!("header.price", currency = region.currency_name());
@@ -125,7 +126,7 @@ pub fn price_hint(rows: &[&GameRow], region: Region) -> String {
     }
 }
 
-/// 「近 30 天」欄標題的滑鼠提示；since 是開始記錄的日期。
+/// Tooltip of the "last 30 days" column header; since is the date recording started.
 fn recent_hint(rows: &[&GameRow], since: Option<NaiveDate>) -> String {
     let hint = match since {
         Some(date) => t!("header.recent", date = date),
@@ -138,7 +139,7 @@ fn recent_hint(rows: &[&GameRow], since: Option<NaiveDate>) -> String {
     }
 }
 
-/// 欄標題的滑鼠提示；since 是開始記錄遊玩時數的日期，region 是價格的商店地區。
+/// Tooltip of a column header; since is the date recording of play time started, region is the store region of prices.
 pub fn header_hint(
     field: SortField,
     rows: &[&GameRow],
@@ -153,8 +154,8 @@ pub fn header_hint(
     }
 }
 
-/// 點欄標題：只依該欄排序（已是唯一一層則切換方向）。
-/// Shift+點：附加為下一層；已在清單中則切換它的方向。
+/// Click a column header: sort by that column only (toggle the direction when it is already the only level).
+/// Shift+click: append it as the next level; toggle its direction when it is already in the list.
 pub fn header_click(keys: &mut Vec<SortKey>, field: SortField, shift: bool) {
     if shift {
         match keys.iter_mut().find(|k| k.field == field) {
@@ -214,18 +215,18 @@ mod tests {
             };
             let (a, b) = (row(Some(1_700_000_000)), row(Some(1_700_100_000)));
             let hint = price_hint(&[&a, &b], Region::Tw);
-            assert!(hint.contains("每 6 小時更新"));
+            assert!(hint.contains("每 6 小時更新")); // cjk-ok: zh-TW wording
             assert!(hint.contains(&format_date(1_700_100_000)), "{hint}");
-            assert!(!price_hint(&[&row(None)], Region::Tw).contains("更新於"));
+            assert!(!price_hint(&[&row(None)], Region::Tw).contains("更新於")); // cjk-ok: zh-TW wording
             let date = format_date(1_700_100_000);
             let mut earlier = row(None);
             earlier.recent_earlier = true;
             let day = "2026-12-01".parse().ok();
             assert!(
                 recent_hint(&[&earlier], day)
-                    .ends_with("含更早」：隔了很久才讀取，其中可能有 30 天以前玩的")
+                    .ends_with("含更早」：隔了很久才讀取，其中可能有 30 天以前玩的") // cjk-ok: zh-TW wording
             );
-            assert!(!recent_hint(&[&a], day).contains("含更早"));
+            assert!(!recent_hint(&[&a], day).contains("含更早")); // cjk-ok: zh-TW wording
             with_lang(Lang::En, || {
                 assert_eq!(
                     price_hint(&[&a, &b], Region::Tw),
@@ -275,22 +276,22 @@ mod tests {
         assert_eq!(
             with_lang(Lang::ZhTw, labels),
             [
-                "名稱",
-                "分數",
-                "標籤",
-                "好評%",
-                "評論數",
-                "最近更新",
-                "發行日",
-                "時數",
-                "近 30 天",
-                "最後玩",
-                "成就完成度",
-                "狀態",
-                "自評",
-                "價格",
-                "折扣",
-                "加入願望清單時間",
+                "名稱",             // cjk-ok: zh-TW wording
+                "分數",             // cjk-ok: zh-TW wording
+                "標籤",             // cjk-ok: zh-TW wording
+                "好評%",            // cjk-ok: zh-TW wording
+                "評論數",           // cjk-ok: zh-TW wording
+                "最近更新",         // cjk-ok: zh-TW wording
+                "發行日",           // cjk-ok: zh-TW wording
+                "時數",             // cjk-ok: zh-TW wording
+                "近 30 天",         // cjk-ok: zh-TW wording
+                "最後玩",           // cjk-ok: zh-TW wording
+                "成就完成度",       // cjk-ok: zh-TW wording
+                "狀態",             // cjk-ok: zh-TW wording
+                "自評",             // cjk-ok: zh-TW wording
+                "價格",             // cjk-ok: zh-TW wording
+                "折扣",             // cjk-ok: zh-TW wording
+                "加入願望清單時間", // cjk-ok: zh-TW wording
             ]
         );
         assert_eq!(
@@ -328,14 +329,14 @@ mod tests {
                 header_hint(SortField::Recent, &[], None, Region::Tw),
             ]
         };
-        let zh = "點擊：只依此欄排序（再點切換方向）\nShift+點擊：加為下一層";
+        let zh = "點擊：只依此欄排序（再點切換方向）\nShift+點擊：加為下一層"; // cjk-ok: zh-TW wording
         assert_eq!(
             with_lang(Lang::ZhTw, hints),
             [
                 zh.to_string(),
-                format!("新台幣，商店頁的售價；每 6 小時更新\n{zh}"),
-                format!("近 30 天的遊玩時數，由本程式的紀錄計算；從 2026-12-01 開始記錄\n{zh}"),
-                format!("近 30 天的遊玩時數，由本程式的紀錄計算；還沒有紀錄\n{zh}"),
+                format!("新台幣，商店頁的售價；每 6 小時更新\n{zh}"), // cjk-ok: zh-TW wording
+                format!("近 30 天的遊玩時數，由本程式的紀錄計算；從 2026-12-01 開始記錄\n{zh}"), // cjk-ok: zh-TW wording
+                format!("近 30 天的遊玩時數，由本程式的紀錄計算；還沒有紀錄\n{zh}"), // cjk-ok: zh-TW wording
             ]
         );
         let en = "Click: sort by this column only (again to reverse)\n\

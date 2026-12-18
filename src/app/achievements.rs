@@ -1,4 +1,4 @@
-//! 詳細面板的成就清單（開啟面板時才讀那一款的兩個檔案），以及用 API 補的完成度。
+//! Achievement list of the details panel (the game's two files are read only when the panel opens), and completion filled in through the API.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -17,14 +17,14 @@ use crate::steam::achievements::{Achievement, Achievements, load_achievement_lis
 use crate::t;
 use crate::worker::{Job, newest_play};
 
-/// 對應 web/src/types.ts 的 Achievement。
+/// Matches Achievement in web/src/types.ts.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct AchievementItem {
-    /// 在定義檔裡的順序；排序後前端仍認得是同一個。
+    /// The order in the schema file; the front end still recognizes the item after sorting.
     id: usize,
     name: String,
     desc: String,
-    /// 隱藏且未解鎖：前端先不顯示內容，避免劇透。
+    /// Hidden and locked: the front end hides the content at first, to avoid spoilers.
     secret: bool,
     status: String,
 }
@@ -45,19 +45,19 @@ impl AchievementItem {
     }
 }
 
-/// 讀成就清單需要的位置與帳號；讀檔不必鎖住 App。
+/// The places and account needed to read the achievement list; reading files needs no lock on App.
 pub struct AchievementSource {
     root: PathBuf,
     account_id: u32,
     appid: u32,
     /// The language of the names and descriptions.
     lang: Lang,
-    /// 快取裡 API 查到的清單；本機沒有清單時才用。
+    /// The list the API returned, from the cache; used only when there is no local list.
     api: Option<Vec<Achievement>>,
 }
 
 impl AchievementSource {
-    /// 未解鎖在前，已解鎖依時間由新到舊；沒有清單可顯示時回傳原因。
+    /// Locked first, then unlocked from newest to oldest; returns the reason when there is no list to show.
     pub fn read(&self) -> Result<Vec<AchievementItem>, String> {
         let local = load_achievement_list(&self.root, self.account_id, self.appid, self.lang);
         let list = match local {
@@ -107,7 +107,7 @@ impl App {
         })
     }
 
-    /// 快取裡目前帳號這一款的 API 回應，各語言都算，目前的語言在前；沒有 key 時不用。
+    /// The API replies for this game and the current account in the cache, in every language, the current language first; not used without a key.
     fn api_replies(&self, appid: u32) -> Vec<Stored> {
         let (Some(_), Some(account), Some(cache)) =
             (self.key.value(), self.current_account(), &self.cache)
@@ -124,8 +124,8 @@ impl App {
         self.api_replies(appid).first().map(|s| s.lang)
     }
 
-    /// 要用 API 查成就的遊戲：有 key、擁有、玩過，而且本機沒有完成度。
-    /// 不查沒擁有的：Steam 可能回「不公開」，會和真正的不公開混在一起。
+    /// Games whose achievements are asked through the API: there is a key, the game is owned and played, and there is no local completion.
+    /// Unowned games are not asked: Steam may answer "private", which would mix with the real private case.
     pub(super) fn wanted_achievements(&self) -> Vec<u32> {
         let (Some(_), Some(owned), Some(local)) = (
             self.key.value(),
@@ -147,8 +147,8 @@ impl App {
         ids
     }
 
-    /// 請 worker 查成就，取代上一次的；沒有要查的也送，讓它停止舊帳號或舊 key 的查詢。
-    /// retry 表示使用者主動要求。
+    /// Asks the worker for achievements, replacing the last request; it is sent even when there is nothing to ask, so the worker stops asking for an old account or key.
+    /// retry means the user asked for it.
     pub(super) fn request_achievements(&mut self, retry: bool) {
         let Some(accountid) = self.current_account().map(|a| a.account_id) else {
             return;
@@ -163,7 +163,7 @@ impl App {
         });
     }
 
-    /// 從快取讀出目前帳號查過的完成度，不論查的時候是什麼語言，用最新的；沒有 key 時清空。
+    /// Reads from the cache the completion asked for the current account, the newest whatever language it was asked in; cleared without a key.
     pub(super) fn load_api_achievements(&mut self) {
         self.api_achievements.clear();
         let (Some(_), Some(account), Some(cache)) =
@@ -190,7 +190,7 @@ impl App {
         }
     }
 
-    /// 套用一款查到的完成度；切換帳號前送出的，或 key 已刪除時丟掉，回傳 false。
+    /// Applies the completion fetched for a game; one sent before switching accounts, or after the key was deleted, is dropped and returns false.
     pub(super) fn achievements_fetched(
         &mut self,
         accountid: u32,
@@ -237,13 +237,13 @@ mod tests {
                 list[0],
                 AchievementItem {
                     id: 0,
-                    name: "第一步".into(),
-                    desc: "開始遊戲".into(),
+                    name: "第一步".into(),   // cjk-ok: zh-TW sample achievement
+                    desc: "開始遊戲".into(), // cjk-ok: zh-TW sample achievement
                     secret: false,
-                    status: "未解鎖".into(),
+                    status: "未解鎖".into(), // cjk-ok: zh-TW wording
                 }
             );
-            assert!(list[..32].iter().all(|a| a.status == "未解鎖"));
+            assert!(list[..32].iter().all(|a| a.status == "未解鎖")); // cjk-ok: zh-TW wording
             let unlocked: Vec<_> = list[32..]
                 .iter()
                 .map(|a| (a.id, a.status.clone(), a.secret))
@@ -251,11 +251,11 @@ mod tests {
             assert_eq!(
                 unlocked,
                 [
-                    (34, format!("{} 解鎖", format_date(1_710_000_000)), false),
-                    (2, format!("{} 解鎖", format_date(1_700_000_000)), false),
-                    (1, "已解鎖，沒有日期紀錄".into(), false),
+                    (34, format!("{} 解鎖", format_date(1_710_000_000)), false), // cjk-ok: zh-TW wording
+                    (2, format!("{} 解鎖", format_date(1_700_000_000)), false), // cjk-ok: zh-TW wording
+                    (1, "已解鎖，沒有日期紀錄".into(), false), // cjk-ok: zh-TW wording
                 ],
-                "沒有時間的排最後；已解鎖的隱藏成就照常顯示"
+                "without a time sorts last; unlocked hidden achievements show as usual"
             );
         });
     }
@@ -278,7 +278,7 @@ mod tests {
     }
 
     const API_LIST: &str = r#"{"playerstats":{"success":true,"achievements":[
-        {"apiname":"A","achieved":1,"unlocktime":1700000000,"name":"遠方","description":"說明"}]}}"#;
+        {"apiname":"A","achieved":1,"unlocktime":1700000000,"name":"Far away","description":"A description"}]}}"#;
 
     #[test]
     fn list_falls_back_to_cached_api_reply() {
@@ -296,19 +296,23 @@ mod tests {
             };
             let read = |app: &App| app.achievement_source(10).unwrap().read();
             put(&app, 2, API_LIST);
-            assert!(read(&app).is_err(), "別的帳號的資料不用");
+            assert!(read(&app).is_err(), "data of another account is not used");
             put(&app, 1, API_LIST);
-            assert_eq!(read(&app).unwrap()[0].name, "遠方");
+            assert_eq!(read(&app).unwrap()[0].name, "Far away");
             put(&app, 1, r#"{"playerstats":{"success":true}}"#);
-            assert_eq!(read(&app).unwrap_err(), "這款遊戲沒有成就");
+            assert_eq!(read(&app).unwrap_err(), "這款遊戲沒有成就"); // cjk-ok: zh-TW wording
             put(&app, 1, API_LIST);
             let empty = encode(&Kv::Obj("cache", vec![]));
             root.write("UserGameStatsSchema_10.bin", &empty);
             root.write("UserGameStats_1_10.bin", &empty);
-            assert_eq!(read(&app).unwrap()[0].name, "遠方", "an empty local list");
+            assert_eq!(
+                read(&app).unwrap()[0].name,
+                "Far away",
+                "an empty local list"
+            );
             root.write("UserGameStatsSchema_10.bin", &list_schema());
             root.write("UserGameStats_1_10.bin", &list_user());
-            assert_eq!(read(&app).unwrap().len(), 35, "本機優先");
+            assert_eq!(read(&app).unwrap().len(), 35, "the local list wins");
         });
     }
 
@@ -327,7 +331,7 @@ mod tests {
         total: 2,
     };
 
-    /// 送給 worker 的成就工作：(key, 帳號, appid)。
+    /// Achievement jobs sent to the worker: (key, account, appid).
     fn asked(jobs: &Receiver<Job>) -> Vec<(String, u32, Vec<u32>)> {
         jobs.try_iter()
             .filter_map(|j| match j {
@@ -361,10 +365,13 @@ mod tests {
         assert_eq!(asked(&jobs), [("test-key".into(), 1, vec![2, 4])]);
 
         app.achievements = Source::Loading { last: None };
-        assert!(app.wanted_achievements().is_empty(), "還不知道本機缺哪些");
+        assert!(
+            app.wanted_achievements().is_empty(),
+            "which games lack local data is not known yet"
+        );
         app.achievements = Source::Ready(Default::default());
         app.key = Source::Unavailable(Reason::NoKey);
-        assert!(app.wanted_achievements().is_empty(), "沒有 key");
+        assert!(app.wanted_achievements().is_empty(), "no key");
     }
 
     #[test]
@@ -381,7 +388,7 @@ mod tests {
         );
     }
 
-    /// 只有使用者主動要求的才帶 retry。
+    /// Only what the user asked for carries retry.
     #[test]
     fn refresh_and_force_ask_to_retry() {
         let (mut app, jobs, _ev) = app();
@@ -436,7 +443,7 @@ mod tests {
         assert_eq!(shown(&app, 2), Some(DONE));
         send(2, 2, None);
         app.handle_events();
-        assert_eq!(shown(&app, 2), Some(DONE), "別的帳號的結果");
+        assert_eq!(shown(&app, 2), Some(DONE), "a result of another account");
     }
 
     #[test]
@@ -461,7 +468,7 @@ mod tests {
         assert!(ids(&app).is_empty());
         assert!(
             jobs.try_iter().any(|j| matches!(j, Job::ForgetKey)),
-            "停止查詢"
+            "stops asking"
         );
         app.set_key("0123456789ABCDEF0123456789ABCDEF").unwrap();
         assert_eq!(ids(&app), [2]);
@@ -472,28 +479,28 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let (mut app, _jobs, _ev) = app();
             let reason = |app: &App| app.achievement_source(10).err();
-            assert_eq!(reason(&app).as_deref(), Some("找不到 Steam 安裝"));
+            assert_eq!(reason(&app).as_deref(), Some("找不到 Steam 安裝")); // cjk-ok: zh-TW wording
             let root = TempRoot::new("app-reason");
             app.thumb_dirs.steam_root = Some(root.0.clone());
             let source = app.achievement_source(10).unwrap();
             app.settings.account_id = None;
-            assert_eq!(reason(&app).as_deref(), Some("沒有選帳號"));
+            assert_eq!(reason(&app).as_deref(), Some("沒有選帳號")); // cjk-ok: zh-TW wording
 
             let read = || source.read().unwrap_err();
-            assert!(read().contains("這台電腦沒有"), "{}", read());
+            assert!(read().contains("這台電腦沒有"), "{}", read()); // cjk-ok: zh-TW wording
             root.write("UserGameStatsSchema_10.bin", b"garbage");
             root.write("UserGameStats_1_10.bin", &list_user());
-            assert!(read().contains("損壞"), "{}", read());
+            assert!(read().contains("損壞"), "{}", read()); // cjk-ok: zh-TW wording
             root.write(
                 "UserGameStatsSchema_10.bin",
                 &encode(&Kv::Obj("10", vec![])),
             );
-            assert_eq!(read(), "這款遊戲沒有成就");
-            // 檔案存在卻讀不到：用資料夾代替。
+            assert_eq!(read(), "這款遊戲沒有成就"); // cjk-ok: zh-TW wording
+            // The file exists but cannot be read: use a folder instead.
             let schema = stats_dir(&root.0).join("UserGameStatsSchema_10.bin");
             std::fs::remove_file(&schema).unwrap();
             std::fs::create_dir(&schema).unwrap();
-            assert!(read().starts_with("讀取 "), "{}", read());
+            assert!(read().starts_with("讀取 "), "{}", read()); // cjk-ok: zh-TW wording
         });
     }
 
@@ -528,13 +535,13 @@ mod tests {
             (
                 Lang::ZhTw,
                 [
-                    "<date> 解鎖",
-                    "已解鎖，沒有日期紀錄",
-                    "未解鎖",
-                    "這台電腦沒有這一款的成就資料（在這台電腦玩過，或設定 API key 查到後才會有）",
-                    "這款遊戲沒有成就",
-                    "沒有選帳號",
-                    "讀取快取失敗：no such table: entries",
+                    "<date> 解鎖",          // cjk-ok: zh-TW wording
+                    "已解鎖，沒有日期紀錄", // cjk-ok: zh-TW wording
+                    "未解鎖",               // cjk-ok: zh-TW wording
+                    "這台電腦沒有這一款的成就資料（在這台電腦玩過，或設定 API key 查到後才會有）", // cjk-ok: zh-TW wording
+                    "這款遊戲沒有成就", // cjk-ok: zh-TW wording
+                    "沒有選帳號",       // cjk-ok: zh-TW wording
+                    "讀取快取失敗：no such table: entries", // cjk-ok: zh-TW wording
                 ],
             ),
         ] {
@@ -585,23 +592,23 @@ mod tests {
     fn completion_is_the_newest_and_names_are_in_the_language() {
         let (mut app, _jobs, _ev) = app();
         app.thumb_dirs.steam_root = Some(std::env::temp_dir().join("scs-no-steam-here"));
-        store(&app, Lang::ZhTw, &one("遠方", 1), 2);
-        store(&app, Lang::Ko, &one("먼 곳", 0), 1);
+        store(&app, Lang::ZhTw, &one("遠方", 1), 2); // cjk-ok: a name in the stored language
+        store(&app, Lang::Ko, &one("먼 곳", 0), 1); // cjk-ok: a name in the stored language
         let shown = |app: &App, lang| {
             with_lang(lang, || {
                 let list = app.achievement_source(10).unwrap().read().unwrap();
                 (list[0].name.clone(), app.api_list_lang(10))
             })
         };
-        assert_eq!(shown(&app, Lang::Ja), ("遠方".into(), Some(Lang::ZhTw)));
-        assert_eq!(shown(&app, Lang::Ko), ("먼 곳".into(), Some(Lang::Ko)));
+        assert_eq!(shown(&app, Lang::Ja), ("遠方".into(), Some(Lang::ZhTw))); // cjk-ok: a name in the stored language
+        assert_eq!(shown(&app, Lang::Ko), ("먼 곳".into(), Some(Lang::Ko))); // cjk-ok: a name in the stored language
         let unlocked = |app: &App| {
             let api = app.achievement_source(10).unwrap().api.unwrap();
             (api[0].unlocked, app.api_achievements[&10].unlocked)
         };
         app.load_api_achievements();
         assert_eq!(unlocked(&app), (true, 1));
-        store(&app, Lang::Ko, &one("먼 곳", 0), 3);
+        store(&app, Lang::Ko, &one("먼 곳", 0), 3); // cjk-ok: a name in the stored language
         app.load_api_achievements();
         assert_eq!(unlocked(&app), (false, 0));
         app.rebuild_all(false);
