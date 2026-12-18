@@ -1490,8 +1490,8 @@ pub(crate) mod tests {
         assert_eq!(
             with(3, &[0x08]),
             [
-                "the file does not start like appinfo.vdf",
-                "開頭標記不符，不是 appinfo.vdf"
+                "the file does not start like an appinfo file",
+                "開頭標記不符，不是 appinfo 檔案"
             ]
         );
         assert_eq!(
@@ -1686,7 +1686,7 @@ pub(crate) mod tests {
         bytes[3] = 0x08;
         assert_eq!(
             reasons(&bytes, 3)[0],
-            ("the file does not start like appinfo.vdf".into(), None)
+            ("the file does not start like an appinfo file".into(), None)
         );
         let mut bytes = good.clone();
         bytes[0] = 0x29;

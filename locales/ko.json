@@ -323,7 +323,7 @@
         "other": "Steam의 appinfo 데이터(appcache\\appinfo.vdf 또는 appcache\\appinfo 안의 파일)에서 게임 {count}개의 내용을 해석할 수 없어 건너뛰었습니다. 이 게임에는 태그, 최근 업데이트, 기능, 언어 정보가 없습니다"
     },
     "steam_files.appinfo_shards_unread": {
-        "other": "appcache\\appinfo에 있는 Steam의 appinfo 파일 중 {count}개를 읽지 못했습니다. 그 안의 게임에는 태그, 최근 업데이트, 기능, 언어 정보가 없습니다"
+        "other": "appcache\\appinfo에 있는 Steam의 appinfo 파일 중 {count}개를 읽지 못했습니다. 그 안의 게임에는 태그, 최근 업데이트, 기능, 언어 정보가 없습니다. “다시 가져오기”를 누르면 다시 시도합니다"
     },
     "steam_files.appinfo_missing": "Steam의 appinfo 데이터를 찾을 수 없습니다(appcache\\appinfo.vdf도 appcache\\appinfo 안의 파일도 없습니다). 태그, 최근 업데이트, 기능, 언어 정보가 없고, 이를 쓰는 동적 컬렉션도 계산할 수 없습니다",
     "steam_files.not_read": "{path}을(를) 읽지 못했습니다: {error}",
@@ -353,7 +353,7 @@
     "appinfo.too_deep": "KeyValues가 {max}단계보다 깊게 중첩되어 있습니다",
     "appinfo.negative_length": "{position}번째 바이트의 와이드 문자열 길이가 음수입니다",
     "appinfo.unknown_type": "{position}번째 바이트에 알 수 없는 노드 형식 {kind}이(가) 있습니다",
-    "appinfo.wrong_start": "시작 표시가 일치하지 않아 appinfo.vdf가 아닙니다",
+    "appinfo.wrong_start": "시작 표시가 일치하지 않아 appinfo 파일이 아닙니다",
     "appinfo.bad_version": "지원하지 않는 형식 버전 {version}입니다",
     "appinfo.bad_table_offset": "문자열 표의 위치 {offset}이(가) 파일 범위를 벗어났습니다",
     "appinfo.bad_table_size": "문자열 표의 개수 {number}이(가) 파일 범위를 벗어났습니다",

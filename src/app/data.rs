@@ -1624,9 +1624,9 @@ mod tests {
                      appcache\\appinfo) could not be understood and were skipped; these games have no \
                      tags, last update, features or languages",
                     "1 of Steam’s appinfo files in appcache\\appinfo could not be read; the games \
-                     in it have no tags, last update, features or languages",
+                     in it have no tags, last update, features or languages. Click “Refresh” to try again",
                     "2 of Steam’s appinfo files in appcache\\appinfo could not be read; the games \
-                     in them have no tags, last update, features or languages",
+                     in them have no tags, last update, features or languages. Click “Refresh” to try again",
                     "The achievement file of 1 game could not be read. \
                      Click “Refresh” to try again",
                     "The achievement files of 2 games could not be read. \
@@ -1643,8 +1643,8 @@ mod tests {
                 [
                     "Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）有 1 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料",
                     "Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）有 2 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料",
-                    "appcache\\appinfo 有 1 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料",
-                    "appcache\\appinfo 有 2 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料",
+                    "appcache\\appinfo 有 1 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料，可按「重新抓取」再試",
+                    "appcache\\appinfo 有 2 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料，可按「重新抓取」再試",
                     "有 1 款遊戲的成就統計檔讀不到，可按「重新抓取」再試",
                     "有 2 款遊戲的成就統計檔讀不到，可按「重新抓取」再試",
                     "有 1 款遊戲的成就統計檔讀不到（沿用上次的資料），可按「重新抓取」再試",

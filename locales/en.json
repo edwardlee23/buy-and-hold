@@ -335,8 +335,8 @@
         "other": "The entries of {count} games in Steam’s appinfo data (appcache\\appinfo.vdf or the files in appcache\\appinfo) could not be understood and were skipped; these games have no tags, last update, features or languages"
     },
     "steam_files.appinfo_shards_unread": {
-        "one": "{count} of Steam’s appinfo files in appcache\\appinfo could not be read; the games in it have no tags, last update, features or languages",
-        "other": "{count} of Steam’s appinfo files in appcache\\appinfo could not be read; the games in them have no tags, last update, features or languages"
+        "one": "{count} of Steam’s appinfo files in appcache\\appinfo could not be read; the games in it have no tags, last update, features or languages. Click “Refresh” to try again",
+        "other": "{count} of Steam’s appinfo files in appcache\\appinfo could not be read; the games in them have no tags, last update, features or languages. Click “Refresh” to try again"
     },
     "steam_files.appinfo_missing": "Steam’s appinfo data was not found (neither appcache\\appinfo.vdf nor the files in appcache\\appinfo), so there are no tags, last update, features or languages, and dynamic collections that need them cannot be worked out",
     "steam_files.not_read": "Could not read {path}: {error}",
@@ -369,7 +369,7 @@
     "appinfo.too_deep": "KeyValues are nested more than {max} levels deep",
     "appinfo.negative_length": "the length of the wide string at byte {position} is negative",
     "appinfo.unknown_type": "unknown node type {kind} at byte {position}",
-    "appinfo.wrong_start": "the file does not start like appinfo.vdf",
+    "appinfo.wrong_start": "the file does not start like an appinfo file",
     "appinfo.bad_version": "unsupported format version {version}",
     "appinfo.bad_table_offset": "the string table offset {offset} is outside the file",
     "appinfo.bad_table_size": "{number} strings in the string table do not fit in the file",

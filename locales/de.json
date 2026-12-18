@@ -335,8 +335,8 @@
         "other": "Die Einträge von {count} Spielen in den appinfo-Daten von Steam (appcache\\appinfo.vdf oder die Dateien in appcache\\appinfo) waren nicht verständlich und wurden übersprungen; für diese Spiele fehlen Tags, letztes Update, Funktionen und Sprachen"
     },
     "steam_files.appinfo_shards_unread": {
-        "one": "{count} der appinfo-Dateien von Steam in appcache\\appinfo konnte nicht gelesen werden; für die Spiele darin fehlen Tags, letztes Update, Funktionen und Sprachen",
-        "other": "{count} der appinfo-Dateien von Steam in appcache\\appinfo konnten nicht gelesen werden; für die Spiele darin fehlen Tags, letztes Update, Funktionen und Sprachen"
+        "one": "{count} der appinfo-Dateien von Steam in appcache\\appinfo konnte nicht gelesen werden; für die Spiele darin fehlen Tags, letztes Update, Funktionen und Sprachen. Für einen neuen Versuch auf „Neu abrufen“ klicken",
+        "other": "{count} der appinfo-Dateien von Steam in appcache\\appinfo konnten nicht gelesen werden; für die Spiele darin fehlen Tags, letztes Update, Funktionen und Sprachen. Für einen neuen Versuch auf „Neu abrufen“ klicken"
     },
     "steam_files.appinfo_missing": "Die appinfo-Daten von Steam wurden nicht gefunden (weder appcache\\appinfo.vdf noch die Dateien in appcache\\appinfo); daher fehlen Tags, letztes Update, Funktionen und Sprachen, und dynamische Sammlungen, die sie brauchen, lassen sich nicht berechnen",
     "steam_files.not_read": "{path} konnte nicht gelesen werden: {error}",
@@ -369,7 +369,7 @@
     "appinfo.too_deep": "KeyValues sind mehr als {max} Ebenen tief verschachtelt",
     "appinfo.negative_length": "die Länge der Wide-Zeichenfolge bei Byte {position} ist negativ",
     "appinfo.unknown_type": "unbekannter Knotentyp {kind} bei Byte {position}",
-    "appinfo.wrong_start": "die Kennung am Anfang passt nicht zu appinfo.vdf",
+    "appinfo.wrong_start": "die Kennung am Anfang passt nicht zu einer appinfo-Datei",
     "appinfo.bad_version": "nicht unterstützte Formatversion {version}",
     "appinfo.bad_table_offset": "die Position {offset} der Zeichenfolgentabelle liegt außerhalb der Datei",
     "appinfo.bad_table_size": "{number} Einträge der Zeichenfolgentabelle passen nicht in die Datei",
