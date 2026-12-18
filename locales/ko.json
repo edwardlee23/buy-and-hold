@@ -478,6 +478,7 @@
     "update.prepare_failed": "업데이트를 준비할 수 없어 설치하지 않았습니다: {error}",
     "update.install_failed": "설치 프로그램을 시작할 수 없습니다: {error}",
     "update.cannot_update": "이 앱은 스스로 업데이트할 수 없습니다",
+    "update.gone": "이 버전은 더 이상 제공되지 않습니다. 업데이트를 다시 확인하세요",
     "region.tw": "대만",
     "region.us": "미국",
     "region.jp": "일본",

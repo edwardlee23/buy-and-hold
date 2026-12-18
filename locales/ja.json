@@ -478,6 +478,7 @@
     "update.prepare_failed": "アップデートの準備ができなかったため、インストールされませんでした：{error}",
     "update.install_failed": "インストーラーを起動できませんでした：{error}",
     "update.cannot_update": "このアプリは自分自身を更新できません",
+    "update.gone": "このバージョンは提供されなくなりました。もう一度アップデートを確認してください",
     "region.tw": "台湾",
     "region.us": "アメリカ",
     "region.jp": "日本",

@@ -17,9 +17,12 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 use super::Shell;
 
-/// The longest wait for an answer from GitHub; a download may take longer in total, but no
-/// single read.
-const TIMEOUT: Duration = Duration::from_secs(60);
+/// The longest a check may take (reqwest's timeout covers the whole request).
+const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The longest a download may take, so a stalled one ends with a reason instead of leaving the
+/// buttons disabled.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// The update state of the program, kept by Tauri.
 #[derive(Default)]
@@ -102,7 +105,7 @@ pub fn manual_check(handle: &AppHandle) -> Result<(), String> {
 
 fn spawn_check(handle: AppHandle, manual: bool) {
     tauri::async_runtime::spawn(async move {
-        let result = match handle.updater_builder().timeout(TIMEOUT).build() {
+        let result = match handle.updater_builder().timeout(CHECK_TIMEOUT).build() {
             Ok(updater) => updater.check().await,
             Err(e) => Err(e),
         };
@@ -141,9 +144,10 @@ fn offer_of(u: &Update) -> Offer {
 /// when the installer starts; otherwise the offer is shown again with the reason.
 pub fn install(handle: &AppHandle) -> Result<(), String> {
     drop(handle.state::<Shell>().lock()?);
-    let Some(found) = locked(&handle.state::<Updates>().found).clone() else {
-        return Ok(());
+    let Some(mut found) = locked(&handle.state::<Updates>().found).clone() else {
+        return Err(t!("update.gone"));
     };
+    found.timeout = Some(DOWNLOAD_TIMEOUT);
     let handle = handle.clone();
     std::thread::Builder::new()
         .name("update".into())

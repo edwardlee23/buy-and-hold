@@ -478,6 +478,7 @@
     "update.prepare_failed": "無法做好更新的準備，所以沒有安裝：{error}",
     "update.install_failed": "無法啟動安裝程式：{error}",
     "update.cannot_update": "這份程式無法自行更新",
+    "update.gone": "這個版本已不再提供，請重新檢查更新",
     "region.tw": "台灣",
     "region.us": "美國",
     "region.jp": "日本",

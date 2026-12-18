@@ -494,6 +494,7 @@
     "update.prepare_failed": "Die App konnte nicht auf das Update vorbereitet werden, daher wurde es nicht installiert: {error}",
     "update.install_failed": "Das Installationsprogramm konnte nicht gestartet werden: {error}",
     "update.cannot_update": "Diese Kopie der App kann sich nicht selbst aktualisieren",
+    "update.gone": "Diese Version wird nicht mehr angeboten; suchen Sie erneut nach Updates",
     "region.tw": "Taiwan",
     "region.us": "USA",
     "region.jp": "Japan",
