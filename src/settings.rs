@@ -307,7 +307,7 @@ fn read_with_retry(path: &Path, mut wait: impl FnMut()) -> std::io::Result<Vec<u
     }
 }
 
-/// What the read settings are missing of the user's; a backup refuses or explains according to it.
+/// What of the user's data the read settings are missing; a backup refuses or explains according to it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SettingsLoss {
     /// The file cannot be read and the settings are the defaults; after a save overwrites it, the

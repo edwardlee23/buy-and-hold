@@ -1209,7 +1209,7 @@ mod tests {
         })
     }
 
-    /// Reads one game just played.
+    /// The read total of one game just played.
     fn played(appid: u32, minutes: u32, last_played: &str) -> [Total; 1] {
         [Total {
             appid,
