@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { installUpdate, onUpdate } from "./api";
+import { getUpdate, installUpdate, onUpdate } from "./api";
 import { t } from "./i18n";
 import type { Run, UpdateEvent } from "./types";
 
@@ -15,13 +15,22 @@ export function UpdateBar({ run }: { run: Run }) {
     /** "Update now" was pressed and the backend has not answered yet. */
     const [starting, setStarting] = useState(false);
     useEffect(() => {
+        /** An event that came first is newer than the state asked for at the start. */
+        let heard = false;
         const off = onUpdate((e) => {
+            heard = true;
             // At once, not at the next render: from now on the input is being saved.
             if (e.state === "installing" && document.activeElement instanceof HTMLElement)
                 document.activeElement.blur();
             setStarting(false);
             setEvent(e);
         });
+        // An automatic check may have found a version before the page listened.
+        off.then(getUpdate)
+            .then((e) => {
+                if (!heard && e) setEvent(e);
+            })
+            .catch(() => {});
         return () => {
             off.then(
                 (f) => f(),

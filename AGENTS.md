@@ -6,7 +6,7 @@ Buy and Hold: a read-only Windows desktop app (Rust, Tauri 2, React). It reads t
 
 - Install dependencies: `npm ci`
 - Run: `npm run tauri dev`
-- Installer: `npm run tauri build` (into `target\release\bundle\nsis\`)
+- Installer: `npm run installer` (into `target\release\bundle\nsis\`), without the update files. `npm run tauri build` also signs them, and fails without the signing key in `TAURI_SIGNING_PRIVATE_KEY`; only the release workflow has it
 - Full local check (required before a merge): `npm run check` (the privacy check, the CJK text check, the release script's tests (`npm run check:release`), then front-end lint, types, build and tests, then `cargo fmt`, `clippy` and `test`)
 - Privacy check only: `npm run check:privacy`. It scans every file git tracks, and their paths, for local paths, email addresses, SteamID64s and strings that look like API keys, and lists `file:line` with the rule name (a file whose path itself has a hit is listed by its number only). A new file must be `git add`ed before it is scanned
 - CJK text check only: `npm run check:cjk` (its tests, then `node scripts/check-cjk.mjs`). It scans every tracked file for Chinese characters, kana, hangul and full-width punctuation, and lists `file:line: rule`. Only `locales/zh-TW.json`, `locales/ja.json`, `locales/ko.json`, `README.zh-TW.md`, `src/migrate.rs` and `tests/fixtures/` may hold such text as a whole; elsewhere a line may hold it only when it ends with a comment `cjk-ok: <reason>` (an empty reason is a hit of its own). `node scripts/check-cjk.mjs <path>...` scans only the files or folders given. A new file must be `git add`ed before it is scanned

@@ -290,6 +290,7 @@ pub fn run() {
             commands::get_migration,
             commands::run_migration,
             commands::skip_migration,
+            commands::get_update,
             commands::check_update,
             commands::install_update,
             commands::flushed,

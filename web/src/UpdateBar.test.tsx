@@ -1,6 +1,7 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { sampleUi } from "./test/backend";
+import { App } from "./App";
+import { fakeBackend, sampleRows, sampleUi } from "./test/backend";
 import { start } from "./test/start";
 
 const english = () => start(sampleUi({ lang: "en" }));
@@ -18,6 +19,27 @@ test("a new version shows its number and notes as plain text", async () => {
     expect(notes.querySelector("b")).toBeNull();
     for (const name of ["Update now", "Later", "Skip this version"])
         expect(button(name).disabled).toBe(false);
+});
+
+test("a version found before the page listened is shown at the start", async () => {
+    const backend = fakeBackend(sampleUi({ lang: "en" }), sampleRows(2));
+    backend.replies.get_update = () => ({ state: "available", ...offer });
+    render(<App />);
+    expect(await screen.findByText("Version 1.1.0 is available")).toBeTruthy();
+    expect(backend.count("get_update")).toBe(1);
+});
+
+test("an event that comes before the start state wins", async () => {
+    const backend = fakeBackend(sampleUi({ lang: "en" }), sampleRows(2));
+    backend.replies.get_update = () => ({ state: "available", ...offer });
+    const release = backend.hold("get_update");
+    render(<App />);
+    await screen.findByRole("searchbox", { name: "Search by name" });
+    await act(() => backend.update({ state: "available", version: "1.2.0" }));
+    await act(async () => release());
+    await waitFor(() => expect(backend.count("get_update")).toBe(1));
+    expect(screen.getByText("Version 1.2.0 is available")).toBeTruthy();
+    expect(screen.queryByText("Version 1.1.0 is available")).toBeNull();
 });
 
 test("without notes only the version is shown", async () => {

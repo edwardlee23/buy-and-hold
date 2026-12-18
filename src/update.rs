@@ -94,6 +94,28 @@ pub enum UpdateEvent {
     None,
 }
 
+impl UpdateEvent {
+    /// The version the event is about; None for the answers to a check the user asked for.
+    pub fn offer(&self) -> Option<&Offer> {
+        match self {
+            Self::Available(offer) | Self::Installing(offer) => Some(offer),
+            Self::Downloading { offer, .. } => Some(offer),
+            Self::Failed { offer, .. } => offer.as_ref(),
+            Self::None => None,
+        }
+    }
+}
+
+/// What a window that opens now is shown: the last event about a version, so an offer made before
+/// the page listened is not lost. A version skipped since is not offered again.
+pub fn shown_again(last: Option<&UpdateEvent>, s: &UpdateSettings) -> Option<UpdateEvent> {
+    let event = last.filter(|e| e.offer().is_some())?;
+    match event {
+        UpdateEvent::Available(offer) if !should_offer(s, &offer.version, false) => None,
+        _ => Some(event.clone()),
+    }
+}
+
 /// What a check found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Checked {
@@ -418,6 +440,50 @@ mod tests {
                 })
             );
         });
+    }
+
+    #[test]
+    fn a_window_that_opens_later_is_shown_the_last_offer() {
+        let s = UpdateSettings::default();
+        let available = UpdateEvent::Available(offer());
+        assert_eq!(shown_again(None, &s), None);
+        assert_eq!(shown_again(Some(&available), &s), Some(available.clone()));
+        let failed = UpdateEvent::Failed {
+            offer: Some(offer()),
+            message: "why".into(),
+        };
+        let others = [
+            failed.clone(),
+            UpdateEvent::Installing(offer()),
+            UpdateEvent::Downloading {
+                offer: offer(),
+                done: 1,
+                total: None,
+            },
+        ];
+        for event in others {
+            assert_eq!(shown_again(Some(&event), &s), Some(event.clone()));
+        }
+        let check_failed = UpdateEvent::Failed {
+            offer: None,
+            message: "offline".into(),
+        };
+        assert_eq!(shown_again(Some(&check_failed), &s), None, "said once");
+        assert_eq!(shown_again(Some(&UpdateEvent::None), &s), None, "said once");
+        let skipped = UpdateSettings {
+            skipped: Some("1.1.0".into()),
+            ..UpdateSettings::default()
+        };
+        assert_eq!(
+            shown_again(Some(&available), &skipped),
+            None,
+            "skipped since"
+        );
+        assert_eq!(
+            shown_again(Some(&failed), &skipped),
+            Some(failed),
+            "an update under way stays"
+        );
     }
 
     /// Records the steps; each answers as set.

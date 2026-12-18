@@ -26,7 +26,7 @@ Windows only. You need:
 ```
 npm ci
 npm run tauri dev      # run the app; frontend changes reload at once
-npm run tauri build    # build the installer into target\release\bundle\nsis\
+npm run installer      # build the installer into target\release\bundle\nsis\
 npm run check          # every check CI runs
 ```
 

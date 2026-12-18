@@ -585,6 +585,14 @@ impl App {
         update::after_check(&self.settings.update, checked, manual)
     }
 
+    /// What a window that opens now is shown about updates, from the last event.
+    pub fn update_shown_again(
+        &self,
+        last: Option<&update::UpdateEvent>,
+    ) -> Option<update::UpdateEvent> {
+        update::shown_again(last, &self.settings.update)
+    }
+
     /// The update was not installed: opens again what prepare_update closed, so notes and records are saved again. What cannot be
     /// opened is in the error list.
     pub fn resume_after_update_failure(&mut self) {
@@ -1753,6 +1761,9 @@ mod tests {
         app.settings.update.skipped = Some("1.1.0".into());
         assert_eq!(app.after_update_check(found(), false), None);
         assert_eq!(app.after_update_check(found(), true), shown);
+        assert_eq!(app.update_shown_again(shown.as_ref()), None, "skipped");
+        app.settings.update.skipped = None;
+        assert_eq!(app.update_shown_again(shown.as_ref()), shown);
     }
 
     #[test]

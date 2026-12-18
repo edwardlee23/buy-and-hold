@@ -9,6 +9,7 @@
         "lint": "biome check",
         "format": "biome check --write",
         "tauri": "tauri",
+        "installer": "tauri build --config \"{\\\"bundle\\\":{\\\"createUpdaterArtifacts\\\":false}}\"",
         "check:privacy": "node scripts/check-privacy.mjs && node --test scripts/check-privacy.test.mjs",
         "check:cjk": "node --test scripts/check-cjk.test.mjs && node scripts/check-cjk.mjs",
         "check:release": "node --test scripts/latest-json.test.mjs",

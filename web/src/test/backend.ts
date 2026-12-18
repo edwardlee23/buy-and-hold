@@ -348,6 +348,7 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
         get_achievements: () => sampleAchievements(),
         finish_close: () => undefined,
         flushed: () => undefined,
+        get_update: () => null,
         check_update: () => undefined,
         install_update: () => undefined,
         get_migration: () => "none",

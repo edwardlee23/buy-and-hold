@@ -15,6 +15,7 @@ use buy_and_hold::app::{NoteEdit, default_backup_path, default_port_path};
 use buy_and_hold::history::Period;
 use buy_and_hold::migrate::{self, Report};
 use buy_and_hold::steam::paths::steam_root;
+use buy_and_hold::update::UpdateEvent;
 use tauri::ipc::Response;
 use tauri::{AppHandle, State, Window};
 
@@ -160,6 +161,12 @@ pub fn run_migration(shell: State<Shell>) -> Result<Report, String> {
 #[tauri::command(async)]
 pub fn skip_migration(shell: State<Shell>) -> Result<(), String> {
     shell.skip_migration()
+}
+
+/// What the update bar shows when the page starts; later changes come as "update" events.
+#[tauri::command(async)]
+pub fn get_update(handle: AppHandle) -> Result<Option<UpdateEvent>, String> {
+    update::shown(&handle)
 }
 
 /// Looks for a new version now; the result comes as an "update" event. Takes no URL: the endpoint

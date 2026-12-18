@@ -29,6 +29,7 @@
         "allow-get-migration",
         "allow-run-migration",
         "allow-skip-migration",
+        "allow-get-update",
         "allow-check-update",
         "allow-install-update",
         "allow-flushed"

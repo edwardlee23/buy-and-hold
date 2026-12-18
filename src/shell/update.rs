@@ -30,6 +30,8 @@ pub struct Updates {
     busy: Busy,
     /// While the front end saves its input: where its answer goes.
     flush: Mutex<Option<Sender<bool>>>,
+    /// The last event about a version, for a page that starts listening later.
+    last: Mutex<Option<UpdateEvent>>,
 }
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -37,7 +39,19 @@ fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 fn emit(handle: &AppHandle, event: UpdateEvent) {
+    if event.offer().is_some() {
+        *locked(&handle.state::<Updates>().last) = Some(event.clone());
+    }
     let _ = handle.emit("update", event);
+}
+
+/// What the update bar shows when the page starts: an automatic check may have found a version
+/// before the page listened.
+pub fn shown(handle: &AppHandle) -> Result<Option<UpdateEvent>, String> {
+    let (shell, updates) = (handle.state::<Shell>(), handle.state::<Updates>());
+    let app = shell.lock()?;
+    let last = locked(&updates.last);
+    Ok(app.update_shown_again(last.as_ref()))
 }
 
 /// Whether this build has a real public key; while it has the placeholder nothing is checked.
