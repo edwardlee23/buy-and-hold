@@ -493,6 +493,7 @@
     "update.flush_timeout": "The window did not save its input in time, so the update was not installed. Try again.",
     "update.prepare_failed": "Could not get ready for the update, so it was not installed: {error}",
     "update.install_failed": "Could not start the installer: {error}",
+    "update.interrupted": "The update stopped unexpectedly and was not installed. Try again.",
     "update.cannot_update": "This copy of the app cannot update itself",
     "update.gone": "This version is no longer offered; check for updates again",
     "region.tw": "Taiwan",

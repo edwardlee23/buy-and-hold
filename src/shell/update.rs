@@ -10,7 +10,7 @@ use std::time::Duration;
 use buy_and_hold::app::App;
 use buy_and_hold::t;
 use buy_and_hold::update::{
-    self, Busy, Checked, FLUSH_WAIT, Flushed, InstallSteps, Offer, UpdateEvent,
+    self, Busy, Checked, FLUSH_WAIT, Flushed, Hold, InstallSteps, Offer, UpdateEvent,
 };
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -20,9 +20,10 @@ use super::Shell;
 /// The longest a check may take (reqwest's timeout covers the whole request).
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The longest a download may take, so a stalled one ends with a reason instead of leaving the
-/// buttons disabled.
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// The longest a connection or a download may go without receiving anything, so a stalled one
+/// ends with a reason instead of leaving the buttons disabled. A slow download that still makes
+/// progress is never cut off, however long it takes.
+const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The update state of the program, kept by Tauri.
 #[derive(Default)]
@@ -105,7 +106,24 @@ pub fn manual_check(handle: &AppHandle) -> Result<(), String> {
 
 fn spawn_check(handle: AppHandle, manual: bool) {
     tauri::async_runtime::spawn(async move {
-        let result = match handle.updater_builder().timeout(CHECK_TIMEOUT).build() {
+        let builder = handle
+            .updater_builder()
+            .timeout(CHECK_TIMEOUT)
+            // read_timeout restarts with each read, unlike timeout, which bounds the whole
+            // request; the download clears timeout and keeps this.
+            .configure_client(|client| {
+                client
+                    .connect_timeout(STALL_TIMEOUT)
+                    .read_timeout(STALL_TIMEOUT)
+            })
+            // The plugin's default hook is app_handle.cleanup_before_exit(), which hides every
+            // window before the installer starts. When the installer then fails to start, the
+            // app would go on running with no window. App::prepare_update has already saved and
+            // closed what matters, and the program ends with std::process::exit right after the
+            // installer starts. Tauri-bound, so no unit test covers it (src/shell is excluded
+            // from mutation testing); resume shows the window again as well.
+            .on_before_exit(|| {});
+        let result = match builder.build() {
             Ok(updater) => updater.check().await,
             Err(e) => Err(e),
         };
@@ -114,22 +132,34 @@ fn spawn_check(handle: AppHandle, manual: bool) {
             Ok(None) => Checked::Latest,
             Err(e) => Checked::Failed(e.to_string()),
         };
-        let Some(event) = handle
+        let updates = handle.state::<Updates>();
+        let held = locked(&updates.found).as_ref().map(offer_of);
+        let Some(answer) = handle
             .state::<Shell>()
             .try_lock()
-            .and_then(|app| app.after_update_check(checked, manual))
+            .map(|app| app.after_update_check(checked, manual, held.as_ref()))
         else {
             return;
         };
-        let updates = handle.state::<Updates>();
         // A check during an installation changes nothing.
         if updates.busy.running() {
             return;
         }
-        if let (UpdateEvent::Available(_), Ok(Some(u))) = (&event, result) {
-            *locked(&updates.found) = Some(u);
+        match answer.hold {
+            Hold::Replace => {
+                if let Ok(Some(u)) = result {
+                    *locked(&updates.found) = Some(u);
+                }
+            }
+            Hold::Forget => {
+                locked(&updates.found).take();
+                locked(&updates.last).take();
+            }
+            Hold::Keep => {}
         }
-        emit(&handle, event);
+        if let Some(event) = answer.event {
+            emit(&handle, event);
+        }
     });
 }
 
@@ -147,21 +177,19 @@ pub fn install(handle: &AppHandle) -> Result<(), String> {
     let Some(mut found) = locked(&handle.state::<Updates>().found).clone() else {
         return Err(t!("update.gone"));
     };
-    found.timeout = Some(DOWNLOAD_TIMEOUT);
+    // The check's whole-request limit would cut off a slow download; STALL_TIMEOUT still applies.
+    found.timeout = None;
     let handle = handle.clone();
     std::thread::Builder::new()
         .name("update".into())
         .spawn(move || {
             let updates = handle.state::<Updates>();
-            let Some(_busy) = updates.busy.start() else {
-                return;
-            };
             let offer = offer_of(&found);
             let mut steps = Steps {
                 handle: &handle,
                 update: found,
             };
-            update::install(&offer, &mut steps, &|e| emit(&handle, e));
+            update::install_once(&updates.busy, &offer, &mut steps, &|e| emit(&handle, e));
         })
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -218,6 +246,13 @@ impl InstallSteps for Steps<'_> {
             .handle
             .state::<Shell>()
             .update(self.handle, App::resume_after_update_failure);
+        // In case anything hid the window before the installer failed to start: the failure
+        // must be seen, and the app must not run on without a window.
+        if let Some(window) = self.handle.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
     }
 }
 

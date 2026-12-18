@@ -5,10 +5,14 @@
 //     a real public key for updates (not the placeholder).
 //   node scripts/latest-json.mjs asset <tag>
 //     Prints the installer's name in the release (ASSET_NAME).
-//   node scripts/latest-json.mjs write <tag> <signature file> <notes file>
+//   node scripts/latest-json.mjs write <tag> <installer> <notes file>
 //     Prints latest.json, which the app reads to update itself: the version, the notes, and for
-//     "windows-x86_64" the signature and the download URL of the installer under ASSET_NAME.
+//     "windows-x86_64" the signature (<installer>.sig) and the download URL of the installer under
+//     ASSET_NAME. Fails unless the signature verifies against the public key in tauri.conf.json
+//     and was made for the tag's version: a signing key that does not match the committed public
+//     key would draft a release that every installed copy refuses as an update.
 
+import { createHash, createPublicKey, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -46,6 +50,68 @@ export function releaseProblems(tag, cargoToml, tauriConf) {
     return problems;
 }
 
+const decode = (base64) => Buffer.from(base64.trim(), "base64");
+
+/** The lines of a base64 minisign file (Tauri keeps both keys and signatures this way). */
+const minisignLines = (base64) =>
+    decode(base64)
+        .toString("utf8")
+        .split(/\r?\n/)
+        .filter((line) => line.trim() !== "");
+
+/**
+ * Why the installer's signature does not verify against the public key, or was not made for this
+ * version; empty when it does. Both are minisign files in base64, as Tauri writes them: the key
+ * is "Ed", a key id and the Ed25519 key; the signature is "ED" (a BLAKE2b-512 prehash, which
+ * Tauri uses) or "Ed", the key id and the signature, then the trusted comment and the global
+ * signature over the signature and that comment. The app checks the same (with
+ * requireSignedVersion, the "version:" in the trusted comment).
+ */
+export function signatureProblems(installer, signature, pubkey, version) {
+    try {
+        const keyLine = minisignLines(pubkey).find((l) => !l.startsWith("untrusted comment:"));
+        const keyBytes = decode(keyLine ?? "");
+        if (keyBytes.length !== 42 || keyBytes.toString("latin1", 0, 2) !== "Ed")
+            return ["the public key in tauri.conf.json is not a minisign Ed25519 key"];
+        const lines = minisignLines(signature);
+        const sigBytes = decode(lines[1] ?? "");
+        const algorithm = sigBytes.toString("latin1", 0, 2);
+        const trusted = lines[2]?.match(/^trusted comment: (.*)$/)?.[1];
+        const globalSig = decode(lines[3] ?? "");
+        if (sigBytes.length !== 74 || !["Ed", "ED"].includes(algorithm) || trusted === undefined)
+            return ["the signature is not a minisign signature"];
+        if (!keyBytes.subarray(2, 10).equals(sigBytes.subarray(2, 10)))
+            return [
+                "the signature was made with another key than the public key in tauri.conf.json",
+            ];
+        const key = createPublicKey({
+            key: { kty: "OKP", crv: "Ed25519", x: keyBytes.subarray(10).toString("base64url") },
+            format: "jwk",
+        });
+        const signed =
+            algorithm === "ED" ? createHash("blake2b512").update(installer).digest() : installer;
+        const sig = sigBytes.subarray(10);
+        if (!verify(null, signed, key, sig))
+            return [
+                "the signature does not verify the installer against the public key in tauri.conf.json",
+            ];
+        const comment = Buffer.concat([sig, Buffer.from(trusted, "utf8")]);
+        if (globalSig.length !== 64 || !verify(null, comment, key, globalSig))
+            return ["the trusted comment of the signature does not verify"];
+        const signedVersion = trusted
+            .split("\t")
+            .find((field) => field.startsWith("version:"))
+            ?.slice("version:".length);
+        if (signedVersion !== version)
+            return [
+                `the signature was made for version ${signedVersion ?? "(none)"}, not ${version}`,
+            ];
+        return [];
+    } catch (e) {
+        return [`the signature cannot be read: ${e.message}`];
+    }
+}
+
 /** The contents of latest.json for the installer of this tag. */
 export function latestJson({ tag, signature, notes, pubDate }) {
     if (!/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(tag))
@@ -75,10 +141,20 @@ function main([command, tag, ...rest]) {
         return 0;
     }
     if (command === "write" && tag && rest.length === 2) {
-        const [signatureFile, notesFile] = rest;
+        const [installerFile, notesFile] = rest;
+        const signature = readFileSync(`${installerFile}.sig`, "utf8");
+        const pubkey = JSON.parse(read("tauri.conf.json"))?.plugins?.updater?.pubkey ?? "";
+        const problems = signatureProblems(
+            readFileSync(installerFile),
+            signature,
+            pubkey,
+            tag.replace(/^v/, ""),
+        );
+        for (const problem of problems) console.error(`Cannot release: ${problem}`);
+        if (problems.length > 0) return 1;
         const json = latestJson({
             tag,
-            signature: readFileSync(signatureFile, "utf8"),
+            signature,
             notes: readFileSync(notesFile, "utf8"),
             pubDate: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
         });
@@ -86,7 +162,7 @@ function main([command, tag, ...rest]) {
         return 0;
     }
     console.error(
-        "usage: latest-json.mjs check <tag> | asset <tag> | write <tag> <signature file> <notes file>",
+        "usage: latest-json.mjs check <tag> | asset <tag> | write <tag> <installer> <notes file>",
     );
     return 2;
 }

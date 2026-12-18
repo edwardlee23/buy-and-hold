@@ -576,13 +576,15 @@ impl App {
         true
     }
 
-    /// What to show after a check, by the user's update choices.
+    /// What to show after a check, by the user's update choices; held is the version an earlier
+    /// check offered.
     pub fn after_update_check(
         &self,
         checked: update::Checked,
         manual: bool,
-    ) -> Option<update::UpdateEvent> {
-        update::after_check(&self.settings.update, checked, manual)
+        held: Option<&update::Offer>,
+    ) -> update::Answer {
+        update::after_check(&self.settings.update, checked, manual, held)
     }
 
     /// What a window that opens now is shown about updates, from the last event.
@@ -1757,10 +1759,11 @@ mod tests {
         };
         let found = || update::Checked::Found(offer.clone());
         let shown = Some(update::UpdateEvent::Available(offer.clone()));
-        assert_eq!(app.after_update_check(found(), false), shown);
+        let event = |app: &App, manual| app.after_update_check(found(), manual, None).event;
+        assert_eq!(event(&app, false), shown);
         app.settings.update.skipped = Some("1.1.0".into());
-        assert_eq!(app.after_update_check(found(), false), None);
-        assert_eq!(app.after_update_check(found(), true), shown);
+        assert_eq!(event(&app, false), None);
+        assert_eq!(event(&app, true), shown);
         assert_eq!(app.update_shown_again(shown.as_ref()), None, "skipped");
         app.settings.update.skipped = None;
         assert_eq!(app.update_shown_again(shown.as_ref()), shown);

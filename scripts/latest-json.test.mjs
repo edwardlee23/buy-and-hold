@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +12,7 @@ import {
     latestJson,
     PLACEHOLDER_PUBKEY,
     releaseProblems,
+    signatureProblems,
 } from "./latest-json.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./latest-json.mjs", import.meta.url));
@@ -80,18 +82,102 @@ test("latest.json is not written for a broken tag or signature", () => {
     assert.throws(() => latestJson({ ...base, tag: "v1.2.3", signature: " \n" }), /empty/);
 });
 
-test("the command line writes latest.json from the files", () => {
+/** A throwaway minisign key pair made for the test, written the way Tauri writes keys. */
+function throwawayKey() {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const id = randomBytes(8);
+    const raw = Buffer.from(publicKey.export({ format: "jwk" }).x, "base64url");
+    const line = Buffer.concat([Buffer.from("Ed"), id, raw]).toString("base64");
+    const text = `untrusted comment: minisign public key: ${id.toString("hex")}\n${line}\n`;
+    return { id, privateKey, pubkey: Buffer.from(text).toString("base64") };
+}
+
+/** Signs data the way the Tauri CLI does (prehashed unless "Ed" is asked for), in base64. */
+function minisign(
+    key,
+    data,
+    { trusted = "timestamp:1\tfile:setup.exe\tversion:1.2.3", algorithm = "ED" } = {},
+) {
+    const signed = algorithm === "ED" ? createHash("blake2b512").update(data).digest() : data;
+    const sig = sign(null, signed, key.privateKey);
+    const global = sign(null, Buffer.concat([sig, Buffer.from(trusted)]), key.privateKey);
+    const text = [
+        "untrusted comment: signature from tauri secret key",
+        Buffer.concat([Buffer.from(algorithm), key.id, sig]).toString("base64"),
+        `trusted comment: ${trusted}`,
+        global.toString("base64"),
+        "",
+    ].join("\n");
+    return Buffer.from(text).toString("base64");
+}
+
+test("the signature must verify against the committed public key", () => {
+    const key = throwawayKey();
+    const installer = Buffer.from("an installer");
+    const good = minisign(key, installer);
+    assert.deepEqual(signatureProblems(installer, good, key.pubkey, "1.2.3"), []);
+    assert.deepEqual(
+        signatureProblems(
+            installer,
+            minisign(key, installer, { algorithm: "Ed" }),
+            key.pubkey,
+            "1.2.3",
+        ),
+        [],
+        "the legacy form too",
+    );
+
+    const other = throwawayKey();
+    assert.match(
+        signatureProblems(installer, minisign(other, installer), key.pubkey, "1.2.3")[0],
+        /another key/,
+    );
+    const sameId = { ...other, id: key.id };
+    assert.match(
+        signatureProblems(installer, minisign(sameId, installer), key.pubkey, "1.2.3")[0],
+        /does not verify the installer/,
+        "a key id that matches proves nothing",
+    );
+    assert.match(
+        signatureProblems(Buffer.from("another installer"), good, key.pubkey, "1.2.3")[0],
+        /does not verify the installer/,
+    );
+    const lines = Buffer.from(good, "base64").toString().split("\n");
+    lines[2] = "trusted comment: timestamp:1\tfile:setup.exe\tversion:9.9.9";
+    const forged = Buffer.from(lines.join("\n")).toString("base64");
+    assert.match(signatureProblems(installer, forged, key.pubkey, "9.9.9")[0], /trusted comment/);
+    assert.match(
+        signatureProblems(installer, good, key.pubkey, "1.2.4")[0],
+        /made for version 1\.2\.3, not 1\.2\.4/,
+    );
+    const noVersion = minisign(key, installer, { trusted: "timestamp:1\tfile:setup.exe" });
+    assert.match(signatureProblems(installer, noVersion, key.pubkey, "1.2.3")[0], /\(none\)/);
+    assert.match(
+        signatureProblems(installer, good, PLACEHOLDER_PUBKEY, "1.2.3")[0],
+        /not a minisign Ed25519 key/,
+    );
+    for (const broken of ["", "c2ln", Buffer.from("a\nb\nc\nd").toString("base64")])
+        assert.match(
+            signatureProblems(installer, broken, key.pubkey, "1.2.3")[0],
+            /not a minisign signature/,
+            broken,
+        );
+});
+
+test("the command line writes no latest.json for a signature it cannot verify", () => {
     const dir = mkdtempSync(join(tmpdir(), "latest-json-"));
     try {
-        writeFileSync(join(dir, "setup.exe.sig"), "c2ln");
+        // The committed key is the placeholder until the real one exists (AGENTS.md, Releases).
+        writeFileSync(join(dir, "setup.exe"), "an installer");
+        writeFileSync(
+            join(dir, "setup.exe.sig"),
+            minisign(throwawayKey(), Buffer.from("an installer")),
+        );
         writeFileSync(join(dir, "notes.md"), "Line one\nLine two\n");
-        const out = run("write", "v1.2.3", join(dir, "setup.exe.sig"), join(dir, "notes.md"));
-        assert.equal(out.status, 0, out.stderr);
-        const json = JSON.parse(out.stdout);
-        assert.equal(json.version, "1.2.3");
-        assert.equal(json.notes, "Line one\nLine two");
-        assert.equal(json.platforms["windows-x86_64"].signature, "c2ln");
-        assert.match(json.pub_date, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+        const out = run("write", "v1.2.3", join(dir, "setup.exe"), join(dir, "notes.md"));
+        assert.equal(out.status, 1);
+        assert.equal(out.stdout, "");
+        assert.match(out.stderr, /^Cannot release: /m);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
