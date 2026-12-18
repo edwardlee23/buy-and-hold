@@ -29,6 +29,8 @@ cargo is usually in `%USERPROFILE%\.cargo\bin\cargo.exe` and may not be on PATH:
 - The app's own data lives in `%LOCALAPPDATA%\buy-and-hold\data\` (`cache.sqlite`, `thumbs\`, `settings.json`, `notes.sqlite`, `history.sqlite`). `notes.sqlite` holds the user's personal notes and `history.sqlite` the play time and price records built up over time: neither can be fetched again, neither is a cache, and neither may be treated as data that can be deleted. WebView2's files are in `webview\` next to it. Only `AppEnv` in `src/env.rs` decides these locations; for manual testing set the environment variable `LOCALAPPDATA` to a temporary folder (an absolute path), so neither the real data nor the real data from before the rename is used (the API key is still in the Credential Manager).
 - The version number is written only in `Cargo.toml`; `package.json` and `tauri.conf.json` do not have one.
 - Throttling: at most 1 request per second per host, and 1 per 1.5 seconds to store.steampowered.com; on HTTP 429 (or a 403 from the store, or `null` from appdetails) that host pauses for 60 seconds.
+- Steam data follows the interface language: a worker job carries its language, and a reply is stored under the language of its request. When a language has no data, the others stand in (`Lang::fallbacks`: the current language, English, Traditional Chinese, then the rest). Traditional Chinese cache keys and thumbnail file names have no suffix and must not be changed, so old data stays readable. The store region does not depend on the language.
+- Prices follow the store region (`src/region.rs`, the `region` setting, taken from the Windows region on a new install): a worker price job carries its region, and a reply is stored under the region of its request. The Taiwan cache key `price` has no suffix. Price records, backups and the price cap all record the region, are compared only within one region, and are never converted between currencies; data from before regions existed counts as Taiwan. Price text (symbol, its position, decimals, thousands separator) depends only on the region, never on the interface language.
 - When sorting, missing values always go last (ascending or descending).
 - The rules (sorting, filtering, column texts, whether a menu item can be chosen) are all in Rust, in `src/app/`; the front end only shows things and collects input. `src/app/snapshot.rs`, `src/app/action.rs` and `web/src/types.ts` are one contract and change together.
 - The API key never goes back to the front end, only whether one is set. A new command needs `build.rs`, `src/shell/mod.rs` and `capabilities/main.json` changed together.
@@ -105,7 +107,7 @@ locales/                   Interface texts, one JSON per language (en, zh-TW, ja
 src/lib.rs                 Module declarations (the library does not depend on Tauri; apart from the shell's start-up tests, all unit tests are here)
 src/env.rs                 AppEnv: the app's names, data location, Steam folder, where the key is kept and what it may do (Access)
 src/i18n.rs                Interface language (Lang, system language, current language) and t! for texts
-src/region.rs              Steam store region: which store the prices come from and how its currency is written
+src/region.rs              Steam store region (Region, the Windows region as the default on a new install): which store the prices come from and how each currency is written
 src/model.rs               GameRow, sorting, filtering
 src/filter.rs              Extra conditions of the custom filter (installed, features, languages, value thresholds)
 src/score.rs               The "what to play next" score (weighted average with user-set weights)
@@ -114,11 +116,11 @@ src/backup.rs              Backup file format and checks (notes, history records
 src/migrate.rs             On first start, copies the data and API key from before the rename; the old data is only read, never changed
 src/history.rs             Daily play time, read dates and price records (history.sqlite), statistics per period and lowest prices
 src/userdb.rs              Opening checks and backups of damaged files for the user databases (shared by notes and records)
-src/cache.rs               SQLite cache
+src/cache.rs               SQLite cache (a source with texts is kept once per language)
 src/secrets.rs             API key storage (Windows Credential Manager)
 src/settings.rs            Persistent settings, named views (View, switching and managing)
 src/state.rs               State of a data source Source<T> (not read, loading, read, failed with old data, unavailable)
-src/thumbs.rs              Thumbnail sources
+src/thumbs.rs              Thumbnail sources: per-language and shared covers, file names, order of preference
 src/tag_names.rs           Steam tag ID to name, one list per language with fallback to other languages
 src/worker/mod.rs          Background fetch thread: jobs and events, main loop
 src/worker/queue.rs        Queue of appids to process and progress
