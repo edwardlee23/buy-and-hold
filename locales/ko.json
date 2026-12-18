@@ -322,6 +322,10 @@
     "steam_files.appinfo_skipped": {
         "other": "appinfo.vdf에서 게임 {count}개의 내용을 해석할 수 없어 건너뛰었습니다. 이 게임에는 태그, 최근 업데이트, 기능, 언어 정보가 없습니다"
     },
+    "steam_files.appinfo_shards_unread": {
+        "other": "appcache\\appinfo에 있는 Steam의 appinfo 파일 중 {count}개를 읽지 못했습니다. 그 안의 게임에는 태그, 최근 업데이트, 기능, 언어 정보가 없습니다"
+    },
+    "steam_files.appinfo_missing": "Steam의 appinfo 데이터를 찾을 수 없습니다(appcache\\appinfo.vdf도 appcache\\appinfo 안의 파일도 없습니다). 태그, 최근 업데이트, 기능, 언어 정보가 없고, 이를 쓰는 동적 컬렉션도 계산할 수 없습니다",
     "steam_files.not_read": "{path}을(를) 읽지 못했습니다: {error}",
     "steam_files.not_parsed": "{path}을(를) 해석하지 못했습니다: {error}",
     "steam_files.not_a_block": "최상위가 블록이 아닙니다",
@@ -355,6 +359,10 @@
     "appinfo.bad_table_size": "문자열 표의 개수 {number}이(가) 파일 범위를 벗어났습니다",
     "appinfo.bad_app_size": "앱 {appid}의 데이터 길이 {size}이(가) 파일 범위를 벗어났습니다",
     "appinfo.app_error": "앱 {appid}: {error}",
+    "appinfo.bad_header_crc": "헤더의 체크섬이 일치하지 않습니다",
+    "appinfo.bad_index_crc": "색인과 문자열 표의 체크섬이 일치하지 않습니다",
+    "appinfo.bad_shard_size": "파일 길이는 {size}바이트인데 헤더의 길이 합계는 {expected}바이트입니다",
+    "appinfo.wrong_shard": "파일에 조각 {expected}이(가) 아니라 조각 {found}이(가) 들어 있습니다",
     "missing.appinfo": "Steam의 appinfo 데이터 필요",
     "missing.installed": "Steam의 설치 정보 필요",
     "missing.friends_private": "친구의 라이브러리가 비공개",

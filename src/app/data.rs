@@ -274,12 +274,26 @@ impl App {
         // appinfo 與安裝資料不分帳號；appinfo 背景只在檔案有變時送一次，舊帳號的結果也要收下。
         let (meta_changed, meta_err) = match load.app_meta {
             Some(r) => {
-                if let Ok(l) = &r
-                    && l.skipped > 0
-                {
-                    self.push_error(t!("steam_files.appinfo_skipped", count = l.skipped));
+                if let Ok(l) = &r {
+                    if l.skipped > 0 {
+                        self.push_error(t!("steam_files.appinfo_skipped", count = l.skipped));
+                    }
+                    if l.unread_shards > 0 {
+                        let count = l.unread_shards;
+                        self.push_error(t!("steam_files.appinfo_shards_unread", count = count));
+                    }
                 }
-                take_global(&mut self.app_meta, r.map(|l| l.map))
+                // Unlike other files, no appinfo data at all is worth saying: without it the
+                // tags, the last update and many dynamic collections are silently empty. The
+                // loader sends this result again only when the files change.
+                let missing = matches!(&r, Err(crate::steam::SteamError::Io(_, e))
+                    if e.kind() == std::io::ErrorKind::NotFound)
+                    && self.app_meta.value().is_none();
+                let (changed, err) = take_global(&mut self.app_meta, r.map(|l| l.map));
+                (
+                    changed,
+                    err.or_else(|| missing.then(|| t!("steam_files.appinfo_missing"))),
+                )
             }
             None => (false, None),
         };
@@ -1423,6 +1437,56 @@ mod tests {
         assert!(app.achievements.value().is_none());
     }
 
+    /// No appinfo data at all (neither the single file nor a shard) is said once; after data
+    /// was read, a missing file keeps that data without a word, as for the other Steam files.
+    #[test]
+    fn missing_appinfo_is_said_until_there_is_data() {
+        use crate::steam::SteamError;
+        use crate::steam::appinfo::AppMetaLoad;
+        for (lang, text) in [
+            (
+                Lang::En,
+                "Steam’s appinfo data was not found (neither appcache\\appinfo.vdf nor the files \
+                 in appcache\\appinfo), so there are no tags, last update, features or languages, \
+                 and dynamic collections that need them cannot be worked out",
+            ),
+            (
+                Lang::ZhTw,
+                "找不到 Steam 的 appinfo 資料（appcache\\appinfo.vdf 與 appcache\\appinfo 裡的檔案都沒有）：\
+                 沒有標籤、最近更新、功能與語言資料，要用到它們的動態收藏也算不出來",
+            ),
+        ] {
+            with_lang(lang, || {
+                let (mut app, _jobs, _events) = app();
+                let send = |app: &mut App, result: Result<AppMetaLoad, SteamError>| {
+                    let mut l = load(app.load_gen, LoadKind::Reload, Ok(app.cols().to_vec()));
+                    l.app_meta = Some(result);
+                    app.apply_load(l);
+                    let lines = app.errors.lines();
+                    app.errors = Default::default();
+                    lines
+                };
+                let missing = || {
+                    let e = std::io::Error::from(std::io::ErrorKind::NotFound);
+                    Err(SteamError::Io("appinfo.vdf".into(), e))
+                };
+                assert_eq!(send(&mut app, missing()), [text]);
+                assert_eq!(app.app_meta, Source::Unavailable(Reason::NotFound));
+                let map = HashMap::from([(1, AppMeta::default())]);
+                let found = AppMetaLoad {
+                    map,
+                    ..AppMetaLoad::default()
+                };
+                assert!(send(&mut app, Ok(found)).is_empty());
+                assert!(
+                    send(&mut app, missing()).is_empty(),
+                    "the data from before is kept"
+                );
+                assert_eq!(app.app_meta.value().map(HashMap::len), Some(1));
+            });
+        }
+    }
+
     /// appinfo 有幾款看不懂時照用其他款，並提示款數。
     #[test]
     fn skipped_appinfo_entries_are_reported() {
@@ -1434,6 +1498,7 @@ mod tests {
                 l.app_meta = Some(Ok(AppMetaLoad {
                     map: HashMap::from([(1, AppMeta::default())]),
                     skipped,
+                    unread_shards: 0,
                 }));
                 app.apply_load(l);
                 assert_eq!(app.app_meta.value().unwrap().len(), 1);
@@ -1556,6 +1621,10 @@ mod tests {
                      this game has no tags, last update, features or languages",
                     "The entries of 2 games in appinfo.vdf could not be understood and were \
                      skipped; these games have no tags, last update, features or languages",
+                    "1 of Steam’s appinfo files in appcache\\appinfo could not be read; the games \
+                     in it have no tags, last update, features or languages",
+                    "2 of Steam’s appinfo files in appcache\\appinfo could not be read; the games \
+                     in them have no tags, last update, features or languages",
                     "The achievement file of 1 game could not be read. \
                      Click “Refresh” to try again",
                     "The achievement files of 2 games could not be read. \
@@ -1572,6 +1641,8 @@ mod tests {
                 [
                     "appinfo.vdf 有 1 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料",
                     "appinfo.vdf 有 2 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料",
+                    "appcache\\appinfo 有 1 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料",
+                    "appcache\\appinfo 有 2 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料",
                     "有 1 款遊戲的成就統計檔讀不到，可按「重新抓取」再試",
                     "有 2 款遊戲的成就統計檔讀不到，可按「重新抓取」再試",
                     "有 1 款遊戲的成就統計檔讀不到（沿用上次的資料），可按「重新抓取」再試",
@@ -1592,7 +1663,19 @@ mod tests {
                 for skipped in [1, 2] {
                     send(&mut app, &|l| {
                         let map = HashMap::new();
-                        l.app_meta = Some(Ok(AppMetaLoad { map, skipped }));
+                        l.app_meta = Some(Ok(AppMetaLoad {
+                            map,
+                            skipped,
+                            unread_shards: 0,
+                        }));
+                    });
+                }
+                for unread_shards in [1, 2] {
+                    send(&mut app, &|l| {
+                        l.app_meta = Some(Ok(AppMetaLoad {
+                            unread_shards,
+                            ..AppMetaLoad::default()
+                        }));
                     });
                 }
                 for old in [false, true] {

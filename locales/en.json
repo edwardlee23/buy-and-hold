@@ -334,6 +334,11 @@
         "one": "The entry of {count} game in appinfo.vdf could not be understood and was skipped; this game has no tags, last update, features or languages",
         "other": "The entries of {count} games in appinfo.vdf could not be understood and were skipped; these games have no tags, last update, features or languages"
     },
+    "steam_files.appinfo_shards_unread": {
+        "one": "{count} of Steam’s appinfo files in appcache\\appinfo could not be read; the games in it have no tags, last update, features or languages",
+        "other": "{count} of Steam’s appinfo files in appcache\\appinfo could not be read; the games in them have no tags, last update, features or languages"
+    },
+    "steam_files.appinfo_missing": "Steam’s appinfo data was not found (neither appcache\\appinfo.vdf nor the files in appcache\\appinfo), so there are no tags, last update, features or languages, and dynamic collections that need them cannot be worked out",
     "steam_files.not_read": "Could not read {path}: {error}",
     "steam_files.not_parsed": "Could not understand {path}: {error}",
     "steam_files.not_a_block": "the top level is not a block",
@@ -370,6 +375,10 @@
     "appinfo.bad_table_size": "{number} strings in the string table do not fit in the file",
     "appinfo.bad_app_size": "the data length {size} of app {appid} is outside the file",
     "appinfo.app_error": "app {appid}: {error}",
+    "appinfo.bad_header_crc": "the header checksum does not match",
+    "appinfo.bad_index_crc": "the checksum of the index and the string table does not match",
+    "appinfo.bad_shard_size": "the file is {size} bytes long, but its header adds up to {expected} bytes",
+    "appinfo.wrong_shard": "the file holds shard {found} instead of shard {expected}",
     "missing.appinfo": "needs Steam’s appinfo data",
     "missing.installed": "needs Steam’s install data",
     "missing.friends_private": "the library of a friend is not public",

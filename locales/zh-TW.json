@@ -322,6 +322,10 @@
     "steam_files.appinfo_skipped": {
         "other": "appinfo.vdf 有 {count} 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料"
     },
+    "steam_files.appinfo_shards_unread": {
+        "other": "appcache\\appinfo 有 {count} 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料"
+    },
+    "steam_files.appinfo_missing": "找不到 Steam 的 appinfo 資料（appcache\\appinfo.vdf 與 appcache\\appinfo 裡的檔案都沒有）：沒有標籤、最近更新、功能與語言資料，要用到它們的動態收藏也算不出來",
     "steam_files.not_read": "讀取 {path} 失敗：{error}",
     "steam_files.not_parsed": "解析 {path} 失敗：{error}",
     "steam_files.not_a_block": "最上層不是區塊",
@@ -355,6 +359,10 @@
     "appinfo.bad_table_size": "字串表個數 {number} 超出檔案範圍",
     "appinfo.bad_app_size": "app {appid} 的資料長度 {size} 超出檔案範圍",
     "appinfo.app_error": "app {appid}：{error}",
+    "appinfo.bad_header_crc": "檔頭的檢查碼不符",
+    "appinfo.bad_index_crc": "索引與字串表的檢查碼不符",
+    "appinfo.bad_shard_size": "檔案長 {size} 位元組，檔頭的長度加起來卻是 {expected} 位元組",
+    "appinfo.wrong_shard": "檔案存的是第 {found} 片，不是第 {expected} 片",
     "missing.appinfo": "需要 Steam 的 appinfo 資料",
     "missing.installed": "需要 Steam 的安裝資料",
     "missing.friends_private": "好友的遊戲庫未公開",

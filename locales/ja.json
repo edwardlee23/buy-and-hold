@@ -322,6 +322,10 @@
     "steam_files.appinfo_skipped": {
         "other": "appinfo.vdf の {count} 本分の内容を解釈できないため、無視しました。これらのゲームにはタグ、最終更新、機能、言語の情報がありません"
     },
+    "steam_files.appinfo_shards_unread": {
+        "other": "appcache\\appinfo にある Steam の appinfo ファイルのうち {count} 個を読み取れませんでした。その中のゲームにはタグ、最終更新、機能、言語の情報がありません"
+    },
+    "steam_files.appinfo_missing": "Steam の appinfo データが見つかりません（appcache\\appinfo.vdf も appcache\\appinfo 内のファイルもありません）。タグ、最終更新、機能、言語の情報がなく、それらを使う動的コレクションも計算できません",
     "steam_files.not_read": "{path} を読み取れませんでした：{error}",
     "steam_files.not_parsed": "{path} を解析できませんでした：{error}",
     "steam_files.not_a_block": "最上位がブロックではありません",
@@ -355,6 +359,10 @@
     "appinfo.bad_table_size": "文字列テーブルの個数 {number} がファイルの範囲を超えています",
     "appinfo.bad_app_size": "アプリ {appid} のデータの長さ {size} がファイルの範囲を超えています",
     "appinfo.app_error": "アプリ {appid}：{error}",
+    "appinfo.bad_header_crc": "ヘッダーのチェックサムが一致しません",
+    "appinfo.bad_index_crc": "インデックスと文字列テーブルのチェックサムが一致しません",
+    "appinfo.bad_shard_size": "ファイルの長さは {size} バイトですが、ヘッダーの長さの合計は {expected} バイトです",
+    "appinfo.wrong_shard": "ファイルの中身はシャード {expected} ではなくシャード {found} です",
     "missing.appinfo": "Steam の appinfo データが必要",
     "missing.installed": "Steam のインストール情報が必要",
     "missing.friends_private": "フレンドのライブラリが非公開",

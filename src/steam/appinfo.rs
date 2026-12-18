@@ -14,9 +14,27 @@
 //!
 //! 所有數值皆為 little-endian。檔頭、字串表或長度不對回錯誤，單一款的內容看不懂只略過那一款；
 //! 不 panic、不越界、不無限迴圈。
+//!
+//! Since format 42 (Steam, late 2026) there is no single appinfo.vdf: Steam keeps the same data
+//! in up to 256 files appcache\appinfo\appinfo_00.vdf … appinfo_ff.vdf, and deletes the single
+//! file once it has converted it. A shard file is, in this order (SteamDB's SteamAppInfo,
+//! "Shard Files"):
+//! - a 44-byte header of eleven u32: magic (version 0x2A), universe, shard number, shard count,
+//!   app count, index size, string count, string table size, data size, CRC-32 of the index and
+//!   the string table, CRC-32 of the 40 header bytes before it;
+//! - the index: per app its appid, data offset (from the start of the data), data size and the
+//!   size of a summary that follows (fields that Steam derives from the KeyValues; skipped here);
+//! - the string table: that many null-terminated strings, without a count in front;
+//! - the data: per app the SHA-1 of its binary KeyValues (20 bytes), then the KeyValues, whose
+//!   keys are indexes into the shard's own string table.
+//!
+//! The sizes in the header must add up to the file's length, and both CRCs must match; a shard
+//! that fails either is unreadable as a whole. An app whose entry cannot be read skips only that
+//! app.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use super::paths::read_bytes_with_retry;
 use super::{ParseProblem, SteamError};
@@ -32,6 +50,18 @@ const BINARY_SHA_VERSION: u32 = 0x28;
 const STRING_TABLE_VERSION: u32 = 0x29;
 /// KeyValues 巢狀層數上限，防止惡意或損壞的檔案耗盡堆疊。
 const MAX_DEPTH: usize = 64;
+/// The folder in appcache that holds the shard files (format 42).
+const SHARD_DIR: &str = "appinfo";
+/// The format version of the shard files.
+const SHARD_VERSION: u32 = 0x2A;
+/// The length of a shard header.
+const SHARD_HEADER_LEN: usize = 44;
+/// The header bytes that the header CRC covers: all the fields before it.
+const SHARD_HEADER_CRC_COVERS: usize = 40;
+/// The fixed fields of an index entry (appid, offset, size, summary size).
+const INDEX_ENTRY_LEN: usize = 16;
+/// The SHA-1 in front of each app's KeyValues in a shard.
+const DATA_SHA_LEN: usize = 20;
 
 /// 每個 appid 的 appinfo 資料；appinfo 沒有的 app 視為沒有標籤、分類等（Steam 也是這樣算）。
 pub type AppMetaMap = HashMap<u32, AppMeta>;
@@ -41,6 +71,10 @@ pub type AppMetaMap = HashMap<u32, AppMeta>;
 pub struct AppMetaLoad {
     pub map: AppMetaMap,
     pub skipped: usize,
+    /// Shard files that could not be read and whose number of apps is unknown (a damaged
+    /// header, or the file is locked); their apps have no data. Shards whose header can be
+    /// trusted count their apps into skipped instead.
+    pub unread_shards: usize,
 }
 
 /// common/controller_support。
@@ -577,6 +611,334 @@ pub fn load_app_meta(root: &Path) -> Result<AppMetaLoad, SteamError> {
         SteamError::Parse(_, msg) => SteamError::Parse(path.clone(), msg),
         other => other,
     })
+}
+
+/// The folder of the shard files (format 42).
+pub fn shard_dir(root: &Path) -> PathBuf {
+    root.join("appcache").join(SHARD_DIR)
+}
+
+/// The shard number in a file name appinfo_XX.vdf (two hex digits, any case).
+fn shard_number(name: &str) -> Option<u8> {
+    let name = name.to_ascii_lowercase();
+    let hex = name.strip_prefix("appinfo_")?.strip_suffix(".vdf")?;
+    if hex.len() != 2 {
+        return None;
+    }
+    u8::from_str_radix(hex, 16).ok()
+}
+
+fn shard_name(number: u8) -> String {
+    format!("appinfo_{number:02x}.vdf")
+}
+
+/// What a directory entry says about a file: its size and modified time.
+type FileStamp = (u64, Option<SystemTime>);
+
+fn file_stamp(meta: &std::fs::Metadata) -> FileStamp {
+    (meta.len(), meta.modified().ok())
+}
+
+/// What the loader compares to notice a change in Steam's appinfo data, from metadata only:
+/// the single file and the listing of the shard folder. Reading it opens no file.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AppInfoStamp {
+    /// appinfo.vdf; None when there is none.
+    file: Option<FileStamp>,
+    /// The shard files by number, in order; empty when the folder is missing or unreadable.
+    shards: Vec<(u8, FileStamp)>,
+}
+
+impl AppInfoStamp {
+    /// The single file is read when it exists and no shard is newer: Steam deletes it after
+    /// converting it to shards, so shards that are newer than it are the current data.
+    fn single_file(&self) -> bool {
+        let Some((_, time)) = self.file else {
+            return false;
+        };
+        self.shards.iter().all(|(_, (_, t))| *t <= time)
+    }
+}
+
+/// Measures appinfo.vdf and the shard folder (metadata only).
+pub fn appinfo_stamp(root: &Path) -> AppInfoStamp {
+    let file = std::fs::metadata(appinfo_path(root))
+        .ok()
+        .map(|m| file_stamp(&m));
+    let mut shards = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(shard_dir(root)) {
+        for entry in entries.flatten() {
+            let Some(number) = entry.file_name().to_str().and_then(shard_number) else {
+                continue;
+            };
+            let stamp = entry.metadata().map_or((0, None), |m| file_stamp(&m));
+            shards.push((number, stamp));
+        }
+    }
+    shards.sort_unstable_by_key(|&(n, _)| n);
+    shards.dedup_by_key(|&mut (n, _)| n);
+    AppInfoStamp { file, shards }
+}
+
+/// Why a shard could not be read, and how many apps it holds when its header is intact.
+type ShardFailure = (String, Option<usize>);
+
+/// The header fields of a shard that the reader uses.
+struct ShardHeader {
+    number: u32,
+    apps: u32,
+    index_size: usize,
+    strings: u32,
+    table_size: usize,
+    data_size: usize,
+    index_crc: u32,
+}
+
+fn shard_header(bytes: &[u8]) -> Result<ShardHeader, String> {
+    let mut r = Reader::new(bytes);
+    let magic = r.u32()?;
+    let version = magic & 0xFF;
+    if magic & !0xFF != MAGIC_BASE {
+        return Err(t!("appinfo.wrong_start"));
+    }
+    if version != SHARD_VERSION {
+        return Err(t!(
+            "appinfo.bad_version",
+            version = format!("{version:#04x}")
+        ));
+    }
+    let mut fields = [0u32; 10];
+    for f in &mut fields {
+        *f = r.u32()?;
+    }
+    let [
+        _universe,
+        number,
+        _count,
+        apps,
+        index_size,
+        strings,
+        table_size,
+        data_size,
+        index_crc,
+        header_crc,
+    ] = fields;
+    if crc32fast::hash(&bytes[..SHARD_HEADER_CRC_COVERS]) != header_crc {
+        return Err(t!("appinfo.bad_header_crc"));
+    }
+    Ok(ShardHeader {
+        number,
+        apps,
+        index_size: index_size as usize,
+        strings,
+        table_size: table_size as usize,
+        data_size: data_size as usize,
+        index_crc,
+    })
+}
+
+/// Parses one shard file; number is the one in its file name.
+fn parse_shard(bytes: &[u8], number: u8) -> Result<AppMetaLoad, ShardFailure> {
+    let header = shard_header(bytes).map_err(|e| (e, None))?;
+    // Every app takes at least one index entry, so no more than that can be in the index.
+    let apps = (header.apps as usize).min(header.index_size / INDEX_ENTRY_LEN);
+    shard_body(bytes, number, &header).map_err(|e| (e, Some(apps)))
+}
+
+fn shard_body(bytes: &[u8], number: u8, h: &ShardHeader) -> Result<AppMetaLoad, String> {
+    if h.number != u32::from(number) {
+        return Err(t!(
+            "appinfo.wrong_shard",
+            expected = number,
+            found = h.number
+        ));
+    }
+    let expected = [h.index_size, h.table_size, h.data_size]
+        .iter()
+        .fold(SHARD_HEADER_LEN as u64, |sum, &n| sum + n as u64);
+    if expected != bytes.len() as u64 {
+        return Err(t!(
+            "appinfo.bad_shard_size",
+            size = bytes.len(),
+            expected = expected
+        ));
+    }
+    let index_end = SHARD_HEADER_LEN + h.index_size;
+    let table_end = index_end + h.table_size;
+    if crc32fast::hash(&bytes[SHARD_HEADER_LEN..table_end]) != h.index_crc {
+        return Err(t!("appinfo.bad_index_crc"));
+    }
+    // Every string takes at least its ending byte.
+    if h.strings as usize > h.table_size {
+        return Err(t!("appinfo.bad_table_size", number = h.strings));
+    }
+    let mut t = Reader::new(&bytes[..table_end]);
+    t.pos = index_end;
+    let table = (0..h.strings)
+        .map(|_| t.cstr())
+        .collect::<Result<Vec<_>, _>>()?;
+    let data = &bytes[table_end..];
+    let mut index = Reader::new(&bytes[..index_end]);
+    index.pos = SHARD_HEADER_LEN;
+    let mut out = AppMetaLoad::default();
+    let mut first_error = None;
+    for _ in 0..h.apps {
+        let appid = index.u32()?;
+        let offset = index.u32()? as usize;
+        let size = index.u32()? as usize;
+        let summary = index.u32()? as usize;
+        index.take(summary)?;
+        let Some(body) = data.get(offset..).and_then(|d| d.get(..size)) else {
+            out.skipped += 1;
+            first_error
+                .get_or_insert_with(|| t!("appinfo.bad_app_size", appid = appid, size = size));
+            continue;
+        };
+        let mut kv = KvReader {
+            r: Reader::new(body),
+            strings: Some(&table),
+        };
+        match kv
+            .r
+            .take(DATA_SHA_LEN)
+            .and_then(|_| kv.object(0, Keep::Root))
+        {
+            Ok(parsed) => {
+                out.map.insert(appid, extract(&Node::Object(parsed)));
+            }
+            Err(e) => {
+                out.skipped += 1;
+                first_error
+                    .get_or_insert_with(|| t!("appinfo.app_error", appid = appid, error = e));
+            }
+        }
+    }
+    // Every app unreadable: the format changed or the file is half written, not one bad entry.
+    match first_error {
+        Some(e) if out.map.is_empty() => Err(e),
+        _ => Ok(out),
+    }
+}
+
+/// Reads and parses one shard file, read-only.
+fn read_shard(path: &Path, number: u8) -> Result<AppMetaLoad, (SteamError, Option<usize>)> {
+    let bytes = read_bytes_with_retry(path).map_err(|e| (e, None))?;
+    parse_shard(&bytes, number).map_err(|(reason, apps)| {
+        (
+            SteamError::Parse(path.to_path_buf(), ParseProblem::Text(reason)),
+            apps,
+        )
+    })
+}
+
+/// One shard as the reader last saw it.
+struct Shard {
+    stamp: FileStamp,
+    /// The apps of the last reading that succeeded; None when none has.
+    apps: Option<AppMetaMap>,
+    /// The last reading failed (the apps, if any, are from before).
+    failed: bool,
+}
+
+/// Reads Steam's appinfo data, in whichever of the two layouts is current, and keeps what it
+/// read of each shard: a later reading parses only the shards whose size or time changed, and
+/// a shard that cannot be read (Steam may be rewriting it) keeps its apps from before.
+#[derive(Default)]
+pub struct AppInfoReader {
+    shards: HashMap<u8, Shard>,
+    /// The last reading failed for a file that exists: worth trying again on request.
+    failed: bool,
+}
+
+impl AppInfoReader {
+    /// Whether the last reading failed for a file that exists (locked, damaged, ...).
+    pub fn failed(&self) -> bool {
+        self.failed
+    }
+
+    /// Reads the data; before is the stamp measured just before, so that a file that changes
+    /// while it is read differs from it and is read again. retry_failed also rereads the shards
+    /// whose last reading failed.
+    pub fn load(
+        &mut self,
+        root: &Path,
+        before: &AppInfoStamp,
+        retry_failed: bool,
+    ) -> Result<AppMetaLoad, SteamError> {
+        if before.single_file() {
+            self.shards.clear();
+            let result = load_app_meta(root);
+            self.failed = matches!(result, Err(SteamError::Io(..)));
+            return result;
+        }
+        let dir = shard_dir(root);
+        if before.shards.is_empty() {
+            self.shards.clear();
+            return Err(match std::fs::read_dir(&dir) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    self.failed = true;
+                    SteamError::Io(dir, e)
+                }
+                _ => {
+                    self.failed = false;
+                    let missing = std::io::Error::from(std::io::ErrorKind::NotFound);
+                    SteamError::Io(appinfo_path(root), missing)
+                }
+            });
+        }
+        self.shards
+            .retain(|n, _| before.shards.iter().any(|(m, _)| m == n));
+        let mut out = AppMetaLoad::default();
+        let mut first_error = None;
+        for &(number, stamp) in &before.shards {
+            let current = self
+                .shards
+                .get(&number)
+                .is_some_and(|s| s.stamp == stamp && !(retry_failed && s.failed));
+            if current {
+                continue;
+            }
+            let path = dir.join(shard_name(number));
+            let result = read_shard(&path, number);
+            let shard = self.shards.entry(number).or_insert(Shard {
+                stamp,
+                apps: None,
+                failed: false,
+            });
+            shard.stamp = stamp;
+            match result {
+                Ok(load) => {
+                    out.skipped += load.skipped;
+                    shard.apps = Some(load.map);
+                    shard.failed = false;
+                }
+                Err((e, apps)) => {
+                    shard.failed = true;
+                    // A file that changed since the stamp is being written: it is read again
+                    // once it has settled, so it is not reported now.
+                    let settled = std::fs::metadata(&path).is_ok_and(|m| file_stamp(&m) == stamp);
+                    if shard.apps.is_none() && settled {
+                        match apps {
+                            Some(n) => out.skipped += n,
+                            None => out.unread_shards += 1,
+                        }
+                    }
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        self.failed = self.shards.values().any(|s| s.failed);
+        if let Some(e) = first_error
+            && self.shards.values().all(|s| s.apps.is_none())
+        {
+            return Err(e);
+        }
+        for apps in self.shards.values().filter_map(|s| s.apps.as_ref()) {
+            out.map
+                .extend(apps.iter().map(|(id, meta)| (*id, meta.clone())));
+        }
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
@@ -1191,5 +1553,552 @@ pub(crate) mod tests {
                 "app 5：KeyValues 巢狀超過 64 層"
             ]
         );
+    }
+
+    /// A shard file (format 42) holding these apps, with the right sizes and CRCs.
+    fn build_shard(number: u8, apps: &[(u32, Vec<Kv>)]) -> Vec<u8> {
+        let mut table = Some(Vec::new());
+        let mut index = Vec::new();
+        let mut data = Vec::new();
+        for (appid, kv) in apps {
+            let mut body = vec![0xBB; DATA_SHA_LEN];
+            encode(kv, &mut table, &mut body);
+            body.push(0x08);
+            index.extend(appid.to_le_bytes());
+            index.extend((data.len() as u32).to_le_bytes());
+            index.extend((body.len() as u32).to_le_bytes());
+            index.extend(64u32.to_le_bytes());
+            index.extend([0xCC; 64]); // summary
+            data.extend(body);
+        }
+        let table = table.unwrap();
+        let mut strings = Vec::new();
+        for s in &table {
+            strings.extend(s.as_bytes());
+            strings.push(0);
+        }
+        let mut out = Vec::new();
+        let fields = [
+            MAGIC_BASE | SHARD_VERSION,
+            1,
+            u32::from(number),
+            256,
+            apps.len() as u32,
+            index.len() as u32,
+            table.len() as u32,
+            strings.len() as u32,
+            data.len() as u32,
+            0,
+            0,
+        ];
+        for f in fields {
+            out.extend(f.to_le_bytes());
+        }
+        out.extend(index);
+        out.extend(strings);
+        out.extend(data);
+        fix_crcs(&mut out);
+        out
+    }
+
+    /// Header field i (0 is the magic) of a shard.
+    fn field(bytes: &[u8], i: usize) -> u32 {
+        u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap())
+    }
+
+    fn set_field(bytes: &mut [u8], i: usize, value: u32) {
+        bytes[i * 4..i * 4 + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    /// Recomputes both CRCs from the header's sizes, so that a test reaches the checks after them.
+    fn fix_crcs(bytes: &mut [u8]) {
+        let end = SHARD_HEADER_LEN + field(bytes, 5) as usize + field(bytes, 7) as usize;
+        let index_crc = crc32fast::hash(&bytes[SHARD_HEADER_LEN..end.min(bytes.len())]);
+        set_field(bytes, 9, index_crc);
+        let header_crc = crc32fast::hash(&bytes[..SHARD_HEADER_CRC_COVERS]);
+        set_field(bytes, 10, header_crc);
+    }
+
+    /// A shard with one game that has one store tag.
+    pub(crate) fn tagged_shard(number: u8, appid: u32, tag: i32) -> Vec<u8> {
+        let common = vec![
+            Kv::Str("type", "Game"),
+            Kv::Obj("store_tags", vec![Kv::I32("0", tag)]),
+        ];
+        build_shard(
+            number,
+            &[(
+                appid,
+                vec![Kv::Obj("appinfo", vec![Kv::Obj("common", common)])],
+            )],
+        )
+    }
+
+    fn shard_reason(bytes: &[u8], number: u8) -> ShardFailure {
+        match parse_shard(bytes, number) {
+            Err(e) => e,
+            Ok(l) => panic!("expected an error, got {l:?}"),
+        }
+    }
+
+    #[test]
+    fn shard_reads_like_the_single_file() {
+        let shard = parse_shard(&build_shard(7, &sample_apps()), 7).unwrap();
+        let single = parse_appinfo(&sample_file()).unwrap();
+        assert_eq!(shard.map, single.map);
+        assert_eq!((shard.skipped, shard.unread_shards), (0, 0));
+        assert_eq!(shard.map[&10].store_tags, [19, 12095]);
+    }
+
+    #[test]
+    fn empty_shard_is_ok() {
+        let bytes = build_shard(0, &[]);
+        assert_eq!(bytes.len(), SHARD_HEADER_LEN);
+        let load = parse_shard(&bytes, 0).unwrap();
+        assert!(load.map.is_empty());
+        assert_eq!(load.skipped, 0);
+    }
+
+    #[test]
+    fn shard_header_checks_in_both_languages() {
+        let good = build_shard(3, &sample_apps());
+        let reasons = |bytes: &[u8], number| {
+            [Lang::En, Lang::ZhTw].map(|lang| with_lang(lang, || shard_reason(bytes, number)))
+        };
+        let mut bytes = good.clone();
+        bytes[3] = 0x08;
+        assert_eq!(
+            reasons(&bytes, 3)[0],
+            ("the file does not start like appinfo.vdf".into(), None)
+        );
+        let mut bytes = good.clone();
+        bytes[0] = 0x29;
+        assert_eq!(
+            reasons(&bytes, 3)[0],
+            ("unsupported format version 0x29".into(), None)
+        );
+        let mut bytes = good.clone();
+        set_field(&mut bytes, 1, 2); // universe, under the header CRC
+        assert_eq!(
+            reasons(&bytes, 3),
+            [
+                ("the header checksum does not match".into(), None),
+                ("檔頭的檢查碼不符".into(), None)
+            ]
+        );
+        assert_eq!(
+            reasons(&good, 4),
+            [
+                ("the file holds shard 3 instead of shard 4".into(), Some(2)),
+                ("檔案存的是第 3 片，不是第 4 片".into(), Some(2))
+            ]
+        );
+        let mut bytes = good.clone();
+        bytes.push(0);
+        let len = good.len();
+        assert_eq!(
+            reasons(&bytes, 3),
+            [
+                (
+                    format!(
+                        "the file is {} bytes long, but its header adds up to {len} bytes",
+                        len + 1
+                    ),
+                    Some(2)
+                ),
+                (
+                    format!(
+                        "檔案長 {} 位元組，檔頭的長度加起來卻是 {len} 位元組",
+                        len + 1
+                    ),
+                    Some(2)
+                )
+            ]
+        );
+        let mut bytes = good.clone();
+        bytes[SHARD_HEADER_LEN] ^= 1; // the first appid, under the index CRC
+        assert_eq!(
+            reasons(&bytes, 3),
+            [
+                (
+                    "the checksum of the index and the string table does not match".into(),
+                    Some(2)
+                ),
+                ("索引與字串表的檢查碼不符".into(), Some(2))
+            ]
+        );
+    }
+
+    #[test]
+    fn every_shard_truncation_is_err_not_panic() {
+        let bytes = build_shard(1, &sample_apps());
+        for len in 0..bytes.len() {
+            assert!(parse_shard(&bytes[..len], 1).is_err(), "cut to {len} bytes");
+        }
+    }
+
+    #[test]
+    fn corrupted_shard_bytes_never_panic() {
+        let bytes = build_shard(1, &sample_apps());
+        for i in 0..bytes.len() {
+            for v in [0x00, 0x08, 0x7F, 0xFF] {
+                let mut b = bytes.clone();
+                b[i] = v;
+                let _ = parse_shard(&b, 1);
+                // Past the CRCs too, as if Steam had written nonsense with right checksums.
+                fix_crcs(&mut b);
+                let _ = parse_shard(&b, 1);
+            }
+        }
+    }
+
+    /// Sizes and counts from the file are not trusted, even with right CRCs.
+    #[test]
+    fn huge_or_wrong_shard_sizes_are_err() {
+        let good = build_shard(2, &sample_apps());
+        let with = |i: usize, value: u32| {
+            let mut b = good.clone();
+            set_field(&mut b, i, value);
+            fix_crcs(&mut b);
+            parse_shard(&b, 2)
+        };
+        for i in [5, 7, 8] {
+            for value in [0, u32::MAX] {
+                assert!(with(i, value).is_err(), "field {i} = {value}");
+            }
+        }
+        // Too many strings for the table, or apps for the index.
+        assert!(with(6, u32::MAX).is_err());
+        assert!(with(6, field(&good, 6) + 1).is_err());
+        let entries = field(&good, 5) as usize / INDEX_ENTRY_LEN;
+        assert_eq!(
+            with(4, u32::MAX).unwrap_err().1,
+            Some(entries),
+            "counted up to the index size"
+        );
+        assert!(with(4, 3).is_err());
+        // Fewer strings than the keys use.
+        assert!(with(6, 0).is_err());
+    }
+
+    /// An entry whose data lies past the end skips only that app.
+    #[test]
+    fn shard_entry_past_the_end_skips_that_app() {
+        let mut bytes = build_shard(2, &sample_apps());
+        let entry = SHARD_HEADER_LEN; // the first app's index entry
+        let data_size = field(&bytes, 8);
+        for (at, value) in [
+            (4, data_size),
+            (4, u32::MAX),
+            (8, data_size + 1),
+            (8, u32::MAX),
+        ] {
+            let mut b = bytes.clone();
+            b[entry + at..entry + at + 4].copy_from_slice(&value.to_le_bytes());
+            fix_crcs(&mut b);
+            let load = parse_shard(&b, 2).unwrap();
+            assert_eq!(load.skipped, 1);
+            assert_eq!(load.map.keys().collect::<Vec<_>>(), [&20]);
+        }
+        // Every app past the end: the shard is unreadable, with its apps counted.
+        for entry in [entry, entry + INDEX_ENTRY_LEN + 64] {
+            bytes[entry + 4..entry + 8].copy_from_slice(&u32::MAX.to_le_bytes());
+        }
+        fix_crcs(&mut bytes);
+        let (reason, apps) = with_lang(Lang::En, || parse_shard(&bytes, 2).unwrap_err());
+        assert_eq!(apps, Some(2));
+        assert!(reason.starts_with("the data length "), "{reason}");
+        assert!(
+            reason.ends_with(" of app 10 is outside the file"),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn unreadable_shard_app_is_skipped_and_counted() {
+        let mut apps = sample_apps();
+        apps.insert(0, (5, vec![Kv::Raw(0x42, "x", &[])]));
+        let load = parse_shard(&build_shard(0, &apps), 0).unwrap();
+        assert_eq!(load.skipped, 1);
+        assert_eq!(load.map.len(), 2);
+    }
+
+    #[test]
+    fn shard_names() {
+        assert_eq!(shard_number("appinfo_00.vdf"), Some(0));
+        assert_eq!(shard_number("appinfo_ff.vdf"), Some(255));
+        assert_eq!(shard_number("APPINFO_1A.VDF"), Some(26));
+        for name in [
+            "appinfo_1.vdf",
+            "appinfo_100.vdf",
+            "appinfo_zz.vdf",
+            "appinfo_00.tmp",
+            "x_00.vdf",
+        ] {
+            assert_eq!(shard_number(name), None, "{name}");
+        }
+        assert_eq!(shard_name(10), "appinfo_0a.vdf");
+    }
+
+    /// A fake Steam folder for the reader; removed on drop.
+    pub(crate) struct ShardRoot(pub PathBuf);
+    impl ShardRoot {
+        pub(crate) fn new(tag: &str) -> Self {
+            let p = std::env::temp_dir().join(format!("scs-shards-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&p);
+            std::fs::create_dir_all(shard_dir(&p)).unwrap();
+            Self(p)
+        }
+        /// Writes a shard with its modified time secs seconds from now.
+        pub(crate) fn shard(&self, number: u8, bytes: &[u8], secs: u64) {
+            let p = shard_dir(&self.0).join(shard_name(number));
+            std::fs::write(&p, bytes).unwrap();
+            set_time(&p, secs);
+        }
+    }
+    impl Drop for ShardRoot {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn set_time(path: &Path, secs: u64) {
+        let time = SystemTime::now() + std::time::Duration::from_secs(secs);
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    }
+
+    fn read(
+        reader: &mut AppInfoReader,
+        root: &Path,
+        retry: bool,
+    ) -> Result<AppMetaLoad, SteamError> {
+        reader.load(root, &appinfo_stamp(root), retry)
+    }
+
+    fn tags(load: &AppMetaLoad) -> Vec<(u32, Vec<u32>)> {
+        let mut t: Vec<_> = load
+            .map
+            .iter()
+            .map(|(id, m)| (*id, m.store_tags.clone()))
+            .collect();
+        t.sort_unstable();
+        t
+    }
+
+    #[test]
+    fn reader_joins_the_shards_and_skips_missing_ones() {
+        let root = ShardRoot::new("join");
+        root.shard(0, &tagged_shard(0, 100, 1), 0);
+        root.shard(0x7f, &tagged_shard(0x7f, 200, 2), 0);
+        root.shard(0xff, &build_shard(0xff, &[]), 0);
+        // Not shards: ignored.
+        std::fs::write(shard_dir(&root.0).join("appinfo_00.vdf.tmp"), b"x").unwrap();
+        let mut reader = AppInfoReader::default();
+        let load = read(&mut reader, &root.0, false).unwrap();
+        assert_eq!(tags(&load), [(100, vec![1]), (200, vec![2])]);
+        assert_eq!((load.skipped, load.unread_shards), (0, 0));
+        assert!(!reader.failed());
+    }
+
+    #[test]
+    fn reader_counts_shards_it_cannot_read() {
+        let root = ShardRoot::new("count");
+        root.shard(1, &tagged_shard(1, 100, 1), 0);
+        // Damaged header: its apps are unknown.
+        root.shard(2, b"garbage", 0);
+        // Intact header, damaged index: its 2 apps are counted as skipped.
+        let mut bad_index = build_shard(3, &sample_apps());
+        bad_index[SHARD_HEADER_LEN] ^= 1;
+        root.shard(3, &bad_index, 0);
+        // Readable, with one app that is not: that app is counted.
+        let mut one_bad = sample_apps();
+        one_bad.insert(0, (5, vec![Kv::Raw(0x42, "x", &[])]));
+        root.shard(4, &build_shard(4, &one_bad), 0);
+        let mut reader = AppInfoReader::default();
+        let load = read(&mut reader, &root.0, false).unwrap();
+        assert_eq!(
+            tags(&load),
+            [(10, vec![19, 12095]), (20, vec![]), (100, vec![1])]
+        );
+        assert_eq!((load.skipped, load.unread_shards), (3, 1));
+        assert!(reader.failed());
+    }
+
+    #[test]
+    fn reader_with_no_data_at_all() {
+        let root = ShardRoot::new("none");
+        let mut reader = AppInfoReader::default();
+        let missing = |r: Result<AppMetaLoad, SteamError>| matches!(r, Err(SteamError::Io(_, e)) if e.kind() == std::io::ErrorKind::NotFound);
+        assert!(missing(read(&mut reader, &root.0, false)), "empty folder");
+        std::fs::remove_dir(shard_dir(&root.0)).unwrap();
+        assert!(missing(read(&mut reader, &root.0, false)), "no folder");
+        assert!(!reader.failed());
+        // A file in place of the folder: there, but unreadable.
+        std::fs::write(shard_dir(&root.0), b"x").unwrap();
+        assert!(matches!(
+            read(&mut reader, &root.0, false),
+            Err(SteamError::Io(..))
+        ));
+        assert!(reader.failed());
+        std::fs::remove_file(shard_dir(&root.0)).unwrap();
+        // Every shard unreadable: an error, as for a single file that cannot be read.
+        std::fs::create_dir_all(shard_dir(&root.0)).unwrap();
+        root.shard(1, b"garbage", 0);
+        match read(&mut reader, &root.0, false) {
+            Err(SteamError::Parse(p, _)) => assert!(p.ends_with("appinfo_01.vdf")),
+            other => panic!("expected a parse error, got {other:?}"),
+        }
+    }
+
+    /// Only the shards that changed are read again; a shard that cannot be read keeps its
+    /// apps from before, and is not reported, as Steam may be writing it.
+    #[test]
+    fn reader_rereads_only_changed_shards_and_keeps_good_data() {
+        let root = ShardRoot::new("change");
+        root.shard(1, &tagged_shard(1, 100, 1), 0);
+        root.shard(2, &tagged_shard(2, 200, 2), 0);
+        let mut reader = AppInfoReader::default();
+        read(&mut reader, &root.0, false).unwrap();
+        // Shard 1 changes; shard 2 is replaced behind the reader's back with the same size
+        // and time: it is not read again, so its old data stays.
+        let other = tagged_shard(2, 200, 9);
+        let p2 = shard_dir(&root.0).join(shard_name(2));
+        let time = std::fs::metadata(&p2).unwrap().modified().unwrap();
+        std::fs::write(&p2, &other).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&p2)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+        root.shard(1, &tagged_shard(1, 100, 3), 10);
+        let load = read(&mut reader, &root.0, false).unwrap();
+        assert_eq!(tags(&load), [(100, vec![3]), (200, vec![2])]);
+        // Half written: shard 1 keeps its data and nothing is reported.
+        let half = tagged_shard(1, 100, 4);
+        root.shard(1, &half[..half.len() / 2], 20);
+        let load = read(&mut reader, &root.0, false).unwrap();
+        assert_eq!(tags(&load), [(100, vec![3]), (200, vec![2])]);
+        assert_eq!((load.skipped, load.unread_shards), (0, 0));
+        assert!(reader.failed());
+        // Written out: read again.
+        root.shard(1, &half, 30);
+        let load = read(&mut reader, &root.0, false).unwrap();
+        assert_eq!(tags(&load), [(100, vec![4]), (200, vec![2])]);
+        assert!(!reader.failed());
+        // A removed shard takes its apps with it.
+        std::fs::remove_file(&p2).unwrap();
+        let load = read(&mut reader, &root.0, false).unwrap();
+        assert_eq!(tags(&load), [(100, vec![4])]);
+    }
+
+    /// A shard that failed is read again on request even when it did not change.
+    #[test]
+    fn reader_retries_failed_shards_on_request() {
+        let root = ShardRoot::new("retry");
+        root.shard(1, &tagged_shard(1, 100, 1), 0);
+        root.shard(2, b"garbage", 0);
+        let mut reader = AppInfoReader::default();
+        let load = read(&mut reader, &root.0, false).unwrap();
+        assert_eq!(load.unread_shards, 1);
+        let p2 = shard_dir(&root.0).join(shard_name(2));
+        let time = std::fs::metadata(&p2).unwrap().modified().unwrap();
+        // Same length and time as the garbage: only a retry reads it.
+        let good = tagged_shard(2, 200, 2);
+        std::fs::write(&p2, &good[..7]).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&p2)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+        let load = read(&mut reader, &root.0, false).unwrap();
+        assert_eq!(
+            (load.unread_shards, tags(&load).len()),
+            (0, 1),
+            "not reread nor reported again"
+        );
+        let load = read(&mut reader, &root.0, true).unwrap();
+        assert_eq!(load.unread_shards, 1, "reread, still damaged");
+        root.shard(2, &good, 10);
+        let load = read(&mut reader, &root.0, true).unwrap();
+        assert_eq!(tags(&load), [(100, vec![1]), (200, vec![2])]);
+        assert!(!reader.failed());
+    }
+
+    /// The single file is read when it is there and no shard is newer.
+    #[test]
+    fn single_file_or_shards() {
+        let root = ShardRoot::new("choice");
+        std::fs::write(appinfo_path(&root.0), sample_file()).unwrap();
+        set_time(&appinfo_path(&root.0), 10);
+        let mut reader = AppInfoReader::default();
+        let ids = |reader: &mut AppInfoReader| {
+            let load = read(reader, &root.0, false).unwrap();
+            let mut ids: Vec<u32> = load.map.keys().copied().collect();
+            ids.sort_unstable();
+            ids
+        };
+        assert_eq!(ids(&mut reader), [10, 20], "only the single file");
+        root.shard(1, &tagged_shard(1, 100, 1), 0);
+        assert_eq!(ids(&mut reader), [10, 20], "the shard is older");
+        root.shard(1, &tagged_shard(1, 100, 1), 20);
+        assert_eq!(ids(&mut reader), [100], "the shard is newer");
+        std::fs::remove_file(appinfo_path(&root.0)).unwrap();
+        assert_eq!(ids(&mut reader), [100], "converted: only shards");
+    }
+
+    #[test]
+    fn single_file_rule() {
+        let t = |s| Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s));
+        let stamp = |file: Option<u64>, shards: &[u64]| AppInfoStamp {
+            file: file.map(|s| (1, t(s))),
+            shards: shards
+                .iter()
+                .enumerate()
+                .map(|(i, &s)| (i as u8, (1, t(s))))
+                .collect(),
+        };
+        assert!(stamp(Some(5), &[]).single_file());
+        assert!(
+            stamp(Some(5), &[4, 5]).single_file(),
+            "same time: the single file"
+        );
+        assert!(!stamp(Some(5), &[4, 6]).single_file());
+        assert!(!stamp(None, &[1]).single_file());
+        assert!(!stamp(None, &[]).single_file());
+    }
+
+    /// The stamp changes with a shard's size or time, and with shards coming and going.
+    #[test]
+    fn stamp_follows_the_shard_folder() {
+        let root = ShardRoot::new("stamp");
+        let empty = appinfo_stamp(&root.0);
+        assert_eq!(empty, AppInfoStamp::default());
+        root.shard(1, &tagged_shard(1, 100, 1), 0);
+        let one = appinfo_stamp(&root.0);
+        assert_eq!(one.shards.len(), 1);
+        assert_ne!(one, empty);
+        assert_eq!(appinfo_stamp(&root.0), one, "nothing changed");
+        root.shard(1, &tagged_shard(1, 100, 1), 10);
+        assert_ne!(appinfo_stamp(&root.0), one, "time");
+        let p = shard_dir(&root.0).join(shard_name(1));
+        let before = appinfo_stamp(&root.0);
+        let time = std::fs::metadata(&p).unwrap().modified().unwrap();
+        std::fs::write(&p, build_shard(1, &sample_apps())).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+        assert_ne!(appinfo_stamp(&root.0), before, "size");
+        std::fs::write(appinfo_path(&root.0), b"x").unwrap();
+        assert!(appinfo_stamp(&root.0).file.is_some());
     }
 }

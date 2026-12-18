@@ -334,6 +334,11 @@
         "one": "Der Eintrag von {count} Spiel in appinfo.vdf war nicht verständlich und wurde übersprungen; für dieses Spiel fehlen Tags, letztes Update, Funktionen und Sprachen",
         "other": "Die Einträge von {count} Spielen in appinfo.vdf waren nicht verständlich und wurden übersprungen; für diese Spiele fehlen Tags, letztes Update, Funktionen und Sprachen"
     },
+    "steam_files.appinfo_shards_unread": {
+        "one": "{count} der appinfo-Dateien von Steam in appcache\\appinfo konnte nicht gelesen werden; für die Spiele darin fehlen Tags, letztes Update, Funktionen und Sprachen",
+        "other": "{count} der appinfo-Dateien von Steam in appcache\\appinfo konnten nicht gelesen werden; für die Spiele darin fehlen Tags, letztes Update, Funktionen und Sprachen"
+    },
+    "steam_files.appinfo_missing": "Die appinfo-Daten von Steam wurden nicht gefunden (weder appcache\\appinfo.vdf noch die Dateien in appcache\\appinfo); daher fehlen Tags, letztes Update, Funktionen und Sprachen, und dynamische Sammlungen, die sie brauchen, lassen sich nicht berechnen",
     "steam_files.not_read": "{path} konnte nicht gelesen werden: {error}",
     "steam_files.not_parsed": "{path} konnte nicht ausgewertet werden: {error}",
     "steam_files.not_a_block": "die oberste Ebene ist kein Block",
@@ -370,6 +375,10 @@
     "appinfo.bad_table_size": "{number} Einträge der Zeichenfolgentabelle passen nicht in die Datei",
     "appinfo.bad_app_size": "die Datenlänge {size} von App {appid} reicht über die Datei hinaus",
     "appinfo.app_error": "App {appid}: {error}",
+    "appinfo.bad_header_crc": "die Prüfsumme des Dateikopfs stimmt nicht",
+    "appinfo.bad_index_crc": "die Prüfsumme von Index und Zeichenfolgentabelle stimmt nicht",
+    "appinfo.bad_shard_size": "die Datei ist {size} Byte lang, laut Dateikopf aber {expected} Byte",
+    "appinfo.wrong_shard": "die Datei enthält Teil {found} statt Teil {expected}",
     "missing.appinfo": "appinfo-Daten von Steam nötig",
     "missing.installed": "Installationsdaten von Steam nötig",
     "missing.friends_private": "Bibliothek eines Freundes nicht öffentlich",
