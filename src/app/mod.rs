@@ -552,6 +552,7 @@ impl App {
     pub fn prepare_update(&mut self) -> Result<(), String> {
         self.save_before_exit();
         if self.settings_dirty.is_some() {
+            // save_now sets save_error whenever a save fails, so the default is never used.
             return Err(self.save_error.clone().unwrap_or_default());
         }
         self.history.suspend()?;
@@ -567,7 +568,13 @@ impl App {
     pub fn resume_after_update_failure(&mut self) {
         if std::mem::take(&mut self.notes_closed_for_update) {
             match NotesStore::open(&self.paths.notes) {
-                Ok(store) => self.note_store = Some(store),
+                Ok(store) => {
+                    self.note_store = Some(store);
+                    // Notes read while the store was closed (an account switch, a reload, a restore)
+                    // could not be read; read them again so they can be edited and shown.
+                    self.load_notes();
+                    self.rebuild_all(false);
+                }
                 Err(e) => self.push_error(UserData::Notes.not_opened(&e)),
             }
         }
@@ -1672,6 +1679,22 @@ mod tests {
             "the playtime recorded while closed is saved too: {playtime:?}"
         );
         saved.close();
+        drop(root);
+    }
+
+    #[test]
+    fn notes_read_while_closed_for_an_update_are_read_again_on_resume() {
+        let (root, mut app) = app_with_data_files("update-reload");
+        assert!(app.save_note(1, 1, note("kept")));
+        assert_eq!(app.prepare_update(), Ok(()));
+        // An account reload while the store is closed cannot read the notes.
+        app.load_notes();
+        assert!(!matches!(app.notes, Source::Ready(_)));
+        app.resume_after_update_failure();
+        assert_eq!(app.note_of(1).text, "kept", "read again");
+        assert!(app.save_note(1, 2, note("after")), "and editable");
+        app.close();
+        assert_eq!(saved_note(&app, 2).as_deref(), Some("after"));
         drop(root);
     }
 

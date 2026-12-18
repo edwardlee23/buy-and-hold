@@ -41,12 +41,12 @@ export function useNoteDraft(
      */
     const known = useRef<Partial<Record<Field, { value: Value; version: number }>>>({});
 
-    useSavedCheck(() => fields(now.current).every(([, item]) => item.step === "saved"));
-
-    /** Sends the new input, with the failed one; resolves to whether it was saved. */
-    const sendNew = async () => {
+    /** Sends the new input, with the failed one; resolves to whether it was saved. With again, failed
+     * input alone is sent too. */
+    const sendNew = async (again = false) => {
         const items = fields(now.current);
-        if (!items.some(([, item]) => item.step === "new")) return true;
+        const due = (item: Item) => item.step === "new" || (again && item.step === "failed");
+        if (!items.some(([, item]) => due(item))) return true;
         const sent = items
             .filter(([, item]) => item.step === "new" || item.step === "failed")
             .map(([field, item]): [Field, Item] => [field, { ...item, step: "sending" }]);
@@ -69,9 +69,21 @@ export function useNoteDraft(
         update(next);
         return done !== null;
     };
+    /** The next send includes failed input even without new input (before an update). */
+    const resend = useRef(false);
     const schedule = useDelayed(() => {
-        track(sendNew());
+        const again = resend.current;
+        resend.current = false;
+        track(sendNew(again));
     });
+    useSavedCheck(
+        () => fields(now.current).every(([, item]) => item.step === "saved"),
+        () => {
+            if (!fields(now.current).some(([, item]) => item.step === "failed")) return;
+            resend.current = true;
+            schedule();
+        },
+    );
 
     // Compared every time: a backend value other than the expected one was changed elsewhere.
     useEffect(() => {

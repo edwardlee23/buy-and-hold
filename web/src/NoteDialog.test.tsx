@@ -201,15 +201,30 @@ test("before an update, a note not sent yet is saved and reported", async () => 
 });
 
 test("before an update, a note that fails to save is reported and the input stays", async () => {
-    const { backend, user, control, text } = await open();
+    const { backend, user, control, sent, text } = await open();
     control.fail = true;
     await user.type(text, "Review");
     await act(() => backend.flush());
     await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: false }]));
     expect(text.value).toBe("Review");
-    // Still unsaved at the next try, without a change in between.
+    await sent(1);
+    // Sent again at the next try, without a change in between, and still unsaved.
     await act(() => backend.flush());
     await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: false }, { ok: false }]));
+    await sent(2);
+    expect(text.value).toBe("Review");
+});
+
+test("before an update, a note whose save failed earlier is sent again and saved", async () => {
+    const { backend, user, control, note, sent, text } = await open();
+    control.fail = true;
+    await user.type(text, "Review");
+    await sent(1);
+    await act(async () => {});
+    control.fail = false;
+    await act(() => backend.flush());
+    await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: true }]));
+    expect(note.text).toBe("Review");
     expect(text.value).toBe("Review");
 });
 

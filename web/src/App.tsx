@@ -18,7 +18,7 @@ import { Table } from "./Table";
 import { type DialogName, Toolbar } from "./Toolbar";
 import type { Action, NoteEdit } from "./types";
 import { useBackend } from "./useBackend";
-import { flushDrafts, saveDrafts } from "./useDraft";
+import { flushDrafts, saveDrafts, track } from "./useDraft";
 import { useFileJob } from "./useFileJob";
 
 /** The normal screen, or first the question what to do with data from the earlier name. */
@@ -68,6 +68,9 @@ function Main() {
                 },
             );
         last.current = result;
+        // Waited for before an update, so an action still under way is done first and a failed
+        // one is reported.
+        track(result.then((version) => version !== null));
         return result;
     }, []);
     useEffect(() => {

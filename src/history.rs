@@ -1179,7 +1179,10 @@ impl History {
     }
 
     /// Waits for all writes to finish and closes the file; later records are no longer saved.
+    /// Records held after suspend are saved first, so closing without resume loses none.
     pub fn close(&mut self) {
+        // The program is closing: nothing can be shown or retried when this fails.
+        let _ = self.resume();
         if let Some(Writer { tx, thread, .. }) = self.writer.take() {
             drop(tx);
             let _ = thread.join();
@@ -2038,6 +2041,17 @@ mod tests {
             "held, then saved"
         );
         assert!(h.play(8).is_some(), "saved as usual after resume");
+    }
+
+    #[test]
+    fn closing_while_suspended_saves_what_was_held() {
+        let dir = TempDir::new("suspend-close");
+        let path = dir.0.join("history.sqlite");
+        let (mut h, _) = open(&path);
+        assert_eq!(h.suspend(), Ok(()));
+        h.record_play(7, PlaySource::Local, totals([(1, 10)]), day(TODAY));
+        h.close();
+        assert!(open(&path).0.play(7).is_some(), "saved without resume");
     }
 
     #[test]
