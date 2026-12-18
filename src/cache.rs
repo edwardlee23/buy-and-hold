@@ -10,6 +10,7 @@ use crate::i18n::Lang;
 use crate::region::Region;
 use crate::t;
 use crate::thumbs::Picture;
+use crate::userdb::{self, Leftovers};
 
 /// Error when opening the cache.
 #[derive(thiserror::Error, Debug)]
@@ -77,6 +78,9 @@ pub enum Source {
     /// Games where one account's achievement request answered "not public"; only failure records. Kept apart from failures for other reasons,
     /// so only these can be cleared once the user makes the profile public.
     AchievementsPrivate(u32),
+    /// One account's (32-bit accountid) last GetOwnedGames reply, under appid 0, for readers that
+    /// cannot fetch it (bnh). The app fetches it again at every start all the same. Never holds the key.
+    Owned(u32),
 }
 
 impl Source {
@@ -89,7 +93,7 @@ impl Source {
             | Source::Reviews(_)
             | Source::Achievements(..)
             | Source::AchievementsPrivate(_) => 7 * 86_400,
-            Source::Wishlist => 86_400,
+            Source::Wishlist | Source::Owned(_) => 86_400,
             Source::Price(_) => 6 * 3_600,
         }
     }
@@ -112,9 +116,13 @@ impl Source {
             Source::AchievementsPrivate(accountid) => {
                 format!("achievements_private_{accountid}").into()
             }
+            Source::Owned(accountid) => format!("{OWNED_PREFIX}{accountid}").into(),
         }
     }
 }
+
+/// The start of every account's `Source::Owned` value.
+const OWNED_PREFIX: &str = "owned_";
 
 /// Traditional Chinese has no suffix: before there were other languages everything was in it, and
 /// those records stay valid.
@@ -166,6 +174,8 @@ pub struct Stored {
 
 pub struct Cache {
     conn: Connection,
+    /// Files a read-only connection made; after conn, so they are removed once it is closed.
+    _leftovers: Option<Leftovers>,
 }
 
 impl Cache {
@@ -180,6 +190,16 @@ impl Cache {
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         Ok(Self::init(conn)?)
+    }
+
+    /// Opens an existing cache file for reading only: no folder, file, table or -wal file is
+    /// created, nothing is written, and it can be read while the app writes to it.
+    pub fn open_read_only(path: &Path) -> rusqlite::Result<Cache> {
+        let (conn, leftovers) = userdb::open_read_only(path)?;
+        Ok(Cache {
+            conn,
+            _leftovers: Some(leftovers),
+        })
     }
 
     pub fn open_in_memory() -> rusqlite::Result<Cache> {
@@ -223,7 +243,10 @@ impl Cache {
             -- appinfo since 2026-12-07) and the SteamSpy source (replaced by official tag IDs) are no longer read; delete them so they take no space.
             DELETE FROM entries WHERE source IN ('reviews', 'news', 'steamspy');",
         )?;
-        Ok(Cache { conn })
+        Ok(Cache {
+            conn,
+            _leftovers: None,
+        })
     }
 
     /// Order of checks: recent failure, then fresh, then stale, then no data.
@@ -356,6 +379,15 @@ impl Cache {
             "INSERT INTO entries (appid, source, failed_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(appid, source) DO UPDATE SET failed_at = excluded.failed_at",
             (appid, source, now),
+        )?;
+        Ok(())
+    }
+
+    /// Deletes the owned lists of every account (the API key that fetched them was deleted).
+    pub fn remove_owned_lists(&self) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "DELETE FROM entries WHERE source GLOB ?1 || '*'",
+            (OWNED_PREFIX,),
         )?;
         Ok(())
     }

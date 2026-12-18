@@ -446,6 +446,10 @@ impl Worker {
                 self.send_progress();
             }
             Job::ForgetKey => {
+                // The App deleted them too; an owned list fetched meanwhile is gone only now.
+                if let Err(e) = self.cache.remove_owned_lists() {
+                    self.report_cache_write(&e);
+                }
                 self.friends.clear();
                 self.friend_key.clear();
                 self.achievements = AchievementQueue::default();
@@ -516,7 +520,7 @@ impl Worker {
 
 #[cfg(test)]
 mod tests {
-    use super::test_rig::{FRIEND, IMAGE, ME, Rig, TempDir, drain_queue, put};
+    use super::test_rig::{FRIEND, IMAGE, ME, Rig, TempDir, drain_queue, fx, put};
     use super::*;
     use crate::cache::Cached;
     use crate::cache::Source;
@@ -944,6 +948,96 @@ mod tests {
         version.fetch_add(1, Ordering::Relaxed);
         assert_eq!(ask("OLDKEY", 0), (0, 0));
         assert_eq!(ask("NEWKEY", 1), (1, 1));
+    }
+
+    /// The owned list is kept for readers that cannot fetch it, without the key; a fresh one in the
+    /// cache does not stop the next fetch, and deleting the key deletes every account's list.
+    #[test]
+    fn owned_list_is_kept_without_the_key_and_forgotten_with_it() {
+        let reply = fx!("owned_ok.json");
+        let mut r = Rig::new();
+        r.net.route("GetOwnedGames", Reply::ok(reply));
+        let me = u32::try_from(ME & 0xFFFF_FFFF).unwrap();
+        let ask = |r: &mut Rig| {
+            r.w.handle(Job::OwnedGames {
+                key: "SECRETKEY".into(),
+                steamid64: ME,
+                key_version: 0,
+            });
+        };
+        ask(&mut r);
+        let stored = r.w.cache.body(0, Source::Owned(me)).unwrap().unwrap();
+        assert_eq!(stored, reply);
+        assert!(!stored.contains("SECRETKEY"));
+        ask(&mut r);
+        assert_eq!(
+            r.net.calls_to("GetOwnedGames"),
+            2,
+            "fetched again while fresh"
+        );
+        put(&r.w.cache, 0, Source::Owned(7), reply, now_secs());
+        put(&r.w.cache, 7, Source::Wishlist, "{}", now_secs());
+        r.w.handle(Job::ForgetKey);
+        for account in [me, 7] {
+            assert_eq!(r.w.cache.body(0, Source::Owned(account)).unwrap(), None);
+        }
+        assert!(r.w.cache.body(7, Source::Wishlist).unwrap().is_some());
+    }
+
+    /// A list that cannot be kept, or forgotten, is still answered, and the error list says so.
+    #[test]
+    fn owned_list_cache_failures_are_reported() {
+        let mut r = Rig::new();
+        r.net
+            .route("GetOwnedGames", Reply::ok(fx!("owned_ok.json")));
+        r.w.cache.fail_writes_for_test();
+        r.w.handle(Job::OwnedGames {
+            key: "KEY".into(),
+            steamid64: ME,
+            key_version: 0,
+        });
+        let evs = r.events();
+        assert!(
+            matches!(&evs[..], [Event::Error(e), Event::Owned { result: Ok(_), .. }]
+            if e.contains("write to the cache")),
+            "{evs:?}"
+        );
+        let mut r = Rig::new();
+        r.w.cache.fail_reads_for_test();
+        r.w.handle(Job::ForgetKey);
+        assert_eq!(Rig::errors_containing(&r.events(), "write to the cache"), 1);
+    }
+
+    /// A private profile replaces the last kept list, as the app no longer has one either; a
+    /// failed fetch leaves it as it is, as the app keeps its last list then too.
+    #[test]
+    fn owned_list_is_replaced_when_private_and_kept_when_failed() {
+        let public = fx!("owned_ok.json");
+        let private = fx!("owned_private.json");
+        for (reply, kept) in [
+            (Reply::ok(private), private),
+            (Reply::status(500), public),
+            (Reply::ok("not json"), public),
+        ] {
+            let mut r = Rig::new();
+            let me = u32::try_from(ME & 0xFFFF_FFFF).unwrap();
+            put(&r.w.cache, 0, Source::Owned(me), public, 1);
+            r.net.route("GetOwnedGames", reply);
+            r.w.handle(Job::OwnedGames {
+                key: "KEY".into(),
+                steamid64: ME,
+                key_version: 0,
+            });
+            let evs = r.events();
+            assert!(
+                matches!(&evs[..], [Event::Owned { result: Err(_), .. }]),
+                "{evs:?}"
+            );
+            assert_eq!(
+                r.w.cache.body(0, Source::Owned(me)).unwrap().as_deref(),
+                Some(kept)
+            );
+        }
     }
 
     /// The total is there once queued, and is updated again after each game.

@@ -64,6 +64,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
             notes: dir.join("notes.sqlite"),
             history: dir.join("history.sqlite"),
         },
+        read_only: false,
         settings: Settings {
             account_id: Some(1),
             ..Settings::default()

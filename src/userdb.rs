@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, ErrorCode};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 
 use crate::t;
 
@@ -87,6 +87,17 @@ pub fn open(path: &Path, schema: &str) -> rusqlite::Result<Connection> {
         let _ = std::fs::create_dir_all(parent);
     }
     let conn = Connection::open(path)?;
+    quick_check(&conn)?;
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    // Under WAL a commit does not wait for the disk to sync, so saving on every keystroke does not
+    // stall; a power cut loses at most the last few records.
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
+    conn.execute_batch(schema)?;
+    Ok(conn)
+}
+
+/// A `DatabaseCorrupt` error when the content is corrupt.
+pub(crate) fn quick_check(conn: &Connection) -> rusqlite::Result<()> {
     let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
     if check != "ok" {
         return Err(rusqlite::Error::SqliteFailure(
@@ -94,12 +105,71 @@ pub fn open(path: &Path, schema: &str) -> rusqlite::Result<Connection> {
             Some(check),
         ));
     }
-    conn.pragma_update(None, "journal_mode", "WAL")?;
-    // Under WAL a commit does not wait for the disk to sync, so saving on every keystroke does not
-    // stall; a power cut loses at most the last few records.
-    conn.pragma_update(None, "synchronous", "NORMAL")?;
-    conn.execute_batch(schema)?;
-    Ok(conn)
+    Ok(())
+}
+
+/// The `-wal` and `-shm` files a read-only connection made next to a database that had none.
+/// SQLite needs both to read a WAL database, also without writing, and leaves them behind when the
+/// connection closes; a reader must not leave files in the data folder. Removed on drop, which has
+/// to come after the connection is closed.
+///
+/// Two cases still leave them, both harmless, as SQLite and the app use such files and the app
+/// removes them when it closes: a reader that is killed before it drops them, and two readers at
+/// once, where each finds the files of the other open (or made by the other) and leaves them.
+pub(crate) struct Leftovers {
+    wal: Option<PathBuf>,
+    shm: Option<PathBuf>,
+}
+
+impl Drop for Leftovers {
+    fn drop(&mut self) {
+        // Only an empty -wal holds nothing. While another connection has the files open, Windows
+        // refuses to delete them: they are that connection's now, and stay.
+        if let Some(wal) = &self.wal
+            && wal.exists()
+            && !remove_if_empty_and_unused(wal)
+        {
+            return;
+        }
+        if let Some(shm) = &self.shm {
+            let _ = std::fs::remove_file(shm);
+        }
+    }
+}
+
+/// Deletes the file when it is empty and no one else has it open; true when it was deleted. The
+/// length is checked on a handle that shares nothing but deleting, so while it is open no other
+/// connection can open the file, or write to it, between the check and the delete; and it cannot
+/// be opened while anyone else has the file open.
+fn remove_if_empty_and_unused(path: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    /// DELETE (0x0001_0000) and FILE_READ_ATTRIBUTES (0x80), for the length.
+    const DELETE_AND_READ_ATTRIBUTES: u32 = 0x0001_0080;
+    const FILE_SHARE_DELETE: u32 = 0x4;
+    let Ok(file) = std::fs::OpenOptions::new()
+        .access_mode(DELETE_AND_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_DELETE)
+        .open(path)
+    else {
+        return false;
+    };
+    // Deleting by name while the handle is open is allowed, as it shares deleting.
+    let removed = file.metadata().is_ok_and(|m| m.len() == 0) && std::fs::remove_file(path).is_ok();
+    drop(file);
+    removed
+}
+
+/// Opens an existing database for reading only: nothing is created, converted or written, and it
+/// can be read while another connection writes. A missing file is an error. Drop the connection
+/// before the leftovers.
+pub(crate) fn open_read_only(path: &Path) -> rusqlite::Result<(Connection, Leftovers)> {
+    let missing = |suffix| Some(with_suffix(path, suffix)).filter(|p| !p.exists());
+    let leftovers = Leftovers {
+        wal: missing("-wal"),
+        shm: missing("-shm"),
+    };
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    Ok((conn, leftovers))
 }
 
 /// Renames a damaged file to bak. The old WAL is moved with it, so the new file does not read it;
@@ -170,6 +240,111 @@ mod tests {
             ]
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A folder of its own for each test, removed afterwards.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("bnh-userdb-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A closed WAL database with an empty table t: no -wal and no -shm next to it.
+    fn closed_wal_db(dir: &TempDir) -> PathBuf {
+        let path = dir.0.join("a.sqlite");
+        let conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        conn.execute_batch("CREATE TABLE t (x INTEGER)").unwrap();
+        drop(conn);
+        assert!(!with_suffix(&path, "-wal").exists() && !with_suffix(&path, "-shm").exists());
+        path
+    }
+
+    fn count(conn: &Connection) -> i64 {
+        conn.query_row("SELECT COUNT(*) FROM t", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    /// A writer that commits and closes while the reader is open cannot merge its -wal (the
+    /// reader still holds the database), so the -wal holds the only copy of the row: the reader
+    /// must leave it, and the -shm, when it goes.
+    #[test]
+    fn reader_keeps_a_wal_a_writer_committed_to() {
+        let dir = TempDir::new("committed");
+        let path = closed_wal_db(&dir);
+        let (reader, leftovers) = open_read_only(&path).unwrap();
+        assert_eq!(count(&reader), 0);
+        let writer = Connection::open(&path).unwrap();
+        writer.execute("INSERT INTO t VALUES (1)", []).unwrap();
+        drop(writer);
+        let wal = with_suffix(&path, "-wal");
+        assert!(std::fs::metadata(&wal).unwrap().len() > 0, "not merged");
+        drop(reader);
+        drop(leftovers);
+        assert!(wal.exists() && with_suffix(&path, "-shm").exists());
+        assert_eq!(count(&Connection::open(&path).unwrap()), 1);
+    }
+
+    /// A writer that is still open when the reader goes has the -wal and -shm open: Windows
+    /// refuses to delete them, and they stay, also while the -wal is empty.
+    #[test]
+    fn reader_leaves_the_files_of_an_open_writer() {
+        let dir = TempDir::new("open-writer");
+        let path = closed_wal_db(&dir);
+        let (reader, leftovers) = open_read_only(&path).unwrap();
+        assert_eq!(count(&reader), 0);
+        let writer = Connection::open(&path).unwrap();
+        assert_eq!(count(&writer), 0);
+        drop(reader);
+        drop(leftovers);
+        assert!(with_suffix(&path, "-wal").exists() && with_suffix(&path, "-shm").exists());
+        writer.execute("INSERT INTO t VALUES (1)", []).unwrap();
+        drop(writer);
+        assert_eq!(count(&Connection::open(&path).unwrap()), 1);
+    }
+
+    /// The -wal is deleted only when it is empty and no one has it open, whatever the other
+    /// handle shares (a delete by name alone would succeed against a handle that shares
+    /// deleting); the -shm only after it.
+    #[test]
+    fn leftovers_delete_only_an_empty_unused_wal() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = TempDir::new("leftovers");
+        let wal = dir.0.join("a.sqlite-wal");
+        let shm = dir.0.join("a.sqlite-shm");
+        let drop_leftovers = |wal_bytes: &[u8], hold: bool| {
+            std::fs::write(&wal, wal_bytes).unwrap();
+            std::fs::write(&shm, b"index").unwrap();
+            // Shares reading, writing and deleting.
+            let other = hold.then(|| {
+                std::fs::OpenOptions::new()
+                    .read(true)
+                    .share_mode(0x7)
+                    .open(&wal)
+                    .unwrap()
+            });
+            drop(Leftovers {
+                wal: Some(wal.clone()),
+                shm: Some(shm.clone()),
+            });
+            drop(other);
+            (wal.exists(), shm.exists())
+        };
+        assert_eq!(drop_leftovers(b"frames", false), (true, true));
+        assert_eq!(drop_leftovers(b"", true), (true, true));
+        assert_eq!(drop_leftovers(b"", false), (false, false));
     }
 
     #[test]

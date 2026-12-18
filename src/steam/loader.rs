@@ -343,6 +343,11 @@ impl Loader {
         let _ = self.tx.send(Cmd::Reload);
     }
 
+    /// Waits for the next result; None when the background thread has stopped.
+    pub fn recv(&self) -> Option<LoaderEvent> {
+        self.rx.recv().ok()
+    }
+
     /// Takes one finished result; returns None without waiting when there is none.
     pub fn try_recv(&self) -> Option<LoaderEvent> {
         self.rx.try_recv().ok()

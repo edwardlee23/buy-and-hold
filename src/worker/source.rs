@@ -6,8 +6,8 @@ use crate::cache::{Cache, Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http;
 use crate::fetch::parse::{
-    parse_appdetails, parse_player_achievements, parse_reviews, parse_store_item, parse_tag_list,
-    parse_wishlist,
+    parse_appdetails, parse_owned_games, parse_player_achievements, parse_reviews,
+    parse_store_item, parse_tag_list, parse_wishlist,
 };
 use crate::i18n::Lang;
 use crate::steam::appinfo::LANGUAGES;
@@ -40,6 +40,8 @@ pub(super) fn source_kind(src: Source) -> FetchKind {
         Source::Price(_) => FetchKind::Price,
         Source::Wishlist => FetchKind::Wishlist,
         Source::Achievements(..) | Source::AchievementsPrivate(_) => FetchKind::Achievements,
+        // Never queued per game; the same request as a friend's library.
+        Source::Owned(_) => FetchKind::FriendLibrary,
     }
 }
 
@@ -58,6 +60,8 @@ pub(super) fn source_url(src: Source, appid: u32) -> String {
         Source::AchievementsPrivate(accountid) => {
             http::achievements_url("", accountid, appid, Lang::En)
         }
+        // Never queued per game, only there to name the source; lists.rs sends the real request.
+        Source::Owned(accountid) => http::friend_games_url("", accountid),
     }
 }
 
@@ -200,6 +204,7 @@ pub(super) fn validate(src: Source, appid: u32, body: &str) -> Result<bool, Fetc
         Source::Achievements(..) | Source::AchievementsPrivate(_) => {
             parse_player_achievements(body).map(|_| true)
         }
+        Source::Owned(_) => parse_owned_games(body).map(|games| games.is_some()),
     }
 }
 
