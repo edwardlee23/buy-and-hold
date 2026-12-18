@@ -6,6 +6,8 @@
 //! 已安裝的遊戲（libraryfolders.vdf 與 appmanifest）每次讀取都重新掃描，兩者都監看：
 //! 安裝或移除遊戲後，Steam 常常好幾個小時才改寫 libraryfolders.vdf。
 //! 成就（appcache\stats）分帳號，切換帳號時一定讀，之後只在統計檔有變時才重讀。
+//! Since format 42 the appinfo data is in up to 256 shard files in appcache\appinfo: the watch
+//! compares the folder listing (names, sizes, times) and a change rereads only changed shards.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -14,7 +16,7 @@ use std::time::{Duration, SystemTime};
 
 use super::SteamError;
 use super::achievements::{AchievementLoad, StatsStamp, load_achievements, stats_stamp};
-use super::appinfo::{AppMetaLoad, appinfo_path, load_app_meta};
+use super::appinfo::{AppInfoReader, AppInfoStamp, AppMetaLoad, appinfo_stamp};
 use super::collections::{Collection, collections_path, load_collections};
 use super::installed::{
     InstalledScan, ManifestStamp, library_folders, library_folders_path, manifest_stamp,
@@ -205,16 +207,17 @@ impl StatsState {
 struct AppInfoState {
     /// 已經送出過結果。
     sent: bool,
-    /// 上次讀檔前量到的修改時間；讀檔失敗也照記，等檔案真的變了才再讀。
-    seen: Option<SystemTime>,
-    /// 上次檔案存在、讀檔本身卻失敗（例如被鎖住、沒有權限）；手動重讀時再試一次。
-    /// 檔案不存在不算：它出現時修改時間就會變。
-    io_failed: bool,
+    /// The appinfo.vdf and shard folder metadata measured before the last reading; kept also
+    /// when the reading failed, so that only a real change reads again.
+    seen: AppInfoStamp,
+    /// Keeps each shard's data, so that a change rereads only the shards that changed.
+    reader: AppInfoReader,
 }
 
 impl AppInfoState {
+    /// Compares metadata only: no shard is opened while nothing changed.
     fn changed(&self, root: &Path) -> bool {
-        modified_time(&appinfo_path(root)) != self.seen
+        appinfo_stamp(root) != self.seen || self.reader.vanished()
     }
 
     /// 第一次或檔案有變才讀；retry_failed 時上次讀檔失敗也再試。否則回 None（沿用上次）。
@@ -223,14 +226,13 @@ impl AppInfoState {
         root: &Path,
         retry_failed: bool,
     ) -> Option<Result<AppMetaLoad, SteamError>> {
-        if self.sent && !self.changed(root) && !(retry_failed && self.io_failed) {
+        if self.sent && !self.changed(root) && !(retry_failed && self.reader.failed()) {
             return None;
         }
-        let before = modified_time(&appinfo_path(root));
-        let result = load_app_meta(root);
+        let before = appinfo_stamp(root);
+        let result = self.reader.load(root, &before, retry_failed);
         self.sent = true;
         self.seen = before;
-        self.io_failed = before.is_some() && matches!(result, Err(SteamError::Io(..)));
         Some(result)
     }
 }
@@ -946,6 +948,9 @@ mod tests {
     }
 
     /// 讀取途中檔案又變了，讀完要再讀一次；修改時間要在讀檔前量。
+    /// A shard is read with one try, so a lock does not make its reading last long enough for
+    /// this test; the reader test reader_does_not_report_a_shard_that_changed_after_the_listing
+    /// covers a shard that changes during a reading.
     #[test]
     fn change_during_read_is_reread() {
         let manifest = "steamapps/appmanifest_10.acf";
@@ -1080,14 +1085,77 @@ mod tests {
 
     #[test]
     fn unreadable_appinfo_is_not_reread_every_tick() {
-        let root = TempRoot::new("loader-loop");
-        // 存在但讀不到（是資料夾）。
-        std::fs::create_dir_all(root.0.join("appcache/appinfo.vdf")).unwrap();
+        for rel in ["appcache/appinfo.vdf", "appcache/appinfo/appinfo_00.vdf"] {
+            let root = TempRoot::new("loader-loop");
+            // 存在但讀不到（是資料夾）。
+            std::fs::create_dir_all(root.0.join(rel)).unwrap();
+            let loader = Loader::spawn(root.0.clone(), Duration::from_millis(30), || {}).unwrap();
+            loader.load(1, 7, LoadKind::Initial);
+            assert!(matches!(
+                loaded(next(&loader)).app_meta,
+                Some(Err(SteamError::Io(..)))
+            ));
+            let extra = count_events(&loader, Duration::from_secs(4));
+            assert_eq!(extra, 0, "{rel}：檔案沒變不應一再重讀");
+        }
+    }
+
+    /// A change to any shard reads the data again; with no change, no shard is read.
+    #[test]
+    fn changed_shard_is_reloaded_automatically() {
+        use crate::steam::appinfo::tests::tagged_shard;
+        let root = TempRoot::new("loader-shards");
+        let rel = |n: u8| format!("appcache/appinfo/appinfo_{n:02x}.vdf");
+        root.write_bytes(&rel(1), &tagged_shard(1, 100, 1));
+        root.write_bytes(&rel(0xfe), &tagged_shard(0xfe, 200, 2));
         let loader = Loader::spawn(root.0.clone(), Duration::from_millis(30), || {}).unwrap();
         loader.load(1, 7, LoadKind::Initial);
-        loaded(next(&loader));
-        let extra = count_events(&loader, Duration::from_secs(4));
-        assert_eq!(extra, 0, "檔案沒變不應一再重讀");
+        let tags = |l: LocalLoad| {
+            let map = l.app_meta.expect("read").unwrap().map;
+            let mut tags: Vec<_> = map
+                .iter()
+                .map(|(id, m)| (*id, m.store_tags.clone()))
+                .collect();
+            tags.sort_unstable();
+            tags
+        };
+        assert_eq!(
+            tags(loaded(next(&loader))),
+            [(100, vec![1]), (200, vec![2])]
+        );
+        assert_eq!(
+            count_events(&loader, Duration::from_millis(500)),
+            0,
+            "nothing changed"
+        );
+        root.write_later(&rel(0xfe), &tagged_shard(0xfe, 200, 3), 10);
+        let l = loaded(next(&loader));
+        assert_eq!(l.kind, LoadKind::Reload);
+        assert_eq!(tags(l), [(100, vec![1]), (200, vec![3])]);
+        // A shard that is half written keeps the data from before.
+        let half = tagged_shard(0xfe, 200, 4);
+        root.write_later(&rel(0xfe), &half[..half.len() - 3], 20);
+        assert_eq!(
+            tags(loaded(next(&loader))),
+            [(100, vec![1]), (200, vec![3])]
+        );
+        root.write_later(&rel(0xfe), &half, 30);
+        assert_eq!(
+            tags(loaded(next(&loader))),
+            [(100, vec![1]), (200, vec![4])]
+        );
+        // A removed shard keeps its apps for one more check, which follows by itself.
+        std::fs::remove_file(root.0.join(rel(0xfe))).unwrap();
+        assert_eq!(
+            tags(loaded(next(&loader))),
+            [(100, vec![1]), (200, vec![4])]
+        );
+        assert_eq!(tags(loaded(next(&loader))), [(100, vec![1])]);
+        assert_eq!(
+            count_events(&loader, Duration::from_millis(500)),
+            0,
+            "nothing changed since"
+        );
     }
 
     #[test]

@@ -7,6 +7,7 @@ description = "Sort, filter and annotate your Steam library"
 
 [dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+crc32fast = "1.5"
 directories = "6"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 keyring = "4"

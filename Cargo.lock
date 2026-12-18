@@ -352,6 +352,7 @@ name = "buy-and-hold"
 version = "1.0.0-dev"
 dependencies = [
  "chrono",
+ "crc32fast",
  "directories",
  "image",
  "keyring",

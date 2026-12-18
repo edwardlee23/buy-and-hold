@@ -320,8 +320,12 @@
     "store.browser_not_opened": "ブラウザーでストアページを開けませんでした：{error}",
     "steam_files.kept_previous": "{error}（前回のデータを使います）",
     "steam_files.appinfo_skipped": {
-        "other": "appinfo.vdf の {count} 本分の内容を解釈できないため、無視しました。これらのゲームにはタグ、最終更新、機能、言語の情報がありません"
+        "other": "Steam の appinfo データ（appcache\\appinfo.vdf または appcache\\appinfo 内のファイル）の {count} 本分の内容を解釈できないため、無視しました。これらのゲームにはタグ、最終更新、機能、言語の情報がありません"
     },
+    "steam_files.appinfo_shards_unread": {
+        "other": "appcache\\appinfo にある Steam の appinfo ファイルのうち {count} 個を読み取れませんでした。その中のゲームにはタグ、最終更新、機能、言語の情報がありません。「再取得」を押すともう一度試します"
+    },
+    "steam_files.appinfo_missing": "Steam の appinfo データが見つかりません（appcache\\appinfo.vdf も appcache\\appinfo 内のファイルもありません）。タグ、最終更新、機能、言語の情報がなく、それらを使う動的コレクションも計算できません",
     "steam_files.not_read": "{path} を読み取れませんでした：{error}",
     "steam_files.not_parsed": "{path} を解析できませんでした：{error}",
     "steam_files.not_a_block": "最上位がブロックではありません",
@@ -349,18 +353,22 @@
     "appinfo.too_deep": "KeyValues の入れ子が {max} 階層を超えています",
     "appinfo.negative_length": "{position} バイト目のワイド文字列の長さが負の値です",
     "appinfo.unknown_type": "{position} バイト目に不明なノード型 {kind} があります",
-    "appinfo.wrong_start": "先頭の識別子が一致しないため、appinfo.vdf ではありません",
+    "appinfo.wrong_start": "先頭の識別子が一致しないため、appinfo ファイルではありません",
     "appinfo.bad_version": "対応していない形式バージョン {version} です",
     "appinfo.bad_table_offset": "文字列テーブルの位置 {offset} がファイルの範囲外です",
     "appinfo.bad_table_size": "文字列テーブルの個数 {number} がファイルの範囲を超えています",
     "appinfo.bad_app_size": "アプリ {appid} のデータの長さ {size} がファイルの範囲を超えています",
     "appinfo.app_error": "アプリ {appid}：{error}",
+    "appinfo.bad_header_crc": "ヘッダーのチェックサムが一致しません",
+    "appinfo.bad_index_crc": "インデックスと文字列テーブルのチェックサムが一致しません",
+    "appinfo.bad_shard_size": "ファイルの長さは {size} バイトですが、ヘッダーの長さの合計は {expected} バイトです",
+    "appinfo.wrong_shard": "ファイルの中身はシャード {expected} ではなくシャード {found} です",
     "missing.appinfo": "Steam の appinfo データが必要",
     "missing.installed": "Steam のインストール情報が必要",
     "missing.friends_private": "フレンドのライブラリが非公開",
     "missing.friends_failed": "フレンドのライブラリを取得できません",
     "missing.friends_loading": "フレンドのライブラリを待機中…",
-    "missing.appinfo.reason": "機能・ハードウェア、ストアタグ、言語、アクセシビリティの条件は、Steam の appcache\\appinfo.vdf から求めます。現在このファイルを読み取れないか、形式を解釈できません",
+    "missing.appinfo.reason": "機能・ハードウェア、ストアタグ、言語、アクセシビリティの条件は、Steam の appinfo データ（appcache\\appinfo.vdf または appcache\\appinfo 内のファイル）から求めます。現在このデータを読み取れないか、形式を解釈できません",
     "missing.installed.reason": "「インストール済み」の条件は、Steam の steamapps\\libraryfolders.vdf と appmanifest から求めます。現在これらを読み取れません",
     "missing.friends_private.reason": "「フレンド」の条件では、選択した各フレンドのライブラリを API キーで取得します。「ゲームの詳細」を公開していないフレンドがいて取得できないため、このコレクションの中身は求めません",
     "missing.friends_failed.reason": "「フレンド」の条件では、選択した各フレンドのライブラリを API キーで取得します。取得できなかったフレンドがいるため（ネットワーク、サーバー、API キーのいずれかの問題）、このコレクションの中身は求めません。ネットワークや API キーの問題を解決してから「再取得」を押すと、もう一度試します。それ以外の失敗（サーバーエラーなど）は 1 日後に再試行します",

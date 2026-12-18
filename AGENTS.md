@@ -108,7 +108,7 @@ src/steam/paths.rs         Steam 路徑、帳號、SteamError、唯讀讀檔重�
 src/steam/collections.rs   收藏（cloud-storage-namespace-1.json）
 src/steam/localconfig.rs   遊玩時數與最後遊玩時間（localconfig.vdf）
 src/steam/loader.rs        背景讀取 Steam 檔案的執行緒
-src/steam/appinfo.rs       動態收藏條件用的 app 資料（appcache\appinfo.vdf，二進位）
+src/steam/appinfo.rs       動態收藏條件用的 app 資料（appcache\appinfo.vdf，或 appcache\appinfo\ 的 256 個分片，二進位）
 src/steam/installed.rs     已安裝的遊戲（libraryfolders.vdf、appmanifest_*.acf）
 src/steam/achievements.rs  成就完成度與單一遊戲的成就清單（appcache\stats 的 UserGameStats*.bin，二進位）
 src/fetch/mod.rs           FetchError 匯出
