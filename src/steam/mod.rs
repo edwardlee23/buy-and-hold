@@ -1,4 +1,4 @@
-//! 唯讀存取 Steam 本機資料。
+//! Read-only access to Steam's local data.
 
 pub mod achievements;
 pub mod appinfo;

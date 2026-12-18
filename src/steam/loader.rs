@@ -1,11 +1,11 @@
-//! 在背景執行緒讀取本機 Steam 檔案（全程唯讀），讀完再把結果送回 UI。
+//! Reads the local Steam files on a background thread (read-only throughout) and sends the results back to the UI.
 //!
-//! Steam 正在寫入時檔案可能被鎖住，`read_bytes_with_retry` 會重試約 1 秒；
-//! 放在背景執行緒，UI 才不會卡住。讀過一個帳號後，背景也會定期比對檔案的修改時間，
-//! 變了就自動重讀。appcache\appinfo.vdf 不分帳號，只在第一次與檔案有變時才重讀；
-//! 已安裝的遊戲（libraryfolders.vdf 與 appmanifest）每次讀取都重新掃描，兩者都監看：
-//! 安裝或移除遊戲後，Steam 常常好幾個小時才改寫 libraryfolders.vdf。
-//! 成就（appcache\stats）分帳號，切換帳號時一定讀，之後只在統計檔有變時才重讀。
+//! A file may be locked while Steam writes it, and `read_bytes_with_retry` retries for about 1 second;
+//! on a background thread the UI does not freeze. After an account has been read, the background thread also compares the files' modification times regularly
+//! and rereads when they change. appcache\appinfo.vdf is the same for every account and is reread only the first time and when the file changes;
+//! installed games (libraryfolders.vdf and appmanifest) are rescanned on every read, and both are watched:
+//! after a game is installed or removed, Steam often rewrites libraryfolders.vdf only hours later.
+//! Achievements (appcache\stats) are per account: always read when switching accounts, then reread only when the stats files change.
 //! Since format 42 the appinfo data is in up to 256 shard files in appcache\appinfo: the watch
 //! compares the folder listing (names, sizes, times) and a change rereads only changed shards.
 
@@ -24,39 +24,39 @@ use super::installed::{
 use super::localconfig::{LocalPlay, load_localconfig, localconfig_path};
 use super::paths::{Account, list_accounts, modified_time};
 
-/// 這次讀取的用途，決定讀不到時怎麼處理。
+/// What this read is for; decides what happens when it fails.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoadKind {
-    /// 啟動或切換帳號：讀不到就沒有資料。
+    /// Start or account switch: no data when the read fails.
     Initial,
-    /// 重讀同一個帳號（「重新抓取」或檔案有變）：讀不到時沿用上次的資料。
+    /// Rereading the same account ("fetch again" or a file changed): the last data is kept when the read fails.
     Reload,
 }
 
-/// 一個帳號的收藏與遊玩資料。
+/// One account's collections and play data.
 #[derive(Debug)]
 pub struct LocalLoad {
-    /// UI 送出請求時給的編號；UI 據此丟掉切換帳號前的舊結果。
+    /// Number the UI gave with the request; the UI uses it to drop old results from before an account switch.
     pub generation: u64,
     pub kind: LoadKind,
     pub collections: Result<Vec<Collection>, SteamError>,
     pub local: Result<HashMap<u32, LocalPlay>, SteamError>,
-    /// 本機已完整安裝的 appid（不分帳號）。
+    /// Locally fully installed appids (the same for every account).
     pub installed: Result<HashSet<u32>, SteamError>,
-    /// appinfo.vdf 的資料；None 表示和上次送出的結果相同（檔案沒變），沿用即可。
+    /// Data of appinfo.vdf; None means the same as the last result sent (the file has not changed), so keep that.
     pub app_meta: Option<Result<AppMetaLoad, SteamError>>,
-    /// 這個帳號的成就完成度；None 表示和上次送出的結果相同（統計檔沒變），沿用即可。
+    /// This account's achievement progress; None means the same as the last result sent (the stats files have not changed), so keep that.
     pub achievements: Option<Result<AchievementLoad, SteamError>>,
-    /// 收藏檔、localconfig.vdf、libraryfolders.vdf（順序同 Stamps）的結果是不是和上次一樣的錯誤。
-    /// 只有檔案沒變、又不是使用者或 UI 要求的讀取才算；已經提示過，不必再提示。
+    /// Whether the results for the collections file, localconfig.vdf and libraryfolders.vdf (in Stamps order) are the same error as last time.
+    /// Counts only when the file has not changed and the read was not asked for by the user or the UI; it was already shown, so need not be shown again.
     pub repeated: [bool; 3],
 }
 
-/// 背景讀取送回 UI 的事件。
+/// Events the background reader sends back to the UI.
 #[derive(Debug)]
 pub enum LoaderEvent {
     Accounts(Result<Vec<Account>, SteamError>),
-    /// 讀取結果較大，裝箱以免每個事件都佔那麼大。
+    /// A read result is large, so it is boxed to keep every event from being that large.
     Loaded(Box<LocalLoad>),
 }
 
@@ -67,11 +67,11 @@ enum Cmd {
         account_id: u32,
         kind: LoadKind,
     },
-    /// 重讀目前的帳號；還沒讀過任何帳號就不做事。
+    /// Rereads the current account; does nothing when no account has been read yet.
     Reload,
 }
 
-/// 收藏檔、localconfig.vdf 與 libraryfolders.vdf 的修改時間；取不到為 None。
+/// Modification times of the collections file, localconfig.vdf and libraryfolders.vdf; None when not available.
 type Stamps = [Option<SystemTime>; 3];
 
 fn stamps(root: &Path, account_id: u32) -> Stamps {
@@ -82,7 +82,7 @@ fn stamps(root: &Path, account_id: u32) -> Stamps {
     ]
 }
 
-/// 目前監看的帳號。
+/// The account being watched.
 struct Watched {
     generation: u64,
     account_id: u32,
@@ -91,7 +91,7 @@ struct Watched {
     errors: [Option<String>; 3],
 }
 
-/// 背景讀取執行緒的把手；丟掉時執行緒隨之結束。
+/// Handle of the background reader thread; the thread ends when it is dropped.
 pub struct Loader {
     tx: Sender<Cmd>,
     rx: Receiver<LoaderEvent>,
@@ -116,16 +116,16 @@ fn read_account(
     }
 }
 
-/// 已安裝遊戲的讀取狀態（背景執行緒自己記，不分帳號）。
+/// Read state of the installed games (kept by the background thread itself, the same for every account).
 #[derive(Default)]
 struct InstalledState {
-    /// 上次讀到的收藏庫資料夾；libraryfolders.vdf 讀不到時沿用，繼續監看裡面的 appmanifest。
+    /// Library folders read last time; kept when libraryfolders.vdf cannot be read, so the appmanifests in them are still watched.
     folders: Vec<PathBuf>,
-    /// 上次讀檔前量到的 appmanifest 狀態。
+    /// State of the appmanifests measured before the last read.
     seen: ManifestStamp,
-    /// 上次的掃描結果；這次讀不到的 appmanifest 沿用它。
+    /// Last scan result; appmanifests that cannot be read this time keep it.
     scan: InstalledScan,
-    /// 上次 libraryfolders.vdf 存在卻讀不到（例如被鎖住）。放開鎖不會改修改時間，監看時要試讀。
+    /// Last time libraryfolders.vdf existed but could not be read (such as when locked). Releasing a lock does not change the modification time, so the watch tries a read.
     library_unread: bool,
 }
 
@@ -139,7 +139,7 @@ impl InstalledState {
     fn read(&mut self, root: &Path) -> Result<HashSet<u32>, SteamError> {
         let result = library_folders(root).map(|folders| self.folders = folders);
         self.seen = manifest_stamp(&self.folders);
-        // 檔案不存在不算：它出現時修改時間就會變。
+        // A missing file does not count: its modification time changes when it appears.
         self.library_unread = matches!(&result, Err(SteamError::Io(_, e))
             if e.kind() != std::io::ErrorKind::NotFound);
         match result {
@@ -148,7 +148,7 @@ impl InstalledState {
                 Ok(self.scan.appids())
             }
             Err(e) => {
-                // 這次沒有掃描：不清掉的話，檔案讀得到了監看也會一再觸發重讀。
+                // No scan this time: without clearing it, the watch would trigger rereads again and again once the file can be read.
                 self.scan.forget_unreadable();
                 Err(e)
             }
@@ -156,14 +156,14 @@ impl InstalledState {
     }
 }
 
-/// 成就統計檔的讀取狀態（背景執行緒自己記）。
+/// Read state of the achievement stats files (kept by the background thread itself).
 #[derive(Default)]
 struct StatsState {
-    /// 上次讀的帳號與讀檔前量到的統計目錄狀態。
+    /// The account read last time and the state of the stats folder measured before the read.
     seen: Option<(u32, Option<StatsStamp>)>,
-    /// 上次有檔案存在卻讀不到（例如被鎖住）；手動重讀時再試一次（同 AppInfoState）。
+    /// Last time a file existed but could not be read (such as when locked); try again on a manual reread (as AppInfoState does).
     io_failed: bool,
-    /// 上次讀不到的 appid；這次讀不到的都在裡面就不必再提示。
+    /// Appids that could not be read last time; when all that cannot be read this time are in it, there is no need to show it again.
     unreadable: Vec<u32>,
 }
 
@@ -172,8 +172,8 @@ impl StatsState {
         self.seen != Some((account_id, stats_stamp(root, account_id)))
     }
 
-    /// force（切換帳號、第一次讀）或統計檔有變才讀；retry_failed 時上次有檔案讀不到也再試。
-    /// 否則回 None（沿用上次）。
+    /// Reads on force (account switch, first read) or when the stats files changed; with retry_failed, also when a file could not be read last time.
+    /// Otherwise returns None (keep the last one).
     fn read_if_changed(
         &mut self,
         root: &Path,
@@ -202,10 +202,10 @@ impl StatsState {
     }
 }
 
-/// appinfo.vdf 的讀取狀態（背景執行緒自己記，不分帳號）。
+/// Read state of appinfo.vdf (kept by the background thread itself, the same for every account).
 #[derive(Default)]
 struct AppInfoState {
-    /// 已經送出過結果。
+    /// A result has been sent already.
     sent: bool,
     /// The appinfo.vdf and shard folder metadata measured before the last reading; kept also
     /// when the reading failed, so that only a real change reads again.
@@ -220,7 +220,7 @@ impl AppInfoState {
         appinfo_stamp(root) != self.seen || self.reader.vanished()
     }
 
-    /// 第一次或檔案有變才讀；retry_failed 時上次讀檔失敗也再試。否則回 None（沿用上次）。
+    /// Reads the first time or when the file changed; with retry_failed, also when the last read failed. Otherwise returns None (keep the last one).
     fn read_if_changed(
         &mut self,
         root: &Path,
@@ -238,8 +238,8 @@ impl AppInfoState {
 }
 
 impl Loader {
-    /// 啟動背景讀取執行緒；每隔 watch_interval 比對一次目前帳號檔案的修改時間。
-    /// notify 在每次送出事件後呼叫（UI 用來要求重畫）。執行緒建不起來時回傳錯誤，不 panic。
+    /// Starts the background reader thread; every watch_interval it compares the modification times of the current account's files.
+    /// notify is called after every event sent (the UI uses it to ask for a redraw). Returns an error, without a panic, when the thread cannot be created.
     pub fn spawn(
         root: PathBuf,
         watch_interval: Duration,
@@ -284,8 +284,8 @@ impl Loader {
                             .map(|w| (w.generation, w.account_id, LoadKind::Reload, false)),
                         Err(RecvTimeoutError::Disconnected) => return,
                     };
-                    // explicit：使用者或 UI 明確要求的讀取（不是監看到檔案變更），
-                    // 這時也再試上次讀不到的 appinfo.vdf 與成就統計檔。
+                    // explicit: a read the user or the UI asked for (not a watched file change);
+                    // then appinfo.vdf and achievement stats files that could not be read last time are tried again too.
                     if let Some((generation, account_id, kind, explicit)) = job {
                         let before = stamps(&root, account_id);
                         let mut load =
@@ -309,8 +309,8 @@ impl Loader {
                                     && before[i] == last.stamps[i]
                             });
                         }
-                        // 讀檔失敗也記下實際的修改時間：檔案被鎖住或沒有權限時，
-                        // 等它真的變了才再讀，不必每次監看都整批重讀、重複報錯。
+                        // Record the real modification time even when the read fails: when the file is locked or access is denied,
+                        // read it again only once it really changes, instead of rereading everything and repeating errors on every watch.
                         current = Some(Watched {
                             generation,
                             account_id,
@@ -324,12 +324,12 @@ impl Loader {
         Ok(Self { tx, rx })
     }
 
-    /// 請背景列出帳號。
+    /// Asks the background thread to list the accounts.
     pub fn list_accounts(&self) {
         let _ = self.tx.send(Cmd::Accounts);
     }
 
-    /// 請背景讀取指定帳號的收藏與遊玩資料，之後監看這個帳號的檔案。
+    /// Asks the background thread to read the given account's collections and play data, then watch this account's files.
     pub fn load(&self, generation: u64, account_id: u32, kind: LoadKind) {
         let _ = self.tx.send(Cmd::Load {
             generation,
@@ -338,12 +338,12 @@ impl Loader {
         });
     }
 
-    /// 請背景重讀目前帳號的檔案（不論修改時間）。
+    /// Asks the background thread to reread the current account's files (whatever their modification times).
     pub fn reload(&self) {
         let _ = self.tx.send(Cmd::Reload);
     }
 
-    /// 取出一個已完成的結果；沒有就回 None，不等待。
+    /// Takes one finished result; returns None without waiting when there is none.
     pub fn try_recv(&self) -> Option<LoaderEvent> {
         self.rx.try_recv().ok()
     }
@@ -367,7 +367,7 @@ mod tests {
         "/tests/fixtures/loginusers.vdf"
     ));
 
-    /// 測試用暫存資料夾（假的 Steam 根目錄）；離開作用域（含 panic）時清除。
+    /// Temporary folder for tests (a fake Steam root folder); removed when it leaves scope (panics included).
     struct TempRoot(PathBuf);
     impl TempRoot {
         fn new(name: &str) -> Self {
@@ -382,7 +382,7 @@ mod tests {
         fn write_bytes(&self, rel: &str, bytes: &[u8]) {
             self.write_later(rel, bytes, 0);
         }
-        /// 修改時間設成 secs 秒後，確保和上次不同。先寫好再換上去，監看才不會讀到寫一半的檔案。
+        /// Sets the modification time secs seconds later, so it differs from last time. Written first and then swapped in, so the watch never reads a half-written file.
         fn write_later(&self, rel: &str, bytes: &[u8], secs: u64) {
             let pending = self.0.join("pending");
             std::fs::write(&pending, bytes).unwrap();
@@ -403,17 +403,20 @@ mod tests {
         }
     }
 
-    /// 測試中不想觸發自動重讀時用的間隔。
+    /// Interval for tests that do not want automatic rereads.
     const NO_WATCH: Duration = Duration::from_secs(3600);
 
-    /// 等下一個事件，最多 10 秒。
+    /// Waits for the next event, at most 10 seconds.
     fn next(loader: &Loader) -> LoaderEvent {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             if let Some(ev) = loader.try_recv() {
                 return ev;
             }
-            assert!(Instant::now() < deadline, "等不到背景讀取的結果");
+            assert!(
+                Instant::now() < deadline,
+                "no result from the background reader"
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -421,13 +424,13 @@ mod tests {
     fn loaded(ev: LoaderEvent) -> LocalLoad {
         match ev {
             LoaderEvent::Loaded(l) => *l,
-            LoaderEvent::Accounts(_) => panic!("預期 Loaded"),
+            LoaderEvent::Accounts(_) => panic!("expected Loaded"),
         }
     }
 
     #[test]
     fn load_does_not_block_caller() {
-        // 收藏檔存在但讀不到（是資料夾）：背景要重試約 1 秒才放棄，呼叫端卻應該馬上返回。
+        // The collections file exists but cannot be read (it is a folder): the background thread retries for about 1 second before giving up, but the caller should return at once.
         let root = TempRoot::new("loader-slow");
         let rel = "userdata/7/config/cloudstorage/cloud-storage-namespace-1.json";
         std::fs::create_dir_all(root.0.join(rel)).unwrap();
@@ -436,13 +439,16 @@ mod tests {
         loader.load(1, 7, LoadKind::Initial);
         assert!(
             t.elapsed() < Duration::from_millis(200),
-            "load 不應等待讀檔"
+            "load should not wait for the read"
         );
-        assert!(loader.try_recv().is_none(), "結果應稍後才送回");
+        assert!(
+            loader.try_recv().is_none(),
+            "the result should come back later"
+        );
         let l = loaded(next(&loader));
         assert!(
             t.elapsed() >= Duration::from_millis(900),
-            "讀取確實要重試約 1 秒"
+            "the read really retries for about 1 second"
         );
         assert_eq!(l.generation, 1);
         assert_eq!(l.kind, LoadKind::Initial);
@@ -486,17 +492,17 @@ mod tests {
         loader.list_accounts();
         match next(&loader) {
             LoaderEvent::Accounts(Ok(a)) => {
-                assert_eq!(a.len(), 1, "只列 userdata 存在的帳號");
+                assert_eq!(a.len(), 1, "only accounts whose userdata exists are listed");
                 assert_eq!(a[0].account_id, 1);
             }
-            _ => panic!("預期 Accounts(Ok)"),
+            _ => panic!("expected Accounts(Ok)"),
         }
     }
 
-    /// 帳號 7 的收藏檔。
+    /// Collections file of account 7.
     const COLLECTIONS_PATH: &str = "userdata/7/config/cloudstorage/cloud-storage-namespace-1.json";
 
-    /// 寫入假的收藏檔，並把修改時間設成 secs 秒後，確保和上次不同。
+    /// Writes a fake collections file and sets its modification time secs seconds later, so it differs from last time.
     fn write_collections(root: &TempRoot, json: &str, secs: u64) {
         root.write_later(COLLECTIONS_PATH, json.as_bytes(), secs);
     }
@@ -519,9 +525,12 @@ mod tests {
         let loader = Loader::spawn(root.0.clone(), Duration::from_millis(30), || {}).unwrap();
         loader.load(5, 7, LoadKind::Initial);
         assert_eq!(ids(loaded(next(&loader))), ["uc-a"]);
-        // 沒變就不重讀。
+        // No change, no reread.
         std::thread::sleep(Duration::from_millis(200));
-        assert!(loader.try_recv().is_none(), "檔案沒變不應重讀");
+        assert!(
+            loader.try_recv().is_none(),
+            "an unchanged file should not be reread"
+        );
         write_collections(&root, &one_collection("uc-b"), 10);
         let l = loaded(next(&loader));
         assert_eq!(l.generation, 5);
@@ -529,7 +538,7 @@ mod tests {
         assert_eq!(ids(l), ["uc-b"]);
     }
 
-    /// 沒變的壞檔跟著別的檔案重讀時標成重複；它自己變了或使用者要求重讀時照樣提示。
+    /// An unchanged broken file reread along with another file is marked as repeated; when it changes itself or the user asks for a reread it is shown as usual.
     #[test]
     fn unchanged_broken_file_is_marked_repeated() {
         let playtime = "userdata/7/config/localconfig.vdf";
@@ -560,19 +569,19 @@ mod tests {
                 l.repeated[i]
             };
             loader.load(1, 7, LoadKind::Initial);
-            assert!(!repeated(), "{broken}：第一次");
+            assert!(!repeated(), "{broken}: first time");
             touch(&root, other);
-            assert!(repeated(), "{broken}：別的檔案有變");
+            assert!(repeated(), "{broken}: another file changed");
             root.write_later(broken, b"{{{", 20);
-            assert!(!repeated(), "{broken}：它自己變了");
+            assert!(!repeated(), "{broken}: it changed itself");
             touch(&root, other);
-            assert!(repeated(), "{broken}：別的檔案又變");
+            assert!(repeated(), "{broken}: another file changed again");
             loader.reload();
-            assert!(!repeated(), "{broken}：使用者要求重讀");
+            assert!(!repeated(), "{broken}: the user asked for a reread");
         }
     }
 
-    /// 只改修改時間（內容不動），模擬 Steam 更新了這個檔案。
+    /// Changes only the modification time (not the content), as if Steam updated this file.
     fn touch(root: &TempRoot, rel: &str) {
         let f = std::fs::File::options()
             .write(true)
@@ -605,7 +614,7 @@ mod tests {
         }
     }
 
-    /// 安裝、移除遊戲只動 appmanifest，libraryfolders.vdf 常要好幾個小時後才改寫。
+    /// Installing or removing a game touches only appmanifest; libraryfolders.vdf is often rewritten only hours later.
     #[test]
     fn changed_manifests_are_reloaded_automatically() {
         let root = TempRoot::new("loader-watch-manifests");
@@ -624,17 +633,17 @@ mod tests {
         let installed = || loaded(next(&loader)).installed.unwrap();
         assert_eq!(installed(), HashSet::from([10]));
         write_manifest(&root, "lib2/steamapps", 20, 4);
-        assert_eq!(installed(), HashSet::from([10, 20]), "下載完成");
+        assert_eq!(installed(), HashSet::from([10, 20]), "download finished");
         write_manifest(&root, "steamapps", 30, 4);
-        assert_eq!(installed(), HashSet::from([10, 20, 30]), "多一款");
+        assert_eq!(installed(), HashSet::from([10, 20, 30]), "one more");
         std::fs::remove_file(root.0.join("steamapps/appmanifest_10.acf")).unwrap();
-        assert_eq!(installed(), HashSet::from([20, 30]), "移除一款");
-        // 沒有變動就不重讀；和安裝無關的檔案也不算。
+        assert_eq!(installed(), HashSet::from([20, 30]), "one removed");
+        // No change, no reread; files unrelated to installs do not count either.
         root.write("steamapps/other.txt", "x");
         assert_eq!(count_events(&loader, Duration::from_millis(500)), 0);
     }
 
-    /// libraryfolders.vdf 一時讀不到（這裡是壞掉）時，仍監看先前知道的收藏庫，但不一再重讀。
+    /// When libraryfolders.vdf cannot be read for a while (here it is broken), the libraries known before are still watched, but not reread again and again.
     #[test]
     fn broken_library_file_keeps_watching_known_manifests() {
         let root = TempRoot::new("loader-watch-broken-library");
@@ -651,7 +660,7 @@ mod tests {
         assert_eq!(count_events(&loader, Duration::from_millis(500)), 0);
     }
 
-    /// appmanifest 被鎖住時沿用上次的結果；放開後不改修改時間也要自動再讀。
+    /// A locked appmanifest keeps the last result; once released it is read again automatically, even though the modification time does not change.
     #[test]
     fn locked_manifest_keeps_last_result_and_recovers() {
         let root = TempRoot::new("loader-locked-manifest");
@@ -661,22 +670,26 @@ mod tests {
         write_manifest(&root, "steamapps", 20, 1026);
         let loader = Loader::spawn(root.0.clone(), Duration::from_millis(50), || {}).unwrap();
         let installed = || loaded(next(&loader)).installed.unwrap();
-        // 第一次讀就被鎖住：沒有上次的結果，放開後補上。
+        // Locked on the first read: there is no last result, so it is added once released.
         let locked = lock(&root, manifest);
         loader.load(1, 7, LoadKind::Initial);
         assert_eq!(installed(), HashSet::new());
         drop(locked);
-        assert_eq!(installed(), HashSet::from([10]), "放開後自動補上");
-        // 讀到過再被鎖住：別的 appmanifest 有變而重讀時，10 不能消失。
+        assert_eq!(
+            installed(),
+            HashSet::from([10]),
+            "added automatically once released"
+        );
+        // Locked after it was read: when another appmanifest changes and causes a reread, 10 must not vanish.
         let locked = lock(&root, manifest);
         touch(&root, "steamapps/appmanifest_20.acf");
-        assert_eq!(installed(), HashSet::from([10]), "沿用上次的結果");
+        assert_eq!(installed(), HashSet::from([10]), "keeps the last result");
         drop(locked);
-        assert_eq!(installed(), HashSet::from([10]), "放開後再讀一次");
+        assert_eq!(installed(), HashSet::from([10]), "read again once released");
         assert_eq!(count_events(&loader, Duration::from_millis(500)), 0);
     }
 
-    /// libraryfolders.vdf 被鎖住期間裝好的遊戲，放開後要補上；放開不會改修改時間。
+    /// Games installed while libraryfolders.vdf was locked are added once it is released; releasing does not change the modification time.
     #[test]
     fn locked_library_file_is_reread_once_after_release() {
         let root = TempRoot::new("loader-locked-library");
@@ -691,13 +704,13 @@ mod tests {
         write_manifest(&root, "steamapps", 20, 4);
         assert!(installed().is_err());
         let extra = count_events(&loader, Duration::from_millis(2500));
-        assert_eq!(extra, 0, "一直讀不到時不重讀");
+        assert_eq!(extra, 0, "no rereads while it cannot be read");
         drop(locked);
         assert_eq!(installed().unwrap(), HashSet::from([10, 20]));
         assert_eq!(count_events(&loader, Duration::from_millis(500)), 0);
     }
 
-    /// libraryfolders.vdf 壞掉時不掃描 appmanifest：先前讀不到的放開後也不能一再觸發重讀。
+    /// When libraryfolders.vdf is broken, appmanifests are not scanned: those that could not be read before must not trigger rereads again and again once released.
     #[test]
     fn released_manifest_does_not_loop_while_library_file_is_broken() {
         let root = TempRoot::new("loader-locked-broken-library");
@@ -714,7 +727,7 @@ mod tests {
         assert_eq!(count_events(&loader, Duration::from_millis(500)), 0);
     }
 
-    /// 一直讀不到的 appmanifest 不能讓監看每次都整批重讀。
+    /// An appmanifest that can never be read must not make the watch reread everything every time.
     #[test]
     fn unreadable_manifest_is_not_reread_every_tick() {
         let root = TempRoot::new("loader-locked-manifest-loop");
@@ -727,7 +740,7 @@ mod tests {
         assert_eq!(count_events(&loader, Duration::from_secs(3)), 0);
     }
 
-    /// 寫入收藏庫資料夾 dir 的 appmanifest；flags 的 4 是已完整安裝。
+    /// Writes an appmanifest in the library folder dir; 4 in flags means fully installed.
     fn write_manifest(root: &TempRoot, dir: &str, id: u32, flags: u32) {
         root.write(
             &format!("{dir}/appmanifest_{id}.acf"),
@@ -744,7 +757,10 @@ mod tests {
         assert!(matches!(l.app_meta, Some(Err(SteamError::Io(..)))));
         assert!(matches!(l.installed, Err(SteamError::Io(..))));
         loader.reload();
-        assert!(loaded(next(&loader)).app_meta.is_none(), "檔案沒變不必再讀");
+        assert!(
+            loaded(next(&loader)).app_meta.is_none(),
+            "an unchanged file need not be read again"
+        );
     }
 
     #[test]
@@ -756,21 +772,21 @@ mod tests {
         loader.load(1, 7, LoadKind::Initial);
         let meta = loaded(next(&loader)).app_meta.unwrap().unwrap();
         assert_eq!(meta.map[&10].store_tags, [19, 12095]);
-        // 切換帳號：appinfo 沒變，不重讀。
+        // Account switch: appinfo has not changed, no reread.
         loader.load(2, 8, LoadKind::Initial);
         assert!(loaded(next(&loader)).app_meta.is_none());
-        // 檔案變了：自動重讀並送回新的結果（這裡是解析錯誤）。
+        // The file changed: reread automatically and send the new result (a parse error here).
         root.write_later(rel, b"garbage", 10);
         let l = loaded(next(&loader));
         assert_eq!((l.generation, l.kind), (2, LoadKind::Reload));
         assert!(matches!(l.app_meta, Some(Err(SteamError::Parse(..)))));
     }
 
-    /// 帳號 7、appid 10 的統計檔。
+    /// Stats file of account 7, appid 10.
     const STATS_PATH: &str = "appcache/stats/UserGameStats_7_10.bin";
 
-    /// 寫入自編的成就檔（帳號 7、appid 10），並把修改時間設成 secs 秒後。
-    /// 定義檔只寫一次：監看中再寫會多觸發一次重讀。
+    /// Writes an invented achievement file (account 7, appid 10) and sets its modification time secs seconds later.
+    /// The schema file is written only once: writing it again while watched would trigger one more reread.
     fn write_stats(root: &TempRoot, user: &[u8], secs: u64) {
         use crate::steam::achievements::tests::sample_schema;
         let schema = "appcache/stats/UserGameStatsSchema_10.bin";
@@ -796,10 +812,10 @@ mod tests {
                 total: 5
             }
         );
-        // 沒變就不重讀；手動重讀也沿用。
+        // No change, no reread; a manual reread keeps the result too.
         loader.reload();
         assert!(loaded(next(&loader)).achievements.is_none());
-        // 切換帳號一定讀（這個帳號沒有統計檔）。
+        // An account switch always reads (this account has no stats file).
         loader.load(2, 8, LoadKind::Initial);
         assert!(
             loaded(next(&loader))
@@ -809,7 +825,7 @@ mod tests {
                 .map
                 .is_empty()
         );
-        // 再切回來：重新讀，不沿用帳號 8 的結果。
+        // Switching back: read again, without keeping account 8's result.
         loader.load(3, 7, LoadKind::Initial);
         assert_eq!(
             loaded(next(&loader))
@@ -820,7 +836,7 @@ mod tests {
                 .len(),
             1
         );
-        // 統計檔就地改寫：自動重讀。
+        // The stats file is rewritten in place: reread automatically.
         let all = encode(&Kv::Obj(
             "cache",
             vec![
@@ -834,7 +850,7 @@ mod tests {
         assert_eq!(l.achievements.unwrap().unwrap().map[&10].unlocked, 5);
     }
 
-    /// 別款的檔案修改時間在未來（例如校正過系統時鐘）時，這一款有變仍要重讀。
+    /// When another game's file has a modification time in the future (such as after correcting the system clock), a change in this game is still reread.
     #[test]
     fn stats_change_is_seen_despite_a_file_from_the_future() {
         use crate::steam::achievements::tests::{Kv, encode, sample_schema, sample_user};
@@ -861,7 +877,7 @@ mod tests {
         assert_eq!(unlocked(), 5);
     }
 
-    /// 獨占開啟檔案，模擬被其他程式鎖住；丟掉把手就放開。
+    /// Opens a file exclusively, as if another program locked it; dropping the handle releases it.
     fn lock(root: &TempRoot, rel: &str) -> std::fs::File {
         use std::os::windows::fs::OpenOptionsExt;
         std::fs::File::options()
@@ -872,7 +888,7 @@ mod tests {
             .unwrap()
     }
 
-    /// 第一次讀時統計檔被鎖住，放開後手動重讀要讀到。
+    /// The stats file is locked on the first read; a manual reread after it is released reads it.
     #[test]
     fn manual_reload_retries_locked_stats() {
         use crate::steam::achievements::tests::sample_user;
@@ -886,14 +902,17 @@ mod tests {
         assert!(first.map.is_empty());
         loader.reload();
         let l = loaded(next(&loader));
-        let again = l.achievements.expect("放開後手動重讀應再讀").unwrap();
+        let again = l
+            .achievements
+            .expect("a manual reread after release should read again")
+            .unwrap();
         assert_eq!(again.map[&10].unlocked, 2);
-        // 讀到之後，檔案沒變就不再重讀。
+        // Once read, an unchanged file is not reread.
         loader.reload();
         assert!(loaded(next(&loader)).achievements.is_none());
     }
 
-    /// 檔案變更時剛好被鎖住，要回報這一款讀不到（介面才能沿用舊值），放開後再讀。
+    /// Locked just when the file changes: report this game as unreadable (so the interface can keep the old value), and read it again once released.
     #[test]
     fn stats_locked_while_changing_are_reported_and_retried() {
         use crate::steam::achievements::tests::{Kv, encode, sample_user};
@@ -916,11 +935,14 @@ mod tests {
         assert!(locked.map.is_empty());
         loader.reload();
         let l = loaded(next(&loader));
-        let again = l.achievements.expect("放開後手動重讀應再讀").unwrap();
+        let again = l
+            .achievements
+            .expect("a manual reread after release should read again")
+            .unwrap();
         assert_eq!(again.map[&10].unlocked, 1);
     }
 
-    /// 同一個帳號重新開始時，檔案沒變也要送成就，介面已經清掉先前的。
+    /// When the same account starts over, achievements are sent even if the files have not changed, since the interface has cleared the earlier ones.
     #[test]
     fn initial_load_of_same_account_sends_achievements_again() {
         use crate::steam::achievements::tests::sample_user;
@@ -929,16 +951,16 @@ mod tests {
         let loader = Loader::spawn(root.0.clone(), NO_WATCH, || {}).unwrap();
         for generation in [1, 2] {
             loader.load(generation, 7, LoadKind::Initial);
-            let load = loaded(next(&loader)).achievements.expect("一定要送");
+            let load = loaded(next(&loader)).achievements.expect("must be sent");
             assert_eq!(load.unwrap().map[&10].unlocked, 2);
         }
     }
 
-    /// 整個統計目錄讀不到時，手動重讀也要再試。
+    /// When the whole stats folder cannot be read, a manual reread tries again too.
     #[test]
     fn manual_reload_retries_unreadable_stats_dir() {
         let root = TempRoot::new("loader-stats-dir");
-        // 同名的檔案占住位置：存在但不能當資料夾讀。
+        // A file with the same name takes the place: it exists but cannot be read as a folder.
         root.write("appcache/stats", "x");
         let loader = Loader::spawn(root.0.clone(), NO_WATCH, || {}).unwrap();
         loader.load(1, 7, LoadKind::Initial);
@@ -947,7 +969,7 @@ mod tests {
         assert!(matches!(loaded(next(&loader)).achievements, Some(Err(_))));
     }
 
-    /// 讀取途中檔案又變了，讀完要再讀一次；修改時間要在讀檔前量。
+    /// When a file changes again during a read, it is read once more afterwards; the modification time is measured before the read.
     /// A shard is read with one try, so a lock does not make its reading last long enough for
     /// this test; the reader test reader_does_not_report_a_shard_that_changed_after_the_listing
     /// covers a shard that changes during a reading.
@@ -964,7 +986,7 @@ mod tests {
             root.write("steamapps/libraryfolders.vdf", "\"libraryfolders\" { }");
             root.write(rel, "x");
             root.write("appcache/stats/UserGameStatsSchema_10.bin", "x");
-            // 鎖住讓這次讀取重試約 1 秒；期間一直改修改時間，不必猜背景何時開始讀。
+            // Locked, so this read retries for about 1 second; the modification time keeps changing meanwhile, so there is no need to guess when the background read starts.
             let locked = lock(&root, rel);
             let loader = Loader::spawn(root.0.clone(), Duration::from_millis(30), || {}).unwrap();
             loader.load(1, 7, LoadKind::Initial);
@@ -973,7 +995,7 @@ mod tests {
                 if let Some(ev) = loader.try_recv() {
                     break loaded(ev);
                 }
-                assert!(secs < 110, "{rel}：等不到背景讀取的結果");
+                assert!(secs < 110, "{rel}: no result from the background reader");
                 let modified = SystemTime::now() + Duration::from_secs(secs);
                 locked.set_modified(modified).unwrap();
                 secs += 1;
@@ -985,7 +1007,7 @@ mod tests {
         }
     }
 
-    /// 一直讀不到的統計檔跟著別款重讀時標成重複；多了一款讀不到或使用者要求時不算。
+    /// A stats file that can never be read is marked as repeated when reread along with another game; not when one more game cannot be read or the user asks.
     #[test]
     fn still_unreadable_stats_are_marked_repeated() {
         use crate::steam::achievements::tests::{sample_schema, sample_user};
@@ -1005,26 +1027,26 @@ mod tests {
             (load.unreadable, load.repeated)
         };
         loader.load(1, 7, LoadKind::Initial);
-        assert_eq!(read(), (vec![10], false), "第一次");
+        assert_eq!(read(), (vec![10], false), "first time");
         touch(&root, &user(30));
-        assert_eq!(read(), (vec![10], true), "別款有變");
+        assert_eq!(read(), (vec![10], true), "another game changed");
         let also_locked = lock(&root, &user(20));
         touch(&root, &user(30));
-        assert_eq!(read(), (vec![10, 20], false), "多了一款");
+        assert_eq!(read(), (vec![10, 20], false), "one more game");
         drop(also_locked);
         touch(&root, &user(30));
-        assert_eq!(read(), (vec![10], true), "少了一款");
+        assert_eq!(read(), (vec![10], true), "one game fewer");
         loader.reload();
-        assert_eq!(read(), (vec![10], false), "使用者要求重讀");
+        assert_eq!(read(), (vec![10], false), "the user asked for a reread");
         drop(locked);
         touch(&root, &user(30));
-        assert_eq!(read(), (vec![], false), "都讀到了");
+        assert_eq!(read(), (vec![], false), "all read");
         let _locked = lock(&root, STATS_PATH);
         touch(&root, &user(30));
-        assert_eq!(read(), (vec![10], false), "讀到過又讀不到");
+        assert_eq!(read(), (vec![10], false), "read before, unreadable again");
     }
 
-    /// 統計檔一直被鎖住時，監看不能每次都整批重讀。
+    /// While a stats file stays locked, the watch must not reread everything every time.
     #[test]
     fn locked_stats_are_not_reread_every_tick() {
         use crate::steam::achievements::tests::sample_user;
@@ -1035,7 +1057,10 @@ mod tests {
         loader.load(1, 7, LoadKind::Initial);
         loaded(next(&loader));
         let extra = count_events(&loader, Duration::from_secs(3));
-        assert_eq!(extra, 0, "檔案沒變不應一再重讀");
+        assert_eq!(
+            extra, 0,
+            "an unchanged file should not be reread again and again"
+        );
     }
 
     #[test]
@@ -1060,7 +1085,10 @@ mod tests {
         let loader = Loader::spawn(root.0.clone(), NO_WATCH, || {}).unwrap();
         loader.reload();
         std::thread::sleep(Duration::from_millis(100));
-        assert!(loader.try_recv().is_none(), "還沒選帳號：沒有東西可重讀");
+        assert!(
+            loader.try_recv().is_none(),
+            "no account chosen yet: nothing to reread"
+        );
         loader.load(2, 7, LoadKind::Initial);
         assert_eq!(ids(loaded(next(&loader))), ["uc-a"]);
         write_collections(&root, &one_collection("uc-c"), 10);
@@ -1070,7 +1098,7 @@ mod tests {
         assert_eq!(ids(l), ["uc-c"]);
     }
 
-    /// 在 dur 內每 10 ms 取一次事件並計數。
+    /// Takes events every 10 ms for dur and counts them.
     fn count_events(loader: &Loader, dur: Duration) -> usize {
         let deadline = Instant::now() + dur;
         let mut n = 0;
@@ -1087,7 +1115,7 @@ mod tests {
     fn unreadable_appinfo_is_not_reread_every_tick() {
         for rel in ["appcache/appinfo.vdf", "appcache/appinfo/appinfo_00.vdf"] {
             let root = TempRoot::new("loader-loop");
-            // 存在但讀不到（是資料夾）。
+            // Exists but cannot be read (it is a folder).
             std::fs::create_dir_all(root.0.join(rel)).unwrap();
             let loader = Loader::spawn(root.0.clone(), Duration::from_millis(30), || {}).unwrap();
             loader.load(1, 7, LoadKind::Initial);
@@ -1096,7 +1124,10 @@ mod tests {
                 Some(Err(SteamError::Io(..)))
             ));
             let extra = count_events(&loader, Duration::from_secs(4));
-            assert_eq!(extra, 0, "{rel}：檔案沒變不應一再重讀");
+            assert_eq!(
+                extra, 0,
+                "{rel}: an unchanged file should not be reread again and again"
+            );
         }
     }
 
@@ -1168,10 +1199,13 @@ mod tests {
         loader.load(1, 7, LoadKind::Initial);
         let l = loaded(next(&loader));
         assert!(matches!(l.collections, Err(SteamError::Io(..))));
-        // 檔案沒變：不重讀（重讀一次要重試約 1 秒，所以多等一些）。
+        // The file has not changed: no reread (one reread retries for about 1 second, so wait a little longer).
         std::thread::sleep(Duration::from_millis(2500));
-        assert!(loader.try_recv().is_none(), "讀不到的檔案沒變不應重讀");
-        // 放開不改修改時間，不會觸發重讀；換上新檔才會。
+        assert!(
+            loader.try_recv().is_none(),
+            "an unreadable file that has not changed should not be reread"
+        );
+        // Releasing does not change the modification time and does not trigger a reread; only swapping in a new file does.
         drop(locked);
         write_collections(&root, &one_collection("uc-a"), 10);
         let l = loaded(next(&loader));
@@ -1195,7 +1229,7 @@ mod tests {
                 loaded(next(&loader)).app_meta,
                 Some(Err(SteamError::Io(..)))
             ),
-            "手動重新抓取時再試讀不到的 appinfo"
+            "a manual fetch again retries the appinfo that could not be read"
         );
     }
 }

@@ -1,4 +1,4 @@
-//! SQLite 快取：存放各來源的原始 JSON 字串與失敗紀錄。
+//! SQLite cache: holds the raw JSON strings of each source and failure records.
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::borrow::Cow;
@@ -11,7 +11,7 @@ use crate::region::Region;
 use crate::t;
 use crate::thumbs::Picture;
 
-/// 開啟快取時的錯誤。
+/// Error when opening the cache.
 #[derive(thiserror::Error, Debug)]
 pub enum CacheError {
     CreateDir(PathBuf, std::io::Error),
@@ -31,24 +31,24 @@ impl fmt::Display for CacheError {
     }
 }
 
-/// 快取的位置。UI 決定後交給 worker，兩邊才會讀寫同一份資料。
+/// Where the cache is. The UI decides and hands it to the worker, so both read and write the same data.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CacheLocation {
-    /// cache.sqlite 檔案。
+    /// The cache.sqlite file.
     File(PathBuf),
-    /// 檔案開不起來時的暫時快取：具名的共享記憶體資料庫，UI 與 worker 各開一條連線。
+    /// Temporary cache when the file cannot be opened: a named shared in-memory database, with one connection each for the UI and the worker.
     SharedMemory(String),
 }
 
 impl CacheLocation {
-    /// 新的暫時快取位置；名稱含程序 ID 與流水號，同一程序內每次都不同。
+    /// A new temporary cache location; the name holds the process ID and a sequence number, so it differs every time within one process.
     pub fn new_shared_memory() -> CacheLocation {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         CacheLocation::SharedMemory(format!("scs-temp-cache-{}-{n}", std::process::id()))
     }
 
-    /// 開一條連到此位置的連線。
+    /// Opens a connection to this location.
     pub fn open(&self) -> Result<Cache, CacheError> {
         match self {
             CacheLocation::File(path) => Cache::open(path),
@@ -57,31 +57,31 @@ impl CacheLocation {
     }
 }
 
-/// 資料來源；對應資料庫中穩定的 TEXT 值。
+/// Data source; maps to a stable TEXT value in the database.
 /// A source with texts is kept once per language, each with its own age and failures.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Source {
-    /// IStoreBrowseService/GetItems 的一款（名稱、種類、發行日、評價、圖片、標籤）。
+    /// One game from IStoreBrowseService/GetItems (name, type, release date, rating, images, tags).
     StoreItems(Lang),
     AppDetails(Lang),
     Reviews(Lang),
-    /// IStoreService/GetTagList；appid 固定為 0。英文的也用來轉換舊版設定的英文標籤篩選。
+    /// IStoreService/GetTagList; appid is always 0. The English one also converts English tag filters in old settings.
     TagList(Lang),
     /// GetItems for the price of one game only (a game on the wishlist that is not owned), in a
     /// store region. The same for every language.
     Price(Region),
-    /// IWishlistService/GetWishlist 的回應；appid 欄存帳號的 32 位元 accountid。
+    /// Reply of IWishlistService/GetWishlist; the appid column holds the account's 32-bit accountid.
     Wishlist,
-    /// 一個帳號（32 位元 accountid）的 GetPlayerAchievements 回應。
+    /// One account's (32-bit accountid) GetPlayerAchievements reply.
     Achievements(u32, Lang),
-    /// 一個帳號的成就請求回「不公開」的款，只有失敗紀錄。和其他原因的失敗分開記，
-    /// 使用者改成公開後才能只清掉這些。
+    /// Games where one account's achievement request answered "not public"; only failure records. Kept apart from failures for other reasons,
+    /// so only these can be cleared once the user makes the profile public.
     AchievementsPrivate(u32),
 }
 
 impl Source {
-    /// 快取存活秒數：appdetails 與標籤清單 30 天，GetItems、評價與成就 7 天（GetItems 含評價），
-    /// 願望清單 1 天，價格 6 小時（變動快）。
+    /// Cache lifetime in seconds: appdetails and the tag list 30 days, GetItems, reviews and achievements 7 days (GetItems includes reviews),
+    /// the wishlist 1 day, prices 6 hours (they change fast).
     pub fn ttl_secs(self) -> i64 {
         match self {
             Source::AppDetails(_) | Source::TagList(_) => 30 * 86_400,
@@ -94,12 +94,12 @@ impl Source {
         }
     }
 
-    /// 資料庫中儲存的穩定文字值。
+    /// The stable text value stored in the database.
     fn as_str(self) -> Cow<'static, str> {
         match self {
             Source::StoreItems(lang) => with_language("store_items", lang),
             Source::AppDetails(lang) => with_language("appdetails", lang),
-            // v2：舊的 appreviews 端點（2026-10-22 停用）留下的紀錄不再被讀到。
+            // v2: records left by the old appreviews endpoint (retired 2026-10-22) are no longer read.
             Source::Reviews(lang) => with_language("reviews_v2", lang),
             Source::TagList(lang) => format!("tag_list_{}", lang.steam()).into(),
             // Taiwan has no suffix: before there were other regions every price was from there.
@@ -136,18 +136,18 @@ fn thumb_source(picture: Picture) -> Option<Cow<'static, str>> {
     }
 }
 
-/// 失敗紀錄的有效秒數（1 天）。
+/// How long a failure record holds, in seconds (1 day).
 pub const FAILURE_TTL_SECS: i64 = 86_400;
-/// 好友遊戲庫的快取存活秒數（1 天）。
+/// Cache lifetime of friends' game libraries in seconds (1 day).
 pub const FRIEND_TTL_SECS: i64 = 86_400;
 
-/// 時間戳 `t` 在 `now` 之前不到 `ttl` 秒才算仍在有效期間。
-/// `t` 在未來（抓取時時鐘偏快、之後被調回）一律視為已過期，免得時鐘追上前都不重抓、不重試。
+/// Timestamp `t` is still valid only when it is less than `ttl` seconds before `now`.
+/// A `t` in the future (the clock ran fast at fetch time and was set back later) always counts as expired, so nothing waits for the clock to catch up before refetching or retrying.
 fn within(t: i64, now: i64, ttl: i64) -> bool {
     t <= now && now - t < ttl
 }
 
-/// 查詢結果。
+/// Query result.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Cached {
     Fresh(String),
@@ -169,7 +169,7 @@ pub struct Cache {
 }
 
 impl Cache {
-    /// 開啟（必要時建立）檔案資料庫，父目錄不存在會一併建立。
+    /// Opens (creating it if needed) the file database; a missing parent folder is created too.
     pub fn open(path: &Path) -> Result<Cache, CacheError> {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
@@ -186,14 +186,14 @@ impl Cache {
         Self::init(Connection::open_in_memory()?)
     }
 
-    /// 開啟具名的共享記憶體資料庫：同一程序內以同名開啟的連線看到同一份資料。
-    /// 最後一條連線關閉時資料消失。
+    /// Opens a named shared in-memory database: connections opened by the same name within one process see the same data.
+    /// The data is gone when the last connection closes.
     pub fn open_shared_memory(name: &str) -> rusqlite::Result<Cache> {
         let uri = format!("file:{name}?mode=memory&cache=shared");
         let flags = OpenFlags::default() | OpenFlags::SQLITE_OPEN_URI;
         let conn = Connection::open_with_flags(uri, flags)?;
-        // 共享快取用資料表鎖：別的連線正在讀時，寫入會直接失敗（SQLITE_LOCKED，不等待）。
-        // 讀取改成不拿鎖就不會擋到寫入；每次寫入都是單一敘述，讀到還沒提交的資料也無妨。
+        // The shared cache uses table locks: while another connection reads, a write fails at once (SQLITE_LOCKED, no waiting).
+        // Reading without taking locks keeps it from blocking writes; every write is a single statement, so reading uncommitted data does no harm.
         conn.pragma_update(None, "read_uncommitted", true)?;
         Self::init(conn)
     }
@@ -212,21 +212,21 @@ impl Cache {
                 appid INTEGER PRIMARY KEY,
                 failed_at INTEGER NOT NULL
             );
-            -- 「好友」條件用的好友遊戲庫（GetOwnedGames 的原始回應），以 32 位元 accountid 為鍵。
+            -- Friends' game libraries for the friends condition (raw GetOwnedGames replies), keyed by 32-bit accountid.
             CREATE TABLE IF NOT EXISTS friend_games (
                 accountid INTEGER PRIMARY KEY,
                 body TEXT NULL,
                 fetched_at INTEGER NULL,
                 failed_at INTEGER NULL
             );
-            -- 舊的 appreviews 端點（2026-10-22 停用），以及已移除的新聞來源（2026-12-07 起改用
-            -- appinfo）與 SteamSpy 來源（改用官方標籤 ID）留下的紀錄不再被讀取，刪掉以免一直佔空間。
+            -- Records left by the old appreviews endpoint (retired 2026-10-22), the removed news source (replaced by
+            -- appinfo since 2026-12-07) and the SteamSpy source (replaced by official tag IDs) are no longer read; delete them so they take no space.
             DELETE FROM entries WHERE source IN ('reviews', 'news', 'steamspy');",
         )?;
         Ok(Cache { conn })
     }
 
-    /// 判斷順序：近期失敗 → 新鮮 → 過期 → 無資料。
+    /// Order of checks: recent failure, then fresh, then stale, then no data.
     pub fn get(&self, appid: u32, src: Source, now: i64) -> rusqlite::Result<Cached> {
         let row: Option<(Option<String>, Option<i64>, Option<i64>)> = self
             .conn
@@ -243,14 +243,14 @@ impl Cache {
             return Ok(Cached::FailedRecently);
         }
         Ok(match (body, fetched_at) {
-            // 負的抓取時間：expire_app 標為必須重抓。
+            // A negative fetch time: expire_app marked it as needing a refetch.
             (Some(b), Some(t)) if t >= 0 && within(t, now, src.ttl_secs()) => Cached::Fresh(b),
             (Some(b), _) => Cached::Stale(b),
             _ => Cached::Missing,
         })
     }
 
-    /// 只讀已存的內容，不看失敗紀錄與新舊（顯示用；是否重抓仍以 get 判斷）。
+    /// Reads only the stored content, ignoring failure records and age (for display; whether to refetch is still decided by get).
     pub fn body(&self, appid: u32, src: Source) -> rusqlite::Result<Option<String>> {
         let body: Option<Option<String>> = self
             .conn
@@ -300,7 +300,7 @@ impl Cache {
             .collect())
     }
 
-    /// 一個來源存過的所有內容，各語言都算：(appid, 內容, 抓取時間)，不看失敗紀錄與新舊。
+    /// All content one source has stored, every language included: (appid, content, fetch time), ignoring failure records and age.
     pub fn bodies(&self, of: impl Fn(Lang) -> Source) -> rusqlite::Result<Vec<(u32, String, i64)>> {
         let keys = Lang::ALL.map(|l| of(l).as_str());
         self.conn
@@ -312,7 +312,7 @@ impl Cache {
             .collect()
     }
 
-    /// 成功內容的抓取時間（Unix 秒）；沒有成功內容時為 None。
+    /// Fetch time (Unix seconds) of the successful content; None when there is none.
     pub fn fetched_at(&self, appid: u32, src: Source) -> rusqlite::Result<Option<i64>> {
         let t: Option<Option<i64>> = self
             .conn
@@ -325,7 +325,7 @@ impl Cache {
         Ok(t.flatten())
     }
 
-    /// 寫入成功內容，並清除失敗紀錄。
+    /// Writes successful content and clears the failure record.
     pub fn put_ok(&self, appid: u32, src: Source, body: &str, now: i64) -> rusqlite::Result<()> {
         self.conn.execute(
             "INSERT INTO entries (appid, source, body, fetched_at, failed_at)
@@ -337,7 +337,7 @@ impl Cache {
         Ok(())
     }
 
-    /// 刪掉一個來源的紀錄（內容與失敗時間）。
+    /// Deletes one source's record (content and failure time).
     pub fn remove(&self, appid: u32, src: Source) -> rusqlite::Result<()> {
         self.conn.execute(
             "DELETE FROM entries WHERE appid = ?1 AND source = ?2",
@@ -346,7 +346,7 @@ impl Cache {
         Ok(())
     }
 
-    /// 只記失敗時間，不覆蓋既有成功內容。
+    /// Records only the failure time, without overwriting existing successful content.
     pub fn put_failed(&self, appid: u32, src: Source, now: i64) -> rusqlite::Result<()> {
         self.put_failed_as(appid, &src.as_str(), now)
     }
@@ -360,7 +360,7 @@ impl Cache {
         Ok(())
     }
 
-    /// 清掉一個來源的所有失敗紀錄，內容留著。
+    /// Clears all failure records of one source; the content stays.
     pub fn clear_failures(&self, src: Source) -> rusqlite::Result<()> {
         self.conn.execute(
             "UPDATE entries SET failed_at = NULL WHERE source = ?1",
@@ -369,20 +369,20 @@ impl Cache {
         Ok(())
     }
 
-    /// 測試用：之後所有寫入都失敗，讀取照常。
+    /// For tests: every later write fails, reads work as usual.
     #[cfg(test)]
     pub fn fail_writes_for_test(&self) {
         self.conn
             .execute_batch(
                 "CREATE TEMP TRIGGER no_insert BEFORE INSERT ON main.entries
-                    BEGIN SELECT RAISE(FAIL, '測試：寫入失敗'); END;
+                    BEGIN SELECT RAISE(FAIL, 'test: write failed'); END;
                  CREATE TEMP TRIGGER no_update BEFORE UPDATE ON main.entries
-                    BEGIN SELECT RAISE(FAIL, '測試：寫入失敗'); END;",
+                    BEGIN SELECT RAISE(FAIL, 'test: write failed'); END;",
             )
             .unwrap();
     }
 
-    /// 測試用：把多筆寫入包在同一個交易裡（量測時大量建資料用）。
+    /// For tests: wraps many writes in one transaction (for building lots of data in measurements).
     #[cfg(test)]
     pub fn batch_for_test(&self, f: impl FnOnce()) {
         self.conn.execute_batch("BEGIN").unwrap();
@@ -390,7 +390,7 @@ impl Cache {
         self.conn.execute_batch("COMMIT").unwrap();
     }
 
-    /// 測試用：刪掉資料表，之後的讀寫都失敗。
+    /// For tests: drops the table, so later reads and writes fail.
     #[cfg(test)]
     pub fn fail_reads_for_test(&self) {
         self.conn.execute_batch("DROP TABLE entries;").unwrap();
@@ -410,7 +410,7 @@ impl Cache {
         Ok(())
     }
 
-    /// 縮圖是否在失敗紀錄的有效期間（1 天）內下載失敗過；與其他來源的失敗規則一致。
+    /// Whether a thumbnail download failed within the failure record's lifetime (1 day); the same rule as failures of other sources.
     pub fn thumb_failed_recently(
         &self,
         appid: u32,
@@ -435,7 +435,7 @@ impl Cache {
             .is_some_and(|t| within(t, now, FAILURE_TTL_SECS)))
     }
 
-    /// 好友遊戲庫的快取；判斷順序同 get：近期失敗 → 新鮮（1 天內）→ 過期 → 無資料。
+    /// Cache of friends' game libraries; order of checks as in get: recent failure, then fresh (within 1 day), then stale, then no data.
     pub fn get_friend(&self, accountid: u32, now: i64) -> rusqlite::Result<Cached> {
         let row: Option<(Option<String>, Option<i64>, Option<i64>)> = self
             .conn
@@ -458,7 +458,7 @@ impl Cache {
         })
     }
 
-    /// 只讀已存的好友遊戲庫，不看失敗紀錄與新舊。
+    /// Reads only the stored friend game library, ignoring failure records and age.
     pub fn friend_body(&self, accountid: u32) -> rusqlite::Result<Option<String>> {
         let body: Option<Option<String>> = self
             .conn
@@ -471,7 +471,7 @@ impl Cache {
         Ok(body.flatten())
     }
 
-    /// 寫入好友遊戲庫的回應，並清除失敗紀錄。
+    /// Writes a friend game library reply and clears the failure record.
     pub fn put_friend_ok(&self, accountid: u32, body: &str, now: i64) -> rusqlite::Result<()> {
         self.conn.execute(
             "INSERT INTO friend_games (accountid, body, fetched_at, failed_at)
@@ -483,7 +483,7 @@ impl Cache {
         Ok(())
     }
 
-    /// 只記好友遊戲庫的失敗時間，不覆蓋既有內容。
+    /// Records only the friend game library's failure time, without overwriting existing content.
     pub fn put_friend_failed(&self, accountid: u32, now: i64) -> rusqlite::Result<()> {
         self.conn.execute(
             "INSERT INTO friend_games (accountid, failed_at) VALUES (?1, ?2)
@@ -493,10 +493,10 @@ impl Cache {
         Ok(())
     }
 
-    /// 把某遊戲所有來源（每種語言）標為必須重抓，並清掉縮圖失敗的紀錄（強制更新單列用）。
-    /// 內容留著：抓取成功前照樣顯示舊資料，失敗也不會遺失。抓取時間改成負數而不是清掉，
-    /// 畫面上的更新時間與價格紀錄的比對才不會消失；不加欄位，舊的快取檔能直接用。
-    /// 願望清單的 appid 欄存的是 accountid，不是這一款，不動。
+    /// Marks every source (in every language) of a game as needing a refetch, and clears its thumbnail failure record (for forcing an update of one row).
+    /// The content stays: the old data still shows until a fetch succeeds, and nothing is lost when it fails. The fetch time is made negative instead of cleared,
+    /// so the update time on screen and the comparison with price records do not disappear; no column is added, so old cache files work as they are.
+    /// The wishlist's appid column holds an accountid, not this game, so it is left alone.
     pub fn expire_app(&self, appid: u32) -> rusqlite::Result<()> {
         self.conn.execute(
             "UPDATE entries SET fetched_at = -ABS(fetched_at), failed_at = NULL
@@ -577,7 +577,7 @@ mod tests {
         assert_eq!(
             c.fetched_at(12, Source::Price(Region::Tw)).unwrap(),
             None,
-            "只有失敗紀錄"
+            "only a failure record"
         );
     }
 
@@ -764,10 +764,22 @@ mod tests {
                 )
                 .unwrap()
         };
-        assert_eq!(count("reviews"), 0, "舊端點的列應已刪除");
-        assert_eq!(count("reviews_v2"), 1, "新來源的列保留");
-        assert_eq!(count("news"), 0, "已移除的新聞來源的列應已刪除");
-        assert_eq!(count("steamspy"), 0, "已移除的 SteamSpy 來源的列應已刪除");
+        assert_eq!(
+            count("reviews"),
+            0,
+            "rows of the old endpoint should be deleted"
+        );
+        assert_eq!(count("reviews_v2"), 1, "rows of the new source are kept");
+        assert_eq!(
+            count("news"),
+            0,
+            "rows of the removed news source should be deleted"
+        );
+        assert_eq!(
+            count("steamspy"),
+            0,
+            "rows of the removed SteamSpy source should be deleted"
+        );
     }
 
     #[test]
@@ -799,12 +811,12 @@ mod tests {
         assert_eq!(
             c.get(50, Source::Reviews(Lang::ZhTw), 2).unwrap(),
             Cached::Stale("n".into()),
-            "失敗紀錄也清掉，才會馬上重抓"
+            "the failure record is cleared too, so it is refetched at once"
         );
         assert_eq!(
             c.get(50, Source::StoreItems(Lang::ZhTw), 2).unwrap(),
             Cached::Missing,
-            "只有失敗紀錄的沒有內容可留"
+            "one with only a failure record has no content to keep"
         );
         assert!(matches!(
             c.get(51, Source::Reviews(Lang::ZhTw), 2).unwrap(),
@@ -812,7 +824,7 @@ mod tests {
         ));
     }
 
-    /// 抓取時間是畫面上的更新時間，也是比對價格紀錄的依據。
+    /// The fetch time is the update time on screen, and what price records are compared against.
     #[test]
     fn expire_app_keeps_fetched_at() {
         let c = Cache::open_in_memory().unwrap();
@@ -894,11 +906,11 @@ mod tests {
         assert_eq!(
             c.get_friend(111, 6 * DAY + 1).unwrap(),
             Cached::Stale("games".into()),
-            "失敗紀錄過期後仍有舊內容"
+            "old content is still there after the failure record expires"
         );
         assert_eq!(c.friend_body(111).unwrap().as_deref(), Some("games"));
         assert_eq!(c.friend_body(222).unwrap(), None);
-        // 與遊戲的快取分開：同一個數字的 appid 不受影響，強制更新遊戲也不會動到好友。
+        // Apart from the games' cache: an appid with the same number is not affected, and forcing a game update does not touch friends.
         assert_eq!(
             c.get(111, Source::AppDetails(Lang::ZhTw), 0).unwrap(),
             Cached::Missing
@@ -920,13 +932,13 @@ mod tests {
             c.get(80, Source::Reviews(Lang::ZhTw), 1_000 + 8 * DAY)
                 .unwrap(),
             Cached::Stale("x".into()),
-            "抓取時間在未來（時鐘調回）應視為過期"
+            "a fetch time in the future (clock set back) should count as expired"
         );
     }
 
     #[test]
     fn shared_memory_is_seen_by_both_connections() {
-        // UI 與 worker 各開一條連線，worker 寫入的資料 UI 要讀得到。
+        // The UI and the worker open a connection each; the UI must read what the worker writes.
         let name = "scs-test-shared-memory";
         let ui = Cache::open_shared_memory(name).unwrap();
         let worker = Cache::open_shared_memory(name).unwrap();
@@ -939,7 +951,7 @@ mod tests {
         );
     }
 
-    /// UI 一邊讀，worker 的寫入不會因為資料表鎖而失敗。
+    /// While the UI reads, the worker's writes do not fail on table locks.
     #[test]
     fn shared_memory_writes_succeed_while_other_connection_reads() {
         let location = CacheLocation::new_shared_memory();
@@ -973,11 +985,14 @@ mod tests {
         let errors = writer.join().unwrap();
         assert!(
             errors.is_empty(),
-            "{} 款寫入失敗，第一個錯誤：{}",
+            "{} games failed to write, first error: {}",
             errors.len(),
             errors[0]
         );
-        assert_eq!(unread, 0, "寫完才通知，UI 應該都讀得到");
+        assert_eq!(
+            unread, 0,
+            "notified only after writing, so the UI should read them all"
+        );
     }
 
     #[test]
@@ -989,7 +1004,7 @@ mod tests {
             c.get(81, Source::Reviews(Lang::ZhTw), 1_000 + 2 * DAY)
                 .unwrap(),
             Cached::Missing,
-            "失敗時間在未來（時鐘調回）應視為已過重試期"
+            "a failure time in the future (clock set back) should count as past the retry period"
         );
     }
 
@@ -1001,7 +1016,7 @@ mod tests {
         assert!(
             !c.thumb_failed_recently(82, Picture::Of(Lang::ZhTw), 1_000 + 2 * DAY)
                 .unwrap(),
-            "縮圖失敗時間在未來應視為已過重試期"
+            "a thumbnail failure time in the future should count as past the retry period"
         );
     }
 
@@ -1012,13 +1027,13 @@ mod tests {
         assert_eq!(
             c.get_friend(83, 1_000 + 2 * DAY).unwrap(),
             Cached::Stale("games".into()),
-            "好友遊戲庫抓取時間在未來應視為過期"
+            "a friend game library fetch time in the future should count as expired"
         );
         c.put_friend_failed(84, 1_000 + 365 * DAY).unwrap();
         assert_eq!(
             c.get_friend(84, 1_000 + 2 * DAY).unwrap(),
             Cached::Missing,
-            "好友遊戲庫失敗時間在未來應視為已過重試期"
+            "a friend game library failure time in the future should count as past the retry period"
         );
     }
 
@@ -1026,7 +1041,7 @@ mod tests {
     fn shared_memory_locations_are_distinct_and_shared() {
         let a = CacheLocation::new_shared_memory();
         let b = CacheLocation::new_shared_memory();
-        assert_ne!(a, b, "每次產生的暫時快取名稱不同");
+        assert_ne!(a, b, "every temporary cache name made is different");
         let ui = a.open().unwrap();
         let worker = a.open().unwrap();
         let other = b.open().unwrap();
@@ -1036,12 +1051,12 @@ mod tests {
         assert_eq!(
             ui.get(11, Source::Reviews(Lang::ZhTw), 1).unwrap(),
             Cached::Fresh("r".into()),
-            "同一位置的兩條連線共用資料"
+            "two connections to the same location share data"
         );
         assert_eq!(
             other.get(11, Source::Reviews(Lang::ZhTw), 1).unwrap(),
             Cached::Missing,
-            "不同位置互不影響"
+            "different locations do not affect each other"
         );
     }
 
@@ -1051,15 +1066,15 @@ mod tests {
             let dir =
                 std::env::temp_dir().join(format!("scs-cache-blocker-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
-            // 父目錄的位置被一般檔案佔住，建立資料夾必定失敗。
+            // A plain file takes the parent folder's place, so creating the folder always fails.
             let blocker = dir.join("blocker");
             std::fs::write(&blocker, b"x").unwrap();
             let err = Cache::open(&blocker.join("sub").join("cache.sqlite"))
                 .err()
-                .expect("應該失敗");
+                .expect("should fail");
             let msg = err.to_string();
             std::fs::remove_dir_all(&dir).unwrap();
-            assert!(msg.contains("無法建立快取資料夾"), "訊息：{msg}");
+            assert!(msg.contains("無法建立快取資料夾"), "message: {msg}"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -1090,7 +1105,7 @@ mod tests {
             rusqlite::Error::InvalidQuery.to_string()
         );
         with_lang(Lang::ZhTw, || {
-            assert_eq!(folder.to_string(), "無法建立快取資料夾 a：x");
+            assert_eq!(folder.to_string(), "無法建立快取資料夾 a：x"); // cjk-ok: zh-TW wording
         });
     }
 

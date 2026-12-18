@@ -1,4 +1,4 @@
-//! 錯誤回報的節流、去 key，以及網路恢復後重試。
+//! Throttling of error reports, key removal, and retries once the network recovers.
 
 use std::fmt::Display;
 use std::time::{Duration, Instant};
@@ -8,14 +8,14 @@ use crate::fetch::FetchError;
 use crate::fetch::http::{host_of, redact_key};
 use crate::t;
 
-/// 同一類錯誤的 Event::Error 最短間隔，避免洗版。
+/// Shortest interval between Event::Error of the same kind of error, so they do not flood the screen.
 const ERROR_COOLDOWN: Duration = Duration::from_secs(30);
 
-/// 回報冷卻各自計算的錯誤類別。
+/// Error kinds whose report cooldowns are counted separately.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum ErrorKind {
     Network,
-    /// HTTP 錯誤狀態碼（限流除外）、回應解析失敗或缺少某些款；帶著來源，各來源分開計算。
+    /// HTTP error status (rate limiting excepted), a reply that fails to parse, or some games missing; carries the source, and each source is counted separately.
     Fetch(FetchKind),
     /// A new image for a game that has an old one.
     Thumbnail,
@@ -61,7 +61,7 @@ impl FetchKind {
     }
 }
 
-/// 錯誤訊息去 key：key= 參數與 key 本身都換掉。
+/// Removes the key from an error message: both the key= parameter and the key itself are replaced.
 pub(super) fn scrub_key(key: &str, msg: &str) -> String {
     let msg = redact_key(msg);
     if key.is_empty() {
@@ -72,7 +72,7 @@ pub(super) fn scrub_key(key: &str, msg: &str) -> String {
 }
 
 impl Worker {
-    /// 同一類錯誤 30 秒內只回報一次；訊息一律去 key。
+    /// The same kind of error is reported only once in 30 seconds; the message always has the key removed.
     pub(super) fn report(&mut self, kind: ErrorKind, msg: &str) {
         let now = Instant::now();
         if self
@@ -101,8 +101,8 @@ impl Worker {
         );
     }
 
-    /// 主機有回應（不是網路錯誤）就代表它通了：把先前卡在這台主機的 appid 重新排隊。
-    /// 從上次試探的 appid 之後排起：有一款一直失敗時，它排在最後，不會每次都擋住其他款。
+    /// A host that answers (not a network error) is reachable: the appids that were held up on this host are queued again.
+    /// Queued from after the last probed appid: a game that keeps failing ends up last, so it does not block the others every time.
     pub(super) fn note_response<T>(&mut self, url: &str, result: &Result<T, FetchError>) {
         if matches!(result, Err(FetchError::Network(_))) {
             return;
@@ -118,7 +118,7 @@ impl Worker {
         self.queue.merge(&ids);
     }
 
-    /// 這個網址連不上：同一台主機的請求先都略過，這些 appid 等它恢復再試。
+    /// This URL cannot be reached: requests to the same host are skipped for now, and these appids are tried again once it recovers.
     pub(super) fn network_failed(&mut self, url: &str, appids: &[u32], e: &FetchError) {
         let host = host_of(url);
         let stuck = appids.iter().map(|&id| (id, host.clone()));
@@ -128,7 +128,7 @@ impl Worker {
         self.report(ErrorKind::Network, &e.to_string());
     }
 
-    /// 主機已知連不上時記下 appid 並回傳 true：不送請求，等主機恢復再試。
+    /// When the host is known to be unreachable, records the appid and returns true: no request is sent, and it is tried again once the host recovers.
     pub(super) fn skip_down_host(&mut self, url: &str, appid: u32) -> bool {
         let host = host_of(url);
         let down = self.down_hosts.contains(&host);
@@ -138,18 +138,18 @@ impl Worker {
         down
     }
 
-    /// 有事情在等連不上的主機恢復：略過的 appid、還沒查的成就，或延後的款的縮圖。
+    /// Something is waiting for an unreachable host to recover: skipped appids, achievements not yet asked, or thumbnails of deferred games.
     pub(super) fn needs_probe(&self) -> bool {
         !self.net_failed.is_empty()
             || (!self.achievements.is_empty() && !self.achievements_waiting())
             || (self.blocked.values().flatten()).any(|h| self.down_hosts.contains(h))
     }
 
-    /// 定期挑一個網路錯誤略過的 appid 重試；成功的話 note_response 會帶回同主機其餘的。
-    /// 依 appid 輪流挑：有一款一直失敗（例如只有它的縮圖主機連不上）時，其他款仍會試到。
+    /// Regularly picks one appid skipped for a network error and retries it; on success note_response brings back the others on the same host.
+    /// Picks by appid in turn: when one game keeps failing (such as when only its thumbnail host is unreachable), the other games still get tried.
     pub(super) fn probe_network(&mut self) {
         self.net_tried = Instant::now();
-        // 等著查的成就不在 net_failed 裡，也要靠這裡重試。
+        // Achievements waiting to be asked are not in net_failed, and are retried here too.
         self.down_hosts.clear();
         let after = self.net_failed.keys().filter(|&&id| id > self.last_probe);
         if let Some(&id) = after.min().or_else(|| self.net_failed.keys().min()) {
@@ -174,7 +174,7 @@ mod tests {
 
     #[test]
     fn scrub_key_hides_key_everywhere() {
-        let msg = scrub_key("SECRETKEY", "GET ?key=SECRETKEY&x=1 失敗：SECRETKEY");
+        let msg = scrub_key("SECRETKEY", "GET ?key=SECRETKEY&x=1 failed: SECRETKEY");
         assert!(!msg.contains("SECRETKEY"), "{msg}");
     }
 
@@ -192,27 +192,27 @@ mod tests {
     #[test]
     fn errors_are_reported_again_after_cooldown() {
         let mut r = Rig::new();
-        r.w.report(ErrorKind::Network, "一");
+        r.w.report(ErrorKind::Network, "one");
         for t in r.w.last_error.values_mut() {
             *t -= ERROR_COOLDOWN;
         }
-        r.w.report(ErrorKind::Network, "二");
-        r.w.report(ErrorKind::Network, "三");
+        r.w.report(ErrorKind::Network, "two");
+        r.w.report(ErrorKind::Network, "three");
         assert_eq!(
             r.events(),
-            [Event::Error("一".into()), Event::Error("二".into())]
+            [Event::Error("one".into()), Event::Error("two".into())]
         );
     }
 
     #[test]
     fn each_fetch_kind_has_its_own_cooldown() {
         let mut r = Rig::new();
-        r.w.report(ErrorKind::Fetch(FetchKind::Price), "一");
-        r.w.report(ErrorKind::Thumbnail, "二");
-        r.w.report(ErrorKind::Fetch(FetchKind::Price), "三");
+        r.w.report(ErrorKind::Fetch(FetchKind::Price), "one");
+        r.w.report(ErrorKind::Thumbnail, "two");
+        r.w.report(ErrorKind::Fetch(FetchKind::Price), "three");
         assert_eq!(
             r.events(),
-            [Event::Error("一".into()), Event::Error("二".into())]
+            [Event::Error("one".into()), Event::Error("two".into())]
         );
     }
 
@@ -224,7 +224,7 @@ mod tests {
             r.w.cache.fail_reads_for_test();
             r.w.process(1);
             r.w.process(2);
-            assert_eq!(Rig::errors_containing(&r.events(), "讀取快取失敗"), 1);
+            assert_eq!(Rig::errors_containing(&r.events(), "讀取快取失敗"), 1); // cjk-ok: zh-TW wording
         });
     }
 
@@ -237,14 +237,14 @@ mod tests {
         assert_eq!(r.w.net_failed.len(), 2);
         r.w.probe_network();
         assert_eq!(r.w.queue.pop(), Some(1));
-        assert!(r.w.queue.is_empty(), "一次只試一個");
+        assert!(r.w.queue.is_empty(), "tries only one at a time");
         assert_eq!(r.w.net_failed.len(), 1);
     }
 
     #[test]
     fn idle_probe_takes_turns() {
         let mut r = Rig::new();
-        // 第 1 款的商店資料已有，縮圖主機一直連不上；第 2 款還在等 GetItems。
+        // Game 1 already has its store data, and its thumbnail host stays unreachable; game 2 still waits for GetItems.
         put(
             &r.w.cache,
             1,
@@ -263,7 +263,7 @@ mod tests {
             r.w.probe_network();
             drain_queue(&mut r);
         }
-        assert!(r.net.calls_to("GetItems") > before, "會輪到第 2 款");
+        assert!(r.net.calls_to("GetItems") > before, "game 2 gets its turn");
     }
 
     #[test]
@@ -273,18 +273,25 @@ mod tests {
         r.net.route(&id_part(1), Reply::Network);
         assert_eq!(r.w.process(1), Outcome::Finished);
         assert_eq!(r.w.process(2), Outcome::Finished);
-        assert_eq!(r.net.calls_to("GetItems"), 1, "同主機的先略過");
+        assert_eq!(
+            r.net.calls_to("GetItems"),
+            1,
+            "the same host is skipped for now"
+        );
         assert_eq!(r.w.net_failed.len(), 2);
         r.w.probe_network();
-        drain_queue(&mut r); // 輪到第 1 款，仍然連不上。
+        drain_queue(&mut r); // Game 1's turn; still unreachable.
         r.w.probe_network();
         assert_eq!(r.w.queue.pop(), Some(2));
         assert_eq!(r.w.process(2), Outcome::Finished);
-        assert!(r.w.net_failed.is_empty(), "網路恢復後應清掉");
-        assert_eq!(r.w.queue.pop(), Some(1), "並重新排隊");
+        assert!(
+            r.w.net_failed.is_empty(),
+            "should be cleared once the network recovers"
+        );
+        assert_eq!(r.w.queue.pop(), Some(1), "and queued again");
     }
 
-    /// 放好這些款的商店資料（沒有圖片網址，縮圖用 CDN 網址），只缺縮圖。
+    /// Puts the store data of these games in place (without image URLs, so thumbnails use the CDN URL); only the thumbnails are missing.
     fn rig_missing_thumbs(ids: impl IntoIterator<Item = u32>) -> Rig {
         let r = Rig::new();
         for id in ids {
@@ -300,7 +307,7 @@ mod tests {
         r
     }
 
-    /// 圖片主機連不上時只送一次請求，恢復後每款都補抓。
+    /// When the image host is unreachable only one request is sent; once it recovers, every game's thumbnail is fetched.
     #[test]
     fn down_host_is_asked_once_then_every_app_recovers() {
         let ids: Vec<u32> = (1..=100).collect();
@@ -318,10 +325,14 @@ mod tests {
             let name = Picture::Shared.file_name(id);
             assert!(r.w.thumbs_dir.join(name).exists(), "{id}");
         }
-        assert_eq!(r.net.calls_to("steamstatic"), 101, "每款補抓一次");
+        assert_eq!(
+            r.net.calls_to("steamstatic"),
+            101,
+            "each game fetched once more"
+        );
     }
 
-    /// 強制更新馬上重試，不等網路恢復的試探。
+    /// A forced update retries at once, without waiting for the network recovery probe.
     #[test]
     fn force_one_asks_down_host_again() {
         let mut r = Rig::new();
@@ -333,7 +344,7 @@ mod tests {
         assert_eq!(r.net.calls_to("GetItems"), 2);
     }
 
-    /// 快取寫不進去時每款都會重查 GetItems；它有回應不代表圖片主機恢復，不能一直重排。
+    /// When the cache cannot be written, every game asks GetItems again; its answer does not mean the image host has recovered, so they must not be queued again and again.
     #[test]
     fn unwritable_cache_with_down_image_host_still_finishes() {
         let mut r = Rig::new();
@@ -347,11 +358,11 @@ mod tests {
                 r.w.queue.finish();
             }
         }
-        assert!(r.w.queue.is_empty(), "佇列應該做完");
+        assert!(r.w.queue.is_empty(), "the queue should be done");
         assert_eq!(r.net.calls_to("GetItems"), 2);
     }
 
-    /// 只有一款的網址一直連不上時，不會每次都擋住排在它後面的款。
+    /// When only one game's URL stays unreachable, it does not block the games queued after it every time.
     #[test]
     fn one_broken_app_does_not_hold_back_the_rest() {
         let ids: Vec<u32> = (1..=20).collect();
@@ -369,7 +380,7 @@ mod tests {
         assert_eq!(left, [1]);
     }
 
-    /// GetItems 網址裡代表某個 appid 的片段（URL 編碼後的 `{"appid":N}`）。
+    /// The part of a GetItems URL that stands for an appid (`{"appid":N}`, URL-encoded).
     fn id_part(appid: u32) -> String {
         format!("%7B%22appid%22%3A{appid}%7D")
     }
@@ -434,18 +445,18 @@ mod tests {
             assert_eq!(
                 kinds.map(|k| k.failed("x")),
                 [
-                    "抓取商店資料失敗：x",
-                    "抓取評論失敗：x",
-                    "抓取標籤清單失敗：x",
-                    "抓取價格失敗：x",
-                    "抓取願望清單失敗：x",
-                    "抓取成就失敗：x",
-                    "抓取好友遊戲庫失敗：x",
+                    "抓取商店資料失敗：x",   // cjk-ok: zh-TW wording
+                    "抓取評論失敗：x",       // cjk-ok: zh-TW wording
+                    "抓取標籤清單失敗：x",   // cjk-ok: zh-TW wording
+                    "抓取價格失敗：x",       // cjk-ok: zh-TW wording
+                    "抓取願望清單失敗：x",   // cjk-ok: zh-TW wording
+                    "抓取成就失敗：x",       // cjk-ok: zh-TW wording
+                    "抓取好友遊戲庫失敗：x", // cjk-ok: zh-TW wording
                 ]
             );
             assert_eq!(
                 FetchKind::Wishlist.failed_kept("x"),
-                "抓取願望清單失敗：x（沿用上次的資料）"
+                "抓取願望清單失敗：x（沿用上次的資料）" // cjk-ok: zh-TW wording
             );
         });
     }
@@ -460,7 +471,7 @@ mod tests {
                     "Could not write to the cache: ",
                 ],
             ),
-            (Lang::ZhTw, ["讀取快取失敗：", "寫入快取失敗："]),
+            (Lang::ZhTw, ["讀取快取失敗：", "寫入快取失敗："]), // cjk-ok: zh-TW wording
         ] {
             with_lang(lang, || {
                 let mut r = Rig::new();

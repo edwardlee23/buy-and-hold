@@ -1,4 +1,4 @@
-//! 外部 API 的取得與解析。
+//! Fetching and parsing of the external APIs.
 
 pub mod http;
 pub mod parse;

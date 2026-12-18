@@ -1,4 +1,4 @@
-//! 解析 Steam 商店、評論、標籤清單與 Web API 的回應（純函式，不碰網路）。
+//! Parses the replies of the Steam store, reviews, tag list and Web API (pure functions, no network).
 
 use crate::model::{Price, Review};
 use crate::region::Region;
@@ -54,39 +54,39 @@ impl fmt::Display for BadReply {
     }
 }
 
-/// appdetails 的精簡結果。
+/// The condensed result of appdetails.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppDetails {
     pub name: String,
     pub kind: String,
     pub release_date: Option<String>,
     pub coming_soon: bool,
-    /// 商店的橫幅圖網址；缺少或空字串為 None。
+    /// URL of the store banner image; None when missing or an empty string.
     pub header_image: Option<String>,
 }
 
-/// IStoreBrowseService/GetItems 回傳的一款。
+/// One game returned by IStoreBrowseService/GetItems.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoreItem {
     pub name: String,
-    /// 換成和 appdetails 相同的種類名稱（game、dlc、music…）。
+    /// Changed to the same type names as appdetails (game, dlc, music...).
     pub kind: String,
-    /// 發行時間（Unix 秒）；未定或只到季、年的預定日期為 None。
+    /// Release time (Unix seconds); None when not set or when the planned date is only a quarter or a year.
     pub release_ts: Option<i64>,
-    /// 商店自訂的發行日文字（例如「2028 年第 1 季」）；沒有時為 None。
+    /// The store's own release date text (such as "Q1 2028"); None when there is none.
     pub release_note: Option<String>,
-    /// 商店的橫幅圖網址；沒有時為 None。
+    /// URL of the store banner image; None when there is none.
     pub header_image: Option<String>,
-    /// 商店頁顯示的評價摘要（已過濾）；沒有評論時為 None。
+    /// Review summary shown on the store page (filtered); None when there are no reviews.
     pub review: Option<Review>,
-    /// 商店標籤 ID，依權重遞減（appinfo 沒有這一款的標籤時才用）。
+    /// Store tag IDs, by decreasing weight (used only when appinfo has no tags for this game).
     pub tag_ids: Vec<u32>,
 }
 
-/// GetItems 圖片網址的前綴；asset_url_format 接在後面。
+/// Prefix of GetItems image URLs; asset_url_format follows it.
 const STORE_ASSET_BASE: &str = "https://shared.akamai.steamstatic.com/store_item_assets/";
 
-/// GetItems 的 type（EStoreAppType）對應 appdetails 的種類名稱；看不懂的為 "other"。
+/// Maps the GetItems type (EStoreAppType) to the appdetails type name; "other" when not understood.
 fn store_kind(n: u64) -> &'static str {
     match n {
         0 => "game",
@@ -108,8 +108,8 @@ fn store_kind(n: u64) -> &'static str {
     }
 }
 
-/// 把 GetItems 的回應拆成各款：(appid, 該款的 JSON)。appid 取請求時的 `id`（查無的款
-/// `appid` 是 0）。
+/// Splits a GetItems reply into its games: (appid, that game's JSON). The appid is the `id` from the request (for a game
+/// not found, `appid` is 0).
 pub fn split_store_items(json: &str) -> Result<Vec<(u32, String)>, FetchError> {
     let v = parse_json(json)?;
     let items = v
@@ -126,8 +126,8 @@ pub fn split_store_items(json: &str) -> Result<Vec<(u32, String)>, FetchError> {
         .collect())
 }
 
-/// GetItems 回應裡有沒有這一款。success 是 EResult：1 有資料；8（參數無效）、9（找不到）、
-/// 15（拒絕存取，已下架）是明確的查無；其他代碼（失敗、逾時、限流…）是暫時的，當成錯誤。
+/// Whether the GetItems reply has this game. success is an EResult: 1 has data; 8 (invalid parameter), 9 (not found) and
+/// 15 (access denied, delisted) are definite misses; other codes (failure, timeout, rate limit...) are temporary and count as errors.
 fn store_item_found(item: &Value) -> Result<bool, FetchError> {
     match item.get("success").and_then(Value::as_u64) {
         Some(1) => Ok(true),
@@ -137,7 +137,7 @@ fn store_item_found(item: &Value) -> Result<bool, FetchError> {
     }
 }
 
-/// 一款的 JSON（split_store_items 拆出來的）；查無、下架回傳 `Ok(None)`。
+/// The JSON of one game (as split_store_items splits it); returns `Ok(None)` when not found or delisted.
 pub fn parse_store_item(json: &str) -> Result<Option<StoreItem>, FetchError> {
     let v = parse_json(json)?;
     if !v.is_object() {
@@ -157,7 +157,7 @@ pub fn parse_store_item(json: &str) -> Result<Option<StoreItem>, FetchError> {
         .and_then(|r| r.get("is_coming_soon"))
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    // 預定日期只到季或年時，steam_release_date 只是估計，不拿來排序。
+    // When the planned date is only a quarter or a year, steam_release_date is only an estimate and is not used for sorting.
     let exact = !coming_soon || rel_text("coming_soon_display").is_none_or(|d| d == "date_full");
     let release_ts = rel
         .and_then(|r| r.get("steam_release_date"))
@@ -184,7 +184,7 @@ pub fn parse_store_item(json: &str) -> Result<Option<StoreItem>, FetchError> {
             .and_then(Value::as_u64)
             .unwrap_or(0)
             .min(100);
-        // GetItems 只給整數百分比：原樣保留，正評數由它換算（四捨五入）。
+        // GetItems gives only a whole percentage: keep it as it is, and work out the positive count from it (rounded).
         let positive = (u64::from(total) * pct + 50) / 100;
         Some(Review {
             desc: s
@@ -217,7 +217,7 @@ pub fn parse_store_item(json: &str) -> Result<Option<StoreItem>, FetchError> {
     }))
 }
 
-/// IStoreService/GetTagList 的回應：(標籤 ID, 名稱)。
+/// Reply of IStoreService/GetTagList: (tag ID, name).
 pub fn parse_tag_list(json: &str) -> Result<Vec<(u32, String)>, FetchError> {
     let v = parse_json(json)?;
     let tags = v
@@ -235,7 +235,7 @@ pub fn parse_tag_list(json: &str) -> Result<Vec<(u32, String)>, FetchError> {
         .collect())
 }
 
-/// 玩家擁有的遊戲。
+/// A game the player owns.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OwnedGame {
     pub appid: u32,
@@ -244,18 +244,18 @@ pub struct OwnedGame {
     pub last_played: Option<i64>,
 }
 
-/// 願望清單的一款（IWishlistService/GetWishlist）。
+/// One game on the wishlist (IWishlistService/GetWishlist).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WishlistItem {
     pub appid: u32,
-    /// 優先順序（0 起算，0 最前面）；沒有這個欄位時為 None。
+    /// Priority (from 0, 0 first); None when the field is missing.
     pub priority: Option<u32>,
-    /// 加入時間（Unix 秒）；沒有這個欄位時為 None。
+    /// Time added (Unix seconds); None when the field is missing.
     pub date_added: Option<i64>,
 }
 
-/// IWishlistService/GetWishlist 的回應。願望清單是空的，或個人檔案的遊戲詳細資料不公開時，
-/// 回應都是 `{"response":{}}`（兩者分不出來）：回傳 `Ok(None)`。沒有 appid 的項目略過。
+/// Reply of IWishlistService/GetWishlist. When the wishlist is empty, or the profile's game details are not public,
+/// the reply is `{"response":{}}` either way (the two cannot be told apart): returns `Ok(None)`. Items without an appid are skipped.
 pub fn parse_wishlist(json: &str) -> Result<Option<Vec<WishlistItem>>, FetchError> {
     let v = parse_json(json)?;
     let resp = v
@@ -285,9 +285,9 @@ pub fn parse_wishlist(json: &str) -> Result<Option<Vec<WishlistItem>>, FetchErro
     Ok((!list.is_empty()).then_some(list))
 }
 
-/// GetItems 一款的價格（split_store_items 拆出來的 JSON）：取 `best_purchase_option`
-/// （和商店頁頂端的購買區塊相同）；免費遊戲（`is_free`）是 0 元。
-/// 查無、還不能買，或金額看不懂時為 `Ok(None)`（無資料，不當成 0 元）。
+/// Price of one GetItems game (the JSON split_store_items splits out): takes `best_purchase_option`
+/// (the same as the purchase box at the top of the store page); a free game (`is_free`) costs 0.
+/// `Ok(None)` when not found, not yet purchasable, or the amount is not understood (no data, not 0).
 /// region is the store region that the answer is from.
 pub fn parse_price(json: &str, region: Region) -> Result<Option<Price>, FetchError> {
     let v = parse_json(json)?;
@@ -297,7 +297,7 @@ pub fn parse_price(json: &str, region: Region) -> Result<Option<Price>, FetchErr
     if !store_item_found(&v)? {
         return Ok(None);
     }
-    // 金額是字串（"39900"），保險起見也收數字。
+    // Amounts are strings ("39900"); numbers are accepted too, to be safe.
     let cents = |o: &Value, key: &str| -> Option<u64> {
         let x = o.get(key)?;
         x.as_u64().or_else(|| x.as_str()?.parse().ok())
@@ -340,7 +340,7 @@ fn missing(field: &'static str) -> FetchError {
     FetchError::Parse(BadReply::Missing(field))
 }
 
-/// success:false（下架或查不到）回傳 `Ok(None)`。
+/// success:false (delisted or not found) returns `Ok(None)`.
 pub fn parse_appdetails(appid: u32, json: &str) -> Result<Option<AppDetails>, FetchError> {
     let v = parse_json(json)?;
     let entry = v.get(appid.to_string()).ok_or_else(|| missing("appid"))?;
@@ -369,7 +369,7 @@ pub fn parse_appdetails(appid: u32, json: &str) -> Result<Option<AppDetails>, Fe
     }))
 }
 
-/// 評論總數為 0 或缺少回傳 `Ok(None)`。
+/// A review total of 0 or missing returns `Ok(None)`.
 pub fn parse_reviews(json: &str) -> Result<Option<Review>, FetchError> {
     let v = parse_json(json)?;
     let q = v
@@ -381,7 +381,7 @@ pub fn parse_reviews(json: &str) -> Result<Option<Review>, FetchError> {
             .and_then(Value::as_u64)
             .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
     };
-    // 缺少 total_reviews 視同 0（無評論的遊戲可能省略）。
+    // A missing total_reviews counts as 0 (games without reviews may leave it out).
     let total = num("total_reviews").unwrap_or(0);
     if total == 0 {
         return Ok(None);
@@ -394,7 +394,7 @@ pub fn parse_reviews(json: &str) -> Result<Option<Review>, FetchError> {
     Ok(Some(Review::from_counts(desc, positive, total)))
 }
 
-/// `response` 為空物件（私人個人檔案）回傳 `Ok(None)`。
+/// An empty `response` object (private profile) returns `Ok(None)`.
 pub fn parse_owned_games(json: &str) -> Result<Option<Vec<OwnedGame>>, FetchError> {
     let v = parse_json(json)?;
     let resp = v
@@ -435,9 +435,9 @@ pub fn parse_owned_games(json: &str) -> Result<Option<Vec<OwnedGame>>, FetchErro
     ))
 }
 
-/// GetPlayerAchievements 的回應。沒有成就的遊戲是空的；Steam 說個人檔案不公開時為 None。
-/// 官方文件沒有寫錯誤的內容：「不公開」在實機看過，「沒有成就」是社群回報。
-/// 不認得的回應一律是 Err，當成抓取失敗，保留舊資料。
+/// Reply of GetPlayerAchievements. A game without achievements is empty; None when Steam says the profile is not public.
+/// The official docs do not describe the error content: "not public" was seen on a real account, "no achievements" is a community report.
+/// Any reply not recognized is Err, counted as a failed fetch, and the old data is kept.
 pub fn parse_player_achievements(json: &str) -> Result<Option<Vec<Achievement>>, FetchError> {
     let list = named_achievements(json)?;
     Ok(list.map(|l| l.into_iter().map(|(_, a)| a).collect()))
@@ -487,7 +487,7 @@ fn named_achievements(json: &str) -> Result<Option<Vec<(String, Achievement)>>, 
     }
 }
 
-/// GetPlayerAchievements 的一個成就與它的 apiname。
+/// One achievement of GetPlayerAchievements and its apiname.
 fn player_achievement(v: &Value) -> (String, Achievement) {
     let text = |key: &str| {
         v.get(key)
@@ -501,7 +501,7 @@ fn player_achievement(v: &Value) -> (String, Achievement) {
     let achievement = Achievement {
         name: text("name").unwrap_or(&id).to_owned(),
         desc: desc.to_owned(),
-        // 回應沒有說哪些是隱藏的；Steam 通常不給隱藏成就的說明，寧可多藏也不要劇透。
+        // The reply does not say which are hidden; Steam usually gives no description for hidden achievements, and hiding too many beats spoilers.
         hidden: desc.is_empty(),
         unlocked,
         time: v
@@ -542,7 +542,7 @@ const GERMAN_MONTHS: [&str; 12] = [
     "dezember",
 ];
 
-/// 月份的英文或德文名（全名或至少 3 個字母的縮寫）轉 1..=12。
+/// English or German month name (full, or abbreviated to at least 3 letters) to 1..=12.
 fn month_from_name(s: &str) -> Option<u32> {
     let s = s.to_lowercase();
     if s.chars().count() < 3 {
@@ -554,8 +554,8 @@ fn month_from_name(s: &str) -> Option<u32> {
     u32::try_from(i + 1).ok()
 }
 
-/// The date of a release in any language of the app: "2020 年 3 月 5 日", "2020年3月5日",
-/// "2020년 3월 5일", "5 Mar, 2020", "Mar 5, 2020" or "5. März 2020". Returns noon of that day in
+/// The date of a release in any language of the app: "2020 年 3 月 5 日", "2020年3月5日", // cjk-ok: date examples
+/// "2020년 3월 5일", "5 Mar, 2020", "Mar 5, 2020" or "5. März 2020". Returns noon of that day in // cjk-ok: date examples
 /// the time zone tz (Unix seconds). The year filter turns it back into a date in the local time
 /// zone, and UTC midnight would be a day off west of UTC. Some time zones have no midnight on the
 /// day daylight saving time starts, so noon is used.
@@ -564,7 +564,10 @@ pub fn parse_release_ts(s: &str, tz: &impl TimeZone) -> Option<i64> {
     let cleaned: String = s
         .chars()
         .map(|c| {
-            if matches!(c, '年' | '月' | '日' | '년' | '월' | '일' | ',' | '.') {
+            if matches!(
+                c,
+                '年' | '月' | '日' | '년' | '월' | '일' | ',' | '.' // cjk-ok: date separators
+            ) {
                 ' '
             } else {
                 c
@@ -574,7 +577,7 @@ pub fn parse_release_ts(s: &str, tz: &impl TimeZone) -> Option<i64> {
     let toks: Vec<&str> = cleaned.split_whitespace().collect();
     let num = |t: &str| t.parse::<u32>().ok();
     let (y, m, d) = match toks.as_slice() {
-        [y, m, d] if s.contains(['年', '년']) => (num(y)?, num(m)?, num(d)?),
+        [y, m, d] if s.contains(['年', '년']) => (num(y)?, num(m)?, num(d)?), // cjk-ok: year marks
         [d, m, y] if num(d).is_some() => (num(y)?, month_from_name(m)?, num(d)?),
         [m, d, y] => (num(y)?, month_from_name(m)?, num(d)?),
         _ => return None,
@@ -601,7 +604,7 @@ mod tests {
             .unwrap();
         assert_eq!(a.name, "Portal 2");
         assert_eq!(a.kind, "game");
-        assert_eq!(a.release_date.as_deref(), Some("2011 年 4 月 18 日"));
+        assert_eq!(a.release_date.as_deref(), Some("2011 年 4 月 18 日")); // cjk-ok: tchinese store text from the fixture
         assert!(!a.coming_soon);
         assert_eq!(
             a.header_image.as_deref(),
@@ -672,7 +675,7 @@ mod tests {
             .into_iter()
             .map(|(id, _)| id)
             .collect();
-        // 查無的款 appid 是 0，要用請求時的 id。
+        // A game not found has appid 0, so the id from the request is used.
         assert_eq!(ids, [620, 323180, 5000001, 12345]);
     }
 
@@ -689,11 +692,11 @@ mod tests {
                 "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/0123456789abcdef0123456789abcdef01234567/header_tchinese.jpg?t=1700000000"
             )
         );
-        // 96% × 1290 = 1238.4，四捨五入。
+        // 96% × 1290 = 1238.4, rounded.
         assert_eq!(
             s.review,
             Some(Review {
-                desc: "壓倒性好評".into(),
+                desc: "壓倒性好評".into(), // cjk-ok: tchinese store text from the fixture
                 percent: 96,
                 positive: 1238,
                 total: 1290
@@ -705,16 +708,19 @@ mod tests {
     fn store_item_soundtrack_without_reviews_or_assets() {
         let s = store_item(323180).unwrap();
         assert_eq!(s.kind, "music");
-        assert_eq!(s.review, None, "0 則評論視為無資料");
+        assert_eq!(s.review, None, "0 reviews count as no data");
         assert_eq!(s.header_image, None);
     }
 
     #[test]
     fn store_item_coming_soon_quarter_has_no_sort_date() {
         let s = store_item(5000001).unwrap();
-        assert_eq!(s.release_ts, None, "只到季的預定日期不拿來排序");
-        assert_eq!(s.release_note.as_deref(), Some("2028 年第 1 季"));
-        assert_eq!(s.review, None, "沒有 reviews 區塊");
+        assert_eq!(
+            s.release_ts, None,
+            "a planned date of only a quarter is not used for sorting"
+        );
+        assert_eq!(s.release_note.as_deref(), Some("2028 年第 1 季")); // cjk-ok: tchinese store text from the fixture
+        assert_eq!(s.review, None, "no reviews block");
     }
 
     #[test]
@@ -722,7 +728,7 @@ mod tests {
         assert_eq!(store_item(12345), None);
     }
 
-    /// 只有 8、9、15 是明確的查無，其他代碼（例如 2 失敗、16 逾時、84 限流）是暫時的錯誤。
+    /// Only 8, 9 and 15 are definite misses; other codes (such as 2 failure, 16 timeout, 84 rate limit) are temporary errors.
     #[test]
     fn only_explicit_codes_mean_not_found() {
         for code in [8, 9, 15] {
@@ -747,7 +753,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(s.name, "");
-        assert_eq!(s.kind, "game", "protobuf 省略預設值 0");
+        assert_eq!(s.kind, "game", "protobuf leaves out the default value 0");
         assert_eq!((s.release_ts, s.header_image, s.review), (None, None, None));
         let s = parse_store_item(r#"{"id":7,"success":1,"type":99}"#)
             .unwrap()
@@ -772,7 +778,7 @@ mod tests {
     #[test]
     fn reviews_ok() {
         let r = parse_reviews(fx!("reviews_ok.json")).unwrap().unwrap();
-        assert_eq!(r.desc, "壓倒性好評");
+        assert_eq!(r.desc, "壓倒性好評"); // cjk-ok: tchinese store text from the fixture
         assert_eq!((r.positive, r.total), (1234, 1290));
     }
 
@@ -798,10 +804,10 @@ mod tests {
 
     #[test]
     fn tag_list_ok() {
-        let j = r#"{"response":{"version_hash":"1","tags":[{"tagid":19,"name":"動作"},{"tagid":492,"name":" 獨立 "},{"tagid":7,"name":""},{"name":"沒有 ID"}]}}"#;
+        let j = r#"{"response":{"version_hash":"1","tags":[{"tagid":19,"name":"Action"},{"tagid":492,"name":" Indie "},{"tagid":7,"name":""},{"name":"No ID"}]}}"#;
         assert_eq!(
             parse_tag_list(j).unwrap(),
-            [(19, "動作".to_string()), (492, "獨立".to_string())]
+            [(19, "Action".to_string()), (492, "Indie".to_string())]
         );
         assert!(parse_tag_list("{}").is_err());
         assert!(parse_tag_list("nope").is_err());
@@ -834,8 +840,8 @@ mod tests {
     fn player_achievements_list() {
         let list = parse_player_achievements(
             r#"{"playerstats":{"steamID":"1","gameName":"X","success":true,"achievements":[
-                {"apiname":"A","achieved":1,"unlocktime":1700000000,"name":" 第一步 ","description":"開始遊戲"},
-                {"apiname":"B","achieved":0,"unlocktime":0,"name":"秘密","description":""},
+                {"apiname":"A","achieved":1,"unlocktime":1700000000,"name":" First step ","description":"Start the game"},
+                {"apiname":"B","achieved":0,"unlocktime":0,"name":"Secret","description":""},
                 {"apiname":"C","achieved":1,"unlocktime":0}]}}"#,
         )
         .unwrap()
@@ -850,8 +856,14 @@ mod tests {
         assert_eq!(
             list,
             [
-                ach("第一步", "開始遊戲", false, true, Some(1_700_000_000)),
-                ach("秘密", "", true, false, None),
+                ach(
+                    "First step",
+                    "Start the game",
+                    false,
+                    true,
+                    Some(1_700_000_000)
+                ),
+                ach("Secret", "", true, false, None),
                 ach("C", "", true, true, None),
             ]
         );
@@ -931,14 +943,14 @@ mod tests {
 
     #[test]
     fn unpurchasable_or_unknown_has_no_price() {
-        assert_eq!(price_of(999), None, "還不能買");
-        assert_eq!(price_of(12345), None, "查無");
+        assert_eq!(price_of(999), None, "not purchasable yet");
+        assert_eq!(price_of(12345), None, "not found");
         assert!(parse_price("[]", Region::Tw).is_err());
         assert!(parse_price("{oops", Region::Tw).is_err());
-        // 金額看不懂：當成沒有價格，不當成 0 元。
+        // Amount not understood: counts as no price, not as 0.
         let bad = r#"{"success":1,"best_purchase_option":{"final_price_in_cents":"abc"}}"#;
         assert_eq!(parse_price(bad, Region::Tw).unwrap(), None);
-        // 折扣超過 100 夾到 100。
+        // A discount over 100 is clamped to 100.
         let odd = r#"{"success":1,"best_purchase_option":{"final_price_in_cents":"0","original_price_in_cents":"100","discount_pct":250}}"#;
         assert_eq!(
             parse_price(odd, Region::Tw).unwrap().unwrap().discount_pct,
@@ -977,16 +989,16 @@ mod tests {
         assert_eq!(
             parse_wishlist(r#"{"response":{"items":[]}}"#).unwrap(),
             None,
-            "空陣列也算空的"
+            "an empty array is empty too"
         );
     }
 
     #[test]
     fn wishlist_bad_response_is_error() {
         assert!(parse_wishlist("{oops").is_err());
-        assert!(parse_wishlist("{}").is_err(), "沒有 response");
+        assert!(parse_wishlist("{}").is_err(), "no response");
         assert!(parse_wishlist(r#"{"response":{"items":{}}}"#).is_err());
-        // 沒有 appid 的項目略過。
+        // Items without an appid are skipped.
         let w = parse_wishlist(r#"{"response":{"items":[{"priority":1},{"appid":5}]}}"#)
             .unwrap()
             .unwrap();
@@ -994,14 +1006,14 @@ mod tests {
         assert_eq!(w[0].appid, 5);
     }
 
-    /// 換回同一個時區時，日期（因此年份）和顯示的文字相同。
+    /// Back in the same time zone, the date (and so the year) is the same as the text shown.
     #[test]
     fn release_ts_keeps_the_shown_date_in_every_time_zone() {
         for hours in -12..=14 {
             let tz = chrono::FixedOffset::east_opt(hours * 3_600).unwrap();
             for (text, want) in [
-                ("2020 年 1 月 1 日", "2020-01-01"),
-                ("2020 年 12 月 31 日", "2020-12-31"),
+                ("2020 年 1 月 1 日", "2020-01-01"), // cjk-ok: Chinese, Japanese or Korean date
+                ("2020 年 12 月 31 日", "2020-12-31"), // cjk-ok: Chinese, Japanese or Korean date
             ] {
                 let ts = parse_release_ts(text, &tz).unwrap();
                 let date = tz.timestamp_opt(ts, 0).unwrap().date_naive();
@@ -1015,13 +1027,13 @@ mod tests {
         let parse_release_ts = |s| super::parse_release_ts(s, &chrono::Utc);
         // 2020-03-05 12:00 UTC
         let want = Some(1_583_409_600);
-        assert_eq!(parse_release_ts("2020 年 3 月 5 日"), want);
-        assert_eq!(parse_release_ts("2020年3月5日"), want);
+        assert_eq!(parse_release_ts("2020 年 3 月 5 日"), want); // cjk-ok: Chinese, Japanese or Korean date
+        assert_eq!(parse_release_ts("2020年3月5日"), want); // cjk-ok: Chinese, Japanese or Korean date
         assert_eq!(parse_release_ts("5 Mar, 2020"), want);
         assert_eq!(parse_release_ts("Mar 5, 2020"), want);
         assert_eq!(parse_release_ts("March 5, 2020"), want);
-        assert_eq!(parse_release_ts("2020년 3월 5일"), want);
-        assert_eq!(parse_release_ts("2020년3월5일"), want);
+        assert_eq!(parse_release_ts("2020년 3월 5일"), want); // cjk-ok: Chinese, Japanese or Korean date
+        assert_eq!(parse_release_ts("2020년3월5일"), want); // cjk-ok: Chinese, Japanese or Korean date
         assert_eq!(parse_release_ts("5. März 2020"), want);
         assert_eq!(parse_release_ts("5. Mär. 2020"), want);
         assert_eq!(parse_release_ts("5 ma 2020"), None, "März or Mai");
@@ -1041,41 +1053,41 @@ mod tests {
     fn errors_in_both_languages() {
         let parse = FetchError::Parse;
         let cases = [
-            (FetchError::Http(500), "HTTP error: 500", "HTTP 錯誤：500"),
+            (FetchError::Http(500), "HTTP error: 500", "HTTP 錯誤：500"), // cjk-ok: zh-TW wording
             (
                 FetchError::RateLimited,
                 "Too many requests (429)",
-                "請求過於頻繁（429）",
+                "請求過於頻繁（429）", // cjk-ok: zh-TW wording
             ),
             (
                 FetchError::Network("x".into()),
                 "Network error: x",
-                "網路錯誤：x",
+                "網路錯誤：x", // cjk-ok: zh-TW wording
             ),
             (
                 parse(BadReply::NotJson("x".into())),
                 "Could not understand the reply: x",
-                "解析失敗：x",
+                "解析失敗：x", // cjk-ok: zh-TW wording
             ),
             (
                 parse(BadReply::Missing("response")),
                 "Could not understand the reply: missing field: response",
-                "解析失敗：缺少欄位：response",
+                "解析失敗：缺少欄位：response", // cjk-ok: zh-TW wording
             ),
             (
                 parse(BadReply::Success(2)),
                 "Could not understand the reply: success is 2",
-                "解析失敗：success 是 2",
+                "解析失敗：success 是 2", // cjk-ok: zh-TW wording
             ),
             (
                 parse(BadReply::Unknown("x".into())),
                 "Could not understand the reply: unknown reply: x",
-                "解析失敗：不認得的回應：x",
+                "解析失敗：不認得的回應：x", // cjk-ok: zh-TW wording
             ),
             (
                 parse(BadReply::NotAnImage),
                 "Could not understand the reply: the downloaded file is not an image",
-                "解析失敗：縮圖的內容不是圖片",
+                "解析失敗：縮圖的內容不是圖片", // cjk-ok: zh-TW wording
             ),
         ];
         for (error, en, zh) in cases {
@@ -1092,20 +1104,20 @@ mod tests {
                 4,
                 [
                     "18 Apr, 2011",
-                    "2011 年 4 月 18 日",
-                    "2011年4月18日",
+                    "2011 年 4 月 18 日", // cjk-ok: Chinese, Japanese or Korean date
+                    "2011年4月18日",      // cjk-ok: Chinese, Japanese or Korean date
                     "18. Apr. 2011",
-                    "2011년 4월 18일",
+                    "2011년 4월 18일", // cjk-ok: Chinese, Japanese or Korean date
                 ],
             ),
             (
                 10,
                 [
                     "18 Oct, 2011",
-                    "2011 年 10 月 18 日",
-                    "2011年10月18日",
+                    "2011 年 10 月 18 日", // cjk-ok: Chinese, Japanese or Korean date
+                    "2011年10月18日",      // cjk-ok: Chinese, Japanese or Korean date
                     "18. Okt. 2011",
-                    "2011년 10월 18일",
+                    "2011년 10월 18일", // cjk-ok: Chinese, Japanese or Korean date
                 ],
             ),
         ] {

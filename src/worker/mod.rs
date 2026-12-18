@@ -1,6 +1,6 @@
-//! 背景抓取 worker：依序補齊各遊戲的商店資料、評價與標籤（GetItems 批次）和縮圖，並取得標籤名稱清單。
+//! Background fetch worker: fills in each game's store data, rating and tags (GetItems batches) and thumbnails in turn, and gets the tag name list.
 //!
-//! 一條 std 執行緒擁有 HTTP 客戶端與快取；UI 以 mpsc 送 Job、收 Event。
+//! One std thread owns the HTTP client and the cache; the UI sends Job and receives Event over mpsc.
 
 mod achievements;
 mod batch;
@@ -68,102 +68,102 @@ impl fmt::Display for ListError {
     }
 }
 
-/// 所有剩餘工作都卡在暫停主機時，每次閒置等待的時間。
+/// How long each idle wait lasts when all remaining work waits on paused hosts.
 const IDLE_WAIT: Duration = Duration::from_secs(1);
-/// 有 appid 因網路錯誤略過、又沒有其他工作時，多久試一次網路是否恢復。
-/// 測試時縮短，才測得到逾時後的試探。
+/// When appids were skipped for network errors and there is no other work, how often to check whether the network has recovered.
+/// Shorter in tests, so the probe after the timeout can be tested.
 const NET_RETRY: Duration = if cfg!(test) {
     Duration::from_millis(50)
 } else {
     Duration::from_secs(60)
 };
 
-/// UI 送給 worker 的工作。刻意不 derive Debug，以免 key 被印出。
+/// Jobs the UI sends to the worker. Deliberately no derive Debug, so the key is never printed.
 ///
 /// Jobs for data that has texts say in which language. When it is another one than before, what
 /// is still queued in the old language is dropped (see use_lang).
 pub enum Job {
-    /// 只補 Missing/Stale 的來源。
+    /// Fills in only Missing/Stale sources.
     Refresh(Lang, Vec<u32>),
-    /// 排在佇列最前面強制重抓；成功前保留該遊戲的舊資料與舊縮圖。
+    /// Put at the front of the queue and fetched again by force; the game's old data and old thumbnail stay until it succeeds.
     ForceOne(Lang, u32),
     OwnedGames {
         key: String,
         steamid64: u64,
-        /// 送出時的 KeyVersion；取出時版本已經不同，表示 key 刪掉了，不再送請求。
+        /// The KeyVersion when sent; a different version when taken out means the key was deleted, so no more requests are sent.
         key_version: u64,
     },
-    /// key 已刪除：停止用它的好友與成就查詢，記憶體裡也不留。
+    /// The key was deleted: stop the friend and achievement queries that use it, and keep nothing of it in memory.
     ForgetKey,
-    /// 取得標籤名稱清單（這個語言與英文）；快取 30 天內的直接回報，不重抓。
+    /// Gets the tag name list (this language and English); one cached within 30 days is reported as it is, without a refetch.
     TagNames(Lang),
-    /// 抓這些好友（32 位元 accountid）的遊戲庫；快取 1 天內的直接回報，不重抓。
+    /// Fetches the game libraries of these friends (32-bit accountid); ones cached within 1 day are reported as they are, without a refetch.
     FriendGames { key: String, accountids: Vec<u32> },
-    /// 這個帳號的願望清單（不需 key）；快取 1 天內的直接回報，不重抓。
+    /// This account's wishlist (needs no key); one cached within 1 day is reported as it is, without a refetch.
     Wishlist { steamid64: u64 },
-    /// 要抓價格的 appid（願望清單上沒擁有的遊戲），整組取代上一次的；空的表示都不抓。
-    /// 只有這些 appid 會發出價格請求。價格不分語言，但這些 appid 的商店資料也會一起補。
+    /// Appids to fetch prices for (games on the wishlist that are not owned); the whole set replaces the last one; empty means fetch none.
+    /// Only these appids send price requests. Prices do not depend on the language, but these appids' store data is filled in along with them.
     /// The prices are those of the store region; each answer is stored under the region it
     /// was asked for in, also when another region comes in the meantime.
     Prices(Lang, Region, Vec<u32>),
-    /// 要用 API 查成就的 appid，整組取代上一次的；空的表示停止查詢。
-    /// 快取 7 天內的不重抓，商店資料都處理完才輪到。
+    /// Appids whose achievements are asked through the API; the whole set replaces the last one; empty means stop asking.
+    /// Ones cached within 7 days are not fetched again, and their turn comes only after all store data is processed.
     Achievements {
         key: String,
         accountid: u32,
         lang: Lang,
         appids: Vec<u32>,
-        /// 使用者主動要求：先前因個人檔案不公開而停止查詢的，也馬上再試。
+        /// The user asked: accounts stopped earlier because the profile is not public are tried again at once too.
         retry: bool,
     },
 }
 
-/// 一位好友遊戲庫的抓取結果。
+/// Fetch result of one friend's game library.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FriendResult {
-    /// 好友擁有的 appid。
+    /// Appids the friend owns.
     Owned(Vec<u32>),
-    /// 好友的遊戲資料不是公開的。
+    /// The friend's game details are not public.
     Private,
-    /// 抓取失敗；訊息已去 key。
+    /// The fetch failed; the message has the key removed.
     Failed(String),
 }
 
-/// worker 回報給 UI 的事件。
+/// Events the worker reports to the UI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     Progress {
         done: usize,
         total: usize,
     },
-    /// UI 收到後從快取重組該列。
+    /// On receiving it the UI rebuilds that row from the cache.
     AppUpdated(u32),
     ThumbReady(u32, PathBuf),
-    /// 縮圖下載失敗（1 天內不重試，記在快取）或寫入失敗（本次執行不再重試）。
+    /// A thumbnail download failed (not retried within 1 day, recorded in the cache) or a write failed (not retried in this run).
     ThumbFailed(u32),
-    /// Err 字串已去 key。
+    /// The Err string has the key removed.
     Owned {
-        /// 這份結果是替哪個帳號抓的；UI 據此丟掉切換帳號前的舊結果。
+        /// Which account this result was fetched for; the UI uses it to drop old results from before an account switch.
         steamid64: u64,
         result: Result<Vec<OwnedGame>, String>,
     },
-    /// 一位好友的遊戲庫。
+    /// One friend's game library.
     FriendGames {
         accountid: u32,
         result: FriendResult,
     },
-    /// 願望清單。Ok(None) 表示空的或不公開（分不出來）；Err 是失敗原因（沒有舊資料可沿用時）。
+    /// The wishlist. Ok(None) means empty or not public (they cannot be told apart); Err is the reason for the failure (when there is no old data to keep).
     Wishlist {
         steamid64: u64,
         result: Result<Option<Vec<WishlistItem>>, ListError>,
     },
-    /// 用 API 查到的成就完成度；沒有成就的遊戲 done 為 None。
+    /// Achievement progress found through the API; done is None for a game without achievements.
     Achievements {
         accountid: u32,
         appid: u32,
         done: Option<Achievements>,
     },
-    /// 標籤名稱清單，每種手上有的語言一份：(標籤 ID, 名稱)。
+    /// Tag name lists, one for each language at hand: (tag ID, name).
     TagNames(Vec<(Lang, Vec<(u32, String)>)>),
     Error(String),
 }
@@ -174,14 +174,14 @@ fn now_secs() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
-/// 刪除 key 的次數，介面與 worker 共用：還在排隊的工作才知道帶著的 key 已經刪除。
+/// Number of times the key was deleted, shared by the interface and the worker: only so can a queued job know the key it carries has been deleted.
 pub type KeyVersion = Arc<AtomicU64>;
 
-/// 有新事件時呼叫，通知介面來收；會在背景執行緒呼叫。
+/// Called when there are new events, telling the interface to collect them; called on the background thread.
 pub type Notify = Arc<dyn Fn() + Send + Sync>;
 
-/// 啟動背景 worker，連到 UI 已開好的同一個快取位置。
-/// 開不了時回報錯誤並不抓取：另開一個 UI 讀不到的快取，抓了也不會顯示。
+/// Starts the background worker, connected to the same cache location the UI has opened.
+/// When that cannot be opened, it reports an error and fetches nothing: a separate cache the UI cannot read would show nothing of what is fetched.
 pub fn spawn(
     cache: CacheLocation,
     thumbs_dir: PathBuf,
@@ -232,21 +232,21 @@ pub fn spawn(
             .run(&job_rx);
         });
     if let Err(e) = spawned {
-        // 執行緒沒建起來：job_rx 已隨閉包丟棄，UI 之後送 Job 會得知背景抓取已停止。
+        // The thread was not created: job_rx was dropped with the closure, and the UI learns that background fetching has stopped when it next sends a Job.
         let _ = fail_tx.send(spawn_failed_event(&e));
         fail_notify();
     }
     (job_tx, ev_rx)
 }
 
-/// worker 這一側開快取；開不了時給 UI 的錯誤事件（本次不抓取）。
+/// Opens the cache on the worker side; when it cannot, the error event for the UI (nothing is fetched this time).
 fn open_worker_cache(location: &CacheLocation) -> Result<Cache, Event> {
     location
         .open()
         .map_err(|e| Event::Error(t!("fetch.no_cache", error = e)))
 }
 
-/// 背景執行緒建立失敗時給 UI 的錯誤事件。
+/// Error event for the UI when the background thread cannot be created.
 fn spawn_failed_event(e: &std::io::Error) -> Event {
     Event::Error(t!("fetch.no_thread", error = e))
 }
@@ -255,7 +255,7 @@ struct Worker {
     http: Http,
     cache: Cache,
     thumbs_dir: PathBuf,
-    /// 找不到 Steam 時為 None。
+    /// None when Steam is not found.
     steam_root: Option<PathBuf>,
     notify: Notify,
     tx: Sender<Event>,
@@ -264,30 +264,30 @@ struct Worker {
     lang: Lang,
     /// Job::TagNames came and is not answered yet.
     tag_names_wanted: bool,
-    /// 本次執行中已知失敗的縮圖（已告訴 UI），不再重試也不再查快取。
-    /// 下載失敗另記在快取，跨次執行 1 天內不重試。
+    /// Thumbnails known to have failed in this run (the UI has been told); not retried and not looked up in the cache again.
+    /// Download failures are also recorded in the cache, and not retried within 1 day across runs.
     thumb_failed: HashSet<u32>,
-    /// 強制更新後還沒有結果的縮圖：自己的目錄已有舊檔也要重新下載，成功才覆寫。
+    /// Thumbnails without a result yet after a forced update: downloaded again even when its own folder has an old file, and overwritten only on success.
     thumb_forced: HashSet<u32>,
-    /// 遇到網路錯誤（或因此略過）的 appid 與連不上的主機；不寫快取，等那台主機恢復
-    /// （下一次成功請求）、閒置時的定期試探，或新的 Refresh、ForceOne 再試。
+    /// Appids that hit a network error (or were skipped because of one) and the unreachable hosts; nothing is written to the cache, and they are tried again once that host recovers
+    /// (the next successful request), on the regular probe while idle, or on a new Refresh or ForceOne.
     net_failed: HashMap<u32, String>,
-    /// 目前連不上的主機；有回應、試探、Refresh 或 ForceOne 之前，不為各款送請求過去。
+    /// Hosts unreachable now; no requests are sent there for each game before an answer, a probe, Refresh or ForceOne.
     down_hosts: HashSet<String>,
-    /// 上次閒置試探的 appid；下次從它後面接著挑，才不會一直試同一款。
+    /// Appid of the last idle probe; the next pick goes on after it, so the same game is not tried over and over.
     last_probe: u32,
-    /// 上次試探或遇到網路錯誤的時間；隔 NET_RETRY 才再試探。
+    /// Time of the last probe or network error; the next probe waits NET_RETRY.
     net_tried: Instant,
-    /// 各類錯誤上次回報的時間。
+    /// When each kind of error was last reported.
     last_error: HashMap<ErrorKind, Instant>,
-    /// 被延後的 appid 卡在哪些主機（暫停中的，加上連不上的縮圖主機）；
-    /// 這些主機都還不能用就直接跳過，不讀快取。
+    /// Which hosts the deferred appids are stuck on (paused ones, plus unreachable thumbnail hosts);
+    /// while none of these hosts can be used yet, they are skipped without reading the cache.
     blocked: HashMap<u32, Vec<String>>,
-    /// 等著抓遊戲庫的好友 accountid（快取沒有或已過期）。
+    /// Friend accountids waiting for their game library to be fetched (missing from the cache or expired).
     friends: VecDeque<u32>,
-    /// 抓好友遊戲庫用的 key（最近一次 FriendGames 帶來的，ForgetKey 清掉）；只在記憶體中。
+    /// Key for fetching friend game libraries (from the latest FriendGames, cleared by ForgetKey); in memory only.
     friend_key: String,
-    /// 要抓價格的 appid（最近一次 Job::Prices）；其他 appid 不發價格請求。
+    /// Appids to fetch prices for (the latest Job::Prices); other appids send no price requests.
     price_ids: HashSet<u32>,
     /// The store region of the last Job::Prices: prices are asked for, and stored, in it.
     price_region: Region,
@@ -337,9 +337,9 @@ impl Worker {
         (self.notify)();
     }
 
-    /// 每處理一個 appid 前先收完新 Job；UI 關閉（Sender 全部丟棄）就結束。
+    /// Collects all new Jobs before processing each appid; ends when the UI closes (all Senders dropped).
     fn run(mut self, rx: &Receiver<Job>) {
-        // 上次把延後的款重新試一輪的時間。
+        // Time the deferred games were last given another round.
         let mut retried = Instant::now();
         loop {
             loop {
@@ -353,7 +353,7 @@ impl Worker {
                 self.send_tag_names();
                 continue;
             }
-            // 好友的遊戲庫優先（通常只有幾位）；API 主機暫停中就先做其他工作。
+            // Friend game libraries first (usually only a few friends); while the API host is paused, other work comes first.
             if !self.friends.is_empty() && !self.friend_host_paused() {
                 self.next_friend();
                 continue;
@@ -374,8 +374,8 @@ impl Worker {
                 }
                 continue;
             }
-            // 佇列空了，或剩下的都卡在暫停中的主機：其他主機的事照做。
-            // 成就一次查一款，可能要查很久：不等它查完就試探。
+            // The queue is empty, or the rest wait on paused hosts: work for other hosts goes on.
+            // Achievements are asked one game at a time and may take long: probe without waiting for them to finish.
             if self.needs_probe() && self.net_tried.elapsed() >= NET_RETRY {
                 self.probe_network();
                 continue;
@@ -384,7 +384,7 @@ impl Worker {
                 self.next_achievement();
                 continue;
             }
-            // 等主機暫停結束、等下一次試探，或什麼都不用等；期間仍接收新 Job。
+            // Wait for a host pause to end, for the next probe, or for nothing; new Jobs are still received meanwhile.
             let wait = if self.queue.all_deferred()
                 || !self.friends.is_empty()
                 || self.achievements_waiting()
@@ -474,7 +474,7 @@ impl Worker {
                 self.use_lang(lang);
                 self.price_region = region;
                 self.price_ids = ids.iter().copied().collect();
-                // 同一批的 Refresh 已排進佇列的不重複；價格新鮮的在 process 裡略過。
+                // A Refresh of the same batch does not queue duplicates; fresh prices are skipped in process.
                 self.queue.merge(&ids);
                 self.send_progress();
             }
@@ -505,7 +505,7 @@ impl Worker {
         }
     }
 
-    /// 排入工作後馬上回報進度，不必等第一款做完。
+    /// Reports progress as soon as work is queued, without waiting for the first game to finish.
     fn send_progress(&self) {
         let (done, total) = self.queue.progress();
         if done < total {
@@ -528,10 +528,12 @@ mod tests {
     #[test]
     fn spawn_failure_becomes_error_event() {
         with_lang(Lang::ZhTw, || {
-            let e = std::io::Error::other("資源不足");
+            let e = std::io::Error::other("out of resources");
             match spawn_failed_event(&e) {
-                Event::Error(m) => assert!(m.contains("背景抓取") && m.contains("資源不足")),
-                other => panic!("預期錯誤事件，得到 {other:?}"),
+                Event::Error(m) => {
+                    assert!(m.contains("背景抓取") && m.contains("out of resources")) // cjk-ok: zh-TW wording
+                }
+                other => panic!("expected an error event, got {other:?}"),
             }
         });
         let e = std::io::Error::other("x");
@@ -547,7 +549,7 @@ mod tests {
 
     #[test]
     fn worker_cache_shares_ui_temp_cache() {
-        // 檔案開不起來時，UI 開的暫時快取位置交給 worker，worker 寫入的資料 UI 讀得到。
+        // When the file cannot be opened, the UI hands its temporary cache location to the worker, and the UI can read what the worker writes.
         let location = CacheLocation::new_shared_memory();
         let ui = location.open().unwrap();
         let worker = open_worker_cache(&location).unwrap();
@@ -567,14 +569,14 @@ mod tests {
                 std::env::temp_dir().join(format!("scs-worker-blocker-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let _guard = TempDir(dir.clone());
-            // 父目錄的位置被一般檔案佔住，建立資料夾必定失敗。
+            // A plain file takes the parent folder's place, so creating the folder always fails.
             let blocker = dir.join("blocker");
             std::fs::write(&blocker, b"x").unwrap();
             let location = CacheLocation::File(blocker.join("sub").join("cache.sqlite"));
             match open_worker_cache(&location) {
-                Err(Event::Error(m)) => assert!(m.contains("不抓取"), "訊息：{m}"),
-                Err(other) => panic!("預期錯誤事件，得到 {other:?}"),
-                Ok(_) => panic!("預期開啟失敗"),
+                Err(Event::Error(m)) => assert!(m.contains("不抓取"), "message: {m}"), // cjk-ok: zh-TW wording
+                Err(other) => panic!("expected an error event, got {other:?}"),
+                Ok(_) => panic!("expected the open to fail"),
             }
             let english = with_lang(Lang::En, || open_worker_cache(&location));
             assert!(matches!(english, Err(Event::Error(m)) if m.starts_with(
@@ -584,7 +586,7 @@ mod tests {
         });
     }
 
-    /// 比真實時間快 100 倍的時鐘：主迴圈等 1 秒，60 秒的限流暫停就過了。
+    /// A clock 100 times faster than real time: the main loop waits 1 second, and a 60-second rate limit pause is over.
     struct FastClock(Instant);
     impl http::Clock for FastClock {
         fn now(&self) -> Instant {
@@ -595,7 +597,7 @@ mod tests {
         }
     }
 
-    /// 第一個請求走 first，之後都走 rest。
+    /// The first request goes to first, all later ones to rest.
     struct FirstThen {
         first: FakeTransport,
         rest: FakeTransport,
@@ -612,7 +614,7 @@ mod tests {
         }
     }
 
-    /// 在目前的執行緒跑主迴圈，直到收到符合 done 的事件（最多 10 秒）；回傳收到的事件。
+    /// Runs the main loop on the current thread until an event matching done arrives (at most 10 seconds); returns the events received.
     fn run_until(
         w: Worker,
         events: Receiver<Event>,
@@ -632,14 +634,14 @@ mod tests {
                     break;
                 }
             }
-            drop(tx); // 主迴圈隨之結束。
+            drop(tx); // The main loop ends with it.
             seen
         });
         w.run(&rx);
         watcher.join().unwrap()
     }
 
-    /// 換成第一個請求回 reply、之後照 r.net 回應的網路；回傳收到第一個請求的傳輸層。
+    /// Switches to a network where the first request returns reply and later ones answer as r.net does; returns the transport that got the first request.
     fn first_reply(r: &mut Rig, reply: Reply) -> FakeTransport {
         let first = FakeTransport::default();
         first.route("https://", reply);
@@ -665,7 +667,7 @@ mod tests {
         }
     }
 
-    /// 先處理商店資料才查成就，即使成就的工作先到；API 主機連不上時等它恢復。
+    /// Store data is processed before achievements are asked, even when the achievement job arrives first; while the API host is unreachable, wait for it to recover.
     #[test]
     fn run_fetches_achievements_after_store_data() {
         let mut r = Rig::new();
@@ -677,11 +679,14 @@ mod tests {
         run_until(r.w, r.rx, Job::Refresh(Lang::ZhTw, vec![620]), |e| {
             matches!(e, Event::Achievements { appid: 620, .. })
         });
-        assert!(first.calls.borrow()[0].contains("GetItems"), "先抓商店資料");
+        assert!(
+            first.calls.borrow()[0].contains("GetItems"),
+            "store data first"
+        );
         assert_eq!(net.calls_to("GetPlayerAchievements"), 1);
     }
 
-    /// 圖片主機連不上一次時，不必等成就全部查完才補縮圖。
+    /// When the image host is unreachable once, thumbnails need not wait for all achievements to be asked.
     #[test]
     fn run_retries_thumbs_while_achievements_remain() {
         let mut r = Rig::new();
@@ -708,10 +713,13 @@ mod tests {
             .iter()
             .filter(|e| matches!(e, Event::Achievements { .. }))
             .count();
-        assert!(found < 100, "先查了 {found} 款成就才補縮圖");
+        assert!(
+            found < 100,
+            "asked {found} games' achievements before filling in thumbnails"
+        );
     }
 
-    /// 佇列裡剩下的都被商店限流擋住時，其他主機照樣試探，成就也照樣查。
+    /// When everything left in the queue is held up by store rate limiting, other hosts are still probed and achievements still asked.
     #[test]
     fn blocked_store_does_not_stop_probes_and_achievements() {
         for store in [404, 403] {
@@ -743,13 +751,13 @@ mod tests {
                 assert_eq!(
                     got,
                     (1, 1),
-                    "商店回 {store}，API 連不上：{achievements_down}"
+                    "store answers {store}, API unreachable: {achievements_down}"
                 );
             }
         }
     }
 
-    /// 3、4 的價格被 API 限流（api 是它的狀態碼），縮圖又遇到圖片主機連不上；各處理過一次。
+    /// Prices of 3 and 4 are rate limited by the API (api is its status code), and the thumbnails hit an unreachable image host; each is processed once.
     fn rig_with_deferred_prices(api: u16) -> Rig {
         let mut r = rig_with_store_items();
         r.net.route("GetItems", Reply::status(api));
@@ -768,12 +776,12 @@ mod tests {
         r
     }
 
-    /// API 一直限流時，圖片主機連不上一次，恢復後縮圖照樣補上。
+    /// While the API stays rate limited, the image host is unreachable once, and after it recovers the thumbnails are still filled in.
     #[test]
     fn rate_limited_prices_do_not_stop_thumb_retries() {
         for api in [500, 429] {
             let r = rig_with_deferred_prices(api);
-            // Rig 的時鐘不走，所以 API 一直在暫停中。
+            // The Rig clock does not move, so the API stays paused.
             r.net
                 .route("steamstatic", Reply::Status(200, IMAGE.to_vec()));
             let net = r.net.clone();
@@ -789,12 +797,16 @@ mod tests {
                 },
             );
             let ready = evs.iter().filter(|e| is_thumb(e)).count();
-            assert_eq!(ready, 2, "API 回 {api}");
-            assert_eq!(net.calls_to("GetItems"), 1, "API 回 {api}：不多問");
+            assert_eq!(ready, 2, "API answers {api}");
+            assert_eq!(
+                net.calls_to("GetItems"),
+                1,
+                "API answers {api}: no extra asking"
+            );
         }
     }
 
-    /// 等限流結束的款只有在它也等著連不上的主機時才要試探；試探前不必每次重讀快取。
+    /// A game waiting for a rate limit to end needs a probe only when it also waits for an unreachable host; no need to reread the cache before every probe.
     #[test]
     fn down_host_is_probed_only_when_something_waits_for_it() {
         let mut r = rig_with_deferred_prices(429);
@@ -802,16 +814,16 @@ mod tests {
         r.events();
         r.w.cache.fail_reads_for_test();
         assert_eq!(r.w.process(3), Outcome::Deferred { progressed: false });
-        assert_eq!(r.events(), [], "還在等，不讀快取");
+        assert_eq!(r.events(), [], "still waiting, no cache read");
 
-        // 限流結束，但 API 也連不上了：改成只等試探，不留在佇列裡。
+        // The rate limit is over, but the API is now unreachable too: it only waits for the probe now, and does not stay in the queue.
         let mut r = rig_with_deferred_prices(429);
         r.clock.advance(Duration::from_secs(61));
         r.w.down_hosts.insert("api.steampowered.com".into());
         assert_eq!(r.w.process(3), Outcome::Finished);
         assert!(r.w.net_failed.contains_key(&3));
 
-        // 圖片主機恢復、縮圖補上後，只剩價格在等限流；另一台主機連不上與它無關。
+        // Once the image host recovers and the thumbnails are filled in, only the price waits for the rate limit; another host being unreachable has nothing to do with it.
         let mut r = rig_with_deferred_prices(429);
         r.net
             .route("steamstatic", Reply::Status(200, IMAGE.to_vec()));
@@ -822,7 +834,7 @@ mod tests {
         assert!(!r.w.needs_probe(), "{:?}", r.w.blocked);
     }
 
-    /// 只剩成就在等限流結束時，主迴圈自己醒來查完，不必等新的工作。
+    /// When only achievements are waiting for a rate limit to end, the main loop wakes up by itself and finishes them, without waiting for new work.
     #[test]
     fn run_resumes_achievements_after_rate_limit() {
         let mut r = Rig::new();
@@ -837,12 +849,12 @@ mod tests {
         );
     }
 
-    /// 主機一直連不上時會一直試，但每隔 NET_RETRY 最多一次。
+    /// While a host stays unreachable it is tried again and again, but at most once every NET_RETRY.
     #[test]
     fn down_host_is_probed_once_per_interval() {
         let mut r = rig_with_store_items();
         r.net.route("steamstatic", Reply::Network);
-        // 快時鐘的節流只有 10 毫秒，擋不住太密的試探。
+        // The fast clock throttles for only 10 milliseconds, which cannot stop probes that come too often.
         r.w.http =
             Http::with_transport(Box::new(r.net.clone()), Box::new(FastClock(Instant::now())));
         let (tx, rx) = mpsc::channel();
@@ -856,27 +868,30 @@ mod tests {
         let most = start.elapsed().div_duration_f32(NET_RETRY) as usize + 1;
         stopper.join().unwrap();
         let calls = r.net.calls_to("steamstatic");
-        assert!((3..=most).contains(&calls), "{calls} 次，最多 {most} 次");
+        assert!((3..=most).contains(&calls), "{calls} times, at most {most}");
     }
 
-    /// 沒有其他工作時，主迴圈也會自己試探，恢復後查完剩下的成就。
+    /// With no other work, the main loop probes by itself too, and finishes the remaining achievements after recovery.
     #[test]
     fn run_resumes_achievements_after_network_error() {
         let mut r = Rig::new();
         r.net.route("GetPlayerAchievements", Reply::ok(ONE_DONE));
         first_reply(&mut r, Reply::Network);
         let net = r.net.clone();
-        // 連不上的款排到最後，所以第 1 款最後完成。
+        // The unreachable game is queued last, so game 1 finishes last.
         run_until(r.w, r.rx, ask_achievements(&[1, 2, 3]), |e| {
             matches!(e, Event::Achievements { appid: 1, .. })
         });
         assert_eq!(net.calls_to("GetPlayerAchievements"), 3);
     }
 
-    /// 第一次請求被限流或連不上的款，主迴圈之後會自己再抓到，不必等新的工作。
+    /// A game whose first request was rate limited or could not connect is fetched again later by the main loop by itself, without waiting for new work.
     #[test]
     fn run_retries_app_after_rate_limit_or_network_error() {
-        for (name, reply) in [("限流", Reply::status(429)), ("網路錯誤", Reply::Network)] {
+        for (name, reply) in [
+            ("rate limit", Reply::status(429)),
+            ("network error", Reply::Network),
+        ] {
             let mut r = Rig::new();
             r.serve_all_ok();
             let first = first_reply(&mut r, reply);
@@ -884,17 +899,20 @@ mod tests {
             let evs = run_until(r.w, r.rx, Job::Refresh(Lang::ZhTw, vec![620]), |e| {
                 *e == Event::AppUpdated(620)
             });
-            assert!(evs.contains(&updated), "{name}：{evs:?}");
+            assert!(evs.contains(&updated), "{name}: {evs:?}");
             assert_eq!(first.calls_to("GetItems"), 1, "{name}");
-            assert_eq!(r.net.calls_to("GetItems"), 1, "{name}：只重試一次");
+            assert_eq!(r.net.calls_to("GetItems"), 1, "{name}: retried only once");
         }
     }
 
-    /// 主迴圈會抓好友的遊戲庫；被限流時，就算沒有其他工作也會等暫停結束再抓。
+    /// The main loop fetches friend game libraries; when rate limited, it waits for the pause to end and fetches then, even with no other work.
     #[test]
     fn run_fetches_friends_even_after_rate_limit() {
         let games = Reply::ok(r#"{"response":{"games":[{"appid":40}]}}"#);
-        for (name, reply) in [("正常", games.clone()), ("限流", Reply::status(429))] {
+        for (name, reply) in [
+            ("normal", games.clone()),
+            ("rate limit", Reply::status(429)),
+        ] {
             let mut r = Rig::new();
             r.net.route("GetOwnedGames", games.clone());
             first_reply(&mut r, reply);
@@ -909,7 +927,7 @@ mod tests {
         }
     }
 
-    /// 刪除 key 時還在排隊的擁有清單不再用它送出；之後存的 key 照常。
+    /// When the key is deleted, a queued owned list is no longer sent with it; a key saved later works as usual.
     #[test]
     fn queued_owned_list_is_dropped_after_key_is_deleted() {
         let mut r = Rig::new();
@@ -928,7 +946,7 @@ mod tests {
         assert_eq!(ask("NEWKEY", 1), (1, 1));
     }
 
-    /// 排入時就有總數，做完一款再更新一次。
+    /// The total is there once queued, and is updated again after each game.
     #[test]
     fn run_reports_progress_when_queued_and_when_done() {
         let r = Rig::new();
@@ -946,7 +964,7 @@ mod tests {
         assert_eq!(progress, [(0, 1), (1, 1)]);
     }
 
-    /// 快取裡放好商店資料：2 是查無的款（要抓備援），3、4 只缺縮圖；1 什麼都沒有。
+    /// Store data put in the cache: 2 is not found (the fallback is fetched), 3 and 4 lack only thumbnails; 1 has nothing.
     fn rig_with_store_items() -> Rig {
         let r = Rig::new();
         for (id, body) in [
@@ -965,7 +983,7 @@ mod tests {
         r
     }
 
-    /// 處理一個工作與它排進的款、好友（延後的不再試）。
+    /// Processes one job and the games and friends it queues (deferred ones are not tried again).
     fn do_job(r: &mut Rig, job: Job) {
         r.w.handle(job);
         if std::mem::take(&mut r.w.tag_names_wanted) {
@@ -984,7 +1002,7 @@ mod tests {
         }
     }
 
-    /// 網路錯誤不記成失敗（失敗要等 1 天）：使用者再要一次就馬上重送。
+    /// A network error is not recorded as a failure (a failure waits 1 day): when the user asks again it is sent again at once.
     #[test]
     fn network_errors_are_retried_on_next_request() {
         type MakeJob = fn() -> Job;
@@ -1003,16 +1021,20 @@ mod tests {
             let first = r.net.calls_to(url);
             assert!(first > 0, "{url}");
             do_job(&mut r, job());
-            assert_eq!(r.net.calls_to(url), 2 * first, "{url}：應再送一次");
+            assert_eq!(
+                r.net.calls_to(url),
+                2 * first,
+                "{url}: should be sent again"
+            );
         }
     }
 
-    /// 主機限流暫停中：同主機的下一個請求不送，也不睡著等。
+    /// While the host is paused for rate limiting: the next request to the same host is not sent, and there is no sleeping either.
     #[test]
     fn paused_host_is_not_asked_again() {
         type MakeJobs = fn() -> Vec<Job>;
         let cases: [(&str, MakeJobs); 3] = [
-            // 繁中、英文各一個請求。
+            // One request each for Traditional Chinese and English.
             ("GetTagList", || vec![Job::TagNames(Lang::ZhTw)]),
             ("GetWishlist", || {
                 vec![
@@ -1029,7 +1051,10 @@ mod tests {
                 do_job(&mut r, job);
             }
             assert_eq!(r.net.calls_to(url), 1, "{url}");
-            assert!(r.clock.sleeps.borrow().is_empty(), "{url}：不該睡著等");
+            assert!(
+                r.clock.sleeps.borrow().is_empty(),
+                "{url}: should not sleep and wait"
+            );
         }
     }
 
@@ -1063,13 +1088,13 @@ mod tests {
         assert_eq!(
             with_lang(Lang::ZhTw, all),
             [
-                "個人檔案的遊戲資料不是公開的，或 key 不屬於此帳號",
-                "API key 無效",
-                "API 暫時限流，稍後再試",
-                "願望清單先前抓取失敗，1 天內不重試",
-                "先前抓取失敗，1 天內不重試",
-                "SteamID 無效",
-                "HTTP 錯誤：500",
+                "個人檔案的遊戲資料不是公開的，或 key 不屬於此帳號", // cjk-ok: zh-TW wording
+                "API key 無效",                                      // cjk-ok: zh-TW wording
+                "API 暫時限流，稍後再試",                            // cjk-ok: zh-TW wording
+                "願望清單先前抓取失敗，1 天內不重試",                // cjk-ok: zh-TW wording
+                "先前抓取失敗，1 天內不重試",                        // cjk-ok: zh-TW wording
+                "SteamID 無效",                                      // cjk-ok: zh-TW wording
+                "HTTP 錯誤：500",                                    // cjk-ok: zh-TW wording
             ]
         );
     }

@@ -1,19 +1,19 @@
-//! 解析 Steam 的 appcache\appinfo.vdf（二進位，唯讀），取每個 app 動態收藏條件要用的資料：
-//! 類型、商店標籤、商店分類、控制器支援、Steam Deck／SteamOS／Steam Machine／Steam Frame
-//! 相容性、支援語言；另取公開分支最後一次發佈的時間（「最近更新」欄）。
+//! Parses Steam's appcache\appinfo.vdf (binary, read-only) and takes from each app the data dynamic collection conditions use:
+//! type, store tags, store categories, controller support, Steam Deck/SteamOS/Steam Machine/Steam Frame
+//! compatibility and supported languages; also the time of the last public branch release (the "last updated" column).
 //!
-//! Valve 沒有官方文件，格式依公開的第三方實作（xPaw/SteamAppInfo 與 ValveKeyValue）：
-//! - 檔頭：magic（u32，低位元組是版本：0x27、0x28、0x29）、universe（u32）；
-//!   0x29 起再接 i64 的字串表位移（從檔案開頭算）。
-//! - 字串表（0x29 起）：u32 個數，接著那麼多個以 0 結尾的 UTF-8 字串。
-//! - 每個 app：appid（u32，0 表示結束）、size（u32，之後到這個 app 結尾的位元組數）、
-//!   infoState（u32）、lastUpdated（u32）、picsToken（u64）、SHA-1（20）、changeNumber（u32），
-//!   0x28 起再接二進位資料的 SHA-1（20），最後是二進位 KeyValues。
-//! - 二進位 KeyValues：每個節點是型別位元組＋鍵名＋值；鍵名在 0x29 起是字串表索引（i32），
-//!   之前是以 0 結尾的字串；0x08 或 0x0B 結束一個區塊。
+//! Valve has no official documentation; the format follows public third-party implementations (xPaw/SteamAppInfo and ValveKeyValue):
+//! - Header: magic (u32, the low byte is the version: 0x27, 0x28, 0x29), universe (u32);
+//!   from 0x29 on, followed by the i64 string table offset (from the start of the file).
+//! - String table (from 0x29 on): a u32 count, then that many UTF-8 strings ending in 0.
+//! - Each app: appid (u32, 0 means the end), size (u32, the number of bytes from here to the end of this app),
+//!   infoState (u32), lastUpdated (u32), picsToken (u64), SHA-1 (20), changeNumber (u32),
+//!   from 0x28 on followed by the SHA-1 of the binary data (20), and finally the binary KeyValues.
+//! - Binary KeyValues: each node is a type byte + key name + value; from 0x29 on the key name is a string table index (i32),
+//!   before that a string ending in 0; 0x08 or 0x0B ends a block.
 //!
-//! 所有數值皆為 little-endian。檔頭、字串表或長度不對回錯誤，單一款的內容看不懂只略過那一款；
-//! 不 panic、不越界、不無限迴圈。
+//! All numbers are little-endian. A wrong header, string table or length returns an error; content of a single app that is not understood skips only that app;
+//! no panics, no out-of-bounds reads, no endless loops.
 //!
 //! Since format 42 (Steam, late 2026) there is no single appinfo.vdf: Steam keeps the same data
 //! in up to 256 files appcache\appinfo\appinfo_00.vdf … appinfo_ff.vdf, and deletes the single
@@ -41,14 +41,14 @@ use super::{ParseProblem, SteamError};
 use crate::t;
 
 const FILE_NAME: &str = "appinfo.vdf";
-/// magic 去掉版本位元組後的固定部分。
+/// The fixed part of magic without the version byte.
 const MAGIC_BASE: u32 = 0x0756_4400;
 const OLDEST_VERSION: u32 = 0x27;
-/// 有二進位資料 SHA-1 的第一個版本。
+/// First version with the SHA-1 of the binary data.
 const BINARY_SHA_VERSION: u32 = 0x28;
-/// 鍵名改用字串表的第一個版本。
+/// First version whose key names use the string table.
 const STRING_TABLE_VERSION: u32 = 0x29;
-/// KeyValues 巢狀層數上限，防止惡意或損壞的檔案耗盡堆疊。
+/// Limit on KeyValues nesting depth, so a malicious or damaged file cannot use up the stack.
 const MAX_DEPTH: usize = 64;
 /// The folder in appcache that holds the shard files (format 42).
 const SHARD_DIR: &str = "appinfo";
@@ -63,10 +63,10 @@ const INDEX_ENTRY_LEN: usize = 16;
 /// The SHA-1 in front of each app's KeyValues in a shard.
 const DATA_SHA_LEN: usize = 20;
 
-/// 每個 appid 的 appinfo 資料；appinfo 沒有的 app 視為沒有標籤、分類等（Steam 也是這樣算）。
+/// Appinfo data by appid; an app appinfo does not have counts as having no tags, categories and so on (Steam counts it that way too).
 pub type AppMetaMap = HashMap<u32, AppMeta>;
 
-/// 一次讀取的結果：讀到的資料，加上內容看不懂而略過的款數。
+/// Result of one read: the data read, plus the number of apps skipped because their content was not understood.
 #[derive(Debug, Default)]
 pub struct AppMetaLoad {
     pub map: AppMetaMap,
@@ -77,7 +77,7 @@ pub struct AppMetaLoad {
     pub unread_shards: usize,
 }
 
-/// common/controller_support。
+/// common/controller_support.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ControllerSupport {
     #[default]
@@ -86,36 +86,36 @@ pub enum ControllerSupport {
     Full,
 }
 
-/// 單一 app 從 appinfo 取出的資料。相容性欄位：0 未知、1 不支援、2 可遊玩、3 已驗證
-/// （SteamOS 只有 1 不支援、2 相容）；沒有資料時為 0。
+/// Data taken from appinfo for a single app. Compatibility fields: 0 unknown, 1 unsupported, 2 playable, 3 verified
+/// (SteamOS has only 1 unsupported and 2 compatible); 0 when there is no data.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AppMeta {
-    /// common/type（例如 game、dlc、tool），已轉小寫；沒有時為 None。
+    /// common/type (such as game, dlc, tool), in lower case; None when missing.
     pub kind: Option<String>,
-    /// common/sortas（排序用名稱），已轉小寫；沒有時為 None。
+    /// common/sortas (the sort name), in lower case; None when missing.
     pub sort_as: Option<String>,
-    /// common/store_tags 的標籤 ID（依出現順序、去重）。
+    /// Tag IDs of common/store_tags (in order of appearance, without duplicates).
     pub store_tags: Vec<u32>,
-    /// common/category 的商店分類 ID（category_N 的 N，遞增）。
+    /// Store category IDs of common/category (the N of category_N, ascending).
     pub categories: Vec<u32>,
     pub controller: ControllerSupport,
-    /// common/steam_deck_compatibility/category。
+    /// common/steam_deck_compatibility/category.
     pub deck: u8,
-    /// common/steam_deck_compatibility/steamos_compatibility。
+    /// common/steam_deck_compatibility/steamos_compatibility.
     pub steam_os: u8,
-    /// common/steam_deck_compatibility/steam_machine_compatibility。
+    /// common/steam_deck_compatibility/steam_machine_compatibility.
     pub machine: u8,
-    /// common/steam_frame_compatibility/category。
+    /// common/steam_frame_compatibility/category.
     pub frame: u8,
-    /// 支援的語言：第 n 位元是 Steam 語言編號 n（見 LANGUAGES）。
+    /// Supported languages: bit n is Steam language number n (see LANGUAGES).
     pub languages: u64,
-    /// depots/branches/public/timeupdated：公開分支最後一次發佈的時間（Unix 秒）；
-    /// 沒有或不是正數時為 None。
+    /// depots/branches/public/timeupdated: the time of the last public branch release (Unix seconds);
+    /// None when missing or not positive.
     pub updated: Option<i64>,
 }
 
 impl AppMeta {
-    /// appinfo 沒有這個 app 時用的空資料。
+    /// Empty data used when appinfo does not have this app.
     pub const EMPTY: AppMeta = AppMeta {
         kind: None,
         sort_as: None,
@@ -131,7 +131,7 @@ impl AppMeta {
     };
 }
 
-/// Steam 的語言編號（ELanguage）依序對應的 appinfo 語言名稱；動態收藏的語言組存的是這個編號。
+/// Appinfo language names in the order of Steam's language numbers (ELanguage); the language group of a dynamic collection stores this number.
 pub const LANGUAGES: [&str; 32] = [
     "english",
     "german",
@@ -167,7 +167,7 @@ pub const LANGUAGES: [&str; 32] = [
     "malay",
 ];
 
-/// appinfo 的語言名稱對應的編號；"korean" 視同 "koreana"（Steam 也這樣對應）。
+/// Number of an appinfo language name; "korean" counts as "koreana" (Steam maps it that way too).
 fn language_index(name: &[u8]) -> Option<u32> {
     let name = if name.eq_ignore_ascii_case(b"korean") {
         b"koreana".as_slice()
@@ -180,7 +180,7 @@ fn language_index(name: &[u8]) -> Option<u32> {
         .and_then(|i| u32::try_from(i).ok())
 }
 
-/// 唯讀游標；所有讀取都先檢查長度。
+/// Read-only cursor; every read checks the length first.
 struct Reader<'a> {
     buf: &'a [u8],
     pos: usize,
@@ -225,7 +225,7 @@ impl<'a> Reader<'a> {
         Ok(i64::from_le_bytes(self.array()?))
     }
 
-    /// 以 0 結尾的字串（不含結尾的 0）。
+    /// A string ending in 0 (without the ending 0).
     fn cstr(&mut self) -> Result<&'a [u8], String> {
         let rest = &self.buf[self.pos..];
         let len = rest
@@ -238,7 +238,7 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// 二進位 KeyValues 的值；只保留需要的內容，其餘略過不存。
+/// Value of binary KeyValues; keeps only what is needed and skips the rest without storing it.
 enum Node<'a> {
     Object(Vec<(&'a [u8], Node<'a>)>),
     Str(&'a [u8]),
@@ -255,25 +255,25 @@ impl<'a> Node<'a> {
     }
 }
 
-/// 區塊內容要不要保留：只留 appinfo/common 底下用得到的區塊，其餘只略過不存。
+/// Whether to keep a block's content: only the blocks used under appinfo/common are kept, the rest are skipped without storing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Keep {
     Skip,
-    /// 一個 app 的最上層。
+    /// Top level of one app.
     Root,
-    /// appinfo 區塊。
+    /// The appinfo block.
     AppInfo,
-    /// common 區塊。
+    /// The common block.
     Common,
-    /// depots 區塊（只往下找 branches）。
+    /// The depots block (only branches is looked for below it).
     Depots,
-    /// depots/branches 區塊（只往下找 public）。
+    /// The depots/branches block (only public is looked for below it).
     Branches,
-    /// 用得到的區塊，整個保留。
+    /// A block that is used, kept whole.
     All,
 }
 
-/// common 底下要保留的區塊。
+/// Blocks to keep under common.
 const COMMON_OBJECTS: [&[u8]; 6] = [
     b"store_tags",
     b"category",
@@ -298,7 +298,7 @@ fn child_keep(parent: Keep, key: &[u8]) -> Keep {
 
 struct KvReader<'a, 't> {
     r: Reader<'a>,
-    /// 0x29 起的字串表；None 表示鍵名是以 0 結尾的字串。
+    /// String table from 0x29 on; None means key names are strings ending in 0.
     strings: Option<&'t [&'a [u8]]>,
 }
 
@@ -318,7 +318,7 @@ impl<'a> KvReader<'a, '_> {
         }
     }
 
-    /// 讀一個區塊的子節點，直到結束標記；keep 為 Skip 時只略過不存。
+    /// Reads the child nodes of a block up to the end mark; with keep as Skip they are only skipped, not stored.
     fn object(&mut self, depth: usize, keep: Keep) -> Result<Vec<(&'a [u8], Node<'a>)>, String> {
         if depth > MAX_DEPTH {
             return Err(t!("appinfo.too_deep", max = MAX_DEPTH));
@@ -347,12 +347,12 @@ impl<'a> KvReader<'a, '_> {
                 }
                 0x01 => Node::Str(self.r.cstr()?),
                 0x02 => Node::Int(i64::from(self.r.i32()?)),
-                // float32、pointer、color：4 位元組。
+                // float32, pointer, color: 4 bytes.
                 0x03 | 0x04 | 0x06 => {
                     self.r.take(4)?;
                     Node::Other
                 }
-                // 寬字串：i32 字元數（含結尾），每字元 2 位元組。
+                // Wide string: i32 character count (with the end), 2 bytes per character.
                 0x05 => {
                     let n = usize::try_from(self.r.i32()?)
                         .map_err(|_| t!("appinfo.negative_length", position = at))?;
@@ -392,7 +392,7 @@ fn to_u32(n: &Node) -> Option<u32> {
     }
 }
 
-/// 相容性分類（0–3）；沒有或看不懂時為 0（未知）。
+/// Compatibility category (0-3); 0 (unknown) when missing or not understood.
 fn to_compat(n: Option<&Node>) -> u8 {
     n.and_then(to_u32)
         .and_then(|v| u8::try_from(v).ok())
@@ -400,7 +400,7 @@ fn to_compat(n: Option<&Node>) -> u8 {
         .unwrap_or(0)
 }
 
-/// "1"、"true" 或非 0 整數為真。
+/// "1", "true" or a non-zero integer is true.
 fn truthy(n: &Node) -> bool {
     match n {
         Node::Int(i) => *i != 0,
@@ -416,8 +416,8 @@ fn lower(n: Option<&Node>) -> Option<String> {
     }
 }
 
-/// 支援語言：以 supported_languages/<語言>/supported 為準；沒有 supported_languages
-/// 時才看舊的 languages/<語言>。
+/// Supported languages: supported_languages/<language>/supported counts; only without supported_languages
+/// is the old languages/<language> looked at.
 fn languages(common: &Node) -> u64 {
     let mut bits = 0u64;
     let mut set = |name: &[u8]| {
@@ -441,7 +441,7 @@ fn languages(common: &Node) -> u64 {
     bits
 }
 
-/// 公開分支最後一次發佈的時間。
+/// Time of the last public branch release.
 fn public_updated(info: &Node) -> Option<i64> {
     match info
         .child(b"depots")?
@@ -456,7 +456,7 @@ fn public_updated(info: &Node) -> Option<i64> {
     .filter(|&t| t > 0)
 }
 
-/// 從一個 app 的 KeyValues 根節點取出 common 底下要用的欄位與公開分支的更新時間。
+/// Takes the fields used under common and the public branch update time from the root KeyValues node of one app.
 fn extract(root: &Node) -> AppMeta {
     let info = root.child(b"appinfo").unwrap_or(root);
     let updated = public_updated(info);
@@ -515,7 +515,7 @@ fn extract(root: &Node) -> AppMeta {
     }
 }
 
-/// 解析 appinfo.vdf 的位元組。此函式不知道路徑，錯誤只帶檔名，由 load_app_meta 補上完整路徑。
+/// Parses the bytes of appinfo.vdf. This function does not know the path: errors carry only the file name, and load_app_meta adds the full path.
 pub fn parse_appinfo(bytes: &[u8]) -> Result<AppMetaLoad, SteamError> {
     parse_inner(bytes)
         .map_err(|msg| SteamError::Parse(PathBuf::from(FILE_NAME), ParseProblem::Text(msg)))
@@ -546,7 +546,7 @@ fn parse_inner(bytes: &[u8]) -> Result<AppMetaLoad, String> {
         let mut t = Reader::new(bytes);
         t.pos = offset;
         let count = t.u32()?;
-        // 每個字串至少 1 位元組，個數不可能超過剩下的位元組數。
+        // Every string is at least 1 byte, so the count cannot be more than the bytes left.
         if count as usize > bytes.len() - t.pos {
             return Err(t!("appinfo.bad_table_size", number = count));
         }
@@ -564,7 +564,7 @@ fn parse_inner(bytes: &[u8]) -> Result<AppMetaLoad, String> {
     loop {
         let appid = r.u32()?;
         if appid == 0 {
-            // 每一款都看不懂，是格式變了或字串表不對，不是個別資料壞掉。
+            // When no app at all is understood, the format changed or the string table is wrong, not single records broken.
             return match first_error {
                 Some(e) if out.map.is_empty() => Err(e),
                 _ => Ok(out),
@@ -578,7 +578,7 @@ fn parse_inner(bytes: &[u8]) -> Result<AppMetaLoad, String> {
             r: Reader::new(body),
             strings,
         };
-        // infoState、lastUpdated、picsToken、SHA-1、changeNumber。
+        // infoState, lastUpdated, picsToken, SHA-1, changeNumber.
         let mut skip = 4 + 4 + 8 + 20 + 4;
         if version >= BINARY_SHA_VERSION {
             skip += 20;
@@ -598,12 +598,12 @@ fn parse_inner(bytes: &[u8]) -> Result<AppMetaLoad, String> {
     }
 }
 
-/// Steam 的 appinfo.vdf 路徑。
+/// Path of Steam's appinfo.vdf.
 pub fn appinfo_path(root: &Path) -> PathBuf {
     root.join("appcache").join(FILE_NAME)
 }
 
-/// 唯讀讀取並解析 appinfo.vdf。
+/// Reads appinfo.vdf read-only and parses it.
 pub fn load_app_meta(root: &Path) -> Result<AppMetaLoad, SteamError> {
     let path = appinfo_path(root);
     let bytes = read_bytes_with_retry(&path)?;
@@ -963,17 +963,17 @@ pub(crate) mod tests {
     use super::*;
     use crate::i18n::{Lang, with_lang};
 
-    /// 自編的 KeyValues 節點，用來組出測試用的二進位資料。
+    /// Invented KeyValues node, for building binary data for tests.
     enum Kv {
         Obj(&'static str, Vec<Kv>),
         Str(&'static str, &'static str),
         I32(&'static str, i32),
         U64(&'static str, u64),
-        /// 任意型別：型別位元組、鍵名、值的原始位元組。
+        /// Any type: the raw bytes of the type byte, the key name and the value.
         Raw(u8, &'static str, &'static [u8]),
     }
 
-    /// 組二進位 KeyValues；table 為 Some 時鍵名寫成字串表索引（遇到新字串就加入）。
+    /// Builds binary KeyValues; when table is Some, key names are written as string table indexes (new strings are added).
     fn encode(nodes: &[Kv], table: &mut Option<Vec<String>>, out: &mut Vec<u8>) {
         fn key(k: &str, table: &mut Option<Vec<String>>, out: &mut Vec<u8>) {
             match table {
@@ -1023,7 +1023,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// 組一個完整的 appinfo.vdf（指定版本）。
+    /// Builds a whole appinfo.vdf (of the given version).
     fn build(version: u32, apps: &[(u32, Vec<Kv>)]) -> Vec<u8> {
         let mut table = (version >= 0x29).then(Vec::new);
         let mut out = Vec::new();
@@ -1062,7 +1062,7 @@ pub(crate) mod tests {
         out
     }
 
-    /// 自編的兩個 app：10 有類型與標籤（含重複），20 沒有 common/store_tags。
+    /// Two invented apps: 10 has a type and tags (with a duplicate), 20 has no common/store_tags.
     fn sample_apps() -> Vec<(u32, Vec<Kv>)> {
         vec![
             (
@@ -1117,7 +1117,7 @@ pub(crate) mod tests {
                                         Kv::Obj("klingon", vec![Kv::Str("supported", "true")]),
                                     ],
                                 ),
-                                // 有 supported_languages 時不看舊的 languages。
+                                // With supported_languages, the old languages is not looked at.
                                 Kv::Obj("languages", vec![Kv::Str("french", "1")]),
                             ],
                         ),
@@ -1170,7 +1170,7 @@ pub(crate) mod tests {
         ]
     }
 
-    /// 自編的 appinfo.vdf（0x29 版）：app 10 有標籤 19、12095，app 20 沒有標籤。
+    /// Invented appinfo.vdf (version 0x29): app 10 has tags 19 and 12095, app 20 has no tags.
     pub(crate) fn sample_file() -> Vec<u8> {
         build(0x29, &sample_apps())
     }
@@ -1191,11 +1191,11 @@ pub(crate) mod tests {
                 deck: 3,
                 steam_os: 2,
                 machine: 2,
-                // 超出 0–3 的值看不懂，當成未知。
+                // Values outside 0-3 are not understood and count as unknown.
                 frame: 0,
-                // english（0）與 tchinese（7）；只有字幕的 german 不算。
+                // english (0) and tchinese (7); german with subtitles only does not count.
                 languages: 1 | 1 << 7,
-                // 只看 public 分支，不看 beta。
+                // Only the public branch counts, not beta.
                 updated: Some(1_700_000_123),
             }
         );
@@ -1203,7 +1203,7 @@ pub(crate) mod tests {
             apps[&20],
             AppMeta {
                 kind: Some("dlc".into()),
-                // 舊格式 languages：english（0）與 korean（視同 koreana，4）。
+                // Old-format languages: english (0) and korean (counts as koreana, 4).
                 languages: 1 | 1 << 4,
                 ..AppMeta::default()
             }
@@ -1236,14 +1236,14 @@ pub(crate) mod tests {
             )]
         };
         let parse = |depots| parse_appinfo(&build(0x29, &app(depots))).unwrap().map[&5].updated;
-        assert_eq!(parse(vec![]), None, "沒有 branches");
+        assert_eq!(parse(vec![]), None, "no branches");
         assert_eq!(
             parse(vec![Kv::Obj(
                 "branches",
                 vec![Kv::Obj("beta", vec![Kv::I32("timeupdated", 9)])]
             )]),
             None,
-            "沒有 public 分支"
+            "no public branch"
         );
         assert_eq!(
             parse(vec![Kv::Obj(
@@ -1254,7 +1254,7 @@ pub(crate) mod tests {
                 )]
             )]),
             Some(1_600_000_000),
-            "整數值"
+            "integer value"
         );
         assert_eq!(
             parse(vec![Kv::Obj(
@@ -1262,9 +1262,9 @@ pub(crate) mod tests {
                 vec![Kv::Obj("public", vec![Kv::Str("timeupdated", "0")])]
             )]),
             None,
-            "0 視為沒有"
+            "0 counts as none"
         );
-        // 沒有 common 也要讀得到更新時間。
+        // The update time can be read even without common.
         let bare = vec![(
             6,
             vec![Kv::Obj(
@@ -1310,7 +1310,7 @@ pub(crate) mod tests {
         assert_eq!(language_index(b"klingon"), None);
     }
 
-    /// 動態收藏存的是語言編號，順序錯了就會篩到別的語言。
+    /// A dynamic collection stores language numbers; the wrong order would filter for other languages.
     #[test]
     fn language_order_is_steam_elanguage() {
         assert_eq!(
@@ -1322,16 +1322,16 @@ pub(crate) mod tests {
         );
     }
 
-    /// 用不到的節點也要略過正確的長度，後面的節點才讀得對。
+    /// Nodes that are not used are skipped by the right length too, so the nodes after them read right.
     #[test]
     fn unused_node_types_are_skipped_by_length() {
         let nodes: [(u8, &'static [u8]); 7] = [
             (0x03, &[0xFF; 4]),
             (0x04, &[0xFF; 4]),
             (0x06, &[0xFF; 4]),
-            (0x05, &[2, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]), // 2 個字元，各 2 位元組
+            (0x05, &[2, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]), // 2 characters, 2 bytes each
             (0x07, &[0xFF; 8]),
-            (0x09, &[3, 0, 0, 0, 0xFF, 0xFF, 0xFF]), // 3 位元組
+            (0x09, &[3, 0, 0, 0, 0xFF, 0xFF, 0xFF]), // 3 bytes
             (0x0A, &[0xFF; 8]),
         ];
         for (ty, value) in nodes {
@@ -1341,7 +1341,7 @@ pub(crate) mod tests {
             let kind = parsed.map(|l| l.map[&5].kind.clone());
             assert!(
                 matches!(&kind, Ok(Some(k)) if k == "game"),
-                "型別 {ty:#04x}：{kind:?}"
+                "type {ty:#04x}: {kind:?}"
             );
         }
     }
@@ -1364,7 +1364,7 @@ pub(crate) mod tests {
             for len in 0..bytes.len() {
                 assert!(
                     parse_appinfo(&bytes[..len]).is_err(),
-                    "版本 {version:#x} 截到 {len} 位元組應回錯誤"
+                    "version {version:#x} cut to {len} bytes should return an error"
                 );
             }
         }
@@ -1384,21 +1384,21 @@ pub(crate) mod tests {
 
     #[test]
     fn bad_string_index_and_huge_sizes_are_err() {
-        // 字串表個數改成 0：所有鍵名索引都超出範圍。
+        // String table count set to 0: every key name index is out of range.
         let mut bytes = build(0x29, &sample_apps());
         let offset = i64::from_le_bytes(bytes[8..16].try_into().unwrap()) as usize;
         bytes[offset..offset + 4].copy_from_slice(&0u32.to_le_bytes());
         assert!(parse_appinfo(&bytes).is_err());
-        // 字串表個數超大。
+        // A huge string table count.
         bytes[offset..offset + 4].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(parse_appinfo(&bytes).is_err());
-        // 字串表位移超出檔案。
+        // String table offset outside the file.
         let mut bytes = build(0x29, &sample_apps());
         bytes[8..16].copy_from_slice(&i64::MAX.to_le_bytes());
         assert!(parse_appinfo(&bytes).is_err());
         bytes[8..16].copy_from_slice(&(-1i64).to_le_bytes());
         assert!(parse_appinfo(&bytes).is_err());
-        // app 的長度超大。
+        // A huge app length.
         let mut bytes = build(0x27, &sample_apps());
         bytes[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(parse_appinfo(&bytes).is_err());
@@ -1423,20 +1423,20 @@ pub(crate) mod tests {
         assert!(parse_appinfo(&bytes).is_err());
     }
 
-    /// 一款的內容看不懂只略過那一款，並回報款數。
+    /// Content of one app that is not understood skips only that app, and the count is reported.
     #[test]
     fn unreadable_app_is_skipped_and_counted() {
         for version in [0x27, 0x28, 0x29] {
             let mut apps = sample_apps();
             apps.insert(0, (5, vec![Kv::Raw(0x42, "x", &[])]));
             let load = parse_appinfo(&build(version, &apps)).unwrap();
-            assert_eq!(load.skipped, 1, "版本 {version:#x}");
+            assert_eq!(load.skipped, 1, "version {version:#x}");
             assert_eq!(load.map.len(), 2);
             assert_eq!(load.map[&10].store_tags, [19, 12095]);
         }
     }
 
-    /// 每一款都看不懂表示格式變了：回錯誤，介面才會沿用上次的資料。
+    /// When no app is understood, the format changed: return an error, so the interface keeps the last data.
     #[test]
     fn unknown_node_type_in_every_app_is_err() {
         let apps = [5, 6].map(|id| (id, vec![Kv::Raw(0x42, "x", &[])]));
@@ -1458,7 +1458,7 @@ pub(crate) mod tests {
         assert_eq!(meta[&10].store_tags, [19, 12095]);
         match bad {
             Err(SteamError::Parse(p, _)) => assert!(p.starts_with(&root) && p.ends_with(FILE_NAME)),
-            other => panic!("預期解析錯誤，得到 {other:?}"),
+            other => panic!("expected a parse error, got {other:?}"),
         }
     }
 
@@ -1478,7 +1478,7 @@ pub(crate) mod tests {
             reasons(&[]),
             [
                 "the data ends unexpectedly at byte 0",
-                "資料在第 0 位元組意外結束"
+                "資料在第 0 位元組意外結束" // cjk-ok: zh-TW wording
             ]
         );
         let bytes = build(0x29, &sample_apps());
@@ -1491,25 +1491,25 @@ pub(crate) mod tests {
             with(3, &[0x08]),
             [
                 "the file does not start like an appinfo file",
-                "開頭標記不符，不是 appinfo 檔案"
+                "開頭標記不符，不是 appinfo 檔案" // cjk-ok: zh-TW wording
             ]
         );
         assert_eq!(
             with(0, &[0x2A]),
-            ["unsupported format version 0x2a", "不支援的格式版本 0x2a"]
+            ["unsupported format version 0x2a", "不支援的格式版本 0x2a"] // cjk-ok: zh-TW wording
         );
         assert_eq!(
             with(8, &(-1i64).to_le_bytes()),
             [
                 "the string table offset -1 is outside the file",
-                "字串表位移 -1 超出檔案範圍"
+                "字串表位移 -1 超出檔案範圍" // cjk-ok: zh-TW wording
             ]
         );
         assert_eq!(
             with(8, &i64::MAX.to_le_bytes()),
             [
                 "the string table offset 9223372036854775807 is outside the file",
-                "字串表位移 9223372036854775807 超出檔案範圍"
+                "字串表位移 9223372036854775807 超出檔案範圍" // cjk-ok: zh-TW wording
             ]
         );
         let table = i64::from_le_bytes(bytes[8..16].try_into().unwrap()) as usize;
@@ -1523,7 +1523,7 @@ pub(crate) mod tests {
             with(table, &u32::MAX.to_le_bytes()),
             [
                 "4294967295 strings in the string table do not fit in the file",
-                "字串表個數 4294967295 超出檔案範圍"
+                "字串表個數 4294967295 超出檔案範圍" // cjk-ok: zh-TW wording
             ]
         );
         let mut inline = build(0x27, &[(5, Vec::new())]);
@@ -1532,7 +1532,7 @@ pub(crate) mod tests {
             reasons(&inline),
             [
                 "the data length 999 of app 5 is outside the file",
-                "app 5 的資料長度 999 超出檔案範圍"
+                "app 5 的資料長度 999 超出檔案範圍" // cjk-ok: zh-TW wording
             ]
         );
     }
@@ -1545,15 +1545,15 @@ pub(crate) mod tests {
             en.starts_with("app 5: unknown node type 0x42 at byte "),
             "{en}"
         );
-        assert!(zh.starts_with("app 5：第 "), "{zh}");
-        assert!(zh.ends_with(" 位元組有未知的節點型別 0x42"), "{zh}");
+        assert!(zh.starts_with("app 5：第 "), "{zh}"); // cjk-ok: zh-TW wording
+        assert!(zh.ends_with(" 位元組有未知的節點型別 0x42"), "{zh}"); // cjk-ok: zh-TW wording
         let [en, zh] = reasons(&app(0x05, &[0xFF; 4]));
         assert!(
             en.starts_with("app 5: the length of the wide string at byte "),
             "{en}"
         );
         assert!(en.ends_with(" is negative"), "{en}");
-        assert!(zh.ends_with(" 位元組的寬字串長度為負"), "{zh}");
+        assert!(zh.ends_with(" 位元組的寬字串長度為負"), "{zh}"); // cjk-ok: zh-TW wording
     }
 
     #[test]
@@ -1567,7 +1567,7 @@ pub(crate) mod tests {
             reasons(&nested(MAX_DEPTH + 1)),
             [
                 "app 5: KeyValues are nested more than 64 levels deep",
-                "app 5：KeyValues 巢狀超過 64 層"
+                "app 5：KeyValues 巢狀超過 64 層" // cjk-ok: zh-TW wording
             ]
         );
     }
@@ -1700,14 +1700,14 @@ pub(crate) mod tests {
             reasons(&bytes, 3),
             [
                 ("the header checksum does not match".into(), None),
-                ("檔頭的檢查碼不符".into(), None)
+                ("檔頭的檢查碼不符".into(), None) // cjk-ok: zh-TW wording
             ]
         );
         assert_eq!(
             reasons(&good, 4),
             [
                 ("the file holds shard 3 instead of shard 4".into(), Some(2)),
-                ("檔案存的是第 3 片，不是第 4 片".into(), Some(2))
+                ("檔案存的是第 3 片，不是第 4 片".into(), Some(2)) // cjk-ok: zh-TW wording
             ]
         );
         let mut bytes = good.clone();
@@ -1725,7 +1725,7 @@ pub(crate) mod tests {
                 ),
                 (
                     format!(
-                        "檔案長 {} 位元組，檔頭的長度加起來卻是 {len} 位元組",
+                        "檔案長 {} 位元組，檔頭的長度加起來卻是 {len} 位元組", // cjk-ok: zh-TW wording
                         len + 1
                     ),
                     Some(2)
@@ -1741,7 +1741,7 @@ pub(crate) mod tests {
                     "the checksum of the index and the string table does not match".into(),
                     Some(2)
                 ),
-                ("索引與字串表的檢查碼不符".into(), Some(2))
+                ("索引與字串表的檢查碼不符".into(), Some(2)) // cjk-ok: zh-TW wording
             ]
         );
     }

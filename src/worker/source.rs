@@ -1,4 +1,4 @@
-//! 各來源的網址、快取判斷與回應驗證。
+//! URLs, cache checks and reply validation of each source.
 
 use super::now_secs;
 use super::report::FetchKind;
@@ -13,12 +13,12 @@ use crate::i18n::Lang;
 use crate::steam::appinfo::LANGUAGES;
 use crate::thumbs::Picture;
 
-/// 單一來源這一輪要做什麼。
+/// What to do with a single source in this round.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Step {
-    /// 新鮮或近期失敗：不抓。
+    /// Fresh or failed recently: no fetch.
     Skip,
-    /// 需要抓但主機因 429 暫停中：保留 Missing/Stale，晚點再試。
+    /// Needs a fetch, but the host is paused after a 429: keep Missing/Stale and try again later.
     Defer,
     Fetch,
 }
@@ -50,9 +50,9 @@ pub(super) fn source_url(src: Source, appid: u32) -> String {
         Source::Reviews(lang) => http::reviews_url(appid, lang),
         Source::TagList(lang) => http::tag_list_url(lang),
         Source::Price(region) => http::price_items_url(&[appid], region),
-        // 願望清單的 appid 欄是 accountid。
+        // The wishlist's appid column is the accountid.
         Source::Wishlist => http::wishlist_url(http::STEAMID64_BASE + u64::from(appid)),
-        // 這裡沒有 key；實際的請求由 achievements.rs 送出。
+        // No key here; achievements.rs sends the real request.
         Source::Achievements(accountid, lang) => http::achievements_url("", accountid, appid, lang),
         // Only a note about the requests above.
         Source::AchievementsPrivate(accountid) => {
@@ -82,8 +82,8 @@ impl CoverSource {
     }
 }
 
-/// 縮圖下載網址：每種語言（lang 優先）依序找快取的 GetItems 圖片、appdetails 的 header_image，
-/// 指向 Steam 圖片主機就用它；都沒有（缺少、非 https、其他主機）則用舊的 CDN 網址。
+/// Thumbnail download URL: for each language (lang first), in order, the cached GetItems image and the appdetails header_image are looked for,
+/// and used when they point to a Steam image host; when there is none (missing, not https, another host), the old CDN URL is used.
 pub(super) fn cover_source(cache: &Cache, appid: u32, lang: Lang) -> CoverSource {
     let named = named_covers(cache, appid, lang).into_iter().next();
     named.unwrap_or_else(|| CoverSource::fixed(appid))
@@ -146,8 +146,8 @@ fn picture_at(url: &str, lang: Lang) -> Picture {
     }
 }
 
-/// GetItems 已回應，但沒有這一款可用的資料：要改用 appdetails 與 GetAppReviews。
-/// 舊版會把暫時的錯誤代碼也當成查無存進快取，所以解析不了的內容也算。
+/// GetItems has answered, but has no usable data for this game: appdetails and GetAppReviews are used instead.
+/// Old versions also stored temporary error codes in the cache as not found, so content that cannot be parsed counts too.
 ///
 /// Whether GetItems has a game does not depend on the language. When it had the game in another
 /// language, the game has gone since: that old item stays in use, as it does in one language.
@@ -183,12 +183,12 @@ pub(super) fn known_empty(
     })
 }
 
-/// 商店資料（縮圖網址也從這裡來）的來源。
+/// Source of the store data (the thumbnail URL comes from here too).
 pub(super) fn is_details(src: Source) -> bool {
     matches!(src, Source::StoreItems(_) | Source::AppDetails(_))
 }
 
-/// 解析得了才算成功，存進快取的一定是讀得懂的內容。回傳回應裡有沒有這一款（false 是查無）。
+/// Succeeds only when it can be parsed, so what is stored in the cache is always content that can be read. Returns whether the reply has this game (false means not found).
 pub(super) fn validate(src: Source, appid: u32, body: &str) -> Result<bool, FetchError> {
     match src {
         Source::StoreItems(_) | Source::Price(_) => parse_store_item(body).map(|s| s.is_some()),
@@ -196,7 +196,7 @@ pub(super) fn validate(src: Source, appid: u32, body: &str) -> Result<bool, Fetc
         Source::Reviews(_) => parse_reviews(body).map(|_| true),
         Source::TagList(_) => parse_tag_list(body).map(|_| true),
         Source::Wishlist => parse_wishlist(body).map(|_| true),
-        // 空的清單是「沒有成就」，不是查無。
+        // An empty list means "no achievements", not "not found".
         Source::Achievements(..) | Source::AchievementsPrivate(_) => {
             parse_player_achievements(body).map(|_| true)
         }
@@ -243,7 +243,7 @@ mod tests {
                 "https://shared.akamai.steamstatic.com@evil.example/x.jpg",
                 false,
             ),
-            // 分段寫才不會被 check-privacy 當成 email。
+            // Written in parts so check-privacy does not take it for an email.
             (
                 concat!("https://u:p", "@shared.akamai.steamstatic.com/x.jpg"),
                 false,
@@ -273,7 +273,7 @@ mod tests {
         let fail = r#"{"11":{"success":false}}"#;
         put(&c, 11, Source::AppDetails(Lang::ZhTw), fail, now_secs());
         assert_eq!(cover_source(&c, 11, Lang::ZhTw).url, http::thumb_url(11));
-        // 不是 https 的網址不用。
+        // URLs that are not https are not used.
         let odd =
             r#"{"12":{"success":true,"data":{"name":"X","header_image":"file:///C:/x.jpg"}}}"#;
         put(&c, 12, Source::AppDetails(Lang::ZhTw), odd, now_secs());

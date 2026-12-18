@@ -1,4 +1,4 @@
-//! 逐款處理：商店資料、評價與價格（GetItems 批次）。
+//! Per-game processing: store data, ratings and prices (GetItems batches).
 
 use super::source::{
     Step, is_details, known_empty, source_kind, source_step, source_url, store_item_missing,
@@ -13,32 +13,32 @@ use crate::fetch::parse::split_store_items;
 use crate::i18n::Lang;
 use crate::t;
 
-/// GetItems 一次最多查幾款。
+/// Most games one GetItems request asks for.
 const STORE_BATCH: usize = 50;
-/// 每個 appid 依序處理的來源。AppDetails 與 Reviews 只在 GetItems 查無這一款時才抓（備援）。
+/// Sources processed in order for each appid. AppDetails and Reviews are fetched only when GetItems does not find this game (fallback).
 const SOURCES: [fn(Lang) -> Source; 3] = [Source::StoreItems, Source::AppDetails, Source::Reviews];
 
-/// 處理一個 appid 的結果。
+/// Result of processing one appid.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Outcome {
-    /// 本批算完成（含因網路錯誤而本次執行略過）。
+    /// Counts as done for this batch (including skipped in this run because of a network error).
     Finished,
-    /// 有來源因主機暫停而延後；progressed 表示仍有抓到或寫入東西。
+    /// A source was deferred because its host is paused; progressed means something was still fetched or written.
     Deferred { progressed: bool },
 }
 
-/// 一次 GetItems 批次請求的結果。
+/// Result of one GetItems batch request.
 #[derive(Debug, PartialEq, Eq)]
 enum BatchStep {
-    /// 已寫入（或記下失敗）；progressed 表示至少寫進一筆。
+    /// Written (or the failure recorded); progressed means at least one record was written.
     Done { progressed: bool },
-    /// 主機限流：這一款延後。
+    /// The host is rate limited: this game is deferred.
     RateLimited,
-    /// 網路錯誤：這一批先略過，等網路恢復再試。
+    /// Network error: this batch is skipped for now and tried again once the network recovers.
     NetworkFailed,
 }
 
-/// 記下被延後的主機（不重複）。
+/// Records the deferring host (without duplicates).
 fn block_on(hosts: &mut Vec<String>, host: &str) {
     if !hosts.iter().any(|h| h == host) {
         hosts.push(host.to_string());
@@ -46,12 +46,12 @@ fn block_on(hosts: &mut Vec<String>, host: &str) {
 }
 
 impl Worker {
-    /// 處理一個 appid：主機暫停中或回 429 的來源留待下一輪；網路錯誤則先略過此 appid。
+    /// Processes one appid: sources whose host is paused or answered 429 wait for the next round; on a network error this appid is skipped for now.
     /// Everything is asked for, and stored, in the language of the queue at the start.
     pub(super) fn process(&mut self, appid: u32) -> Outcome {
         let lang = self.lang;
         self.net_failed.remove(&appid);
-        // 只剩連不上的主機時不留在佇列：照常處理會改放進 net_failed，才不會每秒醒來一次。
+        // When only unreachable hosts are left, it does not stay in the queue: processed as usual it goes into net_failed, so it does not wake up every second.
         if let Some(hosts) = self.blocked.get(&appid)
             && hosts.iter().any(|h| self.http.host_paused(h))
             && hosts
@@ -62,7 +62,7 @@ impl Worker {
         }
         self.blocked.remove(&appid);
         let mut blocked_hosts = Vec::new();
-        // 商店資料延後時縮圖也要等它（網址從商店資料來）：記下造成延後的主機。
+        // When the store data is deferred the thumbnail waits for it too (the URL comes from the store data): record the host that caused the delay.
         let mut details_wait: Option<String> = None;
         let mut progressed = false;
         for of in SOURCES {
@@ -152,7 +152,7 @@ impl Worker {
             ThumbStep::Done => {}
             ThumbStep::Deferred(host) => block_on(&mut blocked_hosts, &host),
             ThumbStep::NetworkFailed if blocked_hosts.is_empty() => return Outcome::Finished,
-            // 還有延後的來源：留在佇列裡，不放進 net_failed；記下縮圖主機，才會定期試探。
+            // Sources still deferred: stays in the queue, not in net_failed; record the thumbnail host so it is probed regularly.
             ThumbStep::NetworkFailed => {
                 if let Some(host) = self.net_failed.remove(&appid) {
                     block_on(&mut blocked_hosts, &host);
@@ -167,8 +167,8 @@ impl Worker {
         }
     }
 
-    /// 這一款加上佇列中同樣缺 src 資料（沒有或過期）的款，最多 STORE_BATCH 款。
-    /// 新鮮、近期失敗、因網路錯誤略過或讀不到快取的不放進來；價格只放 price_ids 裡的。
+    /// This game plus the games in the queue that also lack src data (missing or stale), at most STORE_BATCH games.
+    /// Fresh ones, recent failures, ones skipped for a network error or whose cache cannot be read are left out; for prices only those in price_ids.
     fn batch_for(&self, src: Source, first: u32) -> Vec<u32> {
         let now = now_secs();
         let mut batch = vec![first];
@@ -192,7 +192,7 @@ impl Worker {
         batch
     }
 
-    /// 價格：快取沒有或過期才抓（和其他款一起批次查）；主機暫停中延後。
+    /// Price: fetched only when missing from the cache or stale (in a batch with other games); deferred while the host is paused.
     fn price_step(&mut self, appid: u32) -> BatchStep {
         let src = Source::Price(self.price_region);
         let url = source_url(src, appid);
@@ -211,9 +211,9 @@ impl Worker {
         }
     }
 
-    /// 存一款抓到的回應；found 是回應裡有沒有這一款（見 validate）。查無但快取已有資料時
-    /// 留著舊資料，只更新檢查時間。價格的抓取時間會顯示在介面並記進價格紀錄，不能變成現在，
-    /// 所以改記失敗時間（1 天後再查）。
+    /// Stores the reply fetched for one game; found is whether the reply has this game (see validate). When not found but the cache already has data,
+    /// the old data stays and only the check time is updated. A price's fetch time is shown in the interface and recorded in the price history, so it must not become now;
+    /// instead the failure time is recorded (checked again after 1 day).
     fn store(
         &self,
         appid: u32,
@@ -235,9 +235,9 @@ impl Worker {
         }
     }
 
-    /// 一次 GetItems 查一批（src 為 StoreItems 或 Price），每款各自存進快取。回應裡沒有、
-    /// 或解析不了的款記失敗（1 天後重試）；整批失敗（HTTP 錯誤、回應看不懂）則每款都記失敗。
-    /// 網路錯誤時整批都先略過，不讓同批的其他款各自再送一次。
+    /// One GetItems request for a batch (src is StoreItems or Price); each game is stored in the cache on its own. Games missing from the reply
+    /// or that cannot be parsed record a failure (retried after 1 day); when the whole batch fails (HTTP error, reply not understood) every game records a failure.
+    /// On a network error the whole batch is skipped for now, so the other games of the batch do not each send it again.
     fn fetch_batch(&mut self, src: Source, appid: u32) -> BatchStep {
         let batch = self.batch_for(src, appid);
         let url = match src {
@@ -273,7 +273,7 @@ impl Worker {
             }
             let stored = match body {
                 Some((b, Ok(found))) => self.store(id, src, b, found, now),
-                // 從來沒有資料的款留下這個回應，才會改抓備援；抓取時間填 0，1 天後照樣重查。
+                // A game that never had data keeps this reply, so it switches to the fallback; the fetch time is 0, so it is still checked again after 1 day.
                 Some((b, Err(_)))
                     if matches!(src, Source::StoreItems(_))
                         && matches!(self.cache.body(id, src), Ok(None)) =>
@@ -293,7 +293,7 @@ impl Worker {
             }
         }
         if no_data > 0 {
-            // 整批失敗時上面剛報過原因，同來源的冷卻會擋下這一則。
+            // When the whole batch failed, the reason was just reported above, and the same source's cooldown holds this one back.
             self.report_fetch(source_kind(src), t!("fetch.batch_no_data", count = no_data));
         }
         BatchStep::Done { progressed }
@@ -319,7 +319,7 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let mut r = Rig::new();
             r.serve_all_ok();
-            // 過期的「查無此款」：GetItems 要重抓，appdetails 也要補抓。
+            // An expired "no such game": GetItems is fetched again, and appdetails is fetched too.
             put(
                 &r.w.cache,
                 620,
@@ -327,20 +327,23 @@ mod tests {
                 r#"{"id":620,"success":0}"#,
                 0,
             );
-            // 評論被限流，這一款才會延後，progressed 才看得到。
+            // Reviews are rate limited, so this game is deferred and progressed can be seen.
             r.net.route("GetAppReviews", Reply::status(429));
             r.w.cache.fail_writes_for_test();
             assert_eq!(r.w.process(620), Outcome::Deferred { progressed: false });
-            // 兩個寫入點都真的試過寫入（GetItems 批次與 appdetails）。
+            // Both write points really tried to write (the GetItems batch and appdetails).
             assert_eq!(r.net.calls_to("GetItems"), 1);
             assert_eq!(r.net.calls_to("api/appdetails"), 1);
             let evs = r.events();
             assert_eq!(
-                Rig::errors_containing(&evs, "寫入快取失敗"),
+                Rig::errors_containing(&evs, "寫入快取失敗"), // cjk-ok: zh-TW wording
                 1,
-                "同類錯誤只報一次"
+                "the same kind of error is reported only once"
             );
-            assert!(!evs.contains(&Event::AppUpdated(620)), "沒寫進去就不算更新");
+            assert!(
+                !evs.contains(&Event::AppUpdated(620)),
+                "not written means not updated"
+            );
         });
     }
 
@@ -349,10 +352,10 @@ mod tests {
         let mut r = Rig::new();
         r.serve_all_ok();
         r.net.route("GetItems", Reply::status(429));
-        // 只有 GetItems 一個來源，被限流時這一款沒有任何進展。
+        // GetItems is the only source, so while it is rate limited this game makes no progress at all.
         assert_eq!(r.w.process(620), Outcome::Deferred { progressed: false });
         r.events();
-        // 暫停期間再輪到它：不該再讀快取（讀了就會回報錯誤）。
+        // Its turn comes again during the pause: it should not read the cache again (a read would report an error).
         r.w.cache.fail_reads_for_test();
         assert_eq!(r.w.process(620), Outcome::Deferred { progressed: false });
         assert!(r.events().is_empty());
@@ -372,7 +375,7 @@ mod tests {
                 .get(120, Source::StoreItems(Lang::ZhTw), now_secs())
                 .unwrap(),
             Cached::FailedRecently,
-            "1 天內不重試的規則不變"
+            "the rule of no retry within 1 day stays"
         );
     }
 
@@ -381,11 +384,11 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let mut r = Rig::new();
             r.serve_all_ok();
-            // 樣本裡 12345 是查無的款，會改抓 appdetails。
+            // In the sample 12345 is not found, so appdetails is fetched instead.
             r.net.route("api/appdetails", Reply::status(404));
             r.w.process(12345);
             assert_eq!(
-                Rig::errors_containing(&r.events(), "抓取商店資料失敗：HTTP 錯誤：404"),
+                Rig::errors_containing(&r.events(), "抓取商店資料失敗：HTTP 錯誤：404"), // cjk-ok: zh-TW wording
                 1
             );
         });
@@ -396,13 +399,13 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let mut r = Rig::new();
             r.serve_all_ok();
-            r.net.route("GetItems", Reply::ok("{壞掉"));
+            r.net.route("GetItems", Reply::ok("{broken"));
             r.w.process(620);
-            assert_eq!(Rig::errors_containing(&r.events(), "解析失敗"), 1);
+            assert_eq!(Rig::errors_containing(&r.events(), "解析失敗"), 1); // cjk-ok: zh-TW wording
         });
     }
 
-    /// 快取裡有 620 的完整資料（還新鮮）與舊縮圖，送出強制更新並取出這一款。
+    /// The cache holds complete data for 620 (still fresh) and an old thumbnail; sends a forced update and takes this game.
     fn force_one_with_old_data(r: &mut Rig) -> PathBuf {
         let items = split_store_items(fx!("store_items_ok.json")).unwrap();
         let body = &items.iter().find(|(id, _)| *id == 620).unwrap().1;
@@ -419,12 +422,15 @@ mod tests {
         thumb
     }
 
-    /// 舊的名稱、評價與縮圖都還在。
+    /// The old name, rating and thumbnail are all still there.
     fn assert_old_data_kept(r: &Rig, thumb: &Path) {
         let row = row_from_cache(&r.w.cache, 620, Lang::ZhTw, None, None);
         assert_eq!(row.name, "Portal 2");
         assert_eq!(row.review.map(|v| v.total), Some(1290));
-        assert_eq!(std::fs::read(thumb).expect("舊縮圖應保留"), b"old");
+        assert_eq!(
+            std::fs::read(thumb).expect("the old thumbnail should stay"),
+            b"old"
+        );
     }
 
     #[test]
@@ -433,10 +439,14 @@ mod tests {
         r.net.route("GetItems", Reply::Network);
         let thumb = force_one_with_old_data(&mut r);
         assert_eq!(r.w.process(620), Outcome::Finished);
-        assert_eq!(r.net.calls_to("GetItems"), 1, "新鮮的也要重抓");
-        assert_eq!(Rig::errors_containing(&r.events(), "連線失敗"), 1);
+        assert_eq!(
+            r.net.calls_to("GetItems"),
+            1,
+            "fresh ones are fetched again too"
+        );
+        assert_eq!(Rig::errors_containing(&r.events(), "connection failed"), 1);
         assert_old_data_kept(&r, &thumb);
-        // 網路恢復後繼續做完這次強制更新，縮圖下載成功才換掉舊檔。
+        // Once the network recovers this forced update is finished, and the old file is replaced only when the thumbnail download succeeds.
         let image = include_bytes!("../../assets/icon-16.png");
         r.serve_all_ok();
         r.net
@@ -447,7 +457,7 @@ mod tests {
         assert_eq!(r.net.calls_to("GetItems"), 2);
         assert_eq!(std::fs::read(&thumb).unwrap(), image);
         assert!(r.events().contains(&Event::ThumbReady(620, thumb)));
-        // 這次強制更新已完成：之後不再重抓。
+        // This forced update is done: no more refetches after it.
         r.w.process(620);
         assert_eq!(r.net.calls_to("GetItems"), 2);
         assert_eq!(r.net.calls_to("steamstatic"), 1);
@@ -466,7 +476,7 @@ mod tests {
                 .get(620, Source::StoreItems(Lang::ZhTw), now_secs())
                 .unwrap(),
             Cached::FailedRecently,
-            "記下失敗，1 天內不自動重試"
+            "the failure is recorded, no automatic retry within 1 day"
         );
     }
 
@@ -478,13 +488,21 @@ mod tests {
             r.net.route("steamstatic", Reply::status(500));
             let thumb = force_one_with_old_data(&mut r);
             assert_eq!(r.w.process(620), Outcome::Finished);
-            assert_eq!(r.net.calls_to("steamstatic"), 1, "有舊縮圖也要重新下載");
+            assert_eq!(
+                r.net.calls_to("steamstatic"),
+                1,
+                "downloaded again even with an old thumbnail"
+            );
             let evs = r.events();
             assert!(evs.contains(&Event::ThumbFailed(620)));
-            assert_eq!(Rig::errors_containing(&evs, "縮圖"), 1);
+            assert_eq!(Rig::errors_containing(&evs, "縮圖"), 1); // cjk-ok: zh-TW wording
             assert_old_data_kept(&r, &thumb);
             r.w.process(620);
-            assert_eq!(r.net.calls_to("steamstatic"), 1, "失敗後不一直重試");
+            assert_eq!(
+                r.net.calls_to("steamstatic"),
+                1,
+                "no endless retries after a failure"
+            );
         });
         let mut r = Rig::new();
         r.serve_all_ok();
@@ -502,26 +520,30 @@ mod tests {
         let ids: Vec<u32> = (1..=120).collect();
         r.w.handle(Job::Refresh(Lang::ZhTw, ids.clone()));
         drain_queue(&mut r);
-        assert_eq!(r.net.calls_to("GetItems"), 1, "主機連不上後不再送");
+        assert_eq!(
+            r.net.calls_to("GetItems"),
+            1,
+            "no more sends once the host is unreachable"
+        );
         assert_eq!(r.w.net_failed.len(), 120);
         assert_eq!(
             r.w.cache
                 .get(50, Source::StoreItems(Lang::ZhTw), now_secs())
                 .unwrap(),
             Cached::Missing,
-            "斷線不記失敗"
+            "a lost connection records no failure"
         );
-        // 網路恢復：試探成功後其餘的都帶回來。
+        // The network recovers: once a probe succeeds, all the rest are brought back.
         r.serve_all_ok();
         r.w.probe_network();
         drain_queue(&mut r);
         assert!(r.w.net_failed.is_empty());
         let mut asked: Vec<u32> = store_calls(&r)[1..].concat();
         asked.sort_unstable();
-        assert_eq!(asked, ids, "每款都重抓一次");
+        assert_eq!(asked, ids, "each game fetched again once");
     }
 
-    /// GetItems 網址裡依序列出的 appid。
+    /// Appids listed in order in a GetItems URL.
     fn ids_in(url: &str) -> Vec<u32> {
         url.split("%22appid%22%3A")
             .skip(1)
@@ -563,7 +585,7 @@ mod tests {
         r.w.handle(Job::Refresh(Lang::ZhTw, vec![400, 620, 570, 730]));
         r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, vec![400, 620, 570]));
         drain_queue(&mut r);
-        assert_eq!(price_calls(&r), [vec![400, 620, 570]], "730 沒要價格");
+        assert_eq!(price_calls(&r), [vec![400, 620, 570]], "730 needs no price");
         let now = now_secs();
         assert!(matches!(
             r.w.cache.get(400, Source::Price(Region::Tw), now).unwrap(),
@@ -599,8 +621,12 @@ mod tests {
         );
         r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, vec![400, 620]));
         drain_queue(&mut r);
-        assert_eq!(price_calls(&r), [vec![620]], "6 小時內的不重抓");
-        // 改選其他清單：送空的一組，之後不再抓任何價格。
+        assert_eq!(
+            price_calls(&r),
+            [vec![620]],
+            "not fetched again within 6 hours"
+        );
+        // Another list chosen: an empty set is sent, and no more prices are fetched after it.
         r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, Vec::new()));
         r.w.handle(Job::Refresh(Lang::ZhTw, vec![570, 999]));
         drain_queue(&mut r);
@@ -632,11 +658,11 @@ mod tests {
                 .get(400, Source::Price(Region::Tw), now_secs())
                 .unwrap(),
             Cached::Missing,
-            "限流不記失敗"
+            "rate limiting records no failure"
         );
     }
 
-    /// 像主迴圈那樣處理佇列，直到做完或全部延後。
+    /// Processes the queue as the main loop does, until it is done or everything is deferred.
     fn one_round(r: &mut Rig) {
         r.w.queue.reset_stall();
         while !r.w.queue.all_deferred() {
@@ -650,7 +676,7 @@ mod tests {
         }
     }
 
-    /// 這些款的商店資料都是新鮮的。
+    /// The store data of these games is all fresh.
     fn rig_with_fresh_store_items(ids: &[u32]) -> Rig {
         let r = Rig::new();
         for id in ids {
@@ -666,7 +692,7 @@ mod tests {
         r
     }
 
-    /// 價格這一路也一樣：主機連不上時只送一次請求。
+    /// The price path too: only one request is sent while the host is unreachable.
     #[test]
     fn prices_ask_down_host_once() {
         let ids: Vec<u32> = (1..=120).collect();
@@ -677,7 +703,7 @@ mod tests {
         assert_eq!(r.net.calls_to("GetItems"), 1);
     }
 
-    /// 圖片主機連不上時，被限流延後的價格仍在暫停結束後一次補齊。
+    /// When the image host is unreachable, prices deferred by rate limiting are still all filled in at once after the pause.
     #[test]
     fn deferred_prices_survive_down_image_host() {
         let ids: Vec<u32> = (1..=40).collect();
@@ -696,7 +722,7 @@ mod tests {
         let body = format!(r#"{{"response":{{"store_items":[{}]}}}}"#, items.join(","));
         r.net.route(PRICE_URL, Reply::ok(&body));
         one_round(&mut r);
-        assert_eq!(price_calls(&r).len(), 2, "一個批次補齊");
+        assert_eq!(price_calls(&r).len(), 2, "filled in by one batch");
         for id in &ids {
             let price =
                 r.w.cache
@@ -704,7 +730,11 @@ mod tests {
                     .unwrap();
             assert!(matches!(price, Cached::Fresh(_)), "{id}");
         }
-        assert_eq!(r.w.net_failed.len(), 40, "縮圖仍等圖片主機恢復");
+        assert_eq!(
+            r.w.net_failed.len(),
+            40,
+            "thumbnails still wait for the image host to recover"
+        );
         assert_eq!(r.net.calls_to("steamstatic"), 1);
     }
 
@@ -728,7 +758,7 @@ mod tests {
         r.w.queue.merge(&[1, 2, 3, 4, 5, 6]);
         assert_eq!(r.w.queue.pop(), Some(1));
         r.w.process(1);
-        // 2 新鮮、4 一天內失敗過、6 網路錯誤略過：都不放進批次；3 過期、5 沒資料要放。
+        // 2 fresh, 4 failed within a day, 6 skipped for a network error: none goes into the batch; 3 stale and 5 without data do.
         assert_eq!(store_calls(&r), [vec![1, 3, 5]]);
     }
 
@@ -746,7 +776,7 @@ mod tests {
         assert_eq!(
             calls[0],
             (1..=50).collect::<Vec<u32>>(),
-            "依佇列順序、不重複"
+            "in queue order, without duplicates"
         );
     }
 
@@ -764,12 +794,19 @@ mod tests {
         };
         assert!(matches!(get(620), Cached::Fresh(_)));
         assert!(matches!(get(323_180), Cached::Fresh(_)));
-        assert_eq!(get(777), Cached::FailedRecently, "回應裡沒有的款記失敗");
+        assert_eq!(
+            get(777),
+            Cached::FailedRecently,
+            "a game missing from the reply records a failure"
+        );
         let evs = r.events();
         for id in [620, 323_180, 777] {
-            assert!(evs.contains(&Event::AppUpdated(id)), "{id} 要通知 UI");
+            assert!(
+                evs.contains(&Event::AppUpdated(id)),
+                "{id} must notify the UI"
+            );
         }
-        // 輪到同批的其他款時不再查 GetItems。
+        // When other games of the same batch get their turn, GetItems is not asked again.
         assert_eq!(r.w.queue.pop(), Some(323_180));
         r.w.process(323_180);
         assert_eq!(r.net.calls_to("GetItems"), 1);
@@ -784,8 +821,16 @@ mod tests {
         assert_eq!(r.w.process(620), Outcome::Finished);
         assert_eq!(r.net.calls_to("api/appdetails"), 0);
         assert_eq!(r.net.calls_to("GetAppReviews"), 0);
-        assert_eq!(r.net.calls_to("GetNewsForApp"), 0, "不再抓新聞");
-        assert_eq!(r.net.calls_to("steamspy"), 0, "不再抓 SteamSpy");
+        assert_eq!(
+            r.net.calls_to("GetNewsForApp"),
+            0,
+            "news is no longer fetched"
+        );
+        assert_eq!(
+            r.net.calls_to("steamspy"),
+            0,
+            "SteamSpy is no longer fetched"
+        );
     }
 
     #[test]
@@ -795,7 +840,7 @@ mod tests {
         assert_eq!(r.w.process(12345), Outcome::Finished);
         assert_eq!(r.net.calls_to("api/appdetails"), 1);
         assert_eq!(r.net.calls_to("GetAppReviews"), 1);
-        // appdetails 樣本是 620 的，對 12345 解析不到；重點是備援有送出、有記錄。
+        // The appdetails sample is for 620 and parses to nothing for 12345; what matters is that the fallback was sent and recorded.
         let now = now_secs();
         assert_ne!(
             r.w.cache
@@ -805,7 +850,7 @@ mod tests {
         );
     }
 
-    /// 回應少了某些款時說出款數；整批失敗已經回報過原因，不再多報一則。
+    /// When the reply lacks some games it says how many; when the whole batch failed the reason was already reported, so no extra report.
     #[test]
     fn batch_reports_how_many_apps_got_no_data() {
         with_lang(Lang::ZhTw, || {
@@ -815,26 +860,26 @@ mod tests {
             r.w.handle(Job::Refresh(Lang::ZhTw, (1..=50).collect()));
             drain_queue(&mut r);
             let evs = r.events();
-            assert_eq!(Rig::errors_containing(&evs, "商店資料失敗"), 1);
-            assert_eq!(Rig::errors_containing(&evs, "50 款"), 1);
+            assert_eq!(Rig::errors_containing(&evs, "商店資料失敗"), 1); // cjk-ok: zh-TW wording
+            assert_eq!(Rig::errors_containing(&evs, "50 款"), 1); // cjk-ok: zh-TW wording
 
             let mut r = Rig::new();
             r.net.route("GetItems", Reply::status(500));
             r.w.process(1);
             let evs = r.events();
-            assert_eq!(Rig::errors_containing(&evs, "商店資料失敗"), 1);
+            assert_eq!(Rig::errors_containing(&evs, "商店資料失敗"), 1); // cjk-ok: zh-TW wording
             assert_eq!(Rig::errors_containing(&evs, "500"), 1);
         });
     }
 
-    /// GetItems 對一款回 success 為 code、沒有其他內容的回應。
+    /// A GetItems reply for one game with success as code and nothing else.
     fn only_code(appid: u32, code: u32) -> Reply {
         Reply::ok(&format!(
             r#"{{"response":{{"store_items":[{{"id":{appid},"success":{code}}}]}}}}"#
         ))
     }
 
-    /// 遊戲下架，或商店暫時出錯，都不能蓋掉已有的名稱、評價、標籤與發行日。
+    /// Neither a delisted game nor a temporary store error may overwrite the existing name, rating, tags and release date.
     #[test]
     fn store_item_gone_or_failing_keeps_old_data() {
         let items = split_store_items(fx!("store_items_ok.json")).unwrap();
@@ -867,7 +912,10 @@ mod tests {
                 r.w.cache
                     .get(620, Source::StoreItems(Lang::ZhTw), now_secs())
                     .unwrap();
-            assert_eq!(got, want, "{code}：查無只更新檢查時間，其他記為失敗");
+            assert_eq!(
+                got, want,
+                "{code}: not found only updates the check time, anything else records a failure"
+            );
         }
     }
 
@@ -901,7 +949,7 @@ mod tests {
         );
     }
 
-    /// 舊價格留著；抓取時間會顯示在介面並記進價格紀錄，不能變成現在。
+    /// The old price stays; the fetch time is shown in the interface and recorded in the price history, so it must not become now.
     #[test]
     fn price_gone_or_failing_keeps_old_price_and_its_time() {
         for code in [15, 2] {
@@ -932,12 +980,12 @@ mod tests {
                     .get(400, Source::Price(Region::Tw), now_secs())
                     .unwrap(),
                 Cached::FailedRecently,
-                "{code}：1 天後再查"
+                "{code}: checked again after 1 day"
             );
         }
     }
 
-    /// 強制更新沒抓到新價格時，舊價格與它的抓取時間都和更新前相同。
+    /// When a forced update gets no new price, the old price and its fetch time are the same as before the update.
     #[test]
     fn failed_force_update_keeps_price_and_its_time() {
         for fail in [Reply::Network, Reply::status(500)] {
@@ -949,10 +997,10 @@ mod tests {
             put(&r.w.cache, 7, Source::Price(Region::Tw), old, at);
             r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, vec![7]));
             drain_queue(&mut r);
-            assert_eq!(price_calls(&r).len(), 0, "還新鮮");
+            assert_eq!(price_calls(&r).len(), 0, "still fresh");
             r.w.handle(Job::ForceOne(Lang::ZhTw, 7));
             drain_queue(&mut r);
-            assert_eq!(price_calls(&r).len(), 1, "強制重抓");
+            assert_eq!(price_calls(&r).len(), 1, "forced refetch");
             let cache = &r.w.cache;
             assert_eq!(
                 cache.body(7, Source::Price(Region::Tw)).unwrap().as_deref(),
@@ -965,7 +1013,7 @@ mod tests {
         }
     }
 
-    /// 從來沒有商店資料的款，不論代碼是什麼都改抓備援；暫時的錯誤 1 天後會重查 GetItems。
+    /// A game that never had store data switches to the fallback whatever the code; temporary errors check GetItems again after 1 day.
     #[test]
     fn app_without_data_falls_back_for_any_code() {
         for code in [15, 2] {
@@ -989,7 +1037,7 @@ mod tests {
         }
     }
 
-    /// 舊版把 success 是 2 之類的回應當成查無存進快取：照樣改抓備援。
+    /// Old versions stored replies such as success 2 in the cache as not found: they switch to the fallback all the same.
     #[test]
     fn cached_failure_code_from_old_version_still_falls_back() {
         let mut r = Rig::new();
@@ -1042,7 +1090,7 @@ mod tests {
                 "{id}"
             );
         }
-        // 一天內不再重查，也不改抓備援。
+        // Not checked again within a day, and no switch to the fallback.
         r.w.process(2);
         assert_eq!(r.net.calls_to("GetItems"), 1);
         assert_eq!(r.net.calls_to("api/appdetails"), 0);
@@ -1066,12 +1114,12 @@ mod tests {
             (
                 Lang::ZhTw,
                 1,
-                "抓取商店資料失敗：這一批有 1 款沒有拿到資料，1 天內不重試",
+                "抓取商店資料失敗：這一批有 1 款沒有拿到資料，1 天內不重試", // cjk-ok: zh-TW wording
             ),
             (
                 Lang::ZhTw,
                 2,
-                "抓取商店資料失敗：這一批有 2 款沒有拿到資料，1 天內不重試",
+                "抓取商店資料失敗：這一批有 2 款沒有拿到資料，1 天內不重試", // cjk-ok: zh-TW wording
             ),
         ] {
             with_lang(lang, || {

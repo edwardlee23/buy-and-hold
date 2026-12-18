@@ -1,15 +1,15 @@
-//! 本機成就完成度：讀 `<Steam>\appcache\stats\` 的二進位 KeyValues（全程唯讀）。
+//! Local achievement progress: reads the binary KeyValues in `<Steam>\appcache\stats\` (read-only throughout).
 //!
-//! Valve 沒有官方文件，格式依本機實驗：
-//! - `UserGameStatsSchema_<appid>.bin`（成就定義）：最上層是 `<appid>` 區塊，底下 `stats/<statid>`。
-//!   成就是有 `bits` 區塊的 stat，`bits` 的子鍵 0–31 是位元編號，一個位元一個成就。
-//! - `UserGameStats_<accountid>_<appid>.bin`（解鎖狀態）：最上層是 `cache` 區塊，
-//!   底下 `<statid>/data`（i32）是解鎖位元欄位；`AchievementTimes`（位元編號 → Unix 秒）
-//!   不一定齊全，只用來顯示解鎖日期。
-//! - 節點：型別位元組＋以 0 結尾的鍵名＋值（0x00 區塊、0x01 字串、0x02 i32、0x03 f32、
-//!   0x07 u64…），0x08 或 0x0B 結束區塊；數值皆為 little-endian。
+//! Valve has no official documentation; the format is from local experiments:
+//! - `UserGameStatsSchema_<appid>.bin` (achievement definitions): the top level is an `<appid>` block, with `stats/<statid>` below.
+//!   An achievement is a stat with a `bits` block; the child keys 0-31 of `bits` are bit numbers, one achievement per bit.
+//! - `UserGameStats_<accountid>_<appid>.bin` (unlock state): the top level is a `cache` block,
+//!   with `<statid>/data` (i32) below as the unlock bit field; `AchievementTimes` (bit number to Unix seconds)
+//!   is not always complete and is only used to show unlock dates.
+//! - Node: type byte + key name ending in 0 + value (0x00 block, 0x01 string, 0x02 i32, 0x03 f32,
+//!   0x07 u64...); 0x08 or 0x0B ends a block; numbers are all little-endian.
 //!
-//! 檔案損壞、缺定義檔或沒有成就的遊戲一律當成無資料，不 panic、不影響其他遊戲。
+//! A damaged file, a missing definition file or a game without achievements always counts as no data, with no panic and no effect on other games.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,48 +19,48 @@ use super::paths::read_bytes_with_retry;
 use super::{ParseProblem, SteamError};
 use crate::i18n::Lang;
 
-/// 一款遊戲的成就完成度。
+/// Achievement progress of one game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Achievements {
     pub unlocked: u32,
     pub total: u32,
 }
 
-/// 每個 appid 的成就完成度；本機沒有統計檔（或沒有成就）的遊戲不在裡面。
+/// Achievement progress by appid; games without a local stats file (or without achievements) are not in it.
 pub type AchievementMap = HashMap<u32, Achievements>;
 
-/// 一次讀取的結果：讀到的完成度，加上檔案存在卻讀不到（例如被鎖住）的遊戲。
+/// Result of one read: the progress read, plus the games whose files exist but cannot be read (such as when locked).
 #[derive(Debug, Default)]
 pub struct AchievementLoad {
     pub map: AchievementMap,
-    /// 讀不到的 appid；不在 map 裡，介面對這些遊戲沿用舊值。檔案不存在或損壞的不列。
+    /// Appids that cannot be read; not in map, so the interface keeps the old values for these games. Missing or damaged files are not listed.
     pub unreadable: Vec<u32>,
-    /// unreadable 都是上次就讀不到的，又不是使用者或 UI 要求的讀取：已經提示過，不必再提示。
+    /// All of unreadable could not be read last time either, and the read was not asked for by the user or the UI: already shown, so need not be shown again.
     pub repeated: bool,
 }
 
-/// 一個成就的內容與這個帳號的解鎖狀態。
+/// The content of one achievement and this account's unlock state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Achievement {
     pub name: String,
-    /// 沒有說明時為空字串。
+    /// An empty string when there is no description.
     pub desc: String,
     pub hidden: bool,
     pub unlocked: bool,
-    /// 解鎖時間（Unix 秒）；沒解鎖或沒有紀錄時為 None。
+    /// Unlock time (Unix seconds); None when not unlocked or not recorded.
     pub time: Option<i64>,
 }
 
-/// 目前帳號的統計檔與所有定義檔的檔名、修改時間；有增減或修改就會不同。
+/// File names and modification times of the current account's stats files and all definition files; differs when any is added, removed or changed.
 pub type StatsStamp = Vec<(String, Option<SystemTime>)>;
 
-/// KeyValues 巢狀層數上限，防止損壞的檔案耗盡堆疊。
+/// Limit on KeyValues nesting depth, so a damaged file cannot use up the stack.
 const MAX_DEPTH: usize = 32;
 const SCHEMA_PREFIX: &str = "UserGameStatsSchema_";
 const USER_PREFIX: &str = "UserGameStats_";
 
 impl Achievements {
-    /// 一份成就清單的完成度；沒有成就時為 None。
+    /// Progress of one achievement list; None when there are no achievements.
     pub fn of(list: &[Achievement]) -> Option<Self> {
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         (!list.is_empty()).then(|| Self {
@@ -69,7 +69,7 @@ impl Achievements {
         })
     }
 
-    /// 解鎖比例（0–1）；沒有成就時為 0。
+    /// Unlocked share (0-1); 0 when there are no achievements.
     pub fn ratio(&self) -> f64 {
         if self.total == 0 {
             0.0
@@ -78,7 +78,7 @@ impl Achievements {
         }
     }
 
-    /// 表格顯示的整數百分比（無條件捨去，沒全解不會顯示 100%）；篩選門檻也比這個值。
+    /// Whole percentage shown in the table (rounded down, so 100% shows only when all are unlocked); filter thresholds compare this value too.
     pub fn percent(&self) -> u32 {
         if self.total == 0 {
             return 0;
@@ -88,7 +88,7 @@ impl Achievements {
     }
 }
 
-/// 二進位 KeyValues 的值；只保留用得到的區塊、字串與 i32。
+/// Value of binary KeyValues; keeps only the blocks, strings and i32 that are used.
 enum Node<'a> {
     Object(Vec<(&'a [u8], Node<'a>)>),
     Str(&'a [u8]),
@@ -111,7 +111,7 @@ impl<'a> Node<'a> {
             .map(|(_, v)| v)
     }
 
-    /// 去掉前後空白的文字；不是字串或只有空白時為 None。
+    /// The text with leading and trailing spaces removed; None when it is not a string or only spaces.
     fn text(&self) -> Option<String> {
         let Node::Str(s) = self else {
             return None;
@@ -121,7 +121,7 @@ impl<'a> Node<'a> {
         (!s.is_empty()).then(|| s.to_string())
     }
 
-    /// 「語言 → 文字」區塊的文字：lang 優先，其次依備援順序。
+    /// Text of a "language to text" block: lang first, then the fallback order.
     fn localized(&self, lang: Lang) -> Option<String> {
         lang.fallbacks()
             .iter()
@@ -149,7 +149,7 @@ impl<'a> Reader<'a> {
         Some(&rest[..len])
     }
 
-    /// 讀一個區塊的子節點直到結束標記；top 為 true 時檔尾也算結束。
+    /// Reads the child nodes of a block up to the end mark; when top is true, the end of the file also ends it.
     fn object(&mut self, depth: usize, top: bool) -> Option<Vec<(&'a [u8], Node<'a>)>> {
         if depth > MAX_DEPTH {
             return None;
@@ -168,12 +168,12 @@ impl<'a> Reader<'a> {
                 0x00 => Node::Object(self.object(depth + 1, false)?),
                 0x01 => Node::Str(self.cstr()?),
                 0x02 => Node::Int(u32::from_le_bytes(self.take(4)?.try_into().ok()?)),
-                // float32、pointer、color：4 位元組。
+                // float32, pointer, color: 4 bytes.
                 0x03 | 0x04 | 0x06 => {
                     self.take(4)?;
                     Node::Other
                 }
-                // uint64、int64。
+                // uint64, int64.
                 0x07 | 0x0A => {
                     self.take(8)?;
                     Node::Other
@@ -185,7 +185,7 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// 解析整個檔案，回傳最上層的第一個區塊；格式不對為 None。
+/// Parses the whole file and returns the first block at the top level; None when the format is wrong.
 fn parse_root(bytes: &[u8]) -> Option<Node<'_>> {
     let mut r = Reader { buf: bytes, pos: 0 };
     let top = r.object(0, true)?;
@@ -199,14 +199,14 @@ fn key_string(k: &[u8]) -> String {
     String::from_utf8_lossy(k).into_owned()
 }
 
-/// `bits` 的子鍵代表的位元編號；超出 0–31 或不是數字時為 None。
+/// Bit number a child key of `bits` stands for; None when outside 0-31 or not a number.
 fn bit_number(k: &[u8]) -> Option<u32> {
     let b = std::str::from_utf8(k).ok()?.parse().ok()?;
     (b < 32).then_some(b)
 }
 
-/// 成就定義檔：每個成就 stat 的位元遮罩（stat ID → 遮罩）。沒有 bits 的一般統計不列；
-/// 格式不對為 None。
+/// Achievement definition file: the bit mask of each achievement stat (stat ID to mask). Ordinary stats without bits are not listed;
+/// None when the format is wrong.
 pub fn parse_schema(bytes: &[u8]) -> Option<HashMap<String, u32>> {
     let root = parse_root(bytes)?;
     let mut out = HashMap::new();
@@ -224,7 +224,7 @@ pub fn parse_schema(bytes: &[u8]) -> Option<HashMap<String, u32>> {
     Some(out)
 }
 
-/// 統計檔：每個 stat 的 data（stat ID → 位元）；格式不對為 None。
+/// Stats file: the data of each stat (stat ID to bits); None when the format is wrong.
 pub fn parse_user_stats(bytes: &[u8]) -> Option<HashMap<String, u32>> {
     let root = parse_root(bytes)?;
     Some(
@@ -238,7 +238,7 @@ pub fn parse_user_stats(bytes: &[u8]) -> Option<HashMap<String, u32>> {
     )
 }
 
-/// 合成完成度：定義的成就數與其中已解鎖的數量；沒有成就時為 None。
+/// Combines the progress: the number of defined achievements and how many of them are unlocked; None when there are no achievements.
 pub fn completion(
     schema: &HashMap<String, u32>,
     user: &HashMap<String, u32>,
@@ -251,7 +251,7 @@ pub fn completion(
     (total > 0).then_some(Achievements { unlocked, total })
 }
 
-/// 依定義檔的順序列出每個成就；是否解鎖和完成度一樣以 data 的位元為準。
+/// Lists every achievement in the order of the definition file; whether it is unlocked follows the bits of data, as the progress does.
 fn achievement_list(schema: &Node, user: &Node, lang: Lang) -> Vec<Achievement> {
     let mut out = Vec::new();
     for (id, stat) in schema.child(b"stats").map_or(&[][..], Node::children) {
@@ -280,7 +280,7 @@ fn achievement_list(schema: &Node, user: &Node, lang: Lang) -> Vec<Achievement> 
                     .or_else(|| ach.child(b"name")?.text())
                     .unwrap_or_default(),
                 desc: text(b"desc").unwrap_or_default(),
-                // 兩種型別都有。
+                // Both types occur.
                 hidden: matches!(display(b"hidden"), Some(Node::Int(1) | Node::Str(b"1"))),
                 unlocked,
                 time,
@@ -290,7 +290,7 @@ fn achievement_list(schema: &Node, user: &Node, lang: Lang) -> Vec<Achievement> 
     out
 }
 
-/// 讀一款遊戲的成就清單（唯讀），文字用 lang；沒有成就的遊戲是空的。
+/// Reads one game's achievement list (read-only), with texts in lang; empty for a game without achievements.
 pub fn load_achievement_list(
     root: &Path,
     account_id: u32,
@@ -308,12 +308,12 @@ pub fn load_achievement_list(
     Ok(achievement_list(&schema, &user, lang))
 }
 
-/// `<Steam>\appcache\stats`。
+/// `<Steam>\appcache\stats`.
 pub fn stats_dir(root: &Path) -> PathBuf {
     root.join("appcache").join("stats")
 }
 
-/// 檔名是 `UserGameStats_<account_id>_<appid>.bin` 時回傳 appid。
+/// Returns the appid when the file name is `UserGameStats_<account_id>_<appid>.bin`.
 fn user_file_appid(name: &str, account_id: u32) -> Option<u32> {
     name.strip_prefix(USER_PREFIX)?
         .strip_prefix(&account_id.to_string())?
@@ -323,7 +323,7 @@ fn user_file_appid(name: &str, account_id: u32) -> Option<u32> {
         .ok()
 }
 
-/// 統計目錄裡的檔名；目錄不存在為 Ok(空)。
+/// File names in the stats folder; Ok(empty) when the folder does not exist.
 fn file_names(dir: &Path) -> Result<Vec<String>, SteamError> {
     match std::fs::read_dir(dir) {
         Ok(entries) => Ok(entries
@@ -335,8 +335,8 @@ fn file_names(dir: &Path) -> Result<Vec<String>, SteamError> {
     }
 }
 
-/// 讀這個帳號在本機的所有成就完成度（唯讀）。單一檔案讀不到或損壞只影響那一款；
-/// 檔案存在卻讀不到的另外列在 unreadable。
+/// Reads all of this account's local achievement progress (read-only). A single file that cannot be read or is damaged affects only that game;
+/// files that exist but cannot be read are listed apart in unreadable.
 pub fn load_achievements(root: &Path, account_id: u32) -> Result<AchievementLoad, SteamError> {
     let dir = stats_dir(root);
     let mut out = AchievementLoad::default();
@@ -365,9 +365,9 @@ pub fn load_achievements(root: &Path, account_id: u32) -> Result<AchievementLoad
     Ok(out)
 }
 
-/// 統計目錄目前的狀態（只讀中繼資料）。目錄讀不到時為 None。
-/// Steam 就地改寫檔案時目錄的修改時間不一定變，所以逐檔比；只比最新的修改時間會漏掉變動，
-/// 因為別的檔案的時間可能在未來。
+/// Current state of the stats folder (metadata only). None when the folder cannot be read.
+/// When Steam rewrites a file in place the folder's modification time does not always change, so files are compared one by one; comparing only the latest modification time would miss changes,
+/// because another file's time may be in the future.
 pub fn stats_stamp(root: &Path, account_id: u32) -> Option<StatsStamp> {
     let entries = std::fs::read_dir(stats_dir(root)).ok()?;
     let files = entries.filter_map(Result::ok).filter_map(|e| {
@@ -385,7 +385,7 @@ pub fn stats_stamp(root: &Path, account_id: u32) -> Option<StatsStamp> {
 pub(crate) mod tests {
     use super::*;
 
-    /// 自編的二進位 KeyValues 樣本。
+    /// Invented binary KeyValues samples.
     pub(crate) enum Kv {
         Obj(&'static str, Vec<Kv>),
         Int(&'static str, i32),
@@ -429,7 +429,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// 編成檔案：最上層一個區塊，檔尾再一個結束標記（Steam 的檔案也是這樣）。
+    /// Built as a file: one block at the top level and one more end mark at the end of the file (as Steam's files are).
     pub(crate) fn encode(root: &Kv) -> Vec<u8> {
         let mut out = Vec::new();
         encode_into(&mut out, root);
@@ -447,8 +447,8 @@ pub(crate) mod tests {
         )
     }
 
-    /// 定義檔樣本：stat 1 有 3 個成就（位元 0、1、5），stat 2 有 2 個（位元 0、1），
-    /// stat 3 是一般統計（沒有 bits）。
+    /// Definition file sample: stat 1 has 3 achievements (bits 0, 1 and 5), stat 2 has 2 (bits 0 and 1),
+    /// stat 3 is an ordinary stat (without bits).
     pub(crate) fn sample_schema() -> Vec<u8> {
         encode(&Kv::Obj(
             "10",
@@ -487,8 +487,8 @@ pub(crate) mod tests {
         ))
     }
 
-    /// 統計檔樣本：stat 1 解鎖位元 0、5（另有定義外的位元 9），stat 2 沒有紀錄，
-    /// stat 3（一般統計）的值不算成就。
+    /// Stats file sample: stat 1 unlocks bits 0 and 5 (plus bit 9, which is not defined), stat 2 has no record,
+    /// and the value of stat 3 (an ordinary stat) is not an achievement.
     pub(crate) fn sample_user() -> Vec<u8> {
         encode(&Kv::Obj(
             "cache",
@@ -511,7 +511,7 @@ pub(crate) mod tests {
     #[test]
     fn schema_masks_only_achievement_stats() {
         let s = parse_schema(&sample_schema()).unwrap();
-        assert_eq!(s.len(), 2, "一般統計不算：{s:?}");
+        assert_eq!(s.len(), 2, "ordinary stats do not count: {s:?}");
         assert_eq!(s["1"], 0b10_0011);
         assert_eq!(s["2"], 0b11);
     }
@@ -520,7 +520,7 @@ pub(crate) mod tests {
     fn user_stats_read_data_bits() {
         let u = parse_user_stats(&sample_user()).unwrap();
         assert_eq!(u["1"], 0b10_0010_0001);
-        assert_eq!(u["3"], u32::MAX, "負的 i32 照位元讀");
+        assert_eq!(u["3"], u32::MAX, "a negative i32 is read by its bits");
         assert!(!u.contains_key("2"));
     }
 
@@ -571,11 +571,11 @@ pub(crate) mod tests {
         assert_eq!(
             parse_user_stats(b"\x00cache\x00\x02data"),
             None,
-            "數值被截斷"
+            "number cut short"
         );
-        assert_eq!(parse_schema(b"\x00a\x00\x0Fb\x00"), None, "未知型別");
+        assert_eq!(parse_schema(b"\x00a\x00\x0Fb\x00"), None, "unknown type");
         assert_eq!(parse_user_stats(&[0xFF; 16]), None);
-        // 巢狀過深。
+        // Nested too deep.
         let mut deep = Vec::new();
         for _ in 0..200 {
             deep.extend_from_slice(b"\x00k\x00");
@@ -591,7 +591,7 @@ pub(crate) mod tests {
                 let cut = &bytes[..n];
                 assert!(
                     parse_schema(cut).is_none() && parse_user_stats(cut).is_none(),
-                    "截斷在 {n}"
+                    "cut short at {n}"
                 );
             }
         }
@@ -601,14 +601,14 @@ pub(crate) mod tests {
     fn percent_rounds_down() {
         let a = |unlocked, total| Achievements { unlocked, total };
         assert_eq!(a(12, 40).percent(), 30);
-        assert_eq!(a(199, 200).percent(), 99, "沒全解不顯示 100%");
+        assert_eq!(a(199, 200).percent(), 99, "100% only when all are unlocked");
         assert_eq!(a(3, 3).percent(), 100);
         assert_eq!(a(0, 0).percent(), 0);
         assert!((a(1, 4).ratio() - 0.25).abs() < 1e-9);
         assert_eq!(a(0, 0).ratio(), 0.0);
     }
 
-    /// 測試用暫存 Steam 根目錄；離開作用域（含 panic）時清除。
+    /// Temporary Steam root folder for tests; removed when it leaves scope (panics included).
     pub(crate) struct TempRoot(pub(crate) PathBuf);
     impl TempRoot {
         pub(crate) fn new(tag: &str) -> Self {
@@ -632,14 +632,17 @@ pub(crate) mod tests {
         let root = TempRoot::new("load");
         root.write("UserGameStatsSchema_10.bin", &sample_schema());
         root.write("UserGameStats_7_10.bin", &sample_user());
-        // 別的帳號、缺定義檔、損壞的檔案都不出現。
+        // Other accounts, missing definition files and damaged files do not appear.
         root.write("UserGameStats_8_10.bin", &sample_user());
         root.write("UserGameStats_7_20.bin", &sample_user());
         root.write("UserGameStatsSchema_30.bin", b"garbage");
         root.write("UserGameStats_7_30.bin", &sample_user());
         root.write("UserGameStats_7_x.bin", &sample_user());
         let load = load_achievements(&root.0, 7).unwrap();
-        assert!(load.unreadable.is_empty(), "缺檔或損壞不算讀不到");
+        assert!(
+            load.unreadable.is_empty(),
+            "missing or damaged files are not unreadable"
+        );
         assert_eq!(
             load.map,
             HashMap::from([(
@@ -657,7 +660,7 @@ pub(crate) mod tests {
         Kv::Obj(key, langs.iter().map(|&(l, s)| Kv::Str(l, s)).collect())
     }
 
-    /// 成就清單的定義檔樣本：stat 1 是語言備援與隱藏的各種寫法，stat 2 有 32 個成就。
+    /// Definition file sample for the achievement list: stat 1 has the various forms of language fallback and hiding, stat 2 has 32 achievements.
     pub(crate) fn list_schema() -> Vec<u8> {
         let ach = |bit, name, display| {
             Kv::Obj(
@@ -682,11 +685,11 @@ pub(crate) mod tests {
                                     vec![
                                         text(
                                             "name",
-                                            &[("english", "First"), ("tchinese", " 第一步 ")],
+                                            &[("english", "First"), ("tchinese", " 第一步 ")], // cjk-ok: Steam sample in tchinese
                                         ),
                                         text(
                                             "desc",
-                                            &[("english", "Start"), ("tchinese", "開始遊戲")],
+                                            &[("english", "Start"), ("tchinese", "開始遊戲")], // cjk-ok: Steam sample in tchinese
                                         ),
                                         Kv::Str("hidden", "0"),
                                     ],
@@ -719,7 +722,7 @@ pub(crate) mod tests {
         ))
     }
 
-    /// 對應 list_schema 的統計檔：位元 1 沒有解鎖時間，位元 0 沒解鎖卻留著時間。
+    /// Stats file matching list_schema: bit 1 has no unlock time, bit 0 is not unlocked but keeps a time.
     pub(crate) fn list_user() -> Vec<u8> {
         encode(&Kv::Obj(
             "cache",
@@ -760,11 +763,11 @@ pub(crate) mod tests {
             unlocked,
             time,
         };
-        assert_eq!(list.len(), 35, "兩個 stat 共超過 32 個");
+        assert_eq!(list.len(), 35, "the two stats hold more than 32 together");
         assert_eq!(
             list[..4],
             [
-                ach("第一步", "開始遊戲", false, false, None),
+                ach("第一步", "開始遊戲", false, false, None), // cjk-ok: Steam sample in tchinese
                 ach("Second", "Go on", true, true, None),
                 ach("ACH_C", "", true, true, Some(1_700_000_000)),
                 ach("100", "", false, false, None),
@@ -782,7 +785,7 @@ pub(crate) mod tests {
                 unlocked,
                 total: 35
             }),
-            "和完成度一致"
+            "matches the progress"
         );
     }
 
@@ -812,10 +815,10 @@ pub(crate) mod tests {
         let load = || load_achievement_list(&root.0, 7, 10, Lang::ZhTw);
         let missing =
             |r| matches!(r, Err(SteamError::Io(_, e)) if e.kind() == std::io::ErrorKind::NotFound);
-        assert!(missing(load()), "兩個檔案都沒有");
+        assert!(missing(load()), "neither file exists");
         root.write("UserGameStatsSchema_10.bin", &list_schema());
         root.write("UserGameStats_8_10.bin", &list_user());
-        assert!(missing(load()), "只有別的帳號的統計檔");
+        assert!(missing(load()), "only another account's stats file");
         root.write("UserGameStats_7_10.bin", &list_user());
         assert_eq!(load().unwrap().len(), 35);
         for (name, good) in [
@@ -825,11 +828,11 @@ pub(crate) mod tests {
             root.write(name, &good[..good.len() / 2]);
             match load() {
                 Err(SteamError::Parse(path, _)) => assert!(path.ends_with(name)),
-                other => panic!("{name} 損壞，得到 {other:?}"),
+                other => panic!("{name} damaged, got {other:?}"),
             }
             root.write(name, &good);
         }
-        // 沒有成就的遊戲：定義檔沒有 stats 也不算損壞。
+        // A game without achievements: a definition file without stats is not damaged either.
         root.write(
             "UserGameStatsSchema_10.bin",
             &encode(&Kv::Obj("10", vec![])),
@@ -837,7 +840,7 @@ pub(crate) mod tests {
         assert_eq!(load().unwrap(), []);
     }
 
-    /// 檔案存在卻讀不到（這裡用資料夾代替）時回報 appid，不影響其他遊戲。
+    /// When a file exists but cannot be read (a folder stands in for it here), its appid is reported, without affecting other games.
     #[test]
     fn unreadable_files_are_reported_per_game() {
         let root = TempRoot::new("unreadable");
@@ -855,7 +858,11 @@ pub(crate) mod tests {
         }
         let mut load = load_achievements(&root.0, 7).unwrap();
         load.unreadable.sort_unstable();
-        assert_eq!(load.unreadable, [20, 30], "定義檔或統計檔讀不到都要回報");
+        assert_eq!(
+            load.unreadable,
+            [20, 30],
+            "a definition or stats file that cannot be read is reported"
+        );
         assert_eq!(load.map.into_keys().collect::<Vec<_>>(), [10]);
     }
 
@@ -873,13 +880,13 @@ pub(crate) mod tests {
         root.write("UserGameStatsSchema_10.bin", &sample_schema());
         let s0 = stats_stamp(&root.0, 7);
         assert!(s0.is_some());
-        // 別的帳號的檔案不算。
+        // Another account's files do not count.
         root.write("UserGameStats_8_10.bin", &sample_user());
         assert_eq!(stats_stamp(&root.0, 7), s0);
         root.write("UserGameStats_7_10.bin", &sample_user());
         let s1 = stats_stamp(&root.0, 7);
-        assert_ne!(s1, s0, "多了一個檔案");
-        // 就地改寫：個數不變，修改時間變了。
+        assert_ne!(s1, s0, "one more file");
+        // Rewritten in place: the same number of files, a changed modification time.
         let f = std::fs::File::options()
             .write(true)
             .open(stats_dir(&root.0).join("UserGameStats_7_10.bin"))
@@ -888,7 +895,7 @@ pub(crate) mod tests {
             .unwrap();
         let s2 = stats_stamp(&root.0, 7);
         assert_ne!(s2, s1);
-        // 只有定義檔更新（例如遊戲加了成就）也要重讀。
+        // When only the definition file is updated (such as a game adding achievements), it is reread too.
         let f = std::fs::File::options()
             .write(true)
             .open(stats_dir(&root.0).join("UserGameStatsSchema_10.bin"))

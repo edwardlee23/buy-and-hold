@@ -1,4 +1,4 @@
-//! 從快取組出表格的一列。
+//! Builds one table row from the cache.
 
 use crate::cache::{Cache, Source};
 use crate::fetch::parse::{
@@ -8,19 +8,19 @@ use crate::i18n::Lang;
 use crate::model::{GameRow, Tag, placeholder_name};
 use crate::steam::localconfig::LocalPlay;
 
-/// 遊玩時數（分鐘）與最後遊玩時間：兩個來源各取較新的值。擁有清單只在啟動與重新抓取時更新，
-/// 本機檔只知道這台電腦同步到的紀錄，誰比較新不一定；兩個值都只增不減，所以較大的就是較新的。
+/// Play time (minutes) and last played time: the newer value of the two sources each. The owned list is updated only at start and on fetching again,
+/// and the local file only knows what this computer has synced, so either may be newer; both values only grow, so the larger one is the newer one.
 pub fn newest_play(owned: Option<&OwnedGame>, local: Option<&LocalPlay>) -> (u32, Option<i64>) {
     let owned = owned.map_or((0, None), |o| (o.playtime_min, o.last_played));
     let local = local.map_or((0, None), |p| (p.playtime_min, p.last_played));
     (owned.0.max(local.0), owned.1.max(local.1))
 }
 
-/// 從快取組出一列。過期或近期失敗的仍用先前存下的內容。每個來源都先用 lang 的內容，
-/// 沒有或查無時依備援順序用其他語言的。
-/// 商店資料與評價：GetItems 有這一款就只用它，否則用 appdetails 與
-/// GetAppReviews（同一列不混用兩種來源）。名稱：商店 → OwnedGame.name → `App <appid>`；
-/// 遊玩資料：見 newest_play。解析失敗的欄位為 None。
+/// Builds one row from the cache. Stale or recently failed sources still use the content stored before. Every source uses the content in lang first,
+/// and other languages in fallback order when it is missing or not found.
+/// Store data and rating: when GetItems has this game only it is used, otherwise appdetails and
+/// GetAppReviews (one row never mixes the two kinds of source). Name: store, then OwnedGame.name, then `App <appid>`;
+/// play data: see newest_play. Fields that fail to parse are None.
 pub fn row_from_cache(
     cache: &Cache,
     appid: u32,
@@ -43,7 +43,7 @@ pub fn row_from_cache(
                 .find_map(|s| parse_reviews(&s.body).ok()?),
         ),
     };
-    // 標籤只有 ID；名稱與 appinfo 的標籤由 UI 補上。
+    // Tags are IDs only; the UI fills in the names and the appinfo tags.
     let tags = item
         .as_ref()
         .map(|s| {
@@ -87,15 +87,15 @@ pub fn row_from_cache(
         kind,
         tags,
         review,
-        // 最近更新來自 appinfo，由 UI 填入。
+        // Last updated comes from appinfo; the UI fills it in.
         last_update: None,
         release_date,
         release_ts,
         playtime_min,
         last_played,
-        // 成就來自本機統計檔；價格與願望清單只有願望清單的列才有：都由 UI 填入。
+        // Achievements come from the local stats files; price and wishlist exist only for wishlist rows: the UI fills them all in.
         achievements: None,
-        // 註記來自 notes.sqlite，由 UI 填入。
+        // Notes come from notes.sqlite; the UI fills them in.
         note: Default::default(),
         price_wanted: false,
         price: None,
@@ -136,12 +136,12 @@ mod tests {
         assert_eq!(r.appid, 620);
         assert_eq!(r.name, "Portal 2");
         assert_eq!(r.kind.as_deref(), Some("game"));
-        assert!(r.tags.is_empty(), "appdetails 沒有標籤");
+        assert!(r.tags.is_empty(), "appdetails has no tags");
         assert_eq!(
             r.review,
-            Some(Review::from_counts("壓倒性好評", 1234, 1290))
+            Some(Review::from_counts("壓倒性好評", 1234, 1290)) // cjk-ok: tchinese store text from the fixture
         );
-        assert_eq!(r.release_date.as_deref(), Some("2011 年 4 月 18 日"));
+        assert_eq!(r.release_date.as_deref(), Some("2011 年 4 月 18 日")); // cjk-ok: tchinese store text from the fixture
         let released = chrono::DateTime::from_timestamp(r.release_ts.unwrap(), 0).unwrap();
         assert_eq!(
             released
@@ -165,7 +165,7 @@ mod tests {
         let r = row_from_cache(&c, 620, Lang::ZhTw, Some(&play), Some(&o));
         assert_eq!(r.playtime_min, 999);
         assert_eq!(r.last_played, Some(1_700_000_000));
-        // appdetails 的名稱優先於 OwnedGame.name。
+        // The appdetails name comes before OwnedGame.name.
         assert_eq!(r.name, "Portal 2");
     }
 
@@ -198,7 +198,7 @@ mod tests {
             both(o(180, Some(9000)), p(60, Some(1000))),
             (180, Some(9000))
         );
-        // 缺最後遊玩時間的來源不蓋掉另一邊。
+        // A source missing the last played time does not overwrite the other.
         assert_eq!(both(o(60, None), p(30, Some(5))), (60, Some(5)));
         assert_eq!(both(o(60, Some(5)), p(90, None)), (90, Some(5)));
         assert_eq!(newest_play(Some(&o(7, Some(8))), None), (7, Some(8)));
@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn row_from_cache_uses_local_play_newer_than_owned() {
-        // 程式開著時玩過，本機檔比擁有清單新。
+        // Played while the program was open: the local file is newer than the owned list.
         let c = Cache::open_in_memory().unwrap();
         let play = LocalPlay {
             playtime_min: 180,
@@ -277,16 +277,22 @@ mod tests {
         c.put_failed(620, Source::Reviews(Lang::ZhTw), now).unwrap();
         put(&c, 620, Source::StoreItems(Lang::ZhTw), "{oops", now);
         let r = row_from_cache(&c, 620, Lang::ZhTw, None, None);
-        assert_eq!(r.name, "Portal 2", "過期資料仍算資料");
+        assert_eq!(r.name, "Portal 2", "stale data is still data");
         assert_eq!(
             r.review.map(|v| v.total),
             Some(1290),
-            "近期失敗仍顯示舊資料"
+            "a recent failure still shows the old data"
         );
-        assert!(r.tags.is_empty(), "GetItems 解析失敗視為沒有，改用備援來源");
+        assert!(
+            r.tags.is_empty(),
+            "a GetItems parse failure counts as none, so the fallback source is used"
+        );
         c.put_failed(621, Source::Reviews(Lang::ZhTw), now).unwrap();
         let r = row_from_cache(&c, 621, Lang::ZhTw, None, None);
-        assert_eq!(r.review, None, "近期失敗且沒有舊資料視為無資料");
+        assert_eq!(
+            r.review, None,
+            "a recent failure without old data counts as no data"
+        );
     }
 
     #[test]
@@ -325,12 +331,12 @@ mod tests {
         assert_eq!(
             r.review,
             Some(Review {
-                desc: "壓倒性好評".into(),
+                desc: "壓倒性好評".into(), // cjk-ok: tchinese store text from the fixture
                 percent: 96,
                 positive: 1238,
                 total: 1290
             }),
-            "評價只用 GetItems，不和 GetAppReviews 混用"
+            "the rating uses only GetItems, without mixing in GetAppReviews"
         );
         assert_eq!(r.release_date, None);
         assert_eq!(r.release_ts, Some(1_303_186_800));
@@ -338,12 +344,12 @@ mod tests {
             cover_source(&c, 620, Lang::ZhTw).url,
             "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/0123456789abcdef0123456789abcdef01234567/header_tchinese.jpg?t=1700000000"
         );
-        // 查無的款：用備援來源。
+        // A game not found: the fallback source is used.
         let missing = &items.iter().find(|(id, _)| *id == 12345).unwrap().1;
         put(&c, 620, Source::StoreItems(Lang::ZhTw), missing, now_secs());
         let r = row_from_cache(&c, 620, Lang::ZhTw, None, None);
         assert_eq!(r.review.map(|v| v.positive), Some(1234));
-        assert_eq!(r.release_date.as_deref(), Some("2011 年 4 月 18 日"));
+        assert_eq!(r.release_date.as_deref(), Some("2011 年 4 月 18 日")); // cjk-ok: tchinese store text from the fixture
     }
 
     /// Each source falls back by itself, past languages where the game is missing.
