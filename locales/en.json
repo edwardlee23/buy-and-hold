@@ -278,6 +278,7 @@
     "migrate.decide_first": "First move the old data, or skip that",
     "env.no_user_folder": "The user folder was not found, so the temporary folder is used",
     "folder.not_created": "Could not create the folder {path}: {error}",
+    "data.open_app_first": "There is no data yet. Open the app once first",
     "cache.temporary": "Could not open the cache, so a temporary one is used (it is cleared when the app closes): {error}",
     "cache.unavailable": "Could not open the cache: {error}; a temporary one could not be created either: {temporary_error}",
     "cache.not_read": "Could not read the cache: {error}",

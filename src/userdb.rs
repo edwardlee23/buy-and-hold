@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, ErrorCode};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 
 use crate::t;
 
@@ -87,6 +87,17 @@ pub fn open(path: &Path, schema: &str) -> rusqlite::Result<Connection> {
         let _ = std::fs::create_dir_all(parent);
     }
     let conn = Connection::open(path)?;
+    quick_check(&conn)?;
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    // Under WAL a commit does not wait for the disk to sync, so saving on every keystroke does not
+    // stall; a power cut loses at most the last few records.
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
+    conn.execute_batch(schema)?;
+    Ok(conn)
+}
+
+/// A `DatabaseCorrupt` error when the content is corrupt.
+pub(crate) fn quick_check(conn: &Connection) -> rusqlite::Result<()> {
     let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
     if check != "ok" {
         return Err(rusqlite::Error::SqliteFailure(
@@ -94,12 +105,46 @@ pub fn open(path: &Path, schema: &str) -> rusqlite::Result<Connection> {
             Some(check),
         ));
     }
-    conn.pragma_update(None, "journal_mode", "WAL")?;
-    // Under WAL a commit does not wait for the disk to sync, so saving on every keystroke does not
-    // stall; a power cut loses at most the last few records.
-    conn.pragma_update(None, "synchronous", "NORMAL")?;
-    conn.execute_batch(schema)?;
-    Ok(conn)
+    Ok(())
+}
+
+/// The `-wal` and `-shm` files a read-only connection made next to a database that had none.
+/// SQLite needs both to read a WAL database, also without writing, and leaves them behind when the
+/// connection closes; a reader must not leave files in the data folder. Removed on drop, which has
+/// to come after the connection is closed.
+pub(crate) struct Leftovers {
+    wal: Option<PathBuf>,
+    shm: Option<PathBuf>,
+}
+
+impl Drop for Leftovers {
+    fn drop(&mut self) {
+        // Only an empty -wal holds nothing. While another connection has the files open, Windows
+        // refuses to delete them: they are that connection's now, and stay.
+        if let Some(wal) = &self.wal
+            && wal.exists()
+            && (!std::fs::metadata(wal).is_ok_and(|m| m.len() == 0)
+                || std::fs::remove_file(wal).is_err())
+        {
+            return;
+        }
+        if let Some(shm) = &self.shm {
+            let _ = std::fs::remove_file(shm);
+        }
+    }
+}
+
+/// Opens an existing database for reading only: nothing is created, converted or written, and it
+/// can be read while another connection writes. A missing file is an error. Drop the connection
+/// before the leftovers.
+pub(crate) fn open_read_only(path: &Path) -> rusqlite::Result<(Connection, Leftovers)> {
+    let missing = |suffix| Some(with_suffix(path, suffix)).filter(|p| !p.exists());
+    let leftovers = Leftovers {
+        wal: missing("-wal"),
+        shm: missing("-shm"),
+    };
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    Ok((conn, leftovers))
 }
 
 /// Renames a damaged file to bak. The old WAL is moved with it, so the new file does not read it;

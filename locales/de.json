@@ -278,6 +278,7 @@
     "migrate.decide_first": "Bitte zuerst die alten Daten übernehmen oder dies überspringen",
     "env.no_user_folder": "Der Benutzerordner wurde nicht gefunden, daher wird der temporäre Ordner verwendet",
     "folder.not_created": "Der Ordner {path} konnte nicht erstellt werden: {error}",
+    "data.open_app_first": "Es gibt noch keine Daten. Öffne zuerst einmal die App",
     "cache.temporary": "Der Cache konnte nicht geöffnet werden, daher wird ein temporärer verwendet (beim Schließen der App wird er geleert): {error}",
     "cache.unavailable": "Der Cache konnte nicht geöffnet werden: {error}; auch ein temporärer konnte nicht erstellt werden: {temporary_error}",
     "cache.not_read": "Der Cache konnte nicht gelesen werden: {error}",

@@ -269,6 +269,7 @@
     "migrate.decide_first": "請先完成或略過舊資料的搬移",
     "env.no_user_folder": "找不到使用者資料夾，改用暫存資料夾",
     "folder.not_created": "無法建立資料夾 {path}：{error}",
+    "data.open_app_first": "還沒有資料，請先開主程式一次",
     "cache.temporary": "快取開啟失敗，改用暫時快取（關閉程式後清空）：{error}",
     "cache.unavailable": "快取開啟失敗：{error}；暫時快取也無法建立：{temporary_error}",
     "cache.not_read": "讀取快取失敗：{error}",

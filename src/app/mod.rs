@@ -33,16 +33,18 @@ use std::time::{Duration, Instant};
 use chrono::NaiveDate;
 
 use crate::backup::Backup;
-use crate::cache::{Cache, CacheLocation};
-use crate::env::AppEnv;
-use crate::fetch::parse::{OwnedGame, WishlistItem};
+use crate::cache::Source as CacheSource;
+use crate::cache::{Cache, CacheError, CacheLocation};
+use crate::env::{Access, AppEnv};
+use crate::fetch::parse::{OwnedGame, WishlistItem, parse_owned_games};
 use crate::history::{History, PlaySource};
 use crate::i18n::{Lang, join, lang};
 use crate::model::{GameRow, Tag, migrate_legacy_tags};
 use crate::notes::{NoteMap, NotesStore};
 use crate::secrets::KeyStore;
 use crate::settings::{
-    CollectionChoice, Settings, SettingsLoss, back_up, load_settings_report, save_settings,
+    CollectionChoice, Settings, SettingsLoss, back_up, load_settings_read_only,
+    load_settings_report, save_settings,
 };
 use crate::state::{Reason, Source};
 use crate::steam::achievements::AchievementMap;
@@ -84,8 +86,9 @@ struct DataPaths {
     history: PathBuf,
 }
 
-fn data_paths(dir: &Path, errors: &mut Vec<String>) -> DataPaths {
-    if let Err(e) = std::fs::create_dir_all(dir) {
+/// With create, a missing folder is created.
+fn data_paths(dir: &Path, create: bool, errors: &mut Vec<String>) -> DataPaths {
+    if create && let Err(e) = std::fs::create_dir_all(dir) {
         errors.push(t!("folder.not_created", path = dir.display(), error = e));
     }
     DataPaths {
@@ -105,6 +108,9 @@ fn accept_owned(current_steamid64: Option<u64>, from: u64, has_key: bool) -> boo
 /// Deliberately no derive Debug: the key lives only in memory and must never be printed.
 pub struct App {
     paths: DataPaths,
+    /// Access::ReadOnly: nothing is written to the data folder, settings included; what changes
+    /// stays in memory.
+    read_only: bool,
     settings: Settings,
     /// When the settings last changed; None means saved.
     settings_dirty: Option<Instant>,
@@ -189,17 +195,30 @@ impl App {
     ///
     /// Without network access there is no worker, and nothing is asked of it.
     pub fn new(env: AppEnv, notify: Notify) -> Self {
+        let read_only = env.access == Access::ReadOnly;
         let mut errors = Vec::new();
-        let paths = data_paths(&env.data_dir(), &mut errors);
+        let paths = data_paths(&env.data_dir(), !read_only, &mut errors);
         // Also sets the language, before any other thread starts: they use it too.
-        let (settings, settings_problems, settings_need_backup, settings_loss) =
-            load_settings_report(&paths.settings);
+        let (settings, settings_problems, settings_need_backup, settings_loss) = if read_only {
+            let (settings, problems) = load_settings_read_only(&paths.settings);
+            (settings, problems, false, None)
+        } else {
+            load_settings_report(&paths.settings)
+        };
         errors.extend(settings_problems);
         let root = env.steam_root;
         // The UI creates the tables first, then the worker opens a second connection. When the file cannot be opened, use
         // a named shared in-memory database and give the worker the same location, so both read and write the same data.
         let file = CacheLocation::File(paths.cache.clone());
-        let (cache, location) = match file.open() {
+        let opened = if read_only && !paths.cache.exists() {
+            // Nothing was kept, and nothing is created: an empty cache that is gone at the end.
+            Cache::open_in_memory().map_err(CacheError::from)
+        } else if read_only {
+            Cache::open_read_only(&paths.cache).map_err(CacheError::from)
+        } else {
+            file.open()
+        };
+        let (cache, location) = match opened {
             Ok(c) => (Some(c), file),
             Err(e) => {
                 let temp = CacheLocation::new_shared_memory();
@@ -240,14 +259,21 @@ impl App {
             steam_root: root.clone(),
             own_dir: paths.thumbs.clone(),
         };
-        let (note_store, note_problems) =
-            NotesStore::open_or_recover(&paths.notes, chrono::Utc::now().timestamp());
+        let (note_store, note_problems) = if read_only {
+            NotesStore::open_read_only(&paths.notes)
+        } else {
+            NotesStore::open_or_recover(&paths.notes, chrono::Utc::now().timestamp())
+        };
         errors.extend(note_problems);
-        let (history, history_problems) = History::open(
-            &paths.history,
-            chrono::Utc::now().timestamp(),
-            notify.clone(),
-        );
+        let (history, history_problems) = if read_only {
+            History::open_read_only(&paths.history)
+        } else {
+            History::open(
+                &paths.history,
+                chrono::Utc::now().timestamp(),
+                notify.clone(),
+            )
+        };
         errors.extend(history_problems);
         let loader = root.and_then(|r| {
             Loader::spawn(r, WATCH_INTERVAL, move || notify())
@@ -256,6 +282,7 @@ impl App {
         });
         let mut app = Self {
             paths,
+            read_only,
             settings,
             settings_dirty: None,
             settings_need_backup,
@@ -386,19 +413,45 @@ impl App {
         self.thumb_dirs.clone()
     }
 
+    /// Opens the app's data read-only and reads the Steam files and the cache before it returns,
+    /// for readers such as bnh. Nothing is written to the data folder and nothing is fetched; the
+    /// list is built by the same code as in the app, from what the app kept last. Before the app
+    /// has been opened once there is no data folder, and nothing to read.
+    pub fn load_blocking(env: AppEnv) -> Result<App, String> {
+        let env = AppEnv {
+            access: Access::ReadOnly,
+            ..env
+        };
+        if !env.data_dir().is_dir() {
+            return Err(t!("data.open_app_first"));
+        }
+        let mut app = App::new(env, std::sync::Arc::new(|| {}));
+        while app.local_loading() {
+            let Some(ev) = app.loader.as_ref().and_then(Loader::recv) else {
+                break;
+            };
+            app.apply_loader_event(ev);
+        }
+        Ok(app)
+    }
+
     /// Takes the results of reading Steam files in the background.
     fn handle_loader(&mut self) {
         while let Some(ev) = self.loader.as_ref().and_then(Loader::try_recv) {
-            self.touch(false);
-            match ev {
-                LoaderEvent::Accounts(Ok(accounts)) => self.accounts_loaded(accounts),
-                LoaderEvent::Accounts(Err(e)) => {
-                    // It may only be unreadable for now: the remembered account is not rewritten; "refresh" reads it again.
-                    self.push_error(e.to_string());
-                    self.load_account();
-                }
-                LoaderEvent::Loaded(load) => self.apply_load(*load),
+            self.apply_loader_event(ev);
+        }
+    }
+
+    fn apply_loader_event(&mut self, ev: LoaderEvent) {
+        self.touch(false);
+        match ev {
+            LoaderEvent::Accounts(Ok(accounts)) => self.accounts_loaded(accounts),
+            LoaderEvent::Accounts(Err(e)) => {
+                // It may only be unreadable for now: the remembered account is not rewritten; "refresh" reads it again.
+                self.push_error(e.to_string());
+                self.load_account();
             }
+            LoaderEvent::Loaded(load) => self.apply_load(*load),
         }
     }
 
@@ -490,7 +543,11 @@ impl App {
     }
 
     /// Saves; when the original could not be read or backed up at startup, a backup must succeed before overwriting.
+    /// A read-only App keeps its settings in memory and counts that as saved.
     fn try_save(&mut self) -> Result<(), String> {
+        if self.read_only {
+            return Ok(());
+        }
         if self.settings_need_backup {
             let bak = back_up(&self.paths.settings)
                 .map_err(|e| t!("settings.backup_before_save_failed", error = e))?;
@@ -639,12 +696,14 @@ impl App {
     }
 
     fn request_owned(&mut self) {
-        let Some(steamid64) = self.current_account().map(|a| a.steamid64) else {
+        let Some((steamid64, account_id)) =
+            self.current_account().map(|a| (a.steamid64, a.account_id))
+        else {
             return;
         };
         match self.key.value().cloned() {
-            // Without a worker no answer comes: do not show the list as loading.
-            Some(_) if self.jobs.is_none() => {}
+            // Without a worker no answer comes: the list the app kept last is all there is.
+            Some(_) if self.jobs.is_none() => self.owned = self.saved_owned(account_id),
             Some(key) => {
                 self.owned.start_loading();
                 self.send(Job::OwnedGames {
@@ -657,12 +716,40 @@ impl App {
         }
     }
 
+    /// The owned list the app kept for this account, for an App without a worker; Unavailable
+    /// when none was kept.
+    fn saved_owned(&self, account_id: u32) -> Source<HashMap<u32, OwnedGame>> {
+        let Some(cache) = &self.cache else {
+            return Source::Unavailable(Reason::NotFound);
+        };
+        let body = match cache.body(0, CacheSource::Owned(account_id)) {
+            Ok(Some(body)) => body,
+            Ok(None) => return Source::Unavailable(Reason::NotFound),
+            Err(e) => return Source::failed(t!("cache.not_read", error = e)),
+        };
+        match parse_owned_games(&body) {
+            Ok(Some(games)) => Source::Ready(games.into_iter().map(|g| (g.appid, g)).collect()),
+            Ok(None) => Source::Unavailable(Reason::NotFound),
+            Err(e) => Source::failed(e),
+        }
+    }
+
+    /// The friend's library the app kept, for an App without a worker; Unavailable when none was
+    /// kept or it cannot be read.
+    fn saved_friend(&self, accountid: u32) -> Source<FriendLibrary> {
+        let body = (self.cache.as_ref()).and_then(|c| c.friend_body(accountid).ok().flatten());
+        match body.as_deref().map(parse_owned_games) {
+            Some(Ok(Some(games))) => Source::Ready(FriendLibrary::Owned(
+                games.into_iter().map(|g| g.appid).collect(),
+            )),
+            Some(Ok(None)) => Source::Ready(FriendLibrary::Private),
+            Some(Err(_)) | None => Source::Unavailable(Reason::NotFound),
+        }
+    }
+
     /// Asks the worker for friends' libraries in the "friend" conditions of dynamic collections (only friends in the conditions;
     /// not fetched again within 1 day of the cache). With refresh, those with results are asked again too, and failed ones go back to waiting.
     fn request_friends(&mut self, refresh: bool) {
-        if self.jobs.is_none() {
-            return;
-        }
         let Some(key) = self.key.value().cloned() else {
             return;
         };
@@ -676,6 +763,14 @@ impl App {
         ids.dedup();
         ids.retain(|a| refresh || !self.friends.contains_key(a));
         if ids.is_empty() {
+            return;
+        }
+        if self.jobs.is_none() {
+            // Without a worker no answer comes: the libraries the app kept last are all there is.
+            for a in ids {
+                let saved = self.saved_friend(a);
+                self.friends.insert(a, saved);
+            }
             return;
         }
         for a in &ids {
@@ -1902,8 +1997,11 @@ mod tests {
     /// An App started by `App::new` in its own temporary folder, without Steam but with a key
     /// (kept in memory). The folder has to outlive the App.
     fn app_without_network(access: Access) -> (TempRoot, App) {
+        // Tests run at the same time: each App gets a folder of its own.
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let root = TempRoot(
-            std::env::temp_dir().join(format!("bnh-app-{access:?}-{}", std::process::id())),
+            std::env::temp_dir().join(format!("bnh-app-{access:?}-{}-{n}", std::process::id())),
         );
         let _ = std::fs::remove_dir_all(&root.0);
         let app = start_without_steam(&root.0, access);
@@ -2023,7 +2121,7 @@ mod tests {
                 assert_nothing_pending(&app);
                 app.update_rows(&HashSet::from([7]));
                 assert_nothing_pending(&app);
-                assert!(app.friends.is_empty(), "{access:?}");
+                assert!(app.friends.values().all(|f| !f.is_loading()), "{access:?}");
                 assert!(app.errors.lines().is_empty(), "{:?}", app.errors.lines());
                 app.close();
             }
@@ -2072,7 +2170,7 @@ mod tests {
                 };
                 let data = env.data_dir();
                 let mut errors = Vec::new();
-                data_paths(&data, &mut errors);
+                data_paths(&data, true, &mut errors);
                 let mut app = App::new(env, std::sync::Arc::new(|| {}));
                 errors.extend(app.errors.lines());
                 app.close();
@@ -2206,5 +2304,365 @@ mod tests {
                 std::fs::remove_dir_all(dir).unwrap();
             });
         }
+    }
+
+    const OWNED: &str = include_str!("../../tests/fixtures/api/owned_ok.json");
+    const WISHLIST: &str = include_str!("../../tests/fixtures/api/wishlist_ok.json");
+    /// Account 2 of tests/fixtures/loginusers.vdf, the most recent one.
+    const ACCOUNT: u32 = 2;
+    const STEAMID: u64 = 76_561_197_960_265_730;
+
+    /// The fixtures as a Steam folder: account 2 has the collections and localconfig.vdf of
+    /// tests/fixtures.
+    fn fake_steam(root: &Path) {
+        let fixture = |name: &str| std::fs::read(Path::new("tests/fixtures").join(name)).unwrap();
+        for (path, name) in [
+            (root.join("config/loginusers.vdf"), "loginusers.vdf"),
+            (
+                crate::steam::collections::collections_path(root, ACCOUNT),
+                "cloud-storage-namespace-1.json",
+            ),
+            (
+                crate::steam::localconfig::localconfig_path(root, ACCOUNT),
+                "localconfig.vdf",
+            ),
+        ] {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, fixture(name)).unwrap();
+        }
+    }
+
+    /// The app's folder in root/app, as the app leaves it, and Steam in root/steam: the app was
+    /// run once without Steam, and the cache holds the owned list and the wishlist of account 2.
+    fn installed(name: &str) -> TempRoot {
+        let root =
+            TempRoot(std::env::temp_dir().join(format!("bnh-{name}-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&root.0);
+        fake_steam(&root.0.join("steam"));
+        let mut app = start_without_steam(&root.0.join("app"), Access::Offline);
+        app.mark_dirty();
+        app.close();
+        drop(app);
+        let cache = Cache::open(&root.0.join("app/data/cache.sqlite")).unwrap();
+        let now = data::now_secs();
+        cache
+            .put_ok(0, CacheSource::Owned(ACCOUNT), OWNED, now)
+            .unwrap();
+        cache
+            .put_ok(ACCOUNT, CacheSource::Wishlist, WISHLIST, now)
+            .unwrap();
+        root
+    }
+
+    fn env_in(root: &Path, access: Access) -> AppEnv {
+        let key_store = FakeKeyStore::default();
+        key_store.set("test-key").unwrap();
+        AppEnv {
+            root: root.join("app"),
+            steam_root: Some(root.join("steam")),
+            key_store: Box::new(key_store),
+            access,
+        }
+    }
+
+    /// Every file in the folder and its subfolders, with its content.
+    fn files_in(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                out.extend(files_in(&path));
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                out.push((path, bytes));
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// The names of every file in the folder and its subfolders.
+    fn names_in(dir: &Path) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                out.extend(names_in(&path));
+            } else {
+                out.push(path);
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// The main files and settings.json, which no reader may change. The -wal and -shm files of
+    /// an open database belong to it, and parts of them are locked.
+    fn main_files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let names = names_in(dir).into_iter();
+        let main = names.filter(|p| !p.to_string_lossy().ends_with("-wal"));
+        let main = main.filter(|p| !p.to_string_lossy().ends_with("-shm"));
+        main.map(|p| {
+            let bytes = std::fs::read(&p).unwrap();
+            (p, bytes)
+        })
+        .collect()
+    }
+
+    /// The account is picked, the play time read and the list shown, all of which the app would
+    /// save; the read-only App leaves every file as it was and adds none (asked for full access,
+    /// it still gets read-only).
+    #[test]
+    fn load_blocking_reads_everything_and_writes_nothing() {
+        let root = installed("ro-hash");
+        let data = root.0.join("app/data");
+        let before = files_in(&data);
+        let mut app = App::load_blocking(env_in(&root.0, Access::Full))
+            .ok()
+            .unwrap();
+        assert!(app.jobs.is_none() && !app.local_loading());
+        assert_eq!(app.settings.account_id, Some(ACCOUNT));
+        assert!(app.local.value().is_some_and(|m| !m.is_empty()));
+        app.settings.collection = CollectionChoice::Library;
+        app.rebuild_all(true);
+        assert!(!app.loading);
+        // 10 is hidden.
+        assert_eq!(shown(&app), [20], "the owned list the app kept");
+        app.settings.collection = CollectionChoice::Wishlist;
+        app.rebuild_all(true);
+        assert_eq!(shown(&app), [70, 400, 620]);
+        // The fake Steam folder has no appinfo data; nothing else is wrong.
+        let errors = app.errors.lines();
+        assert!(errors.iter().all(|e| e.contains("appinfo")), "{errors:?}");
+        app.mark_dirty();
+        app.save_now();
+        assert!(app.settings_dirty.is_none() && app.save_error.is_none());
+        app.close();
+        drop(app);
+        assert_eq!(files_in(&data), before);
+    }
+
+    /// The app is open and writing: its -wal and -shm files are there, a committed note and owned
+    /// list are still only in the -wal, and a write is under way. All that was committed is read,
+    /// and the main files stay as they are.
+    #[test]
+    fn load_blocking_reads_while_the_app_writes() {
+        let root = installed("ro-busy");
+        let data = root.0.join("app/data");
+        let writer = Cache::open(&data.join("cache.sqlite")).unwrap();
+        let more = r#"{"response":{"games":[{"appid":10},{"appid":20},{"appid":30}]}}"#;
+        writer
+            .put_ok(0, CacheSource::Owned(ACCOUNT), more, data::now_secs())
+            .unwrap();
+        let mut notes = NotesStore::open(&data.join("notes.sqlite")).unwrap();
+        let note = crate::notes::Note {
+            rating: Some(4),
+            ..Default::default()
+        };
+        notes.set(ACCOUNT, 10, &note, 1).unwrap();
+        let busy = rusqlite::Connection::open(data.join("cache.sqlite")).unwrap();
+        busy.execute_batch("BEGIN IMMEDIATE; DELETE FROM entries;")
+            .unwrap();
+        let before = main_files(&data);
+        let names = names_in(&data);
+        let mut app = App::load_blocking(env_in(&root.0, Access::ReadOnly))
+            .ok()
+            .unwrap();
+        app.settings.collection = CollectionChoice::Library;
+        app.rebuild_all(false);
+        assert_eq!(shown(&app), [20, 30]);
+        assert_eq!(app.note_of(10), note);
+        // The fake Steam folder has no appinfo data; nothing else is wrong.
+        let errors = app.errors.lines();
+        assert!(errors.iter().all(|e| e.contains("appinfo")), "{errors:?}");
+        app.close();
+        drop(app);
+        assert_eq!(main_files(&data), before);
+        assert_eq!(names_in(&data), names);
+        busy.execute_batch("ROLLBACK").unwrap();
+    }
+
+    #[test]
+    fn load_blocking_needs_the_data_folder() {
+        let root =
+            TempRoot(std::env::temp_dir().join(format!("bnh-ro-none-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&root.0);
+        fake_steam(&root.0.join("steam"));
+        for (lang, want) in [
+            (Lang::En, "There is no data yet. Open the app once first"),
+            (Lang::ZhTw, "還沒有資料，請先開主程式一次"), // cjk-ok: zh-TW wording
+        ] {
+            with_lang(lang, || {
+                let err = App::load_blocking(env_in(&root.0, Access::ReadOnly)).err();
+                assert_eq!(err.as_deref(), Some(want));
+            });
+        }
+        assert!(!root.0.join("app").exists());
+    }
+
+    /// Without the files the app makes, nothing is made either: no notes, no records, no
+    /// settings; the cache that cannot be opened is replaced by an empty one in memory.
+    #[test]
+    fn load_blocking_creates_no_missing_file() {
+        let root =
+            TempRoot(std::env::temp_dir().join(format!("bnh-ro-empty-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&root.0);
+        fake_steam(&root.0.join("steam"));
+        let data = root.0.join("app/data");
+        std::fs::create_dir_all(&data).unwrap();
+        let mut app = App::load_blocking(env_in(&root.0, Access::ReadOnly))
+            .ok()
+            .unwrap();
+        assert!(app.cache.is_some() && app.note_store.is_some());
+        assert_eq!(app.notes, Source::Ready(NoteMap::new()));
+        assert_eq!(app.owned, Source::Unavailable(Reason::NotFound));
+        assert!(!app.rows.is_empty());
+        app.mark_dirty();
+        app.close();
+        drop(app);
+        assert_eq!(names_in(&data), Vec::<PathBuf>::new());
+    }
+
+    /// The same environment shows the same lists, in the same order, read-only as in the app,
+    /// which got the owned list and the wishlist from its worker.
+    #[test]
+    fn load_blocking_shows_what_the_app_shows() {
+        let root = installed("ro-same");
+        let mut app = App::new(env_in(&root.0, Access::Offline), std::sync::Arc::new(|| {}));
+        let (jobs, _job_rx) = channel();
+        let (ev_tx, events) = channel();
+        app.jobs = Some(jobs);
+        app.events = events;
+        wait_loader(&mut app, |a| !a.local_loading() && !a.accounts.is_empty());
+        let games = crate::fetch::parse::parse_owned_games(OWNED)
+            .unwrap()
+            .unwrap();
+        let wishlist = crate::fetch::parse::parse_wishlist(WISHLIST).unwrap();
+        deliver(
+            &mut app,
+            &ev_tx,
+            vec![
+                Event::Owned {
+                    steamid64: STEAMID,
+                    result: Ok(games),
+                },
+                Event::Wishlist {
+                    steamid64: STEAMID,
+                    result: Ok(wishlist),
+                },
+            ],
+        );
+        // Records and settings are saved, so both read the same.
+        app.close();
+        let mut ro = App::load_blocking(env_in(&root.0, Access::ReadOnly))
+            .ok()
+            .unwrap();
+        let rows = |app: &App| -> Vec<String> {
+            app.visible()
+                .into_iter()
+                .map(|r| {
+                    format!(
+                        "{:?}",
+                        GameRow {
+                            score: None,
+                            ..r.clone()
+                        }
+                    )
+                })
+                .collect()
+        };
+        // uc-dyn has no conditions, so only the games added by hand: none.
+        for (choice, empty) in [
+            (CollectionChoice::AllCollections, false),
+            (CollectionChoice::One("uc-act".into()), false),
+            (CollectionChoice::One("uc-dyn".into()), true),
+            (CollectionChoice::One("uc-unplayed".into()), false),
+            (CollectionChoice::Library, false),
+            (CollectionChoice::Wishlist, false),
+        ] {
+            for a in [&mut app, &mut ro] {
+                a.settings.collection = choice.clone();
+                a.rebuild_all(false);
+                assert!(!a.loading, "{choice:?}");
+            }
+            assert_eq!(rows(&app).is_empty(), empty, "{choice:?}");
+            assert_eq!(rows(&ro), rows(&app), "{choice:?}");
+        }
+        ro.close();
+    }
+
+    /// Without a worker the lists come from what the app kept: the owned list, the wishlist and
+    /// the friends' libraries. What was not kept, or cannot be read, is not waited for.
+    #[test]
+    fn without_a_worker_the_kept_lists_are_used() {
+        let (mut app, _jobs, _ev) = app();
+        app.jobs = None;
+        add_collection(&mut app, friend_col("uc-f"));
+        let games = |ids: &str| format!(r#"{{"response":{{"games":[{ids}]}}}}"#);
+        let private = include_str!("../../tests/fixtures/api/owned_private.json");
+        let cache = app.cache.as_ref().unwrap();
+        let owned = games(r#"{"appid":5},{"appid":6}"#);
+        cache.put_ok(0, CacheSource::Owned(1), &owned, 1).unwrap();
+        cache.put_ok(1, CacheSource::Wishlist, WISHLIST, 1).unwrap();
+        cache
+            .put_friend_ok(111, &games(r#"{"appid":6}"#), 1)
+            .unwrap();
+        app.request_owned();
+        app.request_wishlist();
+        app.request_friends(false);
+        for (choice, want) in [
+            (CollectionChoice::One("uc-f".into()), vec![6]),
+            (CollectionChoice::Library, vec![5, 6]),
+            (CollectionChoice::Wishlist, vec![70, 400, 620]),
+        ] {
+            app.settings.collection = choice.clone();
+            app.rebuild_all(false);
+            assert_eq!(shown(&app), want, "{choice:?}");
+        }
+        let friend = |app: &mut App, body: &str| {
+            app.cache
+                .as_ref()
+                .unwrap()
+                .put_friend_ok(111, body, 1)
+                .unwrap();
+            app.request_friends(true);
+            app.friends[&111].clone()
+        };
+        assert_eq!(
+            friend(&mut app, private),
+            Source::Ready(FriendLibrary::Private)
+        );
+        assert_eq!(friend(&mut app, "not json"), not_kept());
+        let owned = |app: &mut App, body: Option<&str>| {
+            let cache = app.cache.as_ref().unwrap();
+            match body {
+                Some(body) => cache.put_ok(0, CacheSource::Owned(1), body, 1).unwrap(),
+                None => cache.remove(0, CacheSource::Owned(1)).unwrap(),
+            }
+            app.request_owned();
+            app.owned.clone()
+        };
+        assert!(matches!(
+            owned(&mut app, Some("not json")),
+            Source::Failed { last: None, .. }
+        ));
+        assert_eq!(owned(&mut app, Some(private)), not_kept());
+        assert_eq!(owned(&mut app, None), not_kept());
+        app.cache = None;
+        app.wishlist = Source::NotLoaded;
+        app.request_owned();
+        app.request_wishlist();
+        assert_eq!(app.owned, not_kept());
+        assert_eq!(app.wishlist, Source::NotLoaded);
+        assert_eq!(friend_without_cache(&mut app), not_kept());
+    }
+
+    fn not_kept<T>() -> Source<T> {
+        Source::Unavailable(Reason::NotFound)
+    }
+
+    fn friend_without_cache(app: &mut App) -> Source<FriendLibrary> {
+        app.request_friends(true);
+        app.friends[&111].clone()
     }
 }

@@ -190,19 +190,48 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS notes (
 /// The notes database.
 pub struct NotesStore {
     conn: Connection,
+    /// Files a read-only connection made; after conn, so they are removed once it is closed.
+    _leftovers: Option<userdb::Leftovers>,
 }
 
 impl NotesStore {
     /// Opens (and if needed creates) the file; returns a `DatabaseCorrupt` error when the content
     /// is corrupt.
     pub fn open(path: &Path) -> rusqlite::Result<NotesStore> {
-        userdb::open(path, SCHEMA).map(|conn| NotesStore { conn })
+        userdb::open(path, SCHEMA).map(NotesStore::with)
     }
 
     pub fn open_in_memory() -> rusqlite::Result<NotesStore> {
         let conn = Connection::open_in_memory()?;
         conn.execute_batch(SCHEMA)?;
-        Ok(NotesStore { conn })
+        Ok(NotesStore::with(conn))
+    }
+
+    fn with(conn: Connection) -> NotesStore {
+        NotesStore {
+            conn,
+            _leftovers: None,
+        }
+    }
+
+    /// Opens the notes file for reading only: a damaged file is left as it is, and a missing one
+    /// is not created (there are no notes yet, so the store is empty and in memory). None means
+    /// notes cannot be read this time.
+    pub fn open_read_only(path: &Path) -> (Option<NotesStore>, Vec<String>) {
+        if !path.exists() {
+            return (NotesStore::open_in_memory().ok(), Vec::new());
+        }
+        let opened = userdb::open_read_only(path).and_then(|(conn, leftovers)| {
+            userdb::quick_check(&conn)?;
+            Ok(NotesStore {
+                conn,
+                _leftovers: Some(leftovers),
+            })
+        });
+        match opened {
+            Ok(store) => (Some(store), Vec::new()),
+            Err(e) => (None, vec![UserData::Notes.not_opened(&e)]),
+        }
     }
 
     /// Fails at once when the file is locked, so tests do not wait rusqlite's default 5 seconds.
@@ -215,7 +244,7 @@ impl NotesStore {
     /// None means notes cannot be used this time.
     pub fn open_or_recover(path: &Path, now: i64) -> (Option<NotesStore>, Vec<String>) {
         let (conn, errors) = userdb::open_or_recover(path, now, SCHEMA, UserData::Notes);
-        (conn.map(|conn| NotesStore { conn }), errors)
+        (conn.map(NotesStore::with), errors)
     }
 
     /// Reads all notes of one account. A status it does not know and a rating outside 1–5 count as
@@ -526,6 +555,24 @@ mod tests {
             .execute("INSERT INTO notes VALUES (1, 10, 'someday', 9, 'n', 1)", [])
             .unwrap();
         assert_eq!(s.load(1).unwrap()[&10], note(None, None, "n"));
+    }
+
+    /// A reader leaves a damaged file where it is, and makes no file that is not there.
+    #[test]
+    fn read_only_leaves_damaged_and_missing_files_alone() {
+        let dir = temp_dir("read-only");
+        let path = dir.join("notes.sqlite");
+        let (store, errors) = NotesStore::open_read_only(&path);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(store.unwrap().load(1).unwrap().is_empty());
+        assert!(!path.exists());
+        let garbage = b"this is not a sqlite database, just some bytes .........".repeat(100);
+        std::fs::write(&path, &garbage).unwrap();
+        let (store, errors) = NotesStore::open_read_only(&path);
+        assert!(store.is_none() && errors.len() == 1, "{errors:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), garbage);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no backup");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

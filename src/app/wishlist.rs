@@ -4,7 +4,7 @@ use super::App;
 use super::data::now_secs;
 use super::format::Pending;
 use crate::cache::{Cached, Source as CacheSource};
-use crate::fetch::parse::{WishlistItem, parse_price};
+use crate::fetch::parse::{WishlistItem, parse_price, parse_wishlist};
 use crate::i18n::lang;
 use crate::model::{GameRow, Price};
 use crate::settings::CollectionChoice;
@@ -16,14 +16,30 @@ impl App {
     /// Asks the worker for the current account's wishlist (not fetched again within 1 day of the cache); the last list stays while fetching.
     pub(super) fn request_wishlist(&mut self) {
         match self.current_account().map(|a| a.steamid64) {
-            // Without a worker no answer comes: do not show the list as loading.
-            Some(_) if self.jobs.is_none() => {}
+            // Without a worker no answer comes: the list the app kept last is all there is.
+            Some(steamid64) if self.jobs.is_none() => {
+                if let Some(items) = self.saved_wishlist(steamid64) {
+                    self.wishlist = Source::Ready(items);
+                }
+            }
             Some(steamid64) => {
                 self.wishlist.start_loading();
                 self.send(Job::Wishlist { steamid64 });
             }
             None => self.wishlist = Source::Unavailable(Reason::NoAccount),
         }
+    }
+
+    /// The wishlist the app kept for this account, for an App without a worker; None when none was
+    /// kept or it cannot be read.
+    fn saved_wishlist(&self, steamid64: u64) -> Option<Vec<WishlistItem>> {
+        let accountid = u32::try_from(steamid64 & 0xFFFF_FFFF).ok()?;
+        let body = self
+            .cache
+            .as_ref()?
+            .body(accountid, CacheSource::Wishlist)
+            .ok()??;
+        parse_wishlist(&body).ok()?
     }
 
     /// The worker reports the wishlist; a request sent before switching accounts is dropped. An empty or private list clears the old one;

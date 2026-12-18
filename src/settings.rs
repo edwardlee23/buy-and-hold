@@ -331,14 +331,23 @@ pub enum SettingsLoss {
 /// failed), and what the settings are missing.
 /// Also makes the saved language the current one.
 pub fn load_settings_report(path: &Path) -> (Settings, Vec<String>, bool, Option<SettingsLoss>) {
-    load_report(path, || std::thread::sleep(READ_RETRY_DELAY))
+    load_report(path, || std::thread::sleep(READ_RETRY_DELAY), true)
+}
+
+/// As load_settings_report, for a reader that may not write: nothing is backed up, and a problem
+/// is reported as it is.
+pub fn load_settings_read_only(path: &Path) -> (Settings, Vec<String>) {
+    let (settings, problems, ..) =
+        load_report(path, || std::thread::sleep(READ_RETRY_DELAY), false);
+    (settings, problems)
 }
 
 /// As load_settings_report; wait is the wait before each retry, which tests use to release a lock
-/// between retries.
+/// between retries. Without may_write the original is not backed up.
 fn load_report(
     path: &Path,
     wait: impl FnMut(),
+    may_write: bool,
 ) -> (Settings, Vec<String>, bool, Option<SettingsLoss>) {
     let read = read_with_retry(path, wait);
     // First of all, as the messages below are in this language.
@@ -374,6 +383,9 @@ fn load_report(
     let Some(problem) = problem else {
         return (settings, Vec::new(), false, None);
     };
+    if !may_write {
+        return (settings, vec![problem], false, None);
+    }
     let mut original = path.to_path_buf();
     let (note, need_backup) = match back_up(path) {
         Ok(Some(bak)) => {
@@ -911,7 +923,7 @@ mod tests {
         std::fs::write(&path, r#"{"account_id": 7, "views": []}"#).unwrap();
         let mut lock = Some(hold_for_test(&path, 0));
         // The lock is released before the first retry, without relying on another thread's timing.
-        let (s, msgs, need_backup, _) = load_report(&path, || drop(lock.take()));
+        let (s, msgs, need_backup, _) = load_report(&path, || drop(lock.take()), true);
         assert!(lock.is_none(), "it must retry when it cannot read");
         assert_eq!(s.account_id, Some(7));
         assert!(msgs.is_empty() && !need_backup, "{msgs:?}");
@@ -923,10 +935,14 @@ mod tests {
         let path = dir.0.join("settings.json");
         let waits = |path: &Path| {
             let mut n = 0;
-            load_report(path, || {
-                n += 1;
-                assert!(n < 10, "does not stop");
-            });
+            load_report(
+                path,
+                || {
+                    n += 1;
+                    assert!(n < 10, "does not stop");
+                },
+                true,
+            );
             n
         };
         assert_eq!(waits(&path), 0, "no file, no waiting");
@@ -958,6 +974,24 @@ mod tests {
         assert!(back_up(&path).is_err());
         drop(lock);
         assert_eq!(std::fs::read_to_string(&first).unwrap(), "one");
+    }
+
+    /// A reader that may not write keeps what it can of a broken file, says what is wrong, and
+    /// leaves the folder as it was.
+    #[test]
+    fn read_only_settings_make_no_backup() {
+        let dir = TempDir::new("readonly");
+        let path = dir.0.join("settings.json");
+        let broken = r#"{"account_id": 7, "sort": "not a list"}"#;
+        std::fs::write(&path, broken).unwrap();
+        let (s, msgs) = load_settings_read_only(&path);
+        assert_eq!(s.account_id, Some(7));
+        assert_eq!(msgs.len(), 1, "{msgs:?}");
+        assert!(!msgs[0].contains("backed up"), "{}", msgs[0]);
+        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+        let good = load_settings_read_only(&dir.0.join("missing.json"));
+        assert!(good.1.is_empty(), "{:?}", good.1);
     }
 
     #[test]

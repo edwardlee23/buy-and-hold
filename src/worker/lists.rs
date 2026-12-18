@@ -24,9 +24,19 @@ impl Worker {
         }
         let fetched = self.http.get_text(&url);
         self.note_response(&url, &fetched);
-        match fetched.and_then(|b| parse_owned_games(&b)) {
-            Ok(Some(games)) => Ok(games),
-            Ok(None) => Err(ListError::PrivateProfile.to_string()),
+        match fetched.and_then(|b| parse_owned_games(&b).map(|games| (b, games))) {
+            Ok((body, Some(games))) => {
+                // Kept for readers that cannot fetch it; the next start fetches it again all the same.
+                if let Ok(accountid) = u32::try_from(steamid64 & 0xFFFF_FFFF)
+                    && let Err(e) =
+                        self.cache
+                            .put_ok(0, Source::Owned(accountid), &body, now_secs())
+                {
+                    self.report_cache_write(&e);
+                }
+                Ok(games)
+            }
+            Ok((_, None)) => Err(ListError::PrivateProfile.to_string()),
             Err(FetchError::Http(401 | 403)) => Err(ListError::InvalidKey.to_string()),
             Err(FetchError::RateLimited) => Err(ListError::RateLimited.to_string()),
             Err(e) => Err(scrub_key(key, &e.to_string())),

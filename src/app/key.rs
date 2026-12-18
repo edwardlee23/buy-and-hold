@@ -3,6 +3,7 @@
 use std::sync::atomic::Ordering;
 
 use super::App;
+use crate::cache::Cache;
 use crate::secrets::validate_key_format;
 use crate::state::{Reason, Source};
 use crate::t;
@@ -35,6 +36,10 @@ impl App {
         self.key = Source::Unavailable(Reason::NoKey);
         self.key_version.fetch_add(1, Ordering::Relaxed);
         self.owned = Source::Unavailable(Reason::NoKey);
+        // Also when there is no worker; the worker deletes them again after a fetch still running.
+        if let Some(Err(e)) = self.cache.as_ref().map(Cache::remove_owned_lists) {
+            self.push_error(t!("cache.not_written", error = e));
+        }
         self.friends.clear();
         // When the selection did not change the list's appids stay the same: only rebuild the rows (without the owned games' hours), fetch nothing.
         let changed = self.fix_choice();
@@ -59,6 +64,40 @@ mod tests {
     use crate::steam::collections::FriendLibrary;
 
     const KEY: &str = "0123456789ABCDEF0123456789ABCDEF";
+
+    /// Deleting the key deletes the owned list the app kept for every account, also without a
+    /// worker; the rest of the cache stays. When that cannot be written, the error list says so.
+    #[test]
+    fn deleting_key_deletes_kept_owned_lists() {
+        use crate::cache::Source as CacheSource;
+        let (mut app, _jobs, _ev) = app();
+        FakeKeyStore::install(&mut app);
+        app.jobs = None;
+        let cache = app.cache.as_ref().unwrap();
+        for account in [1, 2] {
+            cache
+                .put_ok(0, CacheSource::Owned(account), "{}", 1)
+                .unwrap();
+        }
+        cache.put_ok(1, CacheSource::Wishlist, "{}", 1).unwrap();
+        app.delete_key().unwrap();
+        let cache = app.cache.as_ref().unwrap();
+        for account in [1, 2] {
+            assert_eq!(cache.body(0, CacheSource::Owned(account)).unwrap(), None);
+        }
+        assert!(cache.body(1, CacheSource::Wishlist).unwrap().is_some());
+        assert!(app.errors.lines().is_empty(), "{:?}", app.errors.lines());
+
+        let (mut failing, _jobs, _ev) = super::super::test_app::app();
+        FakeKeyStore::install(&mut failing);
+        failing.cache.as_ref().unwrap().fail_reads_for_test();
+        failing.delete_key().unwrap();
+        let errors = failing.errors.lines();
+        assert!(
+            errors.iter().any(|e| e.contains("write to the cache")),
+            "{errors:?}"
+        );
+    }
 
     #[test]
     fn bad_format_is_rejected_and_keeps_old_key() {

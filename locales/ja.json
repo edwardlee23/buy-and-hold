@@ -269,6 +269,7 @@
     "migrate.decide_first": "先に以前のデータを移行するか、スキップしてください",
     "env.no_user_folder": "ユーザーフォルダーが見つからないため、一時フォルダーを使います",
     "folder.not_created": "フォルダー {path} を作成できませんでした：{error}",
+    "data.open_app_first": "まだデータがありません。先にアプリを一度開いてください",
     "cache.temporary": "キャッシュを開けないため、一時キャッシュを使います（アプリを閉じると消えます）：{error}",
     "cache.unavailable": "キャッシュを開けませんでした：{error}。一時キャッシュも作成できませんでした：{temporary_error}",
     "cache.not_read": "キャッシュを読み取れませんでした：{error}",

@@ -6,8 +6,8 @@ use crate::cache::{Cache, Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http;
 use crate::fetch::parse::{
-    parse_appdetails, parse_player_achievements, parse_reviews, parse_store_item, parse_tag_list,
-    parse_wishlist,
+    parse_appdetails, parse_owned_games, parse_player_achievements, parse_reviews,
+    parse_store_item, parse_tag_list, parse_wishlist,
 };
 use crate::i18n::Lang;
 use crate::steam::appinfo::LANGUAGES;
@@ -40,6 +40,8 @@ pub(super) fn source_kind(src: Source) -> FetchKind {
         Source::Price(_) => FetchKind::Price,
         Source::Wishlist => FetchKind::Wishlist,
         Source::Achievements(..) | Source::AchievementsPrivate(_) => FetchKind::Achievements,
+        // Never queued per game; the same request as a friend's library.
+        Source::Owned(_) => FetchKind::FriendLibrary,
     }
 }
 
@@ -57,6 +59,10 @@ pub(super) fn source_url(src: Source, appid: u32) -> String {
         // Only a note about the requests above.
         Source::AchievementsPrivate(accountid) => {
             http::achievements_url("", accountid, appid, Lang::En)
+        }
+        // No key here either; lists.rs sends the real request.
+        Source::Owned(accountid) => {
+            http::owned_games_url("", http::STEAMID64_BASE + u64::from(accountid))
         }
     }
 }
@@ -200,6 +206,7 @@ pub(super) fn validate(src: Source, appid: u32, body: &str) -> Result<bool, Fetc
         Source::Achievements(..) | Source::AchievementsPrivate(_) => {
             parse_player_achievements(body).map(|_| true)
         }
+        Source::Owned(_) => parse_owned_games(body).map(|games| games.is_some()),
     }
 }
 
@@ -215,6 +222,20 @@ mod tests {
             source_url(Source::Wishlist, 1),
             http::wishlist_url(76_561_197_960_265_729)
         );
+    }
+
+    /// The owned list is kept under the 32-bit accountid; only a public list is a list.
+    #[test]
+    fn owned_list_source_is_for_the_account() {
+        assert_eq!(
+            source_url(Source::Owned(1), 0),
+            http::owned_games_url("", 76_561_197_960_265_729)
+        );
+        assert_eq!(source_kind(Source::Owned(1)), FetchKind::FriendLibrary);
+        let owned = |body| validate(Source::Owned(1), 0, body).ok();
+        assert_eq!(owned(fx!("owned_ok.json")), Some(true));
+        assert_eq!(owned(fx!("owned_private.json")), Some(false));
+        assert_eq!(owned("not json"), None);
     }
 
     #[test]
