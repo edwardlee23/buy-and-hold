@@ -1617,10 +1617,12 @@ mod tests {
             (
                 Lang::En,
                 [
-                    "The entry of 1 game in appinfo.vdf could not be understood and was skipped; \
-                     this game has no tags, last update, features or languages",
-                    "The entries of 2 games in appinfo.vdf could not be understood and were \
-                     skipped; these games have no tags, last update, features or languages",
+                    "The entry of 1 game in Steam’s appinfo data (appcache\\appinfo.vdf or the files in \
+                     appcache\\appinfo) could not be understood and was skipped; this game has no tags, \
+                     last update, features or languages",
+                    "The entries of 2 games in Steam’s appinfo data (appcache\\appinfo.vdf or the files in \
+                     appcache\\appinfo) could not be understood and were skipped; these games have no \
+                     tags, last update, features or languages",
                     "1 of Steam’s appinfo files in appcache\\appinfo could not be read; the games \
                      in it have no tags, last update, features or languages",
                     "2 of Steam’s appinfo files in appcache\\appinfo could not be read; the games \
@@ -1639,8 +1641,8 @@ mod tests {
             (
                 Lang::ZhTw,
                 [
-                    "appinfo.vdf 有 1 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料",
-                    "appinfo.vdf 有 2 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料",
+                    "Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）有 1 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料",
+                    "Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）有 2 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料",
                     "appcache\\appinfo 有 1 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料",
                     "appcache\\appinfo 有 2 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料",
                     "有 1 款遊戲的成就統計檔讀不到，可按「重新抓取」再試",

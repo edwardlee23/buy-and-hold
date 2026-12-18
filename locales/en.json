@@ -331,8 +331,8 @@
     "store.browser_not_opened": "Could not open the store page in the browser: {error}",
     "steam_files.kept_previous": "{error} (still using the earlier data)",
     "steam_files.appinfo_skipped": {
-        "one": "The entry of {count} game in appinfo.vdf could not be understood and was skipped; this game has no tags, last update, features or languages",
-        "other": "The entries of {count} games in appinfo.vdf could not be understood and were skipped; these games have no tags, last update, features or languages"
+        "one": "The entry of {count} game in Steam’s appinfo data (appcache\\appinfo.vdf or the files in appcache\\appinfo) could not be understood and was skipped; this game has no tags, last update, features or languages",
+        "other": "The entries of {count} games in Steam’s appinfo data (appcache\\appinfo.vdf or the files in appcache\\appinfo) could not be understood and were skipped; these games have no tags, last update, features or languages"
     },
     "steam_files.appinfo_shards_unread": {
         "one": "{count} of Steam’s appinfo files in appcache\\appinfo could not be read; the games in it have no tags, last update, features or languages",
@@ -384,7 +384,7 @@
     "missing.friends_private": "the library of a friend is not public",
     "missing.friends_failed": "could not fetch the library of a friend",
     "missing.friends_loading": "waiting for the libraries of friends…",
-    "missing.appinfo.reason": "Conditions on features, hardware, store tags, languages and accessibility are worked out from appcache\\appinfo.vdf of Steam: this file cannot be read now, or its format is not understood",
+    "missing.appinfo.reason": "Conditions on features, hardware, store tags, languages and accessibility are worked out from Steam’s appinfo data (appcache\\appinfo.vdf or the files in appcache\\appinfo): it cannot be read now, or its format is not understood",
     "missing.installed.reason": "The “Installed” condition is worked out from steamapps\\libraryfolders.vdf and the appmanifest files of Steam: they cannot be read now",
     "missing.friends_private.reason": "For the “Friends” condition, the library of each chosen friend is fetched with the API key: the game details of at least one friend are not public, so the games in this collection are not worked out",
     "missing.friends_failed.reason": "For the “Friends” condition, the library of each chosen friend is fetched with the API key: this failed for at least one friend (a problem with the network, the server or the API key), so the games in this collection are not worked out. Once a problem with the network or the API key is solved, “Refresh” tries again; after other failures (such as a server error) it is only tried again a day later",

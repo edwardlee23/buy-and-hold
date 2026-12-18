@@ -1606,8 +1606,8 @@ mod tests {
             all.map(MissingData::reason),
             [
                 "Conditions on features, hardware, store tags, languages and accessibility are \
-                 worked out from appcache\\appinfo.vdf of Steam: this file cannot be read now, or \
-                 its format is not understood",
+                 worked out from Steam’s appinfo data (appcache\\appinfo.vdf or the files in appcache\\appinfo): it \
+                 cannot be read now, or its format is not understood",
                 "The “Installed” condition is worked out from steamapps\\libraryfolders.vdf and \
                  the appmanifest files of Steam: they cannot be read now",
                 "For the “Friends” condition, the library of each chosen friend is fetched with \
@@ -1636,7 +1636,7 @@ mod tests {
             assert_eq!(
                 all.map(MissingData::reason),
                 [
-                    "功能與硬體、商店標籤、語言、輔助功能條件要讀取 Steam 的 appcache\\appinfo.vdf 才能計算：目前讀不到這個檔案，或看不懂它的格式",
+                    "功能與硬體、商店標籤、語言、輔助功能條件要讀取 Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）才能計算：目前讀不到這些資料，或看不懂它的格式",
                     "「已安裝」條件要讀取 Steam 的 steamapps\\libraryfolders.vdf 與 appmanifest 才能計算：目前讀不到",
                     "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲資料不是公開的，抓不到，所以不計算這個收藏的成員",
                     "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲庫抓取失敗（網路、伺服器或 API key 的問題），所以不計算這個收藏的成員。網路或 API key 的問題排除後，按「重新抓取」會再試；其他失敗（例如伺服器錯誤）1 天後才重試",

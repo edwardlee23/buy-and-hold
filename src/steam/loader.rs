@@ -217,7 +217,7 @@ struct AppInfoState {
 impl AppInfoState {
     /// Compares metadata only: no shard is opened while nothing changed.
     fn changed(&self, root: &Path) -> bool {
-        appinfo_stamp(root) != self.seen
+        appinfo_stamp(root) != self.seen || self.reader.vanished()
     }
 
     /// 第一次或檔案有變才讀；retry_failed 時上次讀檔失敗也再試。否則回 None（沿用上次）。
@@ -948,13 +948,15 @@ mod tests {
     }
 
     /// 讀取途中檔案又變了，讀完要再讀一次；修改時間要在讀檔前量。
+    /// A shard is read with one try, so a lock does not make its reading last long enough for
+    /// this test; the reader test reader_does_not_report_a_shard_that_changed_after_the_listing
+    /// covers a shard that changes during a reading.
     #[test]
     fn change_during_read_is_reread() {
         let manifest = "steamapps/appmanifest_10.acf";
         for rel in [
             COLLECTIONS_PATH,
             "appcache/appinfo.vdf",
-            "appcache/appinfo/appinfo_01.vdf",
             STATS_PATH,
             manifest,
         ] {
@@ -1141,6 +1143,18 @@ mod tests {
         assert_eq!(
             tags(loaded(next(&loader))),
             [(100, vec![1]), (200, vec![4])]
+        );
+        // A removed shard keeps its apps for one more check, which follows by itself.
+        std::fs::remove_file(root.0.join(rel(0xfe))).unwrap();
+        assert_eq!(
+            tags(loaded(next(&loader))),
+            [(100, vec![1]), (200, vec![4])]
+        );
+        assert_eq!(tags(loaded(next(&loader))), [(100, vec![1])]);
+        assert_eq!(
+            count_events(&loader, Duration::from_millis(500)),
+            0,
+            "nothing changed since"
         );
     }
 

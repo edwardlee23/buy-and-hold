@@ -820,9 +820,11 @@ fn shard_body(bytes: &[u8], number: u8, h: &ShardHeader) -> Result<AppMetaLoad, 
     }
 }
 
-/// Reads and parses one shard file, read-only.
+/// Reads and parses one shard file, read-only. One try only, unlike the single file: a shard
+/// that cannot be read (locked) is read again when it changes or on the next explicit check,
+/// so that many locked shards do not hold up the loader for a second each.
 fn read_shard(path: &Path, number: u8) -> Result<AppMetaLoad, (SteamError, Option<usize>)> {
-    let bytes = read_bytes_with_retry(path).map_err(|e| (e, None))?;
+    let bytes = std::fs::read(path).map_err(|e| (SteamError::Io(path.to_path_buf(), e), None))?;
     parse_shard(&bytes, number).map_err(|(reason, apps)| {
         (
             SteamError::Parse(path.to_path_buf(), ParseProblem::Text(reason)),
@@ -838,6 +840,8 @@ struct Shard {
     apps: Option<AppMetaMap>,
     /// The last reading failed (the apps, if any, are from before).
     failed: bool,
+    /// Missing from the last listing; dropped when it is missing from the next one too.
+    missing: bool,
 }
 
 /// Reads Steam's appinfo data, in whichever of the two layouts is current, and keeps what it
@@ -854,6 +858,12 @@ impl AppInfoReader {
     /// Whether the last reading failed for a file that exists (locked, damaged, ...).
     pub fn failed(&self) -> bool {
         self.failed
+    }
+
+    /// Whether a shard that is still kept was missing from the last listing: the next check
+    /// reads again, to drop it if it is still missing.
+    pub fn vanished(&self) -> bool {
+        self.shards.values().any(|s| s.missing)
     }
 
     /// Reads the data; before is the stamp measured just before, so that a file that changes
@@ -886,8 +896,14 @@ impl AppInfoReader {
                 }
             });
         }
-        self.shards
-            .retain(|n, _| before.shards.iter().any(|(m, _)| m == n));
+        // A shard missing from the listing keeps its apps until it is missing from two listings
+        // in a row: Steam may be replacing it (delete, then create).
+        self.shards.retain(|n, s| {
+            let listed = before.shards.iter().any(|(m, _)| m == n);
+            let keep = listed || !s.missing;
+            s.missing = !listed;
+            keep
+        });
         let mut out = AppMetaLoad::default();
         let mut first_error = None;
         for &(number, stamp) in &before.shards {
@@ -904,6 +920,7 @@ impl AppInfoReader {
                 stamp,
                 apps: None,
                 failed: false,
+                missing: false,
             });
             shard.stamp = stamp;
             match result {
@@ -1991,10 +2008,90 @@ pub(crate) mod tests {
         let load = read(&mut reader, &root.0, false).unwrap();
         assert_eq!(tags(&load), [(100, vec![4]), (200, vec![2])]);
         assert!(!reader.failed());
-        // A removed shard takes its apps with it.
+        // A removed shard keeps its apps for one listing (Steam may be replacing it), and they
+        // are gone when it is missing from the next listing too.
         std::fs::remove_file(&p2).unwrap();
         let load = read(&mut reader, &root.0, false).unwrap();
+        assert_eq!(tags(&load), [(100, vec![4]), (200, vec![2])]);
+        assert!(reader.vanished());
+        let load = read(&mut reader, &root.0, false).unwrap();
         assert_eq!(tags(&load), [(100, vec![4])]);
+        assert!(!reader.vanished());
+    }
+
+    /// A shard that is back in the next listing is kept, and counts as missing afresh later.
+    #[test]
+    fn reader_keeps_a_shard_missing_from_one_listing() {
+        let root = ShardRoot::new("vanish");
+        root.shard(1, &tagged_shard(1, 100, 1), 0);
+        root.shard(2, &tagged_shard(2, 200, 2), 0);
+        let mut reader = AppInfoReader::default();
+        read(&mut reader, &root.0, false).unwrap();
+        let p2 = shard_dir(&root.0).join(shard_name(2));
+        std::fs::remove_file(&p2).unwrap();
+        let load = read(&mut reader, &root.0, false).unwrap();
+        assert_eq!(tags(&load), [(100, vec![1]), (200, vec![2])]);
+        // Replaced: back with new data.
+        root.shard(2, &tagged_shard(2, 200, 3), 10);
+        let load = read(&mut reader, &root.0, false).unwrap();
+        assert_eq!(tags(&load), [(100, vec![1]), (200, vec![3])]);
+        assert!(!reader.vanished());
+        // Missing again: kept once more, then dropped.
+        std::fs::remove_file(&p2).unwrap();
+        let load = read(&mut reader, &root.0, false).unwrap();
+        assert_eq!(tags(&load), [(100, vec![1]), (200, vec![3])]);
+        let load = read(&mut reader, &root.0, false).unwrap();
+        assert_eq!(tags(&load), [(100, vec![1])]);
+    }
+
+    /// A shard that cannot be opened is tried once, not retried for about a second.
+    #[test]
+    fn reader_does_not_wait_on_unreadable_shards() {
+        let root = ShardRoot::new("locked");
+        root.shard(0, &tagged_shard(0, 100, 1), 0);
+        // Folders in place of shards: they are there but cannot be read.
+        for n in 1..=3 {
+            std::fs::create_dir(shard_dir(&root.0).join(shard_name(n))).unwrap();
+        }
+        // A shard that another program holds open with no sharing.
+        #[cfg(windows)]
+        let _locked = {
+            use std::os::windows::fs::OpenOptionsExt;
+            root.shard(4, &tagged_shard(4, 200, 2), 0);
+            std::fs::File::options()
+                .read(true)
+                .share_mode(0)
+                .open(shard_dir(&root.0).join(shard_name(4)))
+                .unwrap()
+        };
+        let mut reader = AppInfoReader::default();
+        let start = std::time::Instant::now();
+        let load = read(&mut reader, &root.0, false).unwrap();
+        let took = start.elapsed();
+        assert!(
+            took < std::time::Duration::from_millis(400),
+            "took {took:?}"
+        );
+        assert_eq!(tags(&load), [(100, vec![1])]);
+        assert!(reader.failed());
+    }
+
+    /// A shard that changed after the listing was taken is being written: its failure is not
+    /// reported in that reading, only once the shard has settled.
+    #[test]
+    fn reader_does_not_report_a_shard_that_changed_after_the_listing() {
+        let root = ShardRoot::new("stale");
+        root.shard(1, &tagged_shard(1, 100, 1), 0);
+        root.shard(2, &tagged_shard(2, 200, 2), 0);
+        let stale = appinfo_stamp(&root.0);
+        root.shard(2, b"garbage", 10);
+        let mut reader = AppInfoReader::default();
+        let load = reader.load(&root.0, &stale, false).unwrap();
+        assert_eq!(tags(&load), [(100, vec![1])]);
+        assert_eq!((load.skipped, load.unread_shards), (0, 0));
+        assert!(reader.failed());
+        let load = read(&mut reader, &root.0, false).unwrap();
+        assert_eq!(load.unread_shards, 1, "settled: reported");
     }
 
     /// A shard that failed is read again on request even when it did not change.

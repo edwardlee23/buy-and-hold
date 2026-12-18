@@ -320,7 +320,7 @@
     "store.browser_not_opened": "無法在瀏覽器開啟商店頁：{error}",
     "steam_files.kept_previous": "{error}（沿用上次的資料）",
     "steam_files.appinfo_skipped": {
-        "other": "appinfo.vdf 有 {count} 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料"
+        "other": "Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）有 {count} 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料"
     },
     "steam_files.appinfo_shards_unread": {
         "other": "appcache\\appinfo 有 {count} 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料"
@@ -368,7 +368,7 @@
     "missing.friends_private": "好友的遊戲庫未公開",
     "missing.friends_failed": "好友的遊戲庫抓取失敗",
     "missing.friends_loading": "等待好友的遊戲庫…",
-    "missing.appinfo.reason": "功能與硬體、商店標籤、語言、輔助功能條件要讀取 Steam 的 appcache\\appinfo.vdf 才能計算：目前讀不到這個檔案，或看不懂它的格式",
+    "missing.appinfo.reason": "功能與硬體、商店標籤、語言、輔助功能條件要讀取 Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）才能計算：目前讀不到這些資料，或看不懂它的格式",
     "missing.installed.reason": "「已安裝」條件要讀取 Steam 的 steamapps\\libraryfolders.vdf 與 appmanifest 才能計算：目前讀不到",
     "missing.friends_private.reason": "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲資料不是公開的，抓不到，所以不計算這個收藏的成員",
     "missing.friends_failed.reason": "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲庫抓取失敗（網路、伺服器或 API key 的問題），所以不計算這個收藏的成員。網路或 API key 的問題排除後，按「重新抓取」會再試；其他失敗（例如伺服器錯誤）1 天後才重試",
