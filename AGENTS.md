@@ -107,6 +107,7 @@ src/main.rs                Executable entry point
 src/bin/bnh.rs             Entry point of bnh.exe, the command-line tool (installed next to the app)
 src/cli/mod.rs             bnh: options, commands and their output; reads the data read-only through App::load_blocking
 src/cli/output.rs          bnh output: tables by display width, CSV cells
+src/cli/tests.rs           bnh on an invented Steam folder and app data (in the library, so the mutation tests run them)
 src/shell/mod.rs           Tauri shell: single instance, window, the thread that notifies the front end, saving on close
 src/shell/commands.rs      Commands the front end can call
 src/shell/thumb.rs         Thumbnail protocol
@@ -176,7 +177,7 @@ src/app/reader.rs          What bnh reads from App: accounts, the list as the ap
 src/app/test_app.rs        App for unit tests (no Steam, window or Credential Manager), regression tests of the data source states, performance measurements
 tests/fixtures/            Sample files
 tests/icon.rs              Integration test: .ico sizes
-tests/cli.rs               Integration test: bnh on an invented Steam folder and app data
+tests/cli.rs               Integration test: bnh.exe passes on its output and exit code
 tests/locales.rs           Integration test: every locale has the same keys and parameters and nothing untranslated; every key the code uses exists and none is extra
 assets/make_icon.py        Generates the app icon (uv run assets/make_icon.py)
 assets/icon.ico            Multi-size icon (16, 32, 48, 256) for the exe, window and installer

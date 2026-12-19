@@ -6,6 +6,8 @@
 //! Messages go to the error output.
 
 mod output;
+#[cfg(test)]
+mod tests;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -25,7 +27,7 @@ use crate::notes::stars;
 use crate::settings::CollectionChoice;
 use crate::steam::paths::Account;
 use crate::t;
-use output::{Cell, csv_line, fit, table};
+use output::{Cell, csv_line, fit, one_line, table};
 
 /// The version of the JSON output; it goes up only for a change that breaks readers.
 const SCHEMA: u32 = 1;
@@ -184,11 +186,11 @@ pub fn run(
             1
         }
         Err(Failure::Run(message)) => {
-            let _ = writeln!(err, "{message}");
+            let _ = writeln!(err, "{}", one_line(&message));
             1
         }
         Err(Failure::Usage(message)) => {
-            let _ = writeln!(err, "{message}\n{}", t!("cli.see_help"));
+            let _ = writeln!(err, "{}\n{}", one_line(&message), t!("cli.see_help"));
             2
         }
     }
@@ -387,7 +389,7 @@ fn execute(
     err: &mut dyn Write,
 ) -> Result<(), Failure> {
     if o.help {
-        return write_lines(out, &[help()]);
+        return write_lines(out, &help().lines().map(str::to_owned).collect::<Vec<_>>());
     }
     if o.version {
         return write_lines(out, &[format!("bnh {}", env!("CARGO_PKG_VERSION"))]);
@@ -418,9 +420,15 @@ fn help() -> String {
     t!("cli.usage", columns = columns.join(", "))
 }
 
+/// Text for a terminal, one line per item. Every line goes through one_line: a game's name, a
+/// note or a collection name could hold a line break or an escape sequence that changes the
+/// terminal.
 fn write_lines(out: &mut dyn Write, lines: &[String]) -> Result<(), Failure> {
-    let mut text = lines.join("\n");
-    text.push('\n');
+    let mut text = String::new();
+    for line in lines {
+        text.push_str(&one_line(line));
+        text.push('\n');
+    }
     out.write_all(text.as_bytes())?;
     Ok(())
 }
@@ -428,7 +436,7 @@ fn write_lines(out: &mut dyn Write, lines: &[String]) -> Result<(), Failure> {
 /// Messages that do not stop the command; the error output may be gone too, which is ignored.
 fn warn(err: &mut dyn Write, lines: impl IntoIterator<Item = String>) {
     for line in lines {
-        let _ = writeln!(err, "{line}");
+        let _ = writeln!(err, "{}", one_line(&line));
     }
 }
 
@@ -739,8 +747,11 @@ const GAME_FIELDS: [&str; 21] = [
 ];
 
 fn write_json(out: &mut dyn Write, value: &impl Serialize) -> Result<(), Failure> {
-    let text = serde_json::to_string_pretty(value).map_err(|e| Failure::Run(e.to_string()))?;
-    write_lines(out, &[text])
+    // JSON writes control characters as escapes, so the text is written as it is.
+    let mut text = serde_json::to_string_pretty(value).map_err(|e| Failure::Run(e.to_string()))?;
+    text.push('\n');
+    out.write_all(text.as_bytes())?;
+    Ok(())
 }
 
 fn write_csv(out: &mut dyn Write, rows: &[&GameRow]) -> Result<(), Failure> {

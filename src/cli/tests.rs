@@ -1,0 +1,939 @@
+//! bnh run in-process on an invented Steam folder and app data: options, output formats, exit
+//! codes and the backup. They are unit tests so that the mutation tests (--lib) run them;
+//! tests/cli.rs runs bnh.exe itself.
+
+use std::ffi::OsString;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use crate::app::App;
+use crate::cache::{Cache, Source};
+use crate::env::{Access, AppEnv};
+use crate::history::History;
+use crate::i18n::{Lang, LangChoice, set_lang};
+use crate::model::{Price, SortField, SortKey};
+use crate::notes::{NoteChange, NoteStatus, NotesStore};
+use crate::region::Region;
+use crate::secrets::KeyStore;
+use crate::settings::{CollectionChoice, Settings, View, load_settings, save_settings};
+use crate::steam::collections::collections_path;
+use crate::steam::localconfig::localconfig_path;
+use serde_json::{Value, json};
+use unicode_width::UnicodeWidthChar;
+
+/// The language is shared by the whole process, so these tests run one at a time.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// Account 2 of tests/fixtures/loginusers.vdf, the most recent one.
+const ACCOUNT: u32 = 2;
+const NOW: i64 = 1_800_000_000;
+
+/// A key store that has a key and refuses every change.
+struct Keys(Option<&'static str>);
+
+impl KeyStore for Keys {
+    fn get(&self) -> Result<Option<String>, String> {
+        Ok(self.0.map(str::to_owned))
+    }
+    fn set(&self, _: &str) -> Result<(), String> {
+        Err("read-only".into())
+    }
+    fn delete(&self) -> Result<(), String> {
+        Err("read-only".into())
+    }
+}
+
+/// A computer: Steam in root/steam, the app's folder in root/app; removed at the end.
+struct Pc {
+    root: PathBuf,
+    key: Option<&'static str>,
+    _one: MutexGuard<'static, ()>,
+}
+
+impl Drop for Pc {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+struct Run {
+    code: u8,
+    out: String,
+    err: String,
+}
+
+impl Run {
+    fn json(&self) -> Value {
+        assert_eq!(self.code, 0, "{}", self.err);
+        serde_json::from_str(&self.out).unwrap()
+    }
+
+    fn ids(&self) -> Vec<u64> {
+        let games = self.json()["games"].as_array().unwrap().clone();
+        games.iter().map(|g| g["appid"].as_u64().unwrap()).collect()
+    }
+}
+
+/// One store item in the shape GetItems gives it.
+fn store_item(appid: u32, name: &str, tags: &[u32], positive: u32, released: i64) -> String {
+    json!({
+        "item_type": 0, "id": appid, "success": 1, "visible": true, "name": name,
+        "appid": appid, "type": 0, "tagids": tags,
+        "reviews": {"summary_filtered": {
+            "review_count": 200, "percent_positive": positive, "review_score": 8,
+            "review_score_label": "Very Positive"}},
+        "release": {"steam_release_date": released},
+    })
+    .to_string()
+}
+
+fn tag_list(names: [&str; 2]) -> String {
+    json!({"response": {"tags": [
+        {"tagid": 19, "name": names[0]}, {"tagid": 492, "name": names[1]}]}})
+    .to_string()
+}
+
+const COLLECTIONS: &str = r#"[
+ ["user-collections.hidden", {"key": "user-collections.hidden", "timestamp": 1, "version": "1",
+   "value": "{\"id\":\"hidden\",\"name\":\"hidden\",\"added\":[60],\"removed\":[]}"}],
+ ["user-collections.uc-a", {"key": "user-collections.uc-a", "timestamp": 1, "version": "1",
+   "value": "{\"id\":\"uc-a\",\"name\":\"Action Pack\",\"added\":[10,20,30,40,60],\"removed\":[]}"}],
+ ["user-collections.uc-b", {"key": "user-collections.uc-b", "timestamp": 1, "version": "1",
+   "value": "{\"id\":\"uc-b\",\"name\":\"Dup\",\"added\":[10],\"removed\":[]}"}],
+ ["user-collections.uc-c", {"key": "user-collections.uc-c", "timestamp": 1, "version": "1",
+   "value": "{\"id\":\"uc-c\",\"name\":\"dup\",\"added\":[20],\"removed\":[]}"}],
+ ["user-collections.uc-odd", {"key": "user-collections.uc-odd", "timestamp": 1, "version": "1",
+   "value": "{\"id\":\"uc-odd\",\"name\":\"Odd\",\"added\":[],\"removed\":[],\"filterSpec\":{\"nFormatVersion\":2}}"}],
+ ["user-collections.uc-dyn", {"key": "user-collections.uc-dyn", "timestamp": 1, "version": "1",
+   "value": "{\"id\":\"uc-dyn\",\"name\":\"Dyn\",\"added\":[],\"removed\":[],\"filterSpec\":{\"nFormatVersion\":2,\"filterGroups\":[{\"rgOptions\":[],\"bAcceptUnion\":true},{\"rgOptions\":[4],\"bAcceptUnion\":false}]}}"}]
+]"#;
+
+const LOCALCONFIG: &str = r#""UserLocalConfigStore"
+{
+	"Software"
+	{
+		"valve"
+		{
+			"Steam"
+			{
+				"apps"
+				{
+					"10" { "LastPlayed" "1700000200" "Playtime" "1200" }
+					"20" { "Playtime" "0" }
+					"30" { "LastPlayed" "1700000100" "Playtime" "5" }
+					"40" { "Playtime" "0" }
+				}
+			}
+		}
+	}
+}"#;
+
+/// A name that is a formula, with a comma and quotes.
+const FORMULA_NAME: &str = "=Sum, \"Q\"";
+/// Three Chinese characters, two columns each.
+const WIDE_NAME: &str = "\u{904a}\u{6232}\u{4e00}";
+
+impl Pc {
+    /// The app has been opened once with a key: the cache holds the store data, the tag names
+    /// in five languages, the wishlist and its prices; settings and notes are saved.
+    fn new(tag: &str) -> Pc {
+        let one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let root = std::env::temp_dir().join(format!("bnh-cli-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let steam = root.join("steam");
+        let fixture = |name: &str| std::fs::read(Path::new("tests/fixtures").join(name)).unwrap();
+        for (path, content) in [
+            (
+                steam.join("config/loginusers.vdf"),
+                fixture("loginusers.vdf"),
+            ),
+            (
+                collections_path(&steam, ACCOUNT),
+                COLLECTIONS.as_bytes().to_vec(),
+            ),
+            (
+                localconfig_path(&steam, ACCOUNT),
+                LOCALCONFIG.as_bytes().to_vec(),
+            ),
+            // Account 1 has a folder, but nothing in it.
+            (steam.join("userdata/1/config/nothing"), Vec::new()),
+        ] {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+        }
+        let pc = Pc {
+            root,
+            key: Some("test-key"),
+            _one: one,
+        };
+        let mut app = App::new(pc.env_with(Access::Offline), Arc::new(|| {}));
+        app.close();
+        drop(app);
+        pc.settings(|s| {
+            s.account_id = Some(ACCOUNT);
+            s.language = LangChoice::Fixed(Lang::En);
+            s.region = Region::Tw;
+            s.collection = CollectionChoice::AllCollections;
+            s.sort = vec![key(SortField::Name, false)];
+            s.filter = Default::default();
+            s.views = vec![
+                View {
+                    name: "Played".into(),
+                    collection: CollectionChoice::One("uc-a".into()),
+                    sort: vec![key(SortField::Playtime, true)],
+                    ..View::default()
+                },
+                View {
+                    name: "Gone".into(),
+                    collection: CollectionChoice::One("uc-deleted".into()),
+                    ..View::default()
+                },
+            ];
+            s.active_view = None;
+        });
+        let cache = pc.cache();
+        for (appid, name, tags, positive, released) in [
+            (10, "Alpha", &[19, 492][..], 95, 1_500_000_000),
+            (20, "Beta", &[19][..], 70, 1_600_000_000),
+            (30, FORMULA_NAME, &[492][..], 85, 1_400_000_000),
+            (40, WIDE_NAME, &[19, 492][..], 60, 1_300_000_000),
+            (60, "Hidden Game", &[19][..], 90, 1_200_000_000),
+            (70, "Wished", &[19][..], 88, 1_100_000_000),
+        ] {
+            let body = store_item(appid, name, tags, positive, released);
+            cache
+                .put_ok(appid, Source::StoreItems(Lang::En), &body, NOW)
+                .unwrap();
+        }
+        for (lang, names) in [
+            (Lang::En, ["Action", "Indie"]),
+            (Lang::ZhTw, ["\u{52d5}\u{4f5c}", "\u{7368}\u{7acb}"]),
+            (
+                Lang::Ja,
+                [
+                    "\u{30a2}\u{30af}\u{30b7}\u{30e7}\u{30f3}",
+                    "\u{30a4}\u{30f3}\u{30c7}\u{30a3}\u{30fc}",
+                ],
+            ),
+            (Lang::De, ["Aktion", "Unabhaengig"]),
+            (Lang::Ko, ["\u{c561}\u{c158}", "\u{c778}\u{b514}"]),
+        ] {
+            cache
+                .put_ok(0, Source::TagList(lang), &tag_list(names), NOW)
+                .unwrap();
+        }
+        let wishlist =
+            r#"{"response":{"items":[{"appid":70,"date_added":1700000000},{"appid":10}]}}"#;
+        cache
+            .put_ok(ACCOUNT, Source::Wishlist, wishlist, NOW)
+            .unwrap();
+        let price = r#"{"id":70,"success":1,"best_purchase_option":{"final_price_in_cents":"8000","original_price_in_cents":"26800","discount_pct":70}}"#;
+        cache
+            .put_ok(70, Source::Price(Region::Tw), price, NOW)
+            .unwrap();
+        drop(cache);
+        let mut notes = NotesStore::open(&pc.data().join("notes.sqlite")).unwrap();
+        let change = NoteChange {
+            status: Some(Some(NoteStatus::Playing)),
+            rating: Some(Some(4)),
+            text: Some(Some("line one, \"two\"".into())),
+        };
+        notes.change(ACCOUNT, &[10], &change, NOW).unwrap();
+        drop(notes);
+        let (mut history, problems) =
+            History::open(&pc.data().join("history.sqlite"), NOW, Arc::new(|| {}));
+        assert!(problems.is_empty(), "{problems:?}");
+        let price = |final_cents, discount_pct, at| Price {
+            region: Region::Tw,
+            original_cents: 26_800,
+            final_cents,
+            discount_pct,
+            updated: Some(at),
+        };
+        history.record_prices([(70, price(26_800, 0, NOW - 86_400))], NOW - 86_400);
+        history.record_prices([(70, price(8_000, 70, NOW))], NOW);
+        history.close();
+        // As at the start of a process; the app above and the tests before may have changed it.
+        set_lang(Lang::En);
+        pc
+    }
+
+    fn data(&self) -> PathBuf {
+        self.root.join("app/data")
+    }
+
+    fn cache(&self) -> Cache {
+        Cache::open(&self.data().join("cache.sqlite")).unwrap()
+    }
+
+    fn settings(&self, change: impl FnOnce(&mut Settings)) {
+        let path = self.data().join("settings.json");
+        let mut s = load_settings(&path);
+        change(&mut s);
+        save_settings(&path, &s).unwrap();
+    }
+
+    fn env_with(&self, access: Access) -> AppEnv {
+        AppEnv {
+            root: self.root.join("app"),
+            steam_root: Some(self.root.join("steam")),
+            key_store: Box::new(Keys(self.key)),
+            access,
+        }
+    }
+
+    fn bnh(&self, args: &[&str]) -> Run {
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let code = self.bnh_into(args, &mut out, &mut err);
+        Run {
+            code,
+            out: String::from_utf8(out).unwrap(),
+            err: String::from_utf8(err).unwrap(),
+        }
+    }
+
+    fn bnh_into(&self, args: &[&str], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+        let args = std::iter::once("bnh")
+            .chain(args.iter().copied())
+            .map(OsString::from);
+        super::run(args, self.env_with(Access::ReadOnly), out, err)
+    }
+
+    /// The rows the app itself shows, read-only, in its own order.
+    fn app_ids(&self) -> Vec<u64> {
+        let app = App::load_blocking(self.env_with(Access::ReadOnly))
+            .ok()
+            .unwrap();
+        let rows = serde_json::to_value(app.table()).unwrap();
+        let rows = rows.as_array().unwrap().clone();
+        rows.iter().map(|r| r["id"].as_u64().unwrap()).collect()
+    }
+}
+
+fn key(field: SortField, descending: bool) -> SortKey {
+    SortKey { field, descending }
+}
+
+#[test]
+fn without_options_the_list_is_what_the_app_shows() {
+    let pc = Pc::new("same");
+    pc.settings(|s| {
+        s.sort = vec![key(SortField::Playtime, true), key(SortField::Name, false)];
+        s.filter.min_rating = Some(65);
+    });
+    let ids = pc.bnh(&["list", "--json"]).ids();
+    // 60 is hidden; 40 has too low a rating.
+    assert_eq!(ids, [10, 30, 20]);
+    assert_eq!(ids, pc.app_ids());
+}
+
+#[test]
+fn options_replace_only_their_own_part() {
+    let pc = Pc::new("layers");
+    pc.settings(|s| s.filter.unplayed_only = true);
+    let list = |args: &[&str]| {
+        let mut all = vec!["list", "--json"];
+        all.extend(args);
+        pc.bnh(&all).ids()
+    };
+    assert_eq!(list(&[]), [20, 40], "unplayed, by name");
+    // "=" sorts before letters, and Chinese after them.
+    assert_eq!(list(&["--no-filter"]), [30, 10, 20, 40]);
+    assert_eq!(
+        list(&["--sort", "rating"]),
+        [20, 40],
+        "the whole sort is replaced"
+    );
+    assert_eq!(list(&["--sort", "rating:asc"]), [40, 20]);
+    assert_eq!(
+        list(&["--min-rating", "65"]),
+        [20],
+        "the unplayed filter stays"
+    );
+    // The view's own filter has nothing, so its played games come back.
+    assert_eq!(list(&["--view", "played"]), [10, 30, 20, 40]);
+    assert_eq!(list(&["--view", "Played", "--unplayed"]), [20, 40]);
+    assert_eq!(
+        list(&["--view", "Played", "--sort", "name"]),
+        [30, 10, 20, 40]
+    );
+    assert_eq!(list(&["--collection", "uc-b", "--no-filter"]), [10]);
+    assert_eq!(list(&["--no-filter", "--limit", "2"]), [30, 10]);
+    let installed = pc.bnh(&["list", "--installed"]);
+    assert_eq!(installed.code, 0, "{}", installed.err);
+    assert!(
+        installed.err.contains("“Installed” filter is not applied"),
+        "{}",
+        installed.err
+    );
+}
+
+#[test]
+fn tags_match_any_or_all_by_name_in_every_language() {
+    let pc = Pc::new("tags");
+    let list = |args: &[&str]| {
+        let mut all = vec!["list", "--json", "--no-filter"];
+        all.extend(args);
+        pc.bnh(&all).ids()
+    };
+    assert_eq!(list(&["--tag", "Action"]), [10, 20, 40]);
+    assert_eq!(
+        list(&["--tag", "action", "--tag", "INDIE"]),
+        [30, 10, 20, 40]
+    );
+    assert_eq!(
+        list(&["--tag", "Action", "--tag", "Indie", "--all-tags"]),
+        [10, 40]
+    );
+    for name in [
+        "\u{7368}\u{7acb}",
+        "\u{30a4}\u{30f3}\u{30c7}\u{30a3}\u{30fc}",
+        "unabhaengig",
+        "\u{c778}\u{b514}",
+    ] {
+        assert_eq!(list(&["--tag", name]), [30, 10, 40], "{name}");
+    }
+    let missing = pc.bnh(&["list", "--tag", "Action", "--tag", "Nope", "--tag", "Other"]);
+    assert_eq!(missing.code, 1);
+    assert_eq!(missing.out, "");
+    assert!(
+        missing.err.contains("No tag has this name: Nope, Other"),
+        "{}",
+        missing.err
+    );
+}
+
+#[test]
+fn what_is_not_found_fails_and_a_shared_name_needs_the_id() {
+    let pc = Pc::new("missing");
+    for (args, said) in [
+        (
+            &["list", "--view", "Nope"][..],
+            "The view “Nope” was not found",
+        ),
+        (
+            &["list", "--collection", "Nope"],
+            "There is no collection “Nope”",
+        ),
+        (
+            &["list", "--account", "nobody"],
+            "There is no Steam account “nobody”",
+        ),
+        (
+            &["show", "999999"],
+            "Nothing is known about a game with the AppID 999999",
+        ),
+        (
+            &["list", "--collection", "Dup"],
+            "Several collections are called “Dup”. Use the collection ID instead: uc-b, uc-c",
+        ),
+    ] {
+        let run = pc.bnh(args);
+        assert_eq!(run.code, 1, "{args:?}");
+        assert!(run.err.contains(said), "{args:?}: {}", run.err);
+        assert_eq!(run.out, "");
+    }
+    assert_eq!(
+        pc.bnh(&["list", "--json", "--collection", "action pack"])
+            .ids(),
+        [30, 10, 20, 40]
+    );
+    let other = pc.bnh(&["list", "--json", "--account", "76561197960265729"]);
+    assert_eq!(
+        other.ids(),
+        Vec::<u64>::new(),
+        "account 1 has no collections"
+    );
+    assert_eq!(
+        pc.bnh(&["list", "--json", "--account", "2"]).ids(),
+        [30, 10, 20, 40]
+    );
+}
+
+#[test]
+fn wrong_usage_exits_with_2() {
+    let pc = Pc::new("usage");
+    for (args, said) in [
+        (&[][..], "Name a command"),
+        (&["lst"], "Unknown command: lst"),
+        (&["list", "--colour"], "Unknown option: --colour"),
+        (
+            &["list", "--json", "--csv"],
+            "--json and --csv cannot be used together",
+        ),
+        (
+            &["list", "--collection", "uc-a", "--library"],
+            "--collection and --library",
+        ),
+        (
+            &["list", "--wishlist", "--library"],
+            "--library and --wishlist",
+        ),
+        (&["list", "--view"], "--view needs a value"),
+        (
+            &["list", "--view", "a", "--view", "b"],
+            "--view is given more than once",
+        ),
+        (
+            &["list", "--sort", "colour"],
+            "Not a valid value for --sort: colour",
+        ),
+        (
+            &["list", "--sort", "name:up"],
+            "Not a valid value for --sort: name:up",
+        ),
+        (
+            &["list", "--sort", "name", "--sort", "name:desc"],
+            "sorted by more than once",
+        ),
+        (&["list", "--min-rating", "101"], "--min-rating: 101"),
+        (&["list", "--limit", "0"], "--limit: 0"),
+        (&["list", "--unplayed=yes"], "--unplayed takes no value"),
+        (&["list", "extra"], "Unexpected argument: extra"),
+        (&["show"], "bnh show <appid>"),
+        (&["show", "abc"], "Not an AppID: abc"),
+        (&["stats", "--period", "week"], "--period: week"),
+        (&["export"], "bnh export --out <file>"),
+        (
+            &["accounts", "--sort", "name"],
+            "--sort cannot be used with accounts",
+        ),
+        (
+            &["export", "--out", "x.json", "--json"],
+            "--json cannot be used with export",
+        ),
+        (&["list", "--lang", "fr"], "--lang: fr"),
+    ] {
+        let run = pc.bnh(args);
+        assert_eq!(run.code, 2, "{args:?}: {}", run.err);
+        assert!(run.err.contains(said), "{args:?}: {}", run.err);
+        assert!(run.err.contains("bnh --help"), "{args:?}");
+    }
+    let help = pc.bnh(&["--help"]);
+    assert_eq!(help.code, 0);
+    assert!(help.out.contains("wishlist_added") && help.out.contains("Exit codes"));
+    let help = pc.bnh(&["list", "-h", "--lang", "de"]);
+    assert!(help.out.contains("Befehle"), "{}", help.out);
+    let version = pc.bnh(&["--version"]);
+    assert_eq!(version.out, format!("bnh {}\n", env!("CARGO_PKG_VERSION")));
+}
+
+#[test]
+fn json_is_the_same_in_every_language() {
+    let pc = Pc::new("json");
+    let runs: Vec<Value> = Lang::ALL
+        .into_iter()
+        .map(|l| {
+            pc.bnh(&["list", "--json", "--wishlist", "--lang", l.code()])
+                .json()
+        })
+        .collect();
+    // The tag names are Steam's, in the language asked for; every other value is the same,
+    // but for the score, whose idle part grows with the clock between the runs.
+    let without_tags = |run: &Value| {
+        let mut run = run.clone();
+        for g in run["games"].as_array_mut().unwrap() {
+            let g = g.as_object_mut().unwrap();
+            g.remove("tags");
+            let score = g["score"].as_f64().unwrap();
+            g.insert("score".into(), json!((score * 100.0).round() / 100.0));
+        }
+        run
+    };
+    for (lang, run) in Lang::ALL.into_iter().zip(&runs) {
+        assert_eq!(without_tags(run), without_tags(&runs[0]), "{lang:?}");
+    }
+    assert_eq!(runs[1]["games"][1]["tags"], json!(["\u{52d5}\u{4f5c}"]));
+    assert_eq!(runs[0]["schema"], 1);
+    let wished = &runs[0]["games"][1];
+    let fields: Vec<&str> = wished
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let mut expected = vec![
+        "appid",
+        "name",
+        "score",
+        "tags",
+        "rating_percent",
+        "review_count",
+        "updated_at",
+        "release_date",
+        "released_at",
+        "playtime_minutes",
+        "recent_minutes",
+        "last_played_at",
+        "achievements_unlocked",
+        "achievements_total",
+        "status",
+        "my_rating",
+        "note",
+        "price_cents",
+        "original_price_cents",
+        "discount_percent",
+        "region",
+    ];
+    expected.sort_unstable();
+    assert_eq!(fields, expected);
+    assert_eq!(wished["appid"], 70);
+    assert_eq!(wished["price_cents"], 8000);
+    assert_eq!(wished["original_price_cents"], 26800);
+    assert_eq!(wished["discount_percent"], 70);
+    assert_eq!(wished["region"], "TW");
+    assert_eq!(wished["released_at"], 1_100_000_000);
+    assert_eq!(wished["tags"], json!(["Action"]));
+    let owned = &runs[0]["games"][0];
+    assert_eq!(owned["appid"], 10);
+    assert_eq!(owned["status"], "playing");
+    assert_eq!(owned["my_rating"], 4);
+    assert_eq!(owned["note"], "line one, \"two\"");
+    assert_eq!(owned["playtime_minutes"], 1200);
+    assert_eq!(owned["last_played_at"], 1_700_000_200);
+    assert_eq!(
+        owned["price_cents"],
+        Value::Null,
+        "an owned game has no price"
+    );
+    assert_eq!(owned["region"], Value::Null);
+}
+
+#[test]
+fn csv_quotes_and_defuses_formulas() {
+    let pc = Pc::new("csv");
+    let run = pc.bnh(&["list", "--csv", "--no-filter", "--sort", "released:asc"]);
+    assert_eq!(run.code, 0, "{}", run.err);
+    let lines: Vec<&str> = run.out.split("\r\n").collect();
+    assert_eq!(
+        lines[0],
+        "appid,name,score,tags,rating_percent,review_count,updated_at,release_date,released_at,\
+         playtime_minutes,recent_minutes,last_played_at,achievements_unlocked,achievements_total,\
+         status,my_rating,note,price_cents,original_price_cents,discount_percent,region"
+    );
+    assert!(
+        lines[1].starts_with(&format!("40,{WIDE_NAME},")),
+        "{}",
+        lines[1]
+    );
+    assert!(lines[1].contains(",Action;Indie,60,200,"), "{}", lines[1]);
+    assert!(
+        lines[2].starts_with("30,\"'=Sum, \"\"Q\"\"\","),
+        "{}",
+        lines[2]
+    );
+    assert!(
+        lines[3].contains(",playing,4,\"line one, \"\"two\"\"\",,,,"),
+        "{}",
+        lines[3]
+    );
+    assert_eq!(lines.len(), 6, "four games and the last line end");
+    assert_eq!(lines[5], "");
+}
+
+#[test]
+fn table_columns_line_up_with_wide_characters() {
+    let pc = Pc::new("table");
+    let run = pc.bnh(&["list", "--no-filter", "--lang", "zh-TW"]);
+    assert_eq!(run.code, 0, "{}", run.err);
+    let lines: Vec<&str> = run.out.lines().collect();
+    assert!(lines.iter().any(|l| l.contains(WIDE_NAME)), "{}", run.out);
+    // The tag column starts at the same display column in the header and every row.
+    let column_at = |line: &str, wanted: &str| -> usize {
+        let at = line.find(wanted).unwrap();
+        line[..at].chars().map(|c| c.width().unwrap_or(0)).sum()
+    };
+    let header_tags = crate::t!("column.tags");
+    let start = column_at(lines[0], &header_tags);
+    for line in &lines[1..5] {
+        let tag = ["\u{52d5}\u{4f5c}", "\u{7368}\u{7acb}"]
+            .into_iter()
+            .filter_map(|t| line.find(t).map(|_| t))
+            .min_by_key(|t| line.find(t))
+            .unwrap();
+        assert_eq!(column_at(line, tag), start, "{line}");
+    }
+}
+
+#[test]
+fn lists_that_were_not_kept_say_why() {
+    let pc = Pc::new("kept");
+    let library = pc.bnh(&["list", "--library"]);
+    assert_eq!(library.code, 1);
+    assert!(
+        library.err.contains("has not kept a list of owned games"),
+        "{}",
+        library.err
+    );
+    let dynamic = pc.bnh(&["list", "--collection", "Dyn"]);
+    assert_eq!(dynamic.code, 1);
+    assert!(
+        dynamic.err.contains("has not kept a list of owned games"),
+        "{}",
+        dynamic.err
+    );
+    for (args, said) in [
+        (
+            &["list", "--view", "Gone"][..],
+            "The chosen collection no longer exists",
+        ),
+        (&["list", "--collection", "Odd"], "Unsupported conditions: "),
+    ] {
+        let run = pc.bnh(args);
+        assert_eq!(run.code, 1, "{args:?}");
+        assert!(run.err.contains(said), "{args:?}: {}", run.err);
+    }
+    let cache = pc.cache();
+    let owned = r#"{"response":{"games":[{"appid":10},{"appid":20},{"appid":50},{"appid":60}]}}"#;
+    cache.put_ok(0, Source::Owned(ACCOUNT), owned, NOW).unwrap();
+    assert_eq!(
+        pc.bnh(&["list", "--json", "--library", "--no-filter"])
+            .ids(),
+        [10, 20, 50]
+    );
+    // Never played: 20 and 50; 60 is hidden.
+    assert_eq!(
+        pc.bnh(&["list", "--json", "--collection", "Dyn", "--no-filter"])
+            .ids(),
+        [20, 50]
+    );
+    let private = include_str!("../../tests/fixtures/api/owned_private.json");
+    cache
+        .put_ok(0, Source::Owned(ACCOUNT), private, NOW)
+        .unwrap();
+    let library = pc.bnh(&["list", "--library"]);
+    assert_eq!(library.code, 1);
+    assert!(library.err.contains("not public"), "{}", library.err);
+    cache.remove(ACCOUNT, Source::Wishlist).unwrap();
+    let wishlist = pc.bnh(&["list", "--wishlist"]);
+    assert_eq!(wishlist.code, 1);
+    assert!(
+        wishlist.err.contains("has not kept the wishlist"),
+        "{}",
+        wishlist.err
+    );
+    // The app keeps Steam's empty answer when the wishlist turns private.
+    cache
+        .put_ok(ACCOUNT, Source::Wishlist, r#"{"response":{}}"#, NOW)
+        .unwrap();
+    let wishlist = pc.bnh(&["list", "--wishlist"]);
+    assert_eq!(wishlist.code, 1);
+    assert!(
+        wishlist.err.contains("The wishlist is empty, or"),
+        "{}",
+        wishlist.err
+    );
+    drop(cache);
+    let mut keyless = pc;
+    keyless.key = None;
+    let library = keyless.bnh(&["list", "--library"]);
+    assert_eq!(library.code, 1);
+    assert!(library.err.contains("needs an API key"), "{}", library.err);
+}
+
+#[test]
+fn export_writes_the_apps_backup_and_refuses_steam_and_existing_files() {
+    let pc = Pc::new("export");
+    let out = pc.root.join("backup.json");
+    let run = pc.bnh(&["export", "--out", out.to_str().unwrap()]);
+    assert_eq!(run.code, 0, "{}", run.err);
+    assert!(run.out.starts_with("Backed up to "), "{}", run.out);
+    let mut app = App::new(pc.env_with(Access::Offline), Arc::new(|| {}));
+    let by_app = pc.root.join("by-app.json");
+    app.export_backup(&by_app, None).unwrap();
+    app.close();
+    drop(app);
+    let read = |p: &Path| -> Value {
+        let mut v: Value = serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap();
+        v.as_object_mut().unwrap().remove("created_at");
+        v
+    };
+    let backup = read(&out);
+    assert_eq!(backup, read(&by_app));
+    assert_eq!(backup["data"]["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(backup["data"]["prices"].as_array().unwrap().len(), 2);
+
+    std::fs::write(&out, "mine").unwrap();
+    let again = pc.bnh(&["export", "--out", out.to_str().unwrap()]);
+    assert_eq!(again.code, 1);
+    assert!(
+        again.err.contains("The file already exists"),
+        "{}",
+        again.err
+    );
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), "mine");
+    let into_steam = pc.root.join("steam/backup.json");
+    let refused = pc.bnh(&["export", "--out", into_steam.to_str().unwrap()]);
+    assert_eq!(refused.code, 1);
+    assert!(
+        refused
+            .err
+            .contains("cannot be exported into the Steam folder"),
+        "{}",
+        refused.err
+    );
+    assert!(!into_steam.exists());
+}
+
+/// Fails as a pipe does whose reader is gone, after taking some bytes.
+struct ClosedPipe(usize);
+
+impl Write for ClosedPipe {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.0 == 0 {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        let n = buf.len().min(self.0);
+        self.0 -= n;
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_closed_pipe_ends_quietly() {
+    let pc = Pc::new("pipe");
+    for args in [
+        &["list"][..],
+        &["list", "--json"],
+        &["list", "--csv"],
+        &["accounts"],
+    ] {
+        let mut err = Vec::new();
+        let code = pc.bnh_into(args, &mut ClosedPipe(10), &mut err);
+        assert_eq!(code, 0, "{args:?}");
+        let err = String::from_utf8(err).unwrap();
+        assert!(!err.contains("write"), "{args:?}: {err}");
+    }
+}
+
+#[test]
+fn text_output_has_no_control_characters() {
+    let pc = Pc::new("escape");
+    let name = "Bad\u{1b}[31mName\nLine";
+    let body = store_item(20, name, &[19], 70, 1_600_000_000);
+    pc.cache()
+        .put_ok(20, Source::StoreItems(Lang::En), &body, NOW)
+        .unwrap();
+    let mut notes = NotesStore::open(&pc.data().join("notes.sqlite")).unwrap();
+    let change = NoteChange {
+        text: Some(Some("note\u{1b}]0;title\u{7}\r\nend".into())),
+        ..NoteChange::default()
+    };
+    notes.change(ACCOUNT, &[20], &change, NOW).unwrap();
+    drop(notes);
+    for args in [&["list", "--no-filter"][..], &["show", "20"]] {
+        let run = pc.bnh(args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.err);
+        assert!(
+            !run.out.chars().any(|c| c.is_control() && c != '\n'),
+            "{args:?}: {:?}",
+            run.out
+        );
+        assert!(
+            run.out.contains("Bad [31mName Line"),
+            "{args:?}: {}",
+            run.out
+        );
+        assert!(!run.out.contains("\nLine"), "{args:?}");
+    }
+    assert!(pc.bnh(&["show", "20"]).out.contains("note ]0;title   end"));
+    let missing = pc.bnh(&["list", "--collection", "x\u{1b}[2J\ny"]);
+    assert_eq!(missing.code, 1);
+    assert!(
+        !missing.err.chars().any(|c| c.is_control() && c != '\n'),
+        "{:?}",
+        missing.err
+    );
+    assert!(missing.err.contains("x [2J y"), "{}", missing.err);
+    // JSON and CSV keep the value: JSON escapes it, and CSV quotes it.
+    let json = pc.bnh(&["show", "20", "--json"]).json();
+    assert_eq!(json["game"]["name"], name);
+    let csv = pc.bnh(&["show", "20", "--csv"]).out;
+    assert!(csv.contains(&format!("\"{name}\"")), "{csv:?}");
+}
+
+#[test]
+fn show_stats_and_accounts() {
+    let pc = Pc::new("show");
+    let shown = pc.bnh(&["show", "70", "--json"]).json();
+    assert_eq!(shown["schema"], 1);
+    assert_eq!(shown["game"]["name"], "Wished");
+    assert_eq!(shown["game"]["price_cents"], 8000);
+    assert_eq!(shown["region"], "TW");
+    assert_eq!(
+        shown["prices"],
+        json!([
+            {"at": NOW - 86_400, "price_cents": 26800, "original_price_cents": 26800, "discount_percent": 0},
+            {"at": NOW, "price_cents": 8000, "original_price_cents": 26800, "discount_percent": 70},
+        ])
+    );
+    let text = pc.bnh(&["show", "10"]);
+    assert_eq!(text.code, 0, "{}", text.err);
+    assert!(text.out.starts_with("Alpha (10)\n"), "{}", text.out);
+    assert!(text.out.contains("line one, \"two\""), "{}", text.out);
+    assert!(text.out.contains("Playing"), "{}", text.out);
+    let csv = pc.bnh(&["show", "10", "--csv"]);
+    assert_eq!(csv.out.split("\r\n").count(), 3, "{}", csv.out);
+
+    let stats = pc.bnh(&["stats", "--json", "--period", "year"]).json();
+    assert_eq!(stats["schema"], 1);
+    assert_eq!(stats["period"], "year");
+    assert!(stats["games"].is_array());
+    let stats = pc.bnh(&["stats"]);
+    assert_eq!(stats.code, 0, "{}", stats.err);
+    assert!(
+        stats.out.starts_with("Playtime in the last 30 days\n"),
+        "{}",
+        stats.out
+    );
+
+    let accounts = pc.bnh(&["accounts", "--json"]).json();
+    assert_eq!(
+        accounts["accounts"],
+        json!([
+            {"account_id": 1, "steamid64": "76561197960265729", "name": "\u{6e2c}\u{8a66}\u{5e33}\u{865f}\u{4e00}", "current": false},
+            {"account_id": 2, "steamid64": "76561197960265730", "name": "Persona Two", "current": true},
+        ])
+    );
+    let table = pc.bnh(&["accounts"]);
+    assert!(table.out.contains("*   2  Persona Two"), "{}", table.out);
+}
+
+#[test]
+fn nothing_is_written_to_the_data_folder() {
+    let pc = Pc::new("ro");
+    let files = |dir: &Path| -> Vec<(PathBuf, Vec<u8>)> {
+        let mut out = Vec::new();
+        let mut todo = vec![dir.to_path_buf()];
+        while let Some(d) = todo.pop() {
+            for e in std::fs::read_dir(d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    todo.push(p);
+                } else {
+                    let bytes = std::fs::read(&p).unwrap();
+                    out.push((p, bytes));
+                }
+            }
+        }
+        out.sort();
+        out
+    };
+    let before = (files(&pc.data()), files(&pc.root.join("steam")));
+    for args in [
+        &["list", "--view", "Played", "--sort", "name"][..],
+        &["show", "70"],
+        &["stats"],
+        &["accounts", "--csv"],
+        &["list", "--account", "1"],
+    ] {
+        let run = pc.bnh(args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.err);
+    }
+    assert_eq!((files(&pc.data()), files(&pc.root.join("steam"))), before);
+}

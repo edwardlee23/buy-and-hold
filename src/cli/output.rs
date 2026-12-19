@@ -10,7 +10,7 @@ pub fn width(s: &str) -> usize {
 
 /// The text in one line: control characters (line breaks, tabs, escape sequences from a game's
 /// name) would break the table or change the terminal, so they become spaces.
-fn one_line(s: &str) -> String {
+pub fn one_line(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect()

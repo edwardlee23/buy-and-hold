@@ -4,7 +4,8 @@
 additional_cargo_test_args = ["--lib"]
 # The tests of the Tauri shell are in the executable, which --lib does not run; test_app and
 # test_rig are shared test code.
-exclude_globs = ["src/main.rs", "src/shell/**", "src/app/test_app.rs", "src/worker/test_rig.rs"]
+# bnh.exe's main is tested by tests/cli.rs, which needs the executables too.
+exclude_globs = ["src/main.rs", "src/bin/**", "src/shell/**", "src/app/test_app.rs", "src/worker/test_rig.rs", "src/cli/tests.rs"]
 # Tests are slower while other builds run at the same time, so the timeout is longer to avoid false
 # failures.
 minimum_test_timeout = 60
