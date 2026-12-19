@@ -1025,6 +1025,17 @@ fn problems_of_the_environment_are_said_by_data_commands_once() {
     let not_installed = crate::t!("steam.not_installed");
     assert_eq!(err.matches(&not_installed).count(), 1, "{err}");
     assert_eq!(err.matches(&no_folder).count(), 1, "{err}");
+    // Another language than the saved one: the app's own message is not said again in it.
+    let (_, err) = run(&["list", "--lang", "de"], false);
+    let (de_steam, de_folder) = crate::i18n::with_lang(Lang::De, || {
+        (
+            crate::t!("steam.not_installed"),
+            crate::t!("env.no_user_folder"),
+        )
+    });
+    let lines = err.matches(&not_installed).count() + err.matches(&de_steam).count();
+    assert_eq!(lines, 1, "{err}");
+    assert_eq!(err.matches(&de_folder).count(), 1, "{err}");
 }
 
 #[test]

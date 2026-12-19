@@ -411,13 +411,17 @@ fn execute(
         return Ok(());
     };
     let mut app = App::load_blocking(env).map_err(Failure::Run)?;
+    // The app's own messages were written in the saved language: compared in that language, the
+    // problems they already say are left out, and the rest are said in the language asked for.
+    let known = app.problems();
+    let new: Vec<&EnvProblem> = (problems.iter())
+        .filter(|p| !known.contains(&p.to_string()))
+        .collect();
     // The settings set the app's language; the option wins.
     if let Some(lang) = o.lang {
         app.use_lang(lang);
     }
-    let known = app.problems();
-    let new = problems.iter().map(ToString::to_string);
-    warn(err, new.filter(|p| !known.contains(p)));
+    warn(err, new.into_iter().map(ToString::to_string));
     if let Some(name) = &o.account {
         let id = find_account(app.accounts(), name)?;
         app.use_account(id);

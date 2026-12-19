@@ -38,9 +38,9 @@ Text values (game names, tags) follow the language, as in the app. A script shou
 The installer does not change your `PATH`. To run `bnh` from any folder, add the app's folder, by default `%LOCALAPPDATA%\Buy and Hold`, to the `Path` of your account:
 
 1. Open the Start menu and search for "Edit environment variables for your account".
-2. Under "User variables", select `Path` and choose "Edit" (or "New" when there is no `Path`).
-3. Choose "New", type `%LOCALAPPDATA%\Buy and Hold` and choose "OK" in both windows.
-4. Open a new terminal.
+2. Under "User variables", select `Path` and choose "Edit". In the window that opens, choose "New", type `%LOCALAPPDATA%\Buy and Hold` and choose "OK".
+   If there is no `Path` under "User variables", choose "New" there instead, enter `Path` as the name and `%LOCALAPPDATA%\Buy and Hold` as the value, and choose "OK".
+3. Choose "OK" to close the window, then open a new terminal.
 
 The same in PowerShell, which keeps entries such as `%USERPROFILE%\...` as they are and adds nothing when the folder is already there:
 
