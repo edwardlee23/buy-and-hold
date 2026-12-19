@@ -25,6 +25,7 @@
             "nsis": {
                 "installMode": "currentUser",
                 "installerIcon": "assets/icon.ico",
+                "installerHooks": "installer/hooks.nsh",
                 "languages": ["English", "TradChinese", "Japanese", "German", "Korean"]
             }
         }

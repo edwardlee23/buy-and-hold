@@ -13,7 +13,33 @@ Not affiliated with Valve. Steam is a trademark of Valve Corporation.
 
 ## Status
 
-Work in progress: there is no release yet and the CLI is not written yet. The interface is in English, Traditional Chinese, Japanese, German and Korean.
+Work in progress: there is no release yet. The interface is in English, Traditional Chinese, Japanese, German and Korean.
+
+## Command line
+
+`bnh.exe` is installed next to the app. It lists your library the way the app shows it, from what the app keeps: it opens the data read-only, never goes online and never changes anything, so it also works while the app is open. Open the app once before you use it.
+
+```
+bnh list                                  # as the app shows it now
+bnh list --view Backlog --tag Indie --limit 10
+bnh list --wishlist --sort discount --csv > wishlist.csv
+bnh show 620                              # one game: data, note, price records
+bnh stats --period year
+bnh export --out backup.json              # the same backup file as the app makes
+bnh accounts
+```
+
+Each option of `list` replaces only its own part of what the app shows. `--json` and `--csv` have English field names in every language; `bnh --help` lists every option. The exit code is 0 when it worked, 1 when it failed and 2 for wrong usage.
+
+The installer does not change your `PATH`. To run `bnh` from any folder, add the app's folder (by default `%LOCALAPPDATA%\Buy and Hold`) to the `Path` of your account in "Edit environment variables for your account", or in PowerShell:
+
+```powershell
+$dir = "$env:LOCALAPPDATA\Buy and Hold"
+$path = [Environment]::GetEnvironmentVariable("Path", "User")
+[Environment]::SetEnvironmentVariable("Path", "$path;$dir", "User")
+```
+
+Then open a new terminal.
 
 ## Development
 

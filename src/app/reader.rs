@@ -1,0 +1,193 @@
+//! What bnh reads from an App opened with `App::load_blocking`: the same lists, rows and
+//! records as the app, chosen with the same settings, so there is one implementation of the
+//! sorting, filtering and score. Nothing here writes or fetches.
+
+use chrono::NaiveDate;
+
+use super::App;
+use super::data::{local_day, now_secs};
+use super::menus::{count_text, dynamic_entry, shown_choice};
+use super::views::Unusable;
+use crate::filter::unavailable_note;
+use crate::history::{GamePlay, Period, PlayStats, PricePoint};
+use crate::i18n::{Lang, set_lang};
+use crate::model::GameRow;
+use crate::settings::{CollectionChoice, Settings, ViewAction};
+use crate::state::{Reason, Source};
+use crate::steam::collections::Collection;
+use crate::steam::paths::Account;
+use crate::t;
+
+impl App {
+    /// The Steam accounts on this computer.
+    pub(crate) fn accounts(&self) -> &[Account] {
+        &self.accounts
+    }
+
+    /// The account whose data is shown.
+    pub(crate) fn account(&self) -> Option<&Account> {
+        self.current_account()
+    }
+
+    /// Shows another account's data, read before it returns. The choice is not saved.
+    pub(crate) fn use_account(&mut self, account_id: u32) {
+        if self.settings.account_id == Some(account_id) {
+            return;
+        }
+        self.settings.account_id = Some(account_id);
+        self.load_account();
+        self.finish_local_load();
+    }
+
+    /// Shows the texts and the Steam data in another language. The choice is not saved.
+    pub(crate) fn use_lang(&mut self, lang: Lang) {
+        set_lang(lang);
+        self.rebuild_all(false);
+    }
+
+    /// The current collection, sort, filter and views; what is changed here stays in memory.
+    pub(crate) fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub(crate) fn settings_mut(&mut self) -> &mut Settings {
+        &mut self.settings
+    }
+
+    /// Starts from a saved view, as choosing it in the app does, but keeps the collection even
+    /// when it cannot be used: `choice_problem` says why instead of showing another list.
+    pub(crate) fn switch_view(&mut self, name: &str) -> Result<(), String> {
+        self.settings
+            .view_action(ViewAction::Switch(name.to_owned()))
+            .map(drop)
+    }
+
+    /// The current account's collections.
+    pub(crate) fn collections(&self) -> &[Collection] {
+        self.cols()
+    }
+
+    /// The ID of a tag by its name in any language.
+    pub(crate) fn tag_id(&self, name: &str) -> Option<u32> {
+        self.tag_names.find(name)
+    }
+
+    /// Builds the list again from the current settings.
+    pub(crate) fn rebuild(&mut self) {
+        self.rebuild_all(false);
+    }
+
+    /// The rows the app shows: filtered and sorted.
+    pub(crate) fn shown_rows(&self) -> Vec<&GameRow> {
+        self.visible()
+    }
+
+    /// The count the app shows below the list: how many games are shown of how many.
+    pub(crate) fn count(&self) -> String {
+        count_text(self.visible().len(), self.rows.len())
+    }
+
+    /// Why the chosen collection cannot be listed. The app shows all collections for now
+    /// instead; a reader must not show another list without saying so.
+    pub(crate) fn choice_problem(&self) -> Option<String> {
+        let choice = &self.settings.collection;
+        if self.is_unusable(choice) {
+            return Some(match self.unusable_reason(choice) {
+                Unusable::NeedsKey => t!("cli.owned.no_key"),
+                Unusable::Unsupported(conditions) => {
+                    t!("collection.unsupported_conditions", conditions = conditions)
+                }
+                Unusable::Gone => t!("cli.collection_gone"),
+            });
+        }
+        let menu = self.collection_view();
+        if shown_choice(choice, &menu) == *choice {
+            return None;
+        }
+        Some(match choice {
+            CollectionChoice::Wishlist => match self.wishlist_menu() {
+                None => t!("notes.no_account"),
+                Some(_) if matches!(self.wishlist, Source::Unavailable(Reason::NotFound)) => {
+                    t!("cli.wishlist_not_saved")
+                }
+                Some(why) => why.err().unwrap_or_default(),
+            },
+            CollectionChoice::One(id) if self.owned.value().is_some() => {
+                let found = self.cols().iter().find(|c| &c.id == id);
+                found
+                    .and_then(|c| dynamic_entry(c, true, menu.known).1)
+                    .unwrap_or_default()
+            }
+            _ => self.owned_problem(),
+        })
+    }
+
+    /// Why there is no list of owned games.
+    fn owned_problem(&self) -> String {
+        match &self.owned {
+            Source::Unavailable(Reason::NoKey) => t!("cli.owned.no_key"),
+            Source::Failed { error, .. } => error.to_string(),
+            _ => t!("cli.owned.not_saved"),
+        }
+    }
+
+    /// The conditions of the filter that cannot be applied, as the app says below the table.
+    pub(crate) fn filter_note(&self) -> Option<String> {
+        unavailable_note(&self.settings.filter, &self.filter_context())
+    }
+
+    /// What went wrong while reading, as in the app's error list.
+    pub(crate) fn problems(&self) -> Vec<String> {
+        let mut lines = self.errors.lines();
+        lines.extend(self.errors.dropped_note());
+        lines
+    }
+
+    /// The row of one game, also when it is not in the current list; None for a game this
+    /// computer knows nothing about. A game on the wishlist that is not owned has its price.
+    pub(crate) fn game(&mut self, appid: u32) -> Option<GameRow> {
+        if let Some(r) = self.rows.iter().find(|r| r.appid == appid) {
+            return Some(r.clone());
+        }
+        let (mut row, _) = self.build_row(appid, now_secs());
+        let wished = self.wishlist_item(appid).is_some() && !self.owns(appid);
+        if !wished && !self.owns(appid) && !row.has_name() {
+            return None;
+        }
+        if wished {
+            row.price_wanted = true;
+            row.price = self.cached_price(appid);
+        }
+        if let Some(price) = &row.price {
+            row.price_trend = self.history.price_trend(appid, price);
+        }
+        // Kept, so the details of the app can be built for it.
+        self.rows.push(row.clone());
+        Some(row)
+    }
+
+    /// The price records of a game in the current store region, oldest first; those recorded
+    /// while the clock was ahead come last.
+    pub(crate) fn price_records(&self, appid: u32) -> Vec<PricePoint> {
+        let (past, future) = (self.history).prices(appid, self.settings.region, now_secs());
+        past.iter().chain(future).copied().collect()
+    }
+
+    /// A game's playtime over a period, from the current account's records.
+    pub(crate) fn play_of(&self, appid: u32, period: Period) -> Option<GamePlay> {
+        let today = local_day(now_secs());
+        self.play_log()?.game(appid, period, today)
+    }
+
+    /// The current account's playtime over a period, and the day recording started; None
+    /// without records.
+    pub(crate) fn play_stats(&self, period: Period) -> Option<(PlayStats, Option<NaiveDate>)> {
+        let log = self.play_log()?;
+        Some((log.stats(period, local_day(now_secs())), log.since()))
+    }
+
+    /// A game's name as the list shows it.
+    pub(crate) fn game_name(&self, appid: u32) -> String {
+        self.build_row(appid, now_secs()).0.name
+    }
+}

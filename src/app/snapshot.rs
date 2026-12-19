@@ -220,7 +220,7 @@ impl App {
         filter_rows(&self.rows, &self.settings.filter, &self.filter_context())
     }
 
-    fn collection_view(&self) -> CollectionView<'_> {
+    pub(super) fn collection_view(&self) -> CollectionView<'_> {
         CollectionView {
             collections: self.cols(),
             // "Whole library" can be selected while still waiting for the owned games; the table shows "loading".

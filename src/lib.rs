@@ -3,6 +3,7 @@
 pub mod app;
 pub mod backup;
 pub mod cache;
+pub mod cli;
 pub mod env;
 pub mod fetch;
 pub mod filter;

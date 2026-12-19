@@ -69,6 +69,7 @@ biome.json                 Front-end format and lint settings
 .gitattributes             Line endings (LF)
 .gitignore                 Files git ignores
 tauri.conf.json            Tauri settings: window security policy (CSP), installer
+installer/hooks.nsh        Installer hooks: closes a running bnh.exe before an update or uninstall
 capabilities/main.json     Permissions the front end gets
 .cargo/mutants.toml        Mutation test settings and the excluded equivalent mutants
 .github/workflows/ci.yml   CI: runs npm run check on Windows
@@ -103,6 +104,9 @@ web/src/*.test.ts(x)       Front-end tests, next to what they test
 web/src/style.css          Styles
 web/src/test/              Fake back end and setup for the front-end tests
 src/main.rs                Executable entry point
+src/bin/bnh.rs             Entry point of bnh.exe, the command-line tool (installed next to the app)
+src/cli/mod.rs             bnh: options, commands and their output; reads the data read-only through App::load_blocking
+src/cli/output.rs          bnh output: tables by display width, CSV cells
 src/shell/mod.rs           Tauri shell: single instance, window, the thread that notifies the front end, saving on close
 src/shell/commands.rs      Commands the front end can call
 src/shell/thumb.rs         Thumbnail protocol
@@ -168,9 +172,11 @@ src/app/details.rs         Contents of the details panel
 src/app/game_history.rs    The "history" section of the details panel: one game's hours and price changes
 src/app/achievements.rs    Achievement list of the details panel (read when the panel opens) and completion filled in through the API
 src/app/errors.rs          Error list (counts repeats, notes what was left out)
+src/app/reader.rs          What bnh reads from App: accounts, the list as the app shows it, one game, statistics
 src/app/test_app.rs        App for unit tests (no Steam, window or Credential Manager), regression tests of the data source states, performance measurements
 tests/fixtures/            Sample files
 tests/icon.rs              Integration test: .ico sizes
+tests/cli.rs               Integration test: bnh on an invented Steam folder and app data
 tests/locales.rs           Integration test: every locale has the same keys and parameters and nothing untranslated; every key the code uses exists and none is extra
 assets/make_icon.py        Generates the app icon (uv run assets/make_icon.py)
 assets/icon.ico            Multi-size icon (16, 32, 48, 256) for the exe, window and installer

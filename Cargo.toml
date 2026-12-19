@@ -4,6 +4,7 @@ version = "1.0.0-dev"
 edition = "2024"
 rust-version = "1.96"
 description = "Sort, filter and annotate your Steam library"
+default-run = "buy-and-hold"
 
 [dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
@@ -20,6 +21,7 @@ tauri = { version = "2.13", features = [] }
 tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls"] }
 thiserror = "2"
+unicode-width = "0.2"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Diagnostics_ToolHelp"] }
 winreg = "0.56"
 
@@ -29,6 +31,11 @@ tauri-build = { version = "2.8", features = [] }
 [[bin]]
 name = "buy-and-hold"
 path = "src/main.rs"
+
+# The command-line tool, installed next to the app.
+[[bin]]
+name = "bnh"
+path = "src/bin/bnh.rs"
 
 [profile.release]
 lto = "thin"
