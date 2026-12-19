@@ -105,6 +105,8 @@ const COLLECTIONS: &str = r#"[
    "value": "{\"id\":\"uc-c\",\"name\":\"dup\",\"added\":[20],\"removed\":[]}"}],
  ["user-collections.uc-odd", {"key": "user-collections.uc-odd", "timestamp": 1, "version": "1",
    "value": "{\"id\":\"uc-odd\",\"name\":\"Odd\",\"added\":[],\"removed\":[],\"filterSpec\":{\"nFormatVersion\":2}}"}],
+ ["user-collections.uc-tag", {"key": "user-collections.uc-tag", "timestamp": 1, "version": "1",
+   "value": "{\"id\":\"uc-tag\",\"name\":\"Tagged\",\"added\":[],\"removed\":[],\"filterSpec\":{\"nFormatVersion\":2,\"filterGroups\":[{\"rgOptions\":[],\"bAcceptUnion\":true},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[19],\"bAcceptUnion\":false}]}}"}],
  ["user-collections.uc-dyn", {"key": "user-collections.uc-dyn", "timestamp": 1, "version": "1",
    "value": "{\"id\":\"uc-dyn\",\"name\":\"Dyn\",\"added\":[],\"removed\":[],\"filterSpec\":{\"nFormatVersion\":2,\"filterGroups\":[{\"rgOptions\":[],\"bAcceptUnion\":true},{\"rgOptions\":[4],\"bAcceptUnion\":false}]}}"}]
 ]"#;
@@ -494,6 +496,8 @@ fn wrong_usage_exits_with_2() {
         (&["list", "extra"], "Unexpected argument: extra"),
         (&["show"], "bnh show <appid>"),
         (&["show", "abc"], "Not an AppID: abc"),
+        (&["show", "0"], "Not an AppID: 0"),
+        (&["show", "10", "20"], "Unexpected argument: 20"),
         (&["stats", "--period", "week"], "--period: week"),
         (&["export"], "bnh export --out <file>"),
         (
@@ -699,6 +703,14 @@ fn lists_that_were_not_kept_say_why() {
             .ids(),
         [20, 50]
     );
+    // Steam's appinfo data is not there: the collection cannot be worked out, and says why.
+    let tagged = pc.bnh(&["list", "--collection", "Tagged"]);
+    assert_eq!(tagged.code, 1);
+    assert!(
+        tagged.err.contains("worked out from Steam’s appinfo data"),
+        "{}",
+        tagged.err
+    );
     let private = include_str!("../../tests/fixtures/api/owned_private.json");
     cache
         .put_ok(0, Source::Owned(ACCOUNT), private, NOW)
@@ -811,6 +823,92 @@ fn a_closed_pipe_ends_quietly() {
     }
 }
 
+/// Fails as a full disk does.
+struct FullDisk;
+
+impl Write for FullDisk {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::Error::other("disk full"))
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn excluded_tags_stay_excluded_unless_asked_for() {
+    let pc = Pc::new("excluded");
+    pc.settings(|s| s.filter.tag_excluded = vec![492]);
+    let list = |args: &[&str]| {
+        let mut all = vec!["list", "--json"];
+        all.extend(args);
+        pc.bnh(&all).ids()
+    };
+    assert_eq!(list(&["--tag", "Action"]), [20], "10 and 40 are Indie too");
+    assert_eq!(list(&["--tag", "Indie"]), [30, 10, 40]);
+    assert_eq!(
+        list(&["--tag", "indie", "--tag", "Unabhaengig", "--all-tags"]),
+        [30, 10, 40]
+    );
+}
+
+#[test]
+fn long_names_and_tags_are_cut_in_the_table() {
+    let pc = Pc::new("long");
+    let long = "N".repeat(60);
+    let body = store_item(20, &long, &[19, 492], 70, 1_600_000_000);
+    let cache = pc.cache();
+    cache
+        .put_ok(20, Source::StoreItems(Lang::En), &body, NOW)
+        .unwrap();
+    let names = ["A tag with a rather long name", "Another long tag name"];
+    cache
+        .put_ok(0, Source::TagList(Lang::En), &tag_list(names), NOW)
+        .unwrap();
+    drop(cache);
+    let run = pc.bnh(&["list", "--no-filter"]);
+    assert_eq!(run.code, 0, "{}", run.err);
+    let line = run.out.lines().find(|l| l.contains("NNNN")).unwrap();
+    assert!(line.contains(&format!("{}…", "N".repeat(39))), "{line}");
+    assert!(!line.contains(&"N".repeat(40)), "{line}");
+    assert!(line.contains("A tag with a rather long name…"), "{line}");
+    let count = run.out.lines().last().unwrap();
+    assert!(count.contains('4'), "the count below the table: {count}");
+}
+
+#[test]
+fn stats_list_the_games_played() {
+    let pc = Pc::new("played");
+    let (mut history, _) = History::open(&pc.data().join("history.sqlite"), NOW, Arc::new(|| {}));
+    let day = |d: &str| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap();
+    let total = |minutes| crate::history::Total {
+        appid: 10,
+        minutes,
+        last_played: None,
+    };
+    let local = crate::history::PlaySource::Local;
+    history.record_play(ACCOUNT, local, [total(100)], day("2026-01-01"));
+    history.record_play(ACCOUNT, local, [total(160)], day("2026-01-02"));
+    history.close();
+    let run = pc.bnh(&["stats", "--period", "all"]);
+    assert_eq!(run.code, 0, "{}", run.err);
+    assert!(run.out.contains("Alpha"), "{}", run.out);
+    let json = pc.bnh(&["stats", "--json", "--period", "all"]).json();
+    assert_eq!(json["games"][0]["appid"], 10);
+    // From the first record to what Steam has now, which the reader records in memory.
+    assert_eq!(json["games"][0]["minutes"], 1100);
+}
+
+#[test]
+fn other_output_errors_are_said() {
+    let pc = Pc::new("full");
+    let mut err = Vec::new();
+    let code = pc.bnh_into(&["accounts"], &mut FullDisk, &mut err);
+    assert_eq!(code, 1);
+    let err = String::from_utf8(err).unwrap();
+    assert!(err.contains("disk full"), "{err}");
+}
+
 #[test]
 fn text_output_has_no_control_characters() {
     let pc = Pc::new("escape");
@@ -880,10 +978,17 @@ fn show_stats_and_accounts() {
     let csv = pc.bnh(&["show", "10", "--csv"]);
     assert_eq!(csv.out.split("\r\n").count(), 3, "{}", csv.out);
 
+    for period in ["days30", "days90", "all"] {
+        let stats = pc.bnh(&["stats", "--json", "--period", period]).json();
+        assert_eq!(stats["period"], period);
+    }
     let stats = pc.bnh(&["stats", "--json", "--period", "year"]).json();
     assert_eq!(stats["schema"], 1);
     assert_eq!(stats["period"], "year");
     assert!(stats["games"].is_array());
+    let price_table = crate::t!("game_history.price_table");
+    assert!(pc.bnh(&["show", "70"]).out.contains(&price_table));
+    assert!(!text.out.contains(&price_table), "no price records of 10");
     let stats = pc.bnh(&["stats"]);
     assert_eq!(stats.code, 0, "{}", stats.err);
     assert!(

@@ -518,11 +518,13 @@ fn apply_options(app: &mut App, o: &Options) -> Result<(), Failure> {
     let mut unknown = Vec::new();
     for name in &o.tags {
         match app.tag_id(name) {
-            Some(id) if !tag_ids.contains(&id) => tag_ids.push(id),
-            Some(_) => {}
+            Some(id) => tag_ids.push(id),
             None => unknown.push(name.clone()),
         }
     }
+    // Two names of one tag, such as in two languages.
+    tag_ids.sort_unstable();
+    tag_ids.dedup();
     if !unknown.is_empty() {
         return Err(Failure::Run(t!(
             "cli.tags_not_found",
