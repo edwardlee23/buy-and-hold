@@ -105,14 +105,14 @@ impl App {
     }
 
     /// Owned: in the owned games, the local play records or any collection.
-    fn owns(&self, appid: u32) -> bool {
+    pub(super) fn owns(&self, appid: u32) -> bool {
         self.owned.value().is_some_and(|m| m.contains_key(&appid))
             || self.local.value().is_some_and(|m| m.contains_key(&appid))
             || self.cols().iter().any(|c| c.apps.contains(&appid))
     }
 
     /// This game on the wishlist.
-    fn wishlist_item(&self, appid: u32) -> Option<&WishlistItem> {
+    pub(super) fn wishlist_item(&self, appid: u32) -> Option<&WishlistItem> {
         self.wishlist.value()?.iter().find(|i| i.appid == appid)
     }
 

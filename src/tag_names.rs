@@ -48,6 +48,18 @@ impl TagNames {
             .unwrap_or_else(|| t!("tag.unknown", id = id))
     }
 
+    /// The ID of a tag by its name in any language, ignoring case; the current language and its
+    /// fallbacks are looked at first. None when no list has that name.
+    pub fn find(&self, name: &str) -> Option<u32> {
+        let wanted = name.trim().to_lowercase();
+        lang().fallbacks().into_iter().find_map(|l| {
+            (self.by_lang[l as usize].iter())
+                .filter(|(_, n)| n.to_lowercase() == wanted)
+                .map(|(id, _)| *id)
+                .min()
+        })
+    }
+
     /// Turns tag IDs into tags with names, in order.
     pub fn tags(&self, ids: &[u32]) -> Vec<Tag> {
         ids.iter()
@@ -111,6 +123,30 @@ mod tests {
             shown(&names, Lang::Ja),
             ["en", "en", "zh-TW", "ja"],
             "replaced as a whole"
+        );
+    }
+
+    #[test]
+    fn tags_are_found_by_name_in_any_language() {
+        let list = |names: &[(u32, &str)]| -> Vec<_> {
+            names.iter().map(|&(id, n)| (id, n.to_owned())).collect()
+        };
+        let mut names = TagNames::default();
+        names.set(
+            Lang::En,
+            list(&[(19, "Action"), (492, "Indie"), (7, "Same")]),
+        );
+        names.set(Lang::De, list(&[(19, "Aktion"), (8, "Same"), (6, "Same")]));
+        with_lang(Lang::En, || {
+            assert_eq!(names.find(" aCTION "), Some(19));
+            assert_eq!(names.find("aktion"), Some(19), "another language");
+            assert_eq!(names.find("Same"), Some(7), "the current language first");
+            assert_eq!(names.find("Nope"), None);
+        });
+        assert_eq!(
+            with_lang(Lang::De, || names.find("same")),
+            Some(6),
+            "the smallest ID of one list, whatever the order"
         );
     }
 

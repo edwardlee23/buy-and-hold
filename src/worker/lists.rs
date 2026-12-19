@@ -164,8 +164,13 @@ impl Worker {
                 }
                 return Ok(Some(items));
             }
-            Ok((_, None)) => {
-                if let Err(e) = self.cache.remove(accountid, Source::Wishlist) {
+            Ok((body, None)) => {
+                // Kept in place of the last list, so a reader says what the app says; it is not
+                // used here, so it is fetched again at once after the profile goes public.
+                if let Err(e) = self
+                    .cache
+                    .put_ok(accountid, Source::Wishlist, &body, now_secs())
+                {
                     self.report_cache_write(&e);
                 }
                 return Ok(None);
@@ -291,11 +296,17 @@ mod tests {
     }
 
     #[test]
-    fn wishlist_empty_or_private_is_not_cached() {
+    fn wishlist_empty_or_private_is_kept_for_readers_and_fetched_again() {
         let mut r = Rig::new();
+        put(&r.w.cache, 1, Source::Wishlist, fx!("wishlist_ok.json"), 1);
         r.net
             .route("GetWishlist", Reply::ok(fx!("wishlist_empty.json")));
         r.w.handle(Job::Wishlist { steamid64: ME });
+        assert_eq!(
+            r.w.cache.body(1, Source::Wishlist).unwrap().as_deref(),
+            Some(fx!("wishlist_empty.json")),
+            "replaces the last list, so bnh says it is empty or private"
+        );
         r.w.handle(Job::Wishlist { steamid64: ME });
         assert_eq!(wishlist_event(&r), [Ok(None), Ok(None)]);
         assert_eq!(

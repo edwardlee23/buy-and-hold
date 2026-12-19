@@ -15,6 +15,7 @@ mod game_history;
 mod key;
 mod menus;
 mod notes;
+mod reader;
 mod score_options;
 pub mod snapshot;
 pub mod stats;
@@ -36,7 +37,7 @@ use crate::backup::Backup;
 use crate::cache::Source as CacheSource;
 use crate::cache::{Cache, CacheError, CacheLocation};
 use crate::env::{Access, AppEnv};
-use crate::fetch::parse::{OwnedGame, WishlistItem, parse_owned_games};
+use crate::fetch::parse::{OwnedGame, WishlistItem, parse_owned_games, parse_tag_list};
 use crate::history::{History, PlaySource};
 use crate::i18n::{Lang, join, lang};
 use crate::model::{GameRow, Tag, migrate_legacy_tags};
@@ -328,7 +329,11 @@ impl App {
         for e in errors {
             app.push_error(e);
         }
-        app.send(Job::TagNames(lang()));
+        if app.jobs.is_some() {
+            app.send(Job::TagNames(lang()));
+        } else {
+            app.saved_tag_names();
+        }
         if app.loader.is_some() {
             app.request_accounts();
         } else {
@@ -426,13 +431,19 @@ impl App {
             return Err(t!("data.open_app_first"));
         }
         let mut app = App::new(env, std::sync::Arc::new(|| {}));
-        while app.local_loading() {
-            let Some(ev) = app.loader.as_ref().and_then(Loader::recv) else {
+        app.finish_local_load();
+        Ok(app)
+    }
+
+    /// Handles the reads of the Steam files until the account's files are read, for an App
+    /// without a window, which has nothing else to do meanwhile.
+    fn finish_local_load(&mut self) {
+        while self.local_loading() {
+            let Some(ev) = self.loader.as_ref().and_then(Loader::recv) else {
                 break;
             };
-            app.apply_loader_event(ev);
+            self.apply_loader_event(ev);
         }
-        Ok(app)
     }
 
     /// Takes the results of reading Steam files in the background.
@@ -742,6 +753,21 @@ impl App {
             Ok(None) => Source::failed(ListError::PrivateProfile),
             Err(e) => Source::failed(e),
         }
+    }
+
+    /// The tag names the app kept, in every language, for an App without a worker; a list that
+    /// was not kept or cannot be read is left out, and its tags are named in another language.
+    fn saved_tag_names(&mut self) {
+        let Some(cache) = &self.cache else {
+            return;
+        };
+        let lists = (Lang::ALL.into_iter())
+            .filter_map(|l| {
+                let body = cache.body(0, CacheSource::TagList(l)).ok().flatten()?;
+                Some((l, parse_tag_list(&body).ok()?))
+            })
+            .collect();
+        self.tag_names_loaded(lists);
     }
 
     /// The friend's library the app kept, for an App without a worker; Unavailable when none was

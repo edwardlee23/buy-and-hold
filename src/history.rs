@@ -1006,6 +1006,18 @@ pub struct History {
     reopen: Option<(PathBuf, Notify)>,
     /// Some while suspended: the writes made meanwhile, saved once the file is open again.
     held: Option<Vec<Write>>,
+    /// Opened read-only: where a backup reads the records from, as there is no writer thread.
+    read_only: Option<ReadOnly>,
+}
+
+/// The record file of a reader that may not write.
+enum ReadOnly {
+    /// There is none yet: there are no records.
+    Missing,
+    /// Read when backed up.
+    File(PathBuf),
+    /// From before there were store regions: the app has to convert it first.
+    NeedsUpdate,
 }
 
 impl History {
@@ -1049,6 +1061,7 @@ impl History {
                 writer,
                 reopen: Some((path.to_path_buf(), notify)),
                 held: None,
+                read_only: None,
             },
             problems,
         )
@@ -1061,7 +1074,11 @@ impl History {
     /// list.
     pub fn open_read_only(path: &Path) -> (Self, Vec<String>) {
         if !path.exists() {
-            return (Self::default(), Vec::new());
+            let history = Self {
+                read_only: Some(ReadOnly::Missing),
+                ..Self::default()
+            };
+            return (history, Vec::new());
         }
         let (conn, leftovers) = match userdb::open_read_only(path) {
             Ok(v) => v,
@@ -1079,6 +1096,10 @@ impl History {
         });
         let history = match read {
             Ok((play, prices)) => {
+                let read_only = match prices {
+                    Some(_) => ReadOnly::File(path.to_path_buf()),
+                    None => ReadOnly::NeedsUpdate,
+                };
                 let prices = match prices {
                     Some(prices) => {
                         match unknown_region_rows(&conn) {
@@ -1098,6 +1119,7 @@ impl History {
                 Self {
                     play,
                     prices,
+                    read_only: Some(read_only),
                     ..Self::default()
                 }
             }
@@ -1197,9 +1219,22 @@ impl History {
             .map_err(|e| t!("history.error", error = e.text()))
     }
 
-    /// All records for a backup.
+    /// All records for a backup. Opened read-only, they are read from the file again: records
+    /// that were kept only in memory are not in it.
     pub fn export(&self) -> Result<HistoryRows, String> {
-        self.ask(Job::Export)
+        match &self.read_only {
+            None => self.ask(Job::Export),
+            Some(ReadOnly::Missing) => Ok(HistoryRows::default()),
+            Some(ReadOnly::NeedsUpdate) => Err(t!("history.needs_update")),
+            Some(ReadOnly::File(path)) => {
+                let (conn, leftovers) = (userdb::open_read_only(path))
+                    .map_err(|e| t!("history.not_read", error = e))?;
+                let rows = export_rows(&conn).map_err(|e| t!("history.not_read", error = e));
+                drop(conn);
+                drop(leftovers);
+                rows
+            }
+        }
     }
 
     /// Merges the records of a backup and saves them; nothing changes on failure.
@@ -2096,9 +2131,15 @@ mod tests {
         let path = dir.0.join("history.sqlite");
         let (none, problems) = History::open_read_only(&path);
         assert!(none.play.is_empty() && problems.is_empty() && !path.exists());
+        assert_eq!(
+            none.export(),
+            Ok(HistoryRows::default()),
+            "nothing is kept yet"
+        );
         let (mut h, _) = open(&path);
         h.record_play(7, PlaySource::Local, totals([(1, 10)]), day("2026-12-01"));
         h.record_prices([(1, in_region(Region::Tw, 30, 999))], 30);
+        let exported = h.export().unwrap();
         h.close();
         Connection::open(&path)
             .unwrap()
@@ -2116,6 +2157,11 @@ mod tests {
         assert_eq!(h.prices(1, Region::Tw, 40).0.len(), 1);
         h.record_play(7, PlaySource::Local, totals([(1, 70)]), day(TODAY));
         assert_eq!(minutes(h.play(7).unwrap(), 1, TODAY), Some(60), "in memory");
+        assert_eq!(
+            h.export(),
+            Ok(exported),
+            "a backup has what the file has, as the app's"
+        );
         h.close();
         assert_eq!(std::fs::read(&path).unwrap(), before);
         assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
@@ -2123,6 +2169,7 @@ mod tests {
         std::fs::write(&path, b"not a database, just text that is long enough").unwrap();
         let (h, problems) = History::open_read_only(&path);
         assert!(h.play.is_empty() && problems.len() == 1, "{problems:?}");
+        assert!(h.export().is_err(), "no backup without the records");
         assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1, "no backup");
     }
 
@@ -2145,6 +2192,11 @@ mod tests {
         );
         assert_eq!(minutes(h.play(7).unwrap(), 1, "2026-12-02"), Some(30));
         assert!(h.prices.is_empty());
+        let refused = with_lang(Lang::En, || h.export()).unwrap_err();
+        assert!(
+            refused.starts_with("The price records are still"),
+            "{refused}"
+        );
         assert_eq!(std::fs::read(&path).unwrap(), before);
         assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
     }
