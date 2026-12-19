@@ -96,7 +96,7 @@ fn tag_list(names: [&str; 2]) -> String {
 
 const COLLECTIONS: &str = r#"[
  ["user-collections.hidden", {"key": "user-collections.hidden", "timestamp": 1, "version": "1",
-   "value": "{\"id\":\"hidden\",\"name\":\"hidden\",\"added\":[60],\"removed\":[]}"}],
+   "value": "{\"id\":\"hidden\",\"name\":\"hidden\",\"added\":[60,80],\"removed\":[]}"}],
  ["user-collections.uc-a", {"key": "user-collections.uc-a", "timestamp": 1, "version": "1",
    "value": "{\"id\":\"uc-a\",\"name\":\"Action Pack\",\"added\":[10,20,30,40,60],\"removed\":[]}"}],
  ["user-collections.uc-b", {"key": "user-collections.uc-b", "timestamp": 1, "version": "1",
@@ -895,8 +895,55 @@ fn stats_list_the_games_played() {
     assert!(run.out.contains("Alpha"), "{}", run.out);
     let json = pc.bnh(&["stats", "--json", "--period", "all"]).json();
     assert_eq!(json["games"][0]["appid"], 10);
+    assert_eq!(json["games"][0]["name"], "Alpha");
+    let shown = pc.bnh(&["show", "10", "--json"]).json();
+    assert!(!shown["play"].as_array().unwrap().is_empty(), "{shown}");
     // From the first record to what Steam has now, which the reader records in memory.
     assert_eq!(json["games"][0]["minutes"], 1100);
+}
+
+#[test]
+fn games_outside_the_list_are_shown_too() {
+    let pc = Pc::new("outside");
+    pc.settings(|s| s.collection = CollectionChoice::One("uc-c".into()));
+    let cache = pc.cache();
+    let price = r#"{"id":10,"success":1,"best_purchase_option":{"final_price_in_cents":"100","original_price_in_cents":"100","discount_pct":0}}"#;
+    cache
+        .put_ok(10, Source::Price(Region::Tw), price, NOW)
+        .unwrap();
+    let wishlist = r#"{"response":{"items":[{"appid":70},{"appid":10},{"appid":90}]}}"#;
+    cache
+        .put_ok(ACCOUNT, Source::Wishlist, wishlist, NOW)
+        .unwrap();
+    drop(cache);
+    let owned = pc.bnh(&["show", "10", "--json"]).json();
+    assert_eq!(owned["game"]["name"], "Alpha");
+    assert_eq!(
+        owned["game"]["price_cents"],
+        Value::Null,
+        "owned, though on the wishlist"
+    );
+    let wished = pc.bnh(&["show", "70", "--json"]).json();
+    assert_eq!(wished["game"]["price_cents"], 8000);
+    // Known, without store data: in a collection, or on the wishlist.
+    for appid in ["80", "90"] {
+        let run = pc.bnh(&["show", appid, "--json"]);
+        assert_eq!(run.json()["game"]["name"], Value::Null, "{appid}");
+    }
+    assert_eq!(pc.bnh(&["show", "91"]).code, 1, "not known");
+}
+
+#[test]
+fn problems_while_reading_are_warned_about() {
+    let pc = Pc::new("damaged");
+    std::fs::write(
+        pc.data().join("history.sqlite"),
+        "not a database, long enough to tell",
+    )
+    .unwrap();
+    let run = pc.bnh(&["list", "--json"]);
+    assert_eq!(run.code, 0, "{}", run.err);
+    assert!(!run.err.trim().is_empty(), "the damaged records are said");
 }
 
 #[test]

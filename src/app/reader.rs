@@ -125,7 +125,6 @@ impl App {
     /// Why there is no list of owned games.
     fn owned_problem(&self) -> String {
         match &self.owned {
-            Source::Unavailable(Reason::NoKey) => t!("cli.owned.no_key"),
             Source::Failed { error, .. } => error.to_string(),
             _ => t!("cli.owned.not_saved"),
         }
