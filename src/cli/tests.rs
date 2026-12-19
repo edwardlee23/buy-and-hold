@@ -325,7 +325,16 @@ fn without_options_the_list_is_what_the_app_shows() {
         s.sort = vec![key(SortField::Playtime, true), key(SortField::Name, false)];
         s.filter.min_rating = Some(65);
     });
-    let ids = pc.bnh(&["list", "--json"]).ids();
+    let run = pc.bnh(&["list", "--json"]);
+    // The fake Steam folder has no appinfo data: the app's own error list says so, once.
+    assert_eq!(run.err.lines().count(), 1, "{}", run.err);
+    assert!(
+        run.err
+            .starts_with("Steam\u{2019}s appinfo data was not found"),
+        "{}",
+        run.err
+    );
+    let ids = run.ids();
     // 60 is hidden; 40 has too low a rating.
     assert_eq!(ids, [10, 30, 20]);
     assert_eq!(ids, pc.app_ids());
