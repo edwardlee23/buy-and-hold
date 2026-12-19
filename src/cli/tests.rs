@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::app::App;
 use crate::cache::{Cache, Source};
-use crate::env::{Access, AppEnv};
+use crate::env::{Access, AppEnv, EnvProblem};
 use crate::history::History;
 use crate::i18n::{Lang, LangChoice, set_lang};
 use crate::model::{Price, SortField, SortKey};
@@ -19,6 +19,7 @@ use crate::secrets::KeyStore;
 use crate::settings::{CollectionChoice, Settings, View, load_settings, save_settings};
 use crate::steam::collections::collections_path;
 use crate::steam::localconfig::localconfig_path;
+use crate::steam::paths::SteamError;
 use serde_json::{Value, json};
 use unicode_width::UnicodeWidthChar;
 
@@ -878,9 +879,9 @@ fn long_names_and_tags_are_cut_in_the_table() {
     let run = pc.bnh(&["list", "--no-filter"]);
     assert_eq!(run.code, 0, "{}", run.err);
     let line = run.out.lines().find(|l| l.contains("NNNN")).unwrap();
-    assert!(line.contains(&format!("{}…", "N".repeat(39))), "{line}");
-    assert!(!line.contains(&"N".repeat(40)), "{line}");
-    assert!(line.contains("A tag with a rather long name…"), "{line}");
+    assert!(line.contains(&format!("{}...", "N".repeat(37))), "{line}");
+    assert!(!line.contains(&"N".repeat(38)), "{line}");
+    assert!(line.contains("A tag with a rather long na..."), "{line}");
     let count = run.out.lines().last().unwrap();
     assert!(count.contains('4'), "the count below the table: {count}");
 }
@@ -966,9 +967,70 @@ fn other_output_errors_are_said() {
 }
 
 #[test]
+fn views_that_differ_only_in_case_need_the_exact_name() {
+    let pc = Pc::new("views");
+    pc.settings(|s| {
+        let view = |name: &str| View {
+            name: name.into(),
+            sort: vec![key(SortField::Name, true)],
+            ..View::default()
+        };
+        s.views = vec![view("Backlog"), view("backlog")];
+    });
+    let run = pc.bnh(&["list", "--view", "BACKLOG"]);
+    assert_eq!(run.code, 1);
+    assert!(
+        run.err.contains("Use the exact name: Backlog, backlog"),
+        "{}",
+        run.err
+    );
+    assert_eq!(pc.bnh(&["list", "--json", "--view", "backlog"]).code, 0);
+}
+
+#[test]
+fn problems_of_the_environment_are_said_by_data_commands_once() {
+    let pc = Pc::new("env");
+    let run = |args: &[&str], steam: bool| {
+        let args = std::iter::once("bnh")
+            .chain(args.iter().copied())
+            .map(OsString::from);
+        let mut env = pc.env_with(Access::ReadOnly);
+        let mut problems = vec![EnvProblem::NoUserFolder];
+        if !steam {
+            env.steam_root = None;
+            problems.push(EnvProblem::Steam(SteamError::NotInstalled));
+        }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = super::run_in(args, (env, problems), &mut out, &mut err);
+        (code, String::from_utf8(err).unwrap())
+    };
+    let no_folder = crate::t!("env.no_user_folder");
+    for args in [&["--help"][..], &["--version"]] {
+        assert_eq!(run(args, true), (0, String::new()), "{args:?}");
+    }
+    let (code, err) = run(&["lst"], true);
+    assert_eq!(code, 2);
+    assert!(!err.contains(&no_folder), "{err}");
+    let (code, err) = run(&["accounts", "--lang", "de"], true);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(
+        err.matches(&crate::i18n::with_lang(Lang::De, || crate::t!(
+            "env.no_user_folder"
+        )))
+        .count(),
+        1,
+        "{err}"
+    );
+    let (_, err) = run(&["list"], false);
+    let not_installed = crate::t!("steam.not_installed");
+    assert_eq!(err.matches(&not_installed).count(), 1, "{err}");
+    assert_eq!(err.matches(&no_folder).count(), 1, "{err}");
+}
+
+#[test]
 fn text_output_has_no_control_characters() {
     let pc = Pc::new("escape");
-    let name = "Bad\u{1b}[31mName\nLine";
+    let name = "Bad\u{1b}[31mName\u{9b}2J\nLine";
     let body = store_item(20, name, &[19], 70, 1_600_000_000);
     pc.cache()
         .put_ok(20, Source::StoreItems(Lang::En), &body, NOW)
@@ -989,7 +1051,7 @@ fn text_output_has_no_control_characters() {
             run.out
         );
         assert!(
-            run.out.contains("Bad [31mName Line"),
+            run.out.contains("Bad [31mName 2J Line"),
             "{args:?}: {}",
             run.out
         );
@@ -1004,11 +1066,36 @@ fn text_output_has_no_control_characters() {
         missing.err
     );
     assert!(missing.err.contains("x [2J y"), "{}", missing.err);
-    // JSON and CSV keep the value: JSON escapes it, and CSV quotes it.
+    // JSON keeps the value, with every control character escaped.
+    for args in [
+        &["show", "20", "--json"][..],
+        &["list", "--json", "--no-filter"],
+    ] {
+        let run = pc.bnh(args);
+        assert!(
+            !run.out.chars().any(|c| c.is_control() && c != '\n'),
+            "{:?}",
+            run.out
+        );
+    }
     let json = pc.bnh(&["show", "20", "--json"]).json();
     assert_eq!(json["game"]["name"], name);
+    assert!(json["game"]["note"].as_str().unwrap().contains('\u{7}'));
+    // CSV keeps line breaks, in quotes, and drops the other control characters.
+    for args in [
+        &["show", "20", "--csv"][..],
+        &["list", "--csv", "--no-filter"],
+    ] {
+        let csv = pc.bnh(args).out;
+        assert!(csv.contains("\"Bad [31mName 2J\nLine\""), "{csv:?}");
+        assert!(
+            !csv.chars()
+                .any(|c| c.is_control() && !matches!(c, '\r' | '\n')),
+            "{csv:?}"
+        );
+    }
     let csv = pc.bnh(&["show", "20", "--csv"]).out;
-    assert!(csv.contains(&format!("\"{name}\"")), "{csv:?}");
+    assert!(csv.contains("\"note ]0;title \r\nend\""), "{csv:?}");
 }
 
 #[test]

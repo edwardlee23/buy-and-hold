@@ -19,7 +19,7 @@ use serde_json::Value;
 use crate::app::App;
 use crate::app::columns::{COLUMNS, column_label, default_key};
 use crate::app::format::{Pending, cell_texts};
-use crate::env::AppEnv;
+use crate::env::{AppEnv, EnvProblem};
 use crate::history::{Period, PricePoint};
 use crate::i18n::{Lang, join, set_lang};
 use crate::model::{Filter, GameRow, SortField, SortKey};
@@ -27,7 +27,7 @@ use crate::notes::stars;
 use crate::settings::CollectionChoice;
 use crate::steam::paths::Account;
 use crate::t;
-use output::{Cell, csv_line, fit, one_line, table};
+use output::{Cell, csv_line, escape_json_controls, fit, one_line, table};
 
 /// The version of the JSON output; it goes up only for a change that breaks readers.
 const SCHEMA: u32 = 1;
@@ -174,8 +174,20 @@ pub fn run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
+    run_in(args, (env, Vec::new()), out, err)
+}
+
+/// As run, with the problems found while looking up env (AppEnv::system): they are said only by
+/// a command that reads the data, in its language, and only when the app's own messages do not
+/// say them already.
+pub fn run_in(
+    args: impl Iterator<Item = OsString>,
+    (env, problems): (AppEnv, Vec<EnvProblem>),
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
     let result = parse(args.skip(1))
-        .and_then(|o| execute(&o, env, out, err))
+        .and_then(|o| execute(&o, env, &problems, out, err))
         .and_then(|()| out.flush().map_err(Failure::from));
     // Nothing more can be done when the error output fails too.
     match result {
@@ -385,6 +397,7 @@ fn period_id(p: Period) -> &'static str {
 fn execute(
     o: &Options,
     env: AppEnv,
+    problems: &[EnvProblem],
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), Failure> {
@@ -402,6 +415,9 @@ fn execute(
     if let Some(lang) = o.lang {
         app.use_lang(lang);
     }
+    let known = app.problems();
+    let new = problems.iter().map(ToString::to_string);
+    warn(err, new.filter(|p| !known.contains(p)));
     if let Some(name) = &o.account {
         let id = find_account(app.accounts(), name)?;
         app.use_account(id);
@@ -473,7 +489,15 @@ fn view_name(app: &App, wanted: &str) -> Result<String, Failure> {
         .collect();
     match (exact, &folded[..]) {
         (Some(v), _) | (None, &[v]) => Ok(v.name.clone()),
-        _ => Err(Failure::Run(t!("view.not_found", name = wanted))),
+        (None, []) => Err(Failure::Run(t!("view.not_found", name = wanted))),
+        (None, _) => {
+            let names: Vec<String> = folded.iter().map(|v| v.name.clone()).collect();
+            Err(Failure::Run(t!(
+                "cli.view_ambiguous",
+                name = wanted,
+                views = join(&names)
+            )))
+        }
     }
 }
 
@@ -750,7 +774,8 @@ const GAME_FIELDS: [&str; 21] = [
 
 fn write_json(out: &mut dyn Write, value: &impl Serialize) -> Result<(), Failure> {
     // JSON writes control characters as escapes, so the text is written as it is.
-    let mut text = serde_json::to_string_pretty(value).map_err(|e| Failure::Run(e.to_string()))?;
+    let text = serde_json::to_string_pretty(value).map_err(|e| Failure::Run(e.to_string()))?;
+    let mut text = escape_json_controls(&text);
     text.push('\n');
     out.write_all(text.as_bytes())?;
     Ok(())

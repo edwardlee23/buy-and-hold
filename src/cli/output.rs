@@ -16,7 +16,10 @@ pub fn one_line(s: &str) -> String {
         .collect()
 }
 
-/// The text cut to at most max columns, ending with "…" when it was cut.
+const MORE: &str = "...";
+
+/// The text cut to at most max columns, ending with "..." when it was cut: an ASCII mark, as a
+/// console with an East Asian code page draws "…" two columns wide.
 pub fn fit(s: &str, max: usize) -> String {
     let s = one_line(s);
     if width(&s) <= max {
@@ -26,13 +29,13 @@ pub fn fit(s: &str, max: usize) -> String {
     let mut used = 0;
     for c in s.chars() {
         let w = c.width().unwrap_or(0);
-        if used + w + 1 > max {
+        if used + w + MORE.len() > max {
             break;
         }
         out.push(c);
         used += w;
     }
-    out.push('…');
+    out.push_str(MORE);
     out
 }
 
@@ -96,14 +99,42 @@ impl Cell {
 /// A text a spreadsheet would run as a formula starts with one of these.
 const FORMULA_START: [char; 6] = ['=', '+', '-', '@', '\t', '\r'];
 
+/// The text without control characters other than tab and line breaks: the escape sequences a
+/// game's name or a note could hold would change the terminal when the CSV is not redirected,
+/// and a spreadsheet has no use for them.
+fn no_controls(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            '\t' | '\r' | '\n' => c,
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect()
+}
+
+/// JSON with DEL and the C1 control characters written as escapes. serde_json escapes only
+/// U+0000 to U+001F; these others can only stand inside strings, where an escape keeps the value.
+pub fn escape_json_controls(json: &str) -> String {
+    let mut out = String::with_capacity(json.len());
+    for c in json.chars() {
+        if ('\u{7f}'..='\u{9f}').contains(&c) {
+            out.push_str(&format!("\\u{:04x}", u32::from(c)));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// One CSV line, without its line end: a cell with a comma, a quote or a line break is put in
 /// quotes, and a text that starts like a formula gets a ' in front, so a spreadsheet shows it as
 /// text and runs nothing.
 pub fn csv_line(cells: &[Cell]) -> String {
     let cells = cells.iter().map(|cell| {
         let text = match cell {
-            Cell::Text(s) if s.starts_with(FORMULA_START) => format!("'{s}"),
-            Cell::Text(s) | Cell::Number(s) => s.clone(),
+            Cell::Text(s) if s.starts_with(FORMULA_START) => format!("'{}", no_controls(s)),
+            Cell::Text(s) => no_controls(s),
+            Cell::Number(s) => s.clone(),
             Cell::Empty => String::new(),
         };
         if text.contains([',', '"', '\n', '\r']) {
@@ -129,10 +160,12 @@ mod tests {
     #[test]
     fn fit_cuts_by_columns() {
         assert_eq!(fit("abcdef", 6), "abcdef");
-        assert_eq!(fit("abcdefg", 6), "abcde…");
-        // Two columns each: four fit in 9 with the mark, not five.
+        assert_eq!(fit("abcdefg", 6), "abc...");
+        // Two columns each: three fit in 9 and 10 with the mark, four in 11.
         let wide = "\u{4e00}\u{4e8c}\u{4e09}\u{56db}\u{4e94}\u{516d}";
-        assert_eq!(fit(wide, 9), "\u{4e00}\u{4e8c}\u{4e09}\u{56db}…");
+        assert_eq!(fit(wide, 9), "\u{4e00}\u{4e8c}\u{4e09}...");
+        assert_eq!(fit(wide, 10), "\u{4e00}\u{4e8c}\u{4e09}...");
+        assert_eq!(fit(wide, 11), "\u{4e00}\u{4e8c}\u{4e09}\u{56db}...");
         assert_eq!(fit("a\nb\tc\u{1b}[31m", 20), "a b c [31m");
     }
 
@@ -161,6 +194,23 @@ mod tests {
     }
 
     #[test]
+    fn json_escapes_del_and_c1_controls() {
+        let value = serde_json::json!({"name": "a\u{1b}b\u{7f}c\u{9b}d\u{a0}e"});
+        let json = escape_json_controls(&serde_json::to_string(&value).unwrap());
+        let esc = |n: u32| format!("\\u{n:04x}");
+        let expected = format!(
+            "{{\"name\":\"a{}b{}c{}d\u{a0}e\"}}",
+            esc(0x1b),
+            esc(0x7f),
+            esc(0x9b)
+        );
+        assert_eq!(json, expected);
+        assert!(!json.chars().any(char::is_control));
+        let back: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, value, "the value is kept");
+    }
+
+    #[test]
     fn csv_quotes_and_defuses_formulas() {
         let line = csv_line(&[
             Cell::text("a,b"),
@@ -181,6 +231,13 @@ mod tests {
             "\"a,b\",\"say \"\"hi\"\"\",\"two\nlines\",'=1+1,'+x,'-x,'@x,'\tx,\"'=a,b\",-5,,plain"
         );
         assert_eq!(csv_line(&[Cell::opt(Some(3)), Cell::opt::<u8>(None)]), "3,");
+        assert_eq!(
+            csv_line(&[
+                Cell::text("a\u{1b}]52;c;x\u{7}b\u{7f}\u{9b}2Jc\td"),
+                Cell::text("=\u{1b}")
+            ]),
+            "a ]52;c;x b  2Jc\td,'= "
+        );
         assert_eq!(
             csv_line(&[Cell::opt_text(Some("\r")), Cell::opt_text(None)]),
             "\"'\r\","

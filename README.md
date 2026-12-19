@@ -31,15 +31,32 @@ bnh accounts
 
 Each option of `list` replaces only its own part of what the app shows. `--json` and `--csv` have English field names in every language; `bnh --help` lists every option. The exit code is 0 when it worked, 1 when it failed and 2 for wrong usage.
 
-The installer does not change your `PATH`. To run `bnh` from any folder, add the app's folder (by default `%LOCALAPPDATA%\Buy and Hold`) to the `Path` of your account in "Edit environment variables for your account", or in PowerShell:
+Text values (game names, tags) follow the language, as in the app. A script should give `--lang`, for example `bnh list --json --lang en`, so that its output stays the same when the app's language changes.
+
+### Running bnh from any folder
+
+The installer does not change your `PATH`. To run `bnh` from any folder, add the app's folder, by default `%LOCALAPPDATA%\Buy and Hold`, to the `Path` of your account:
+
+1. Open the Start menu and search for "Edit environment variables for your account".
+2. Under "User variables", select `Path` and choose "Edit" (or "New" when there is no `Path`).
+3. Choose "New", type `%LOCALAPPDATA%\Buy and Hold` and choose "OK" in both windows.
+4. Open a new terminal.
+
+The same in PowerShell, which keeps entries such as `%USERPROFILE%\...` as they are and adds nothing when the folder is already there:
 
 ```powershell
-$dir = "$env:LOCALAPPDATA\Buy and Hold"
-$path = [Environment]::GetEnvironmentVariable("Path", "User")
-[Environment]::SetEnvironmentVariable("Path", "$path;$dir", "User")
+$entry = '%LOCALAPPDATA%\Buy and Hold'
+$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+$path = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+$entries = @($path -split ';' | Where-Object { $_ })
+$expanded = $entries | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') }
+if ($expanded -notcontains [Environment]::ExpandEnvironmentVariables($entry)) {
+    $key.SetValue('Path', ($entries + $entry) -join ';', 'ExpandString')
+}
+$key.Close()
 ```
 
-Then open a new terminal.
+Programs started after that see the change once you sign out and in again; the dialog above takes effect at once for new terminals.
 
 ## Development
 
