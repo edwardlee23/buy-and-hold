@@ -208,7 +208,8 @@ async function connect(port) {
             if (msg.error) w?.fail(new Error(JSON.stringify(msg.error)));
             else w?.ok(msg.result);
         } else {
-            listeners.get(msg.method)?.(msg.params);
+            const listener = listeners.get(msg.method);
+            if (typeof listener === "function") listener(msg.params);
         }
     };
     const send = (method, params = {}) =>

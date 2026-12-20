@@ -86,7 +86,13 @@ const LANGUAGE_NAMES = {
  * marks, such as "English<strong>*</strong>, French<br>..."); names it does not know are left out.
  */
 export function languages(text) {
-    const plain = (text ?? "").replace(/<br>.*$/s, "").replace(/<[^>]*>/g, "").replace(/\*/g, "");
+    let plain = (text ?? "").replace(/<br>.*$/s, "");
+    // Repeated until nothing changes, so a mark split by another (such as "<<b>br>") is gone too.
+    for (let before = ""; before !== plain; ) {
+        before = plain;
+        plain = plain.replace(/<[^>]*>/g, "");
+    }
+    plain = plain.replace(/\*/g, "");
     const names = plain.split(",").map((s) => LANGUAGE_NAMES[s.trim()]).filter(Boolean);
     return [...new Set(names)];
 }
