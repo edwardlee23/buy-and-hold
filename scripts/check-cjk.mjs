@@ -17,6 +17,7 @@ export const ALLOWED_FILES = new Set([
     "locales/ko.json",
     "README.zh-TW.md",
     "src/migrate.rs",
+    "demo/library.json",
 ]);
 /** Folders whose files may hold such text, with a trailing slash. */
 export const ALLOWED_FOLDERS = ["tests/fixtures/"];

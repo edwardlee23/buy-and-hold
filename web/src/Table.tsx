@@ -3,6 +3,7 @@ import {
     type MouseEvent,
     memo,
     type PointerEvent,
+    useMemo,
     useRef,
     useState,
 } from "react";
@@ -69,12 +70,20 @@ export function Table({
         (widths) => run({ type: "column_widths", widths }),
     );
     const widths = ui.columns.map((c, i) => chosen[i] ?? defaultWidth(i, c.title));
+    // A text column saved with width 0 is left out (dragging never goes below MIN_WIDTH, so only
+    // a settings file does that, as the demo's does for a column it has no data for). The image
+    // column always stays.
+    const shownKey = widths.map((w, i) => (w > 0 || i === 0 ? "1" : "0")).join("");
+    const shown = useMemo(() => [...shownKey].map((c) => c === "1"), [shownKey]);
     const [menu, setMenu] = useState<Menu | null>(null);
     const keys = useSelection(box, rows, selection, setMenu, { top: HEAD_HEIGHT });
 
     const [start, end] = visibleRange(view.top, view.height, rows.length);
     const style = {
-        "--columns": widths.map((w) => `${w}px`).join(" "),
+        "--columns": widths
+            .filter((_, i) => shown[i])
+            .map((w) => `${w}px`)
+            .join(" "),
         "--body-height": `${rows.length * ROW_HEIGHT}px`,
     } as CSSProperties;
     return (
@@ -95,22 +104,27 @@ export function Table({
                 {/* biome-ignore lint/a11y/useSemanticElements: as above */}
                 {/* biome-ignore lint/a11y/useFocusableInteractive: the buttons in the header row can take focus */}
                 <div className="row head" role="row">
-                    {ui.columns.map((c, i) => (
-                        <Header
-                            key={c.id}
-                            column={c}
-                            sort={ui.sort}
-                            run={run}
-                            resize={(delta, from) =>
-                                setChosen(
-                                    chosen.map((w, j) =>
-                                        i === j ? Math.max(MIN_WIDTH, Math.round(from + delta)) : w,
-                                    ),
-                                )
-                            }
-                            width={widths[i] ?? MIN_WIDTH}
-                        />
-                    ))}
+                    {ui.columns.map(
+                        (c, i) =>
+                            shown[i] && (
+                                <Header
+                                    key={c.id}
+                                    column={c}
+                                    sort={ui.sort}
+                                    run={run}
+                                    resize={(delta, from) =>
+                                        setChosen(
+                                            chosen.map((w, j) =>
+                                                i === j
+                                                    ? Math.max(MIN_WIDTH, Math.round(from + delta))
+                                                    : w,
+                                            ),
+                                        )
+                                    }
+                                    width={widths[i] ?? MIN_WIDTH}
+                                />
+                            ),
+                    )}
                 </div>
                 <div className="body">
                     {rows.slice(start, end).map((r, i) => (
@@ -123,6 +137,7 @@ export function Table({
                             run={run}
                             editNote={editNote}
                             openMenu={setMenu}
+                            shown={shown}
                         />
                     ))}
                 </div>
@@ -202,6 +217,7 @@ const GameRow = memo(function GameRow({
     run,
     editNote,
     openMenu,
+    shown,
 }: {
     row: Row;
     index: number;
@@ -210,6 +226,8 @@ const GameRow = memo(function GameRow({
     run: (a: Action) => void;
     editNote: (id: number) => void;
     openMenu: (m: Menu) => void;
+    /** Whether each column of ui.columns is shown; the image, the first, always is. */
+    shown: boolean[];
 }) {
     useLang();
     const context = (e: MouseEvent) => {
@@ -246,7 +264,7 @@ const GameRow = memo(function GameRow({
                 <Thumb row={row} open={() => run({ type: "open_steam", id: row.id })} />
             </div>
             {row.c.map((text, i) =>
-                i === SCORE_CELL ? (
+                !shown[i + 1] ? null : i === SCORE_CELL ? (
                     <ScoreCell key="score" id={row.id} text={text} />
                 ) : (
                     // biome-ignore lint/a11y/useSemanticElements: as in the table

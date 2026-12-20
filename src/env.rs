@@ -181,6 +181,34 @@ mod tests {
         assert!(!Access::ReadOnly.allows_network());
     }
 
+    /// The demo (src/demo.rs) is only in builds that ask for it: not by default, and neither the
+    /// installer nor a release asks for it.
+    #[test]
+    fn demo_mode_is_left_out_of_other_builds() {
+        let cargo = include_str!("../Cargo.toml");
+        let features = cargo.split("[features]").nth(1).unwrap();
+        let features = features.split("\n[").next().unwrap();
+        assert!(features.contains("\ndemo = []"), "{features}");
+        assert!(!features.contains("default"), "{features}");
+        let lib = include_str!("lib.rs");
+        assert!(lib.contains("#[cfg(feature = \"demo\")]\npub mod demo;"));
+        let package: serde_json::Value =
+            serde_json::from_str(include_str!("../package.json")).unwrap();
+        for script in ["tauri", "installer", "build"] {
+            let text = package["scripts"][script].as_str().unwrap();
+            assert!(!text.contains("demo"), "{script}: {text}");
+        }
+        for (name, text) in [
+            (
+                "release.yml",
+                include_str!("../.github/workflows/release.yml"),
+            ),
+            ("tauri.conf.json", include_str!("../tauri.conf.json")),
+        ] {
+            assert!(!text.contains("demo"), "{name}");
+        }
+    }
+
     /// The installer uses `%LOCALAPPDATA%\<productName>`, next to the data folder.
     #[test]
     fn tauri_config_uses_the_same_names() {

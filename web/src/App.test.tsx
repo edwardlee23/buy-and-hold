@@ -448,6 +448,32 @@ test("card mode: with 5,000 games only the cards near the visible range are buil
     expect(screen.queryByRole("grid")).toBeNull();
 });
 
+test("a column saved with width 0 is left out of the table", async () => {
+    const ui = sampleUi();
+    const hidden = ui.columns.findIndex((c) => c.id === "updated");
+    ui.columns = ui.columns.map((c) => ({ ...c, width: c.id === "updated" ? 0 : null }));
+    await start(ui);
+    const titles = screen.getAllByRole("columnheader").map((h) => h.textContent ?? "");
+    expect(titles).toHaveLength(ui.columns.length - 1);
+    expect(titles).not.toContain(ui.columns[hidden]?.title);
+    const tracks = screen.getByRole("grid").style.getPropertyValue("--columns").split(" ");
+    expect(tracks).toHaveLength(ui.columns.length - 1);
+    const row = screen.getAllByRole("row")[1];
+    expect(row?.querySelectorAll("[role=gridcell]")).toHaveLength(ui.columns.length - 1);
+});
+
+test("the image column stays even when saved with width 0", async () => {
+    const ui = sampleUi();
+    ui.columns = ui.columns.map((c, i) => ({ ...c, width: i === 0 ? 0 : null }));
+    await start(ui);
+    expect(screen.getAllByRole("columnheader")).toHaveLength(ui.columns.length);
+    const tracks = screen.getByRole("grid").style.getPropertyValue("--columns").split(" ");
+    expect(tracks).toHaveLength(ui.columns.length);
+    expect(tracks[0]).toBe("0px");
+    const row = screen.getAllByRole("row")[1];
+    expect(row?.querySelectorAll("[role=gridcell]")).toHaveLength(ui.columns.length);
+});
+
 test("dragging to resize a column saves the width, which stays after switching the display", async () => {
     const { backend, user } = await start();
     const width = (title: RegExp) => {

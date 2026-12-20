@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+    facts,
+    GAP_MS,
+    isoDate,
+    items,
+    itemsUrl,
+    languages,
+    PAUSE_MS,
+    refused,
+    TRIES,
+    tagList,
+    tagListUrl,
+    tagNames,
+    throttled,
+} from "./fetch-store.mjs";
+
+test("store dates in either English order become ISO dates", () => {
+    assert.equal(isoDate("Feb 26, 2016"), "2016-02-26");
+    assert.equal(isoDate("4 Sep, 2025"), "2025-09-04");
+    assert.equal(isoDate("Sept 4, 2025"), "2025-09-04");
+    assert.equal(isoDate("Coming soon"), null);
+    assert.equal(isoDate("Foo 4, 2025"), null);
+    assert.equal(isoDate(undefined), null);
+});
+
+test("supported languages become Steam's names, without marks or notes", () => {
+    const text =
+        "English<strong>*</strong>, French, Spanish - Latin America, Traditional Chinese<strong>*</strong>, Klingon<br><strong>*</strong>languages with full audio support";
+    assert.deepEqual(languages(text), ["english", "french", "latam", "tchinese"]);
+    assert.deepEqual(languages(undefined), []);
+});
+
+const en = {
+    name: "A Game",
+    release_date: { coming_soon: false, date: "Jan 2, 2020" },
+    categories: [{ id: 9, description: "Co-op" }, { id: 2, description: "Single-player" }],
+    supported_languages: "English<strong>*</strong>, German",
+    header_image: "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/10/header.jpg?t=1",
+    price_overview: { initial: 1999, final: 999, discount_percent: 50 },
+};
+const tw = {
+    name: "Game TW",
+    price_overview: { initial: 42800, final: 42800, discount_percent: 0 },
+};
+const reviews = { review_count: 1000, percent_positive: 87, review_score: 8, review_score_label: "Very Positive" };
+const item = { reviews, tags: [492, 19], deck: 3 };
+
+test("one game's facts come from both stores and GetItems", () => {
+    assert.deepEqual(facts(en, tw, item), {
+        name: { en: "A Game", "zh-TW": "Game TW" },
+        released: "2020-01-02",
+        tags: [492, 19],
+        categories: [2, 9],
+        languages: ["english", "german"],
+        controller: "none",
+        deck: 3,
+        reviews: 1000,
+        positive: 87,
+        score: 8,
+        header: en.header_image,
+        price: {
+            US: { initial: 1999, final: 999, discount: 50 },
+            TW: { initial: 42800, final: 42800, discount: 0 },
+        },
+    });
+});
+
+test("missing parts are left out or empty", () => {
+    const f = facts({ ...en, controller_support: "full", price_overview: undefined }, null, undefined);
+    assert.deepEqual(f.name, { en: "A Game", "zh-TW": "A Game" });
+    assert.deepEqual(f.price, {});
+    assert.deepEqual(f.tags, []);
+    assert.equal(f.deck, 0);
+    assert.equal(f.controller, "full");
+    assert.equal("positive" in f || "reviews" in f || "score" in f, false);
+    assert.equal(facts(en, tw, { ...item, reviews: null }).reviews, undefined);
+    const soon = facts({ ...en, release_date: { coming_soon: true, date: "Coming soon" } }, tw, item);
+    assert.equal(soon.released, null);
+});
+
+test("partial controller support comes from its field or from category 18", () => {
+    assert.equal(facts({ ...en, controller_support: "partial" }, tw, item).controller, "partial");
+    assert.equal(facts({ ...en, categories: [{ id: 18 }] }, tw, item).controller, "partial");
+    assert.equal(facts(en, tw, item).controller, "none");
+});
+
+test("one keyless GetItems request gives reviews, tags and the Steam Deck category", () => {
+    const url = new URL(itemsUrl([620, 413150]));
+    assert.equal(url.origin + url.pathname, "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/");
+    assert.deepEqual(JSON.parse(url.searchParams.get("input_json")), {
+        ids: [{ appid: 620 }, { appid: 413150 }],
+        context: { language: "english", country_code: "US" },
+        data_request: { include_reviews: true, include_platforms: true, include_tag_count: 20 },
+    });
+    assert.equal(url.searchParams.has("key"), false);
+    const reply = {
+        response: {
+            store_items: [
+                {
+                    appid: 620,
+                    reviews: { summary_filtered: reviews },
+                    tagids: [19, 492],
+                    platforms: { steam_deck_compat_category: 3 },
+                },
+                { appid: 413150 },
+                { appid: 10, reviews: { summary_filtered: {} } },
+                { id: 5 },
+            ],
+        },
+    };
+    assert.deepEqual(
+        [...items(reply)],
+        [
+            [620, { reviews, tags: [19, 492], deck: 3 }],
+            [413150, { reviews: null, tags: [], deck: 0 }],
+            [10, { reviews: null, tags: [], deck: 0 }],
+        ],
+    );
+    assert.equal(items(null).size, 0);
+});
+
+test("tag names come from GetTagList in each language", () => {
+    const url = new URL(tagListUrl("tchinese"));
+    assert.equal(url.origin + url.pathname, "https://api.steampowered.com/IStoreService/GetTagList/v1/");
+    assert.equal(url.searchParams.get("language"), "tchinese");
+    assert.equal(url.searchParams.has("key"), false);
+    const names = tagNames({
+        response: { tags: [{ tagid: 19, name: "Action" }, { tagid: 492, name: " Indie " }, { tagid: 7, name: "" }, { name: "x" }] },
+    });
+    assert.deepEqual([...names], [[19, "Action"], [492, "Indie"]]);
+    assert.equal(tagNames(undefined).size, 0);
+    const zh = new Map([[492, "Indie TW"]]);
+    assert.deepEqual(tagList([{ tags: [492, 19] }, { tags: [19, 5] }], names, zh), [
+        { id: 19, name: { en: "Action", "zh-TW": "Action" } },
+        { id: 492, name: { en: "Indie", "zh-TW": "Indie TW" } },
+    ]);
+});
+
+test("429, 403 and empty replies are waited out", () => {
+    assert.equal(refused(429, undefined), true);
+    assert.equal(refused(403, undefined), true);
+    assert.equal(refused(200, null), true);
+    assert.equal(refused(200, {}), false);
+    assert.equal(refused(500, undefined), false);
+});
+
+/** A fake clock, sleep and fetch; replies are taken in turn. */
+function fake(replies) {
+    let time = 1_000_000;
+    const log = [];
+    // Sleeps end in the order of their end times, as real timers do.
+    const sleep = async (ms) => {
+        log.push(["sleep", ms]);
+        const until = time + ms;
+        await new Promise((r) => setTimeout(r, ms / 1000));
+        time = Math.max(time, until);
+    };
+    const fetch = async (url) => {
+        log.push(["get", new URL(url).host, time]);
+        const r = replies.shift() ?? { status: 200, body: {} };
+        return { ok: r.status === 200, status: r.status, json: async () => r.body };
+    };
+    return { log, get: throttled({ fetch, sleep, now: () => time }) };
+}
+
+test("requests to one host keep the gap; other hosts do not wait for it", async () => {
+    const { log, get } = fake([]);
+    await get("https://a.example/1");
+    await get("https://a.example/2");
+    await get("https://b.example/1");
+    const gets = log.filter((e) => e[0] === "get");
+    assert.equal(gets[1][2] - gets[0][2], GAP_MS);
+    assert.equal(gets[2][2], gets[1][2], "another host goes at once");
+    assert.deepEqual(log.filter((e) => e[0] === "sleep"), [["sleep", GAP_MS]]);
+});
+
+test("calls made at the same time to one host still go one gap apart", async () => {
+    const { log, get } = fake([]);
+    await get("https://a.example/0");
+    await Promise.all([get("https://a.example/1"), get("https://a.example/2"), get("https://b.example/1")]);
+    const gets = log.filter((e) => e[0] === "get");
+    const a = gets.filter((g) => g[1] === "a.example").map((g) => g[2]);
+    assert.deepEqual(
+        a.map((time) => time - a[0]),
+        [0, GAP_MS, 2 * GAP_MS],
+    );
+    assert.equal(gets.find((g) => g[1] === "b.example")?.[2], a[0], "another host goes at once");
+});
+
+test("a refusal pauses before the next try, and the tries are limited", async () => {
+    const { log, get } = fake([{ status: 429 }, { status: 403 }, { status: 200, body: null }, { status: 200, body: { ok: 1 } }]);
+    assert.deepEqual(await get("https://a.example/x"), { ok: 1 });
+    const gets = log.filter((e) => e[0] === "get");
+    assert.equal(gets.length, 4);
+    for (let i = 1; i < gets.length; i++) assert.ok(gets[i][2] - gets[i - 1][2] >= PAUSE_MS + GAP_MS);
+    const never = fake(Array.from({ length: 10 }, () => ({ status: 429 })));
+    await assert.rejects(never.get("https://a.example/y"), /refused 4 times/);
+    assert.equal(never.log.filter((e) => e[0] === "get").length, TRIES);
+    const broken = fake([{ status: 500 }]);
+    await assert.rejects(broken.get("https://a.example/z"), /HTTP 500/);
+    assert.equal(broken.log.filter((e) => e[0] === "sleep").length, 0);
+});

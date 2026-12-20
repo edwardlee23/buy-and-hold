@@ -25,6 +25,10 @@ unicode-width = "0.2"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Diagnostics_ToolHelp"] }
 winreg = "0.56"
 
+[features]
+# An invented library for screen recordings (src/demo.rs); never in the installer.
+demo = []
+
 [build-dependencies]
 tauri-build = { version = "2.8", features = [] }
 

@@ -4,16 +4,63 @@
 
 # Buy and Hold
 
+English | [繁體中文](README.zh-TW.md) <!-- cjk-ok: the link to the Traditional Chinese README -->
+
 [![CI](https://github.com/edwardlee23/buy-and-hold/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/edwardlee23/buy-and-hold/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Sort, filter and annotate your Steam library. Read-only Windows desktop app and CLI.
 
+![Sorting the library by two columns, filtering it by a tag, switching to cards and opening a game's details](docs/demo.en.gif)
+
+*The recording uses the app's demo mode: real Steam games with their public store data and cover art, shown for illustration only, owned by an invented player (the account, play time, collections and notes are made up). Buy and Hold is not affiliated with Valve or the games' publishers; the trademarks and art belong to their owners.*
+
+## What it does
+
+Buy and Hold reads your Steam collections and play time from the Steam folder on your computer, fills in ratings, release dates, tags, prices and other columns from the Steam store and Web API, and shows the whole library in one table, or as cards. You can:
+
+- sort by several columns at once (Shift+click a column header to add a level) and filter by name, tags, play state, features, languages, ratings, hours and more;
+- see your collections, dynamic ones included, the whole library and the wishlist, with its prices and discounts;
+- open a game's details: every column, its achievements, its hours over the last year and the prices recorded;
+- keep your own notes per game (status, rating, remark), score the library with weights you choose, and save views;
+- follow your play time over time: the app records it every day it runs.
+
+It never changes anything in Steam: Steam's files are only read, and your collections stay as they are.
+
+The interface is in English, Traditional Chinese, Japanese, German and Korean. The Japanese, German and Korean translations have not been checked by native speakers yet: corrections are welcome, in an issue or a pull request.
+
 Not affiliated with Valve. Steam is a trademark of Valve Corporation.
 
 ## Status
 
-Work in progress: there is no release yet. The interface is in English, Traditional Chinese, Japanese, German and Korean.
+Work in progress: there is no release yet.
+
+## Install
+
+You need 64-bit Windows 10 or 11. Download the `…_x64-setup.exe` file of the latest release from [Releases](https://github.com/edwardlee23/buy-and-hold/releases) and run it. It installs for your account only, into `%LOCALAPPDATA%\Buy and Hold`, and needs no administrator rights. WebView2 is part of Windows 11; where it is missing, the installer downloads it.
+
+The installer is not code-signed, so Windows SmartScreen may stop it with "Windows protected your PC". Check that you downloaded it from this repository's Releases page, then choose "More info" and "Run anyway".
+
+A Steam Web API key is optional. Without one the app shows your collections, your wishlist and what it can read on your computer; with one it can also list your whole library, work out dynamic collections and fetch friends' libraries for them. Get a key at [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey) and enter it under "API key…". It is kept only in the Windows Credential Manager.
+
+## Moving from the app's earlier name
+
+This app used to be called steam-collection-sorter. When it finds that app's data on first start, it asks whether to copy it over: notes, play time and price records, settings, cache, covers and the API key.
+
+- Close the old app first. The old data is only read, never changed or deleted.
+- "Skip" starts with empty data; the old data stays where it is, and the app does not ask again.
+- A damaged old file is not moved: notes, records and settings then start out empty, and the original is kept as `.bak` in the new folder.
+
+## Updates and network connections
+
+The app looks for a new version by downloading `latest.json` from this repository's GitHub Releases, at most once a day; you can turn this off in "Settings…" and check by hand instead. The request carries nothing about you or your library: no SteamID, key or collection. An update is installed only when you choose to, and only after its signature is checked.
+
+Besides that, the app connects only to Steam:
+
+- `store.steampowered.com` and `api.steampowered.com` for store data, ratings, tags, prices and your wishlist and, with a key, your owned games, achievements and friends' libraries. The requests for your own lists carry your SteamID, and those that need the key carry it, as the Web API asks;
+- Steam's image servers for covers that are not already in Steam's own cache on your computer.
+
+It sends at most one request per second to each of them, keeps what it fetched in a cache and asks again only once an entry has expired. There is no telemetry.
 
 ## Command line
 
@@ -58,6 +105,33 @@ $key.Close()
 
 Programs started after that see the change once you sign out and in again; the dialog above takes effect at once for new terminals.
 
+## Where your data lives
+
+- The Steam Web API key is in the Windows Credential Manager, under `steam-web-api-key.buy-and-hold`. You can delete it in "API key…".
+- Everything else is in `%LOCALAPPDATA%\buy-and-hold\data\`:
+  - `cache.sqlite` and `thumbs\` are a cache: delete them and the app fetches them again.
+  - `notes.sqlite` holds the notes you wrote (status, rating, remark). **Do not delete it with the cache**: it cannot be fetched again.
+  - `history.sqlite` holds the daily play time and the prices recorded for your wishlist. Past days cannot be fetched again either, so **do not delete it with the cache** either.
+  - `settings.json` holds the settings and views; without it the app starts with the defaults.
+  - `before-restore-<date-time>.json` is the copy of your data saved before each restore; delete it yourself once you no longer need it.
+- WebView2's files are in `%LOCALAPPDATA%\buy-and-hold\webview\` and can be deleted.
+- Uninstalling the app leaves all of this in place.
+
+### Backup and restore
+
+"Backup…" saves the notes, the play time and price records of every account, the settings and the views in one file. The file has no API key, but it has the Steam account IDs and every remark you wrote: do not share it publicly. Do not copy the `.sqlite` files while the app runs, as data written a moment ago could be missing.
+
+To restore, choose "Check file" to see what the backup holds, then "Restore":
+
+- Notes and records are merged: nothing on this computer is deleted. For a game with a note on both sides the newer one is kept, and a note you deleted comes back if the backup has it.
+- The settings and views are replaced by those in the backup.
+
+To go back to how it was before a restore:
+
+1. Close the app.
+2. Move `notes.sqlite`, `history.sqlite` (with their `-wal` and `-shm` files) and `settings.json` out of the data folder; keep them for now.
+3. Open the app and restore the `before-restore-<date-time>.json` saved at the time.
+
 ## Development
 
 Windows only. You need:
@@ -69,13 +143,20 @@ Windows only. You need:
 ```
 npm ci
 npm run tauri dev      # run the app; frontend changes reload at once
-npm run installer      # build the installer into target\release\bundle\nsis\
+npm run installer      # build an installer locally into target\release\bundle\nsis\
 npm run check          # every check CI runs
 ```
 
 The app never writes to the Steam folder. Your Steam Web API key is stored only in the Windows Credential Manager.
 
-To look for a new version, the app downloads `latest.json` from this repository's GitHub Releases, at most once a day (you can turn this off in Settings). The request carries nothing about you or your library: no SteamID, key or collection. An update is installed only when you choose to, and only after its signature is checked.
+The GIF above comes from the demo mode, a build with an invented player's Steam folder, play time and notes for real Steam games, that uses no network, no Credential Manager and none of your data, and opens no links. It is never part of the installer. The games' public store facts are in `demo/library.json` (`node demo/fetch-store.mjs` refreshes them from the Steam store). The recorder downloads the cover art from Steam's image server before it starts the demo; without it the demo draws its own covers. To record the GIF and the one in the Traditional Chinese README again after the interface changes (this needs `ffmpeg`):
+
+```
+npm run demo                                                     # build the demo app
+npm run demo:record -- --lang en --work <an empty folder>        # docs/demo.en.gif
+npm run demo:record -- --lang zh-TW --work <an empty folder>     # docs/demo.zh-TW.gif
+# the work folders must be outside the repository: the downloaded covers are not ours to commit
+```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request, and [AGENTS.md](AGENTS.md) for the rules and the repository layout.
 

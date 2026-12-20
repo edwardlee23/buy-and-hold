@@ -58,8 +58,12 @@ pub fn shown(handle: &AppHandle) -> Result<Option<UpdateEvent>, String> {
     Ok(app.update_shown_again(last.as_ref()))
 }
 
-/// Whether this build has a real public key; while it has the placeholder nothing is checked.
+/// Whether this build has a real public key; while it has the placeholder nothing is checked. The
+/// demo never checks: it has no network access.
 fn can_update(handle: &AppHandle) -> bool {
+    if cfg!(feature = "demo") {
+        return false;
+    }
     let config = handle.config();
     let pubkey = config
         .plugins

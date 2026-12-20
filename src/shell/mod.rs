@@ -18,9 +18,12 @@ use buy_and_hold::migrate::{self, Legacy, Report, find_legacy};
 use buy_and_hold::secrets::KeyStore;
 use buy_and_hold::t;
 use buy_and_hold::worker::Notify;
+// The demo leaves out the single-instance plugin (see run), but the crate is still a dependency.
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
 };
+#[cfg(feature = "demo")]
+use tauri_plugin_single_instance as _;
 
 /// At least this long between two notices to the front end, so it does not redraw all the time
 /// during the first fetch of many games.
@@ -216,6 +219,7 @@ fn push(handle: &AppHandle, wake: &Receiver<()>) {
 
 /// Brings the existing window to the front; nothing to do while starting up before there is a
 /// window.
+#[cfg(not(feature = "demo"))]
 fn show_window(handle: &AppHandle) {
     if let Some(window) = handle.get_webview_window("main") {
         let _ = window.unminimize();
@@ -253,11 +257,14 @@ pub fn run() {
             let _ = wake.try_send(());
         })
     };
-    tauri::Builder::default()
-        // When one is already running, the second one ends here and never reaches setup.
-        .plugin(tauri_plugin_single_instance::init(|handle, _, _| {
-            show_window(handle);
-        }))
+    let builder = tauri::Builder::default();
+    // When one is already running, the second one ends here and never reaches setup. The demo
+    // runs beside the app: each has its own data, and neither should end the other.
+    #[cfg(not(feature = "demo"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|handle, _, _| {
+        show_window(handle);
+    }));
+    builder
         // Only the shell uses it: capabilities/main.json grants the front end none of its commands.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(update::Updates::default())
@@ -299,7 +306,12 @@ pub fn run() {
         .setup(move |tauri_app| {
             // The data files are opened only here: two copies open at once would overwrite each
             // other's settings and notes.
+            #[cfg(not(feature = "demo"))]
             let (env, problems) = AppEnv::system();
+            // The invented library in a temporary folder: no registry, Credential Manager or
+            // network.
+            #[cfg(feature = "demo")]
+            let (env, problems) = buy_and_hold::demo::environment();
             let webview_dir = env.webview_dir();
             tauri_app.manage(Shell::new(env, problems, notify, wake));
             // WebView2's data goes next to the program's own folder, not in the default folder
