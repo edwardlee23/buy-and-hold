@@ -7,12 +7,13 @@ Buy and Hold: a read-only Windows desktop app (Rust, Tauri 2, React). It reads t
 - Install dependencies: `npm ci`
 - Run: `npm run tauri dev`
 - Installer: `npm run installer` (into `target\release\bundle\nsis\`), without the update files. `npm run tauri build` also signs them, and fails without the signing key in `TAURI_SIGNING_PRIVATE_KEY`; only the release workflow has it
-- Full local check (required before a merge): `npm run check` (the privacy check, the CJK text check, the release script's tests (`npm run check:release`), then front-end lint, types, build and tests, then `cargo fmt`, `clippy` and `test`)
+- Full local check (required before a merge): `npm run check` (the privacy check, the CJK text check, the release script's tests (`npm run check:release`), the demo scripts' tests (`npm run check:demo`), then front-end lint, types, build and tests, then `cargo fmt`, `clippy` without and with the `demo` feature, `cargo test`, and the demo's own tests with `cargo test --lib --features demo demo::`)
 - Privacy check only: `npm run check:privacy`. It scans every file git tracks, and their paths, for local paths, email addresses, SteamID64s and strings that look like API keys, and lists `file:line` with the rule name (a file whose path itself has a hit is listed by its number only). A new file must be `git add`ed before it is scanned
-- CJK text check only: `npm run check:cjk` (its tests, then `node scripts/check-cjk.mjs`). It scans every tracked file for Chinese characters, kana, hangul and full-width punctuation, and lists `file:line: rule`. Only `locales/zh-TW.json`, `locales/ja.json`, `locales/ko.json`, `README.zh-TW.md`, `src/migrate.rs` and `tests/fixtures/` may hold such text as a whole; elsewhere a line may hold it only when it ends with a comment `cjk-ok: <reason>` (an empty reason is a hit of its own). `node scripts/check-cjk.mjs <path>...` scans only the files or folders given. A new file must be `git add`ed before it is scanned
+- CJK text check only: `npm run check:cjk` (its tests, then `node scripts/check-cjk.mjs`). It scans every tracked file for Chinese characters, kana, hangul and full-width punctuation, and lists `file:line: rule`. Only `locales/zh-TW.json`, `locales/ja.json`, `locales/ko.json`, `README.zh-TW.md`, `src/migrate.rs`, `demo/library.json` and `tests/fixtures/` may hold such text as a whole; elsewhere a line may hold it only when it ends with a comment `cjk-ok: <reason>` (an empty reason is a hit of its own). `node scripts/check-cjk.mjs <path>...` scans only the files or folders given. A new file must be `git add`ed before it is scanned
 - Mutation testing: when you change the rules in `src/`, run `npm run check:mutants` before opening a pull request (it is not part of `npm run check`). It breaks each piece of code that differs from `origin/main`, one at a time; when the exit code is not 0, look at the listed places: MISSED means no test catches it, TIMEOUT usually means the broken code does not stop, and counts as caught once you have confirmed it is an endless loop. Run `git fetch` first, and `git add` new files first. Install the tool with `cargo install --locked cargo-mutants`
 - Mutation testing of a whole module: `cargo mutants -j 4 -f src/model.rs`. Add tests for what is missed; exclude a mutant in `.cargo/mutants.toml`, with the reason written down, only when the changed code behaves the same (an equivalent mutant)
-- Rust tests only: `cargo test --lib` (no front end needed; the executable embeds `web/dist`, so run `npm run build` first)
+- Rust tests only: `cargo test --lib` (no front end needed; the executable embeds `web/dist`, so run `npm run build` first). The demo's tests need the feature: `cargo test --lib --features demo demo::`. The mutation tests build with the feature (`.cargo/mutants.toml`)
+- Demo mode and the README GIFs: `npm run demo` builds `target\demo\debug\buy-and-hold.exe` with the `demo` feature, in a target folder of its own so it is never mixed up with the normal build: an invented player's Steam folder, play time and notes for real Steam games, with their public store facts (`src/demo.rs`, `demo/library.json`; `node demo/fetch-store.mjs` refreshes the facts from the store's appdetails, the reviews, user tags and Steam Deck compatibility from GetItems and the tag names from GetTagList, throttled, no key; the last update has no keyless source, so the demo's settings fold its column away with a saved width of 0, which the table leaves out) written to a new folder in `%TEMP%` at every start (folders of runs that have ended are removed), the key in memory, no network, no single-instance check, and "Open in Steam" and "Open in browser" do nothing. `npm run demo:record -- --lang en --work <empty folder outside the repository>` (and `--lang zh-TW`) first downloads the games' header images from Steam's image server into `<work>\covers` (one request per second; the demo copies them as its covers through `BUY_AND_HOLD_DEMO_COVERS` and draws a cover for any game without one), then records `docs/demo.<lang>.gif` through WebView2's DevTools protocol (needs `ffmpeg`); no cover image is committed; it stops unless the page is the app's and the only account is the demo's. Look at the frames before committing. Never launch the normal build to record. The installer and the release never use the feature
 
 cargo is usually in `%USERPROFILE%\.cargo\bin\cargo.exe` and may not be on PATH: use the full path, and add that folder to PATH before running npm scripts.
 
@@ -80,7 +81,11 @@ capabilities/main.json     Permissions the front end gets
 scripts/check-privacy.mjs  Privacy check; check-privacy.test.mjs is its test
 scripts/check-cjk.mjs      CJK text check; check-cjk.test.mjs is its test
 scripts/latest-json.mjs    Release checks and latest.json for the release workflow; latest-json.test.mjs is its test
-README.md                  Project description
+README.md                  Project description; README.zh-TW.md is the same in Traditional Chinese, kept in step
+docs/demo.en.gif           The README's demo recording (English UI); demo.zh-TW.gif for README.zh-TW.md
+demo/library.json          The demo mode's library: real games' public store facts and an invented player, in English and Traditional Chinese
+demo/fetch-store.mjs       Refreshes the store facts in library.json; fetch-store.test.mjs is its test
+demo/record.mjs            Records the demo GIFs from the demo build; record.test.mjs is its test
 CONTRIBUTING.md            How to contribute
 SECURITY.md                How to report a security vulnerability
 LICENSE                    MIT license
@@ -113,6 +118,7 @@ src/shell/commands.rs      Commands the front end can call
 src/shell/thumb.rs         Thumbnail protocol
 src/shell/update.rs        Checks for and installs updates with tauri-plugin-updater
 locales/                   Interface texts, one JSON per language (en, zh-TW, ja, de, ko), embedded at build time and shared with the front end
+src/demo.rs                Demo mode (only with the demo feature): writes the demo player's Steam folder and app data, the AppEnv that reads them
 src/lib.rs                 Module declarations (the library does not depend on Tauri; apart from the shell's start-up tests, all unit tests are here)
 src/env.rs                 AppEnv: the app's names, data location, Steam folder, where the key is kept and what it may do (Access)
 src/i18n.rs                Interface language (Lang, system language, current language) and t! for texts

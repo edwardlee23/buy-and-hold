@@ -4,6 +4,9 @@ pub mod app;
 pub mod backup;
 pub mod cache;
 pub mod cli;
+/// Only in builds with the `demo` feature, never in the installer.
+#[cfg(feature = "demo")]
+pub mod demo;
 pub mod env;
 pub mod fetch;
 pub mod filter;

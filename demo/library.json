@@ -1,0 +1,5346 @@
+{
+ "_comment": "Demo data. The games are real Steam games, and each game's store field holds public store facts written by demo/fetch-store.mjs (run it again to refresh them). The player is invented: the account, play time, notes, collections, friends and wishlist dates are made up.",
+ "persona": {
+  "en": "Demo Player",
+  "zh-TW": "示範玩家"
+ },
+ "tags": [
+  {
+   "id": 9,
+   "name": {
+    "en": "Strategy",
+    "zh-TW": "策略"
+   }
+  },
+  {
+   "id": 19,
+   "name": {
+    "en": "Action",
+    "zh-TW": "動作"
+   }
+  },
+  {
+   "id": 21,
+   "name": {
+    "en": "Adventure",
+    "zh-TW": "冒險"
+   }
+  },
+  {
+   "id": 122,
+   "name": {
+    "en": "RPG",
+    "zh-TW": "角色扮演"
+   }
+  },
+  {
+   "id": 492,
+   "name": {
+    "en": "Indie",
+    "zh-TW": "獨立"
+   }
+  },
+  {
+   "id": 493,
+   "name": {
+    "en": "Early Access",
+    "zh-TW": "搶先體驗"
+   }
+  },
+  {
+   "id": 597,
+   "name": {
+    "en": "Casual",
+    "zh-TW": "休閒"
+   }
+  },
+  {
+   "id": 599,
+   "name": {
+    "en": "Simulation",
+    "zh-TW": "模擬"
+   }
+  },
+  {
+   "id": 699,
+   "name": {
+    "en": "Racing",
+    "zh-TW": "競速"
+   }
+  },
+  {
+   "id": 701,
+   "name": {
+    "en": "Sports",
+    "zh-TW": "運動"
+   }
+  },
+  {
+   "id": 1616,
+   "name": {
+    "en": "Trains",
+    "zh-TW": "火車"
+   }
+  },
+  {
+   "id": 1621,
+   "name": {
+    "en": "Music",
+    "zh-TW": "音樂"
+   }
+  },
+  {
+   "id": 1625,
+   "name": {
+    "en": "Platformer",
+    "zh-TW": "平台"
+   }
+  },
+  {
+   "id": 1628,
+   "name": {
+    "en": "Metroidvania",
+    "zh-TW": "類銀河戰士惡魔城"
+   }
+  },
+  {
+   "id": 1643,
+   "name": {
+    "en": "Building",
+    "zh-TW": "建造"
+   }
+  },
+  {
+   "id": 1644,
+   "name": {
+    "en": "Driving",
+    "zh-TW": "駕駛"
+   }
+  },
+  {
+   "id": 1646,
+   "name": {
+    "en": "Hack and Slash",
+    "zh-TW": "砍殺"
+   }
+  },
+  {
+   "id": 1647,
+   "name": {
+    "en": "Western",
+    "zh-TW": "西部"
+   }
+  },
+  {
+   "id": 1654,
+   "name": {
+    "en": "Relaxing",
+    "zh-TW": "放鬆"
+   }
+  },
+  {
+   "id": 1662,
+   "name": {
+    "en": "Survival",
+    "zh-TW": "生存"
+   }
+  },
+  {
+   "id": 1663,
+   "name": {
+    "en": "FPS",
+    "zh-TW": "第一人稱射擊"
+   }
+  },
+  {
+   "id": 1664,
+   "name": {
+    "en": "Puzzle",
+    "zh-TW": "解謎"
+   }
+  },
+  {
+   "id": 1666,
+   "name": {
+    "en": "Card Game",
+    "zh-TW": "卡牌遊戲"
+   }
+  },
+  {
+   "id": 1667,
+   "name": {
+    "en": "Horror",
+    "zh-TW": "恐怖"
+   }
+  },
+  {
+   "id": 1669,
+   "name": {
+    "en": "Moddable",
+    "zh-TW": "可製作模組"
+   }
+  },
+  {
+   "id": 1670,
+   "name": {
+    "en": "4X",
+    "zh-TW": "4X"
+   }
+  },
+  {
+   "id": 1673,
+   "name": {
+    "en": "Aliens",
+    "zh-TW": "外星人"
+   }
+  },
+  {
+   "id": 1677,
+   "name": {
+    "en": "Turn-Based",
+    "zh-TW": "回合制"
+   }
+  },
+  {
+   "id": 1678,
+   "name": {
+    "en": "War",
+    "zh-TW": "戰爭"
+   }
+  },
+  {
+   "id": 1680,
+   "name": {
+    "en": "Heist",
+    "zh-TW": "搶劫"
+   }
+  },
+  {
+   "id": 1684,
+   "name": {
+    "en": "Fantasy",
+    "zh-TW": "奇幻"
+   }
+  },
+  {
+   "id": 1685,
+   "name": {
+    "en": "Co-op",
+    "zh-TW": "合作"
+   }
+  },
+  {
+   "id": 1687,
+   "name": {
+    "en": "Stealth",
+    "zh-TW": "潛行"
+   }
+  },
+  {
+   "id": 1688,
+   "name": {
+    "en": "Ninja",
+    "zh-TW": "忍者"
+   }
+  },
+  {
+   "id": 1695,
+   "name": {
+    "en": "Open World",
+    "zh-TW": "開放世界"
+   }
+  },
+  {
+   "id": 1697,
+   "name": {
+    "en": "Third Person",
+    "zh-TW": "第三人稱視角"
+   }
+  },
+  {
+   "id": 1698,
+   "name": {
+    "en": "Point & Click",
+    "zh-TW": "點擊冒險"
+   }
+  },
+  {
+   "id": 1702,
+   "name": {
+    "en": "Crafting",
+    "zh-TW": "工藝"
+   }
+  },
+  {
+   "id": 1708,
+   "name": {
+    "en": "Tactical",
+    "zh-TW": "戰術"
+   }
+  },
+  {
+   "id": 1710,
+   "name": {
+    "en": "Surreal",
+    "zh-TW": "超現實"
+   }
+  },
+  {
+   "id": 1716,
+   "name": {
+    "en": "Roguelike",
+    "zh-TW": "類 Rogue"
+   }
+  },
+  {
+   "id": 1717,
+   "name": {
+    "en": "Hex Grid",
+    "zh-TW": "六角格棋盤"
+   }
+  },
+  {
+   "id": 1719,
+   "name": {
+    "en": "Comedy",
+    "zh-TW": "歡樂"
+   }
+  },
+  {
+   "id": 1720,
+   "name": {
+    "en": "Dungeon Crawler",
+    "zh-TW": "迷宮探索"
+   }
+  },
+  {
+   "id": 1721,
+   "name": {
+    "en": "Psychological Horror",
+    "zh-TW": "心理恐怖"
+   }
+  },
+  {
+   "id": 1741,
+   "name": {
+    "en": "Turn-Based Strategy",
+    "zh-TW": "回合制策略"
+   }
+  },
+  {
+   "id": 1742,
+   "name": {
+    "en": "Story Rich",
+    "zh-TW": "劇情豐富"
+   }
+  },
+  {
+   "id": 1752,
+   "name": {
+    "en": "Rhythm",
+    "zh-TW": "節奏"
+   }
+  },
+  {
+   "id": 1755,
+   "name": {
+    "en": "Space",
+    "zh-TW": "太空"
+   }
+  },
+  {
+   "id": 1756,
+   "name": {
+    "en": "Great Soundtrack",
+    "zh-TW": "好評原聲帶"
+   }
+  },
+  {
+   "id": 1759,
+   "name": {
+    "en": "Perma Death",
+    "zh-TW": "永久死亡"
+   }
+  },
+  {
+   "id": 1773,
+   "name": {
+    "en": "Arcade",
+    "zh-TW": "街機"
+   }
+  },
+  {
+   "id": 1774,
+   "name": {
+    "en": "Shooter",
+    "zh-TW": "射擊"
+   }
+  },
+  {
+   "id": 1775,
+   "name": {
+    "en": "PvP",
+    "zh-TW": "玩家對戰"
+   }
+  },
+  {
+   "id": 3798,
+   "name": {
+    "en": "Side Scroller",
+    "zh-TW": "橫向捲軸"
+   }
+  },
+  {
+   "id": 3799,
+   "name": {
+    "en": "Visual Novel",
+    "zh-TW": "視覺小說"
+   }
+  },
+  {
+   "id": 3810,
+   "name": {
+    "en": "Sandbox",
+    "zh-TW": "沙盒"
+   }
+  },
+  {
+   "id": 3814,
+   "name": {
+    "en": "Third-Person Shooter",
+    "zh-TW": "第三人稱射擊"
+   }
+  },
+  {
+   "id": 3834,
+   "name": {
+    "en": "Exploration",
+    "zh-TW": "探索"
+   }
+  },
+  {
+   "id": 3835,
+   "name": {
+    "en": "Post-apocalyptic",
+    "zh-TW": "末日之後"
+   }
+  },
+  {
+   "id": 3839,
+   "name": {
+    "en": "First-Person",
+    "zh-TW": "第一人稱視角"
+   }
+  },
+  {
+   "id": 3841,
+   "name": {
+    "en": "Local Co-Op",
+    "zh-TW": "單機合作"
+   }
+  },
+  {
+   "id": 3843,
+   "name": {
+    "en": "Online Co-Op",
+    "zh-TW": "線上合作"
+   }
+  },
+  {
+   "id": 3859,
+   "name": {
+    "en": "Multiplayer",
+    "zh-TW": "多人"
+   }
+  },
+  {
+   "id": 3871,
+   "name": {
+    "en": "2D",
+    "zh-TW": "2D"
+   }
+  },
+  {
+   "id": 3877,
+   "name": {
+    "en": "Precision Platformer",
+    "zh-TW": "精確平台"
+   }
+  },
+  {
+   "id": 3920,
+   "name": {
+    "en": "Cooking",
+    "zh-TW": "烹飪"
+   }
+  },
+  {
+   "id": 3942,
+   "name": {
+    "en": "Sci-fi",
+    "zh-TW": "科幻"
+   }
+  },
+  {
+   "id": 3959,
+   "name": {
+    "en": "Roguelite",
+    "zh-TW": "輕度 Rogue"
+   }
+  },
+  {
+   "id": 3964,
+   "name": {
+    "en": "Pixel Graphics",
+    "zh-TW": "像素風格"
+   }
+  },
+  {
+   "id": 3965,
+   "name": {
+    "en": "Epic",
+    "zh-TW": "巨作"
+   }
+  },
+  {
+   "id": 3968,
+   "name": {
+    "en": "Physics",
+    "zh-TW": "物理"
+   }
+  },
+  {
+   "id": 3978,
+   "name": {
+    "en": "Survival Horror",
+    "zh-TW": "生存恐怖"
+   }
+  },
+  {
+   "id": 3987,
+   "name": {
+    "en": "Historical",
+    "zh-TW": "歷史"
+   }
+  },
+  {
+   "id": 3993,
+   "name": {
+    "en": "Combat",
+    "zh-TW": "戰鬥"
+   }
+  },
+  {
+   "id": 4004,
+   "name": {
+    "en": "Retro",
+    "zh-TW": "復古"
+   }
+  },
+  {
+   "id": 4026,
+   "name": {
+    "en": "Difficult",
+    "zh-TW": "低容錯"
+   }
+  },
+  {
+   "id": 4057,
+   "name": {
+    "en": "Magic",
+    "zh-TW": "魔法"
+   }
+  },
+  {
+   "id": 4106,
+   "name": {
+    "en": "Action-Adventure",
+    "zh-TW": "動作冒險"
+   }
+  },
+  {
+   "id": 4115,
+   "name": {
+    "en": "Cyberpunk",
+    "zh-TW": "電馭叛客"
+   }
+  },
+  {
+   "id": 4136,
+   "name": {
+    "en": "Funny",
+    "zh-TW": "搞笑"
+   }
+  },
+  {
+   "id": 4145,
+   "name": {
+    "en": "Cinematic",
+    "zh-TW": "電影感"
+   }
+  },
+  {
+   "id": 4155,
+   "name": {
+    "en": "Class-Based",
+    "zh-TW": "職業導向"
+   }
+  },
+  {
+   "id": 4166,
+   "name": {
+    "en": "Atmospheric",
+    "zh-TW": "氛圍"
+   }
+  },
+  {
+   "id": 4168,
+   "name": {
+    "en": "Military",
+    "zh-TW": "軍事"
+   }
+  },
+  {
+   "id": 4172,
+   "name": {
+    "en": "Medieval",
+    "zh-TW": "中世紀"
+   }
+  },
+  {
+   "id": 4175,
+   "name": {
+    "en": "Realistic",
+    "zh-TW": "擬真"
+   }
+  },
+  {
+   "id": 4182,
+   "name": {
+    "en": "Singleplayer",
+    "zh-TW": "單人"
+   }
+  },
+  {
+   "id": 4191,
+   "name": {
+    "en": "3D",
+    "zh-TW": "3D"
+   }
+  },
+  {
+   "id": 4231,
+   "name": {
+    "en": "Action RPG",
+    "zh-TW": "動作角色扮演"
+   }
+  },
+  {
+   "id": 4234,
+   "name": {
+    "en": "Short",
+    "zh-TW": "短片"
+   }
+  },
+  {
+   "id": 4236,
+   "name": {
+    "en": "Loot",
+    "zh-TW": "打寶"
+   }
+  },
+  {
+   "id": 4255,
+   "name": {
+    "en": "Shoot 'Em Up",
+    "zh-TW": "清版射擊"
+   }
+  },
+  {
+   "id": 4295,
+   "name": {
+    "en": "Futuristic",
+    "zh-TW": "未來"
+   }
+  },
+  {
+   "id": 4305,
+   "name": {
+    "en": "Colorful",
+    "zh-TW": "色彩鮮艷"
+   }
+  },
+  {
+   "id": 4325,
+   "name": {
+    "en": "Turn-Based Combat",
+    "zh-TW": "回合制戰鬥"
+   }
+  },
+  {
+   "id": 4328,
+   "name": {
+    "en": "City Builder",
+    "zh-TW": "城市營造"
+   }
+  },
+  {
+   "id": 4342,
+   "name": {
+    "en": "Dark",
+    "zh-TW": "黑暗"
+   }
+  },
+  {
+   "id": 4345,
+   "name": {
+    "en": "Gore",
+    "zh-TW": "鮮血"
+   }
+  },
+  {
+   "id": 4364,
+   "name": {
+    "en": "Grand Strategy",
+    "zh-TW": "大戰略"
+   }
+  },
+  {
+   "id": 4474,
+   "name": {
+    "en": "CRPG",
+    "zh-TW": "電腦角色扮演"
+   }
+  },
+  {
+   "id": 4508,
+   "name": {
+    "en": "Co-op Campaign",
+    "zh-TW": "合作戰役"
+   }
+  },
+  {
+   "id": 4535,
+   "name": {
+    "en": "Dwarves",
+    "zh-TW": "矮人"
+   }
+  },
+  {
+   "id": 4598,
+   "name": {
+    "en": "Alternate History",
+    "zh-TW": "架空歷史"
+   }
+  },
+  {
+   "id": 4604,
+   "name": {
+    "en": "Dark Fantasy",
+    "zh-TW": "黑暗奇幻"
+   }
+  },
+  {
+   "id": 4667,
+   "name": {
+    "en": "Violent",
+    "zh-TW": "暴力"
+   }
+  },
+  {
+   "id": 4695,
+   "name": {
+    "en": "Economy",
+    "zh-TW": "經濟"
+   }
+  },
+  {
+   "id": 4711,
+   "name": {
+    "en": "Replay Value",
+    "zh-TW": "值得重玩"
+   }
+  },
+  {
+   "id": 4726,
+   "name": {
+    "en": "Cute",
+    "zh-TW": "可愛"
+   }
+  },
+  {
+   "id": 4747,
+   "name": {
+    "en": "Character Customization",
+    "zh-TW": "自訂角色"
+   }
+  },
+  {
+   "id": 4791,
+   "name": {
+    "en": "Top-Down",
+    "zh-TW": "俯視視角"
+   }
+  },
+  {
+   "id": 4821,
+   "name": {
+    "en": "Mechs",
+    "zh-TW": "機甲"
+   }
+  },
+  {
+   "id": 4840,
+   "name": {
+    "en": "4 Player Local",
+    "zh-TW": "四人單機"
+   }
+  },
+  {
+   "id": 4885,
+   "name": {
+    "en": "Bullet Hell",
+    "zh-TW": "彈幕"
+   }
+  },
+  {
+   "id": 4947,
+   "name": {
+    "en": "Romance",
+    "zh-TW": "愛情"
+   }
+  },
+  {
+   "id": 5125,
+   "name": {
+    "en": "Procedural Generation",
+    "zh-TW": "程序生成"
+   }
+  },
+  {
+   "id": 5154,
+   "name": {
+    "en": "Score Attack",
+    "zh-TW": "競分"
+   }
+  },
+  {
+   "id": 5186,
+   "name": {
+    "en": "Psychological",
+    "zh-TW": "心理"
+   }
+  },
+  {
+   "id": 5230,
+   "name": {
+    "en": "Sequel",
+    "zh-TW": "續作"
+   }
+  },
+  {
+   "id": 5348,
+   "name": {
+    "en": "Mod",
+    "zh-TW": "模組"
+   }
+  },
+  {
+   "id": 5350,
+   "name": {
+    "en": "Family Friendly",
+    "zh-TW": "闔家"
+   }
+  },
+  {
+   "id": 5379,
+   "name": {
+    "en": "2D Platformer",
+    "zh-TW": "2D 平台"
+   }
+  },
+  {
+   "id": 5395,
+   "name": {
+    "en": "3D Platformer",
+    "zh-TW": "3D 平台"
+   }
+  },
+  {
+   "id": 5411,
+   "name": {
+    "en": "Beautiful",
+    "zh-TW": "唯美"
+   }
+  },
+  {
+   "id": 5537,
+   "name": {
+    "en": "Puzzle Platformer",
+    "zh-TW": "平台解謎"
+   }
+  },
+  {
+   "id": 5608,
+   "name": {
+    "en": "Emotional",
+    "zh-TW": "感性"
+   }
+  },
+  {
+   "id": 5613,
+   "name": {
+    "en": "Detective",
+    "zh-TW": "推理"
+   }
+  },
+  {
+   "id": 5673,
+   "name": {
+    "en": "Modern",
+    "zh-TW": "現代"
+   }
+  },
+  {
+   "id": 5716,
+   "name": {
+    "en": "Mystery",
+    "zh-TW": "懸疑"
+   }
+  },
+  {
+   "id": 5765,
+   "name": {
+    "en": "Gun Customization",
+    "zh-TW": "槍械改造"
+   }
+  },
+  {
+   "id": 5794,
+   "name": {
+    "en": "Science",
+    "zh-TW": "科學"
+   }
+  },
+  {
+   "id": 5851,
+   "name": {
+    "en": "Isometric",
+    "zh-TW": "等角視角"
+   }
+  },
+  {
+   "id": 5900,
+   "name": {
+    "en": "Walking Simulator",
+    "zh-TW": "步行模擬"
+   }
+  },
+  {
+   "id": 5923,
+   "name": {
+    "en": "Dark Humor",
+    "zh-TW": "黑色幽默"
+   }
+  },
+  {
+   "id": 6041,
+   "name": {
+    "en": "Horses",
+    "zh-TW": "馬匹"
+   }
+  },
+  {
+   "id": 6052,
+   "name": {
+    "en": "Noir",
+    "zh-TW": "黑色"
+   }
+  },
+  {
+   "id": 6129,
+   "name": {
+    "en": "Logic",
+    "zh-TW": "邏輯"
+   }
+  },
+  {
+   "id": 6276,
+   "name": {
+    "en": "Inventory Management",
+    "zh-TW": "庫存管理"
+   }
+  },
+  {
+   "id": 6378,
+   "name": {
+    "en": "Crime",
+    "zh-TW": "犯罪"
+   }
+  },
+  {
+   "id": 6426,
+   "name": {
+    "en": "Choices Matter",
+    "zh-TW": "選擇導向"
+   }
+  },
+  {
+   "id": 6650,
+   "name": {
+    "en": "Nudity",
+    "zh-TW": "裸露"
+   }
+  },
+  {
+   "id": 6730,
+   "name": {
+    "en": "PvE",
+    "zh-TW": "玩家合作"
+   }
+  },
+  {
+   "id": 6815,
+   "name": {
+    "en": "Hand-drawn",
+    "zh-TW": "手繪"
+   }
+  },
+  {
+   "id": 6971,
+   "name": {
+    "en": "Multiple Endings",
+    "zh-TW": "多結局"
+   }
+  },
+  {
+   "id": 7107,
+   "name": {
+    "en": "Real-Time with Pause",
+    "zh-TW": "即時含暫停"
+   }
+  },
+  {
+   "id": 7208,
+   "name": {
+    "en": "Female Protagonist",
+    "zh-TW": "女主人翁"
+   }
+  },
+  {
+   "id": 7332,
+   "name": {
+    "en": "Base Building",
+    "zh-TW": "基地建設"
+   }
+  },
+  {
+   "id": 7368,
+   "name": {
+    "en": "Local Multiplayer",
+    "zh-TW": "單機多人"
+   }
+  },
+  {
+   "id": 7481,
+   "name": {
+    "en": "Controller",
+    "zh-TW": "控制器"
+   }
+  },
+  {
+   "id": 7569,
+   "name": {
+    "en": "Grid-Based Movement",
+    "zh-TW": "網格導向動作"
+   }
+  },
+  {
+   "id": 8093,
+   "name": {
+    "en": "Minigames",
+    "zh-TW": "小遊戲"
+   }
+  },
+  {
+   "id": 8122,
+   "name": {
+    "en": "Level Editor",
+    "zh-TW": "關卡編輯"
+   }
+  },
+  {
+   "id": 8945,
+   "name": {
+    "en": "Resource Management",
+    "zh-TW": "資源管理"
+   }
+  },
+  {
+   "id": 9157,
+   "name": {
+    "en": "Underwater",
+    "zh-TW": "水底"
+   }
+  },
+  {
+   "id": 9204,
+   "name": {
+    "en": "Immersive Sim",
+    "zh-TW": "沉浸模擬"
+   }
+  },
+  {
+   "id": 9551,
+   "name": {
+    "en": "Dating Sim",
+    "zh-TW": "戀愛模擬"
+   }
+  },
+  {
+   "id": 10235,
+   "name": {
+    "en": "Life Sim",
+    "zh-TW": "生活模擬"
+   }
+  },
+  {
+   "id": 10383,
+   "name": {
+    "en": "Transportation",
+    "zh-TW": "運輸"
+   }
+  },
+  {
+   "id": 10397,
+   "name": {
+    "en": "Memes",
+    "zh-TW": "網路梗"
+   }
+  },
+  {
+   "id": 10816,
+   "name": {
+    "en": "Split Screen",
+    "zh-TW": "分割畫面"
+   }
+  },
+  {
+   "id": 11123,
+   "name": {
+    "en": "Mouse Only",
+    "zh-TW": "僅滑鼠"
+   }
+  },
+  {
+   "id": 12095,
+   "name": {
+    "en": "Sexual Content",
+    "zh-TW": "色情內容"
+   }
+  },
+  {
+   "id": 12472,
+   "name": {
+    "en": "Management",
+    "zh-TW": "管理"
+   }
+  },
+  {
+   "id": 12686,
+   "name": {
+    "en": "Vampires",
+    "zh-TW": "吸血鬼"
+   }
+  },
+  {
+   "id": 13782,
+   "name": {
+    "en": "Experimental",
+    "zh-TW": "試驗性"
+   }
+  },
+  {
+   "id": 14139,
+   "name": {
+    "en": "Turn-Based Tactics",
+    "zh-TW": "回合制戰術"
+   }
+  },
+  {
+   "id": 15045,
+   "name": {
+    "en": "Flight",
+    "zh-TW": "飛行"
+   }
+  },
+  {
+   "id": 15564,
+   "name": {
+    "en": "Fishing",
+    "zh-TW": "釣魚"
+   }
+  },
+  {
+   "id": 16094,
+   "name": {
+    "en": "Mythology",
+    "zh-TW": "神話"
+   }
+  },
+  {
+   "id": 16250,
+   "name": {
+    "en": "Gambling",
+    "zh-TW": "賭博"
+   }
+  },
+  {
+   "id": 16598,
+   "name": {
+    "en": "Space Sim",
+    "zh-TW": "太空模擬"
+   }
+  },
+  {
+   "id": 18594,
+   "name": {
+    "en": "FMV",
+    "zh-TW": "全動態影像"
+   }
+  },
+  {
+   "id": 21725,
+   "name": {
+    "en": "Tactical RPG",
+    "zh-TW": "戰術角色扮演"
+   }
+  },
+  {
+   "id": 21978,
+   "name": {
+    "en": "VR",
+    "zh-TW": "虛擬實境"
+   }
+  },
+  {
+   "id": 22602,
+   "name": {
+    "en": "Agriculture",
+    "zh-TW": "農業"
+   }
+  },
+  {
+   "id": 29482,
+   "name": {
+    "en": "Souls-like",
+    "zh-TW": "類魂"
+   }
+  },
+  {
+   "id": 30358,
+   "name": {
+    "en": "Nature",
+    "zh-TW": "自然"
+   }
+  },
+  {
+   "id": 32322,
+   "name": {
+    "en": "Deckbuilding",
+    "zh-TW": "牌組製作"
+   }
+  },
+  {
+   "id": 42804,
+   "name": {
+    "en": "Action Roguelike",
+    "zh-TW": "動作類 Rogue"
+   }
+  },
+  {
+   "id": 44868,
+   "name": {
+    "en": "LGBTQ+",
+    "zh-TW": "LGBTQ+"
+   }
+  },
+  {
+   "id": 87918,
+   "name": {
+    "en": "Farming Sim",
+    "zh-TW": "農場模擬"
+   }
+  },
+  {
+   "id": 97070,
+   "name": {
+    "en": "Assassins",
+    "zh-TW": "暗殺"
+   }
+  },
+  {
+   "id": 97376,
+   "name": {
+    "en": "Cozy",
+    "zh-TW": "愜意"
+   }
+  },
+  {
+   "id": 220585,
+   "name": {
+    "en": "Colony Sim",
+    "zh-TW": "殖民模擬"
+   }
+  },
+  {
+   "id": 255534,
+   "name": {
+    "en": "Automation",
+    "zh-TW": "自動化"
+   }
+  },
+  {
+   "id": 353880,
+   "name": {
+    "en": "Looter Shooter",
+    "zh-TW": "刷寶射擊"
+   }
+  },
+  {
+   "id": 791774,
+   "name": {
+    "en": "Card Battler",
+    "zh-TW": "卡牌對戰"
+   }
+  },
+  {
+   "id": 1091588,
+   "name": {
+    "en": "Roguelike Deckbuilder",
+    "zh-TW": "類 Rogue 牌組製作"
+   }
+  },
+  {
+   "id": 1100687,
+   "name": {
+    "en": "Automobile Sim",
+    "zh-TW": "汽機車模擬"
+   }
+  },
+  {
+   "id": 1100689,
+   "name": {
+    "en": "Open World Survival Craft",
+    "zh-TW": "開放世界生存工藝"
+   }
+  },
+  {
+   "id": 1239876,
+   "name": {
+    "en": "Organizing",
+    "zh-TW": "組織整理"
+   }
+  }
+ ],
+ "games": [
+  {
+   "appid": 413150,
+   "hours": 86.5,
+   "lastPlayed": 2,
+   "installed": true,
+   "note": {
+    "status": "playing",
+    "rating": 5,
+    "text": {
+     "en": "Finish the community center",
+     "zh-TW": "把社區中心修完"
+    }
+   },
+   "store": {
+    "name": {
+     "en": "Stardew Valley",
+     "zh-TW": "Stardew Valley"
+    },
+    "released": "2016-02-26",
+    "tags": [
+     87918,
+     3964,
+     3859,
+     10235,
+     1654,
+     122,
+     599,
+     22602,
+     3810,
+     1702,
+     492,
+     1643,
+     1695,
+     597,
+     4182,
+     9551,
+     3871,
+     4726,
+     1756,
+     15564
+    ],
+    "categories": [
+     1,
+     2,
+     9,
+     22,
+     23,
+     24,
+     28,
+     29,
+     38,
+     39,
+     41,
+     42,
+     44,
+     48,
+     62
+    ],
+    "languages": [
+     "english",
+     "german",
+     "spanish",
+     "japanese",
+     "brazilian",
+     "russian",
+     "schinese",
+     "french",
+     "italian",
+     "hungarian",
+     "koreana",
+     "turkish"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 911569,
+    "positive": 98,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/413150/header.jpg?t=1786554168",
+    "price": {
+     "US": {
+      "initial": 1499,
+      "final": 899,
+      "discount": 40
+     },
+     "TW": {
+      "initial": 39800,
+      "final": 23800,
+      "discount": 40
+     }
+    }
+   }
+  },
+  {
+   "appid": 289070,
+   "hours": 41.2,
+   "lastPlayed": 15,
+   "installed": true,
+   "store": {
+    "name": {
+     "en": "Sid Meier’s Civilization® VI",
+     "zh-TW": "Sid Meier’s Civilization® VI"
+    },
+    "released": "2016-10-20",
+    "tags": [
+     9,
+     1741,
+     3859,
+     3987,
+     4364,
+     4182,
+     1677,
+     1670,
+     4328,
+     1678,
+     599,
+     1708,
+     12472,
+     1643,
+     3843,
+     1669,
+     1756,
+     1685,
+     1717,
+     4166
+    ],
+    "categories": [
+     1,
+     2,
+     22,
+     24,
+     27,
+     28,
+     29,
+     30,
+     32,
+     35,
+     36,
+     37,
+     42,
+     44,
+     47,
+     49,
+     55,
+     56,
+     57,
+     58,
+     59,
+     62,
+     64,
+     65,
+     66,
+     67,
+     68,
+     69,
+     70,
+     74,
+     76,
+     77,
+     78,
+     79,
+     80
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "japanese",
+     "koreana",
+     "polish",
+     "brazilian",
+     "russian",
+     "schinese",
+     "tchinese"
+    ],
+    "controller": "full",
+    "deck": 2,
+    "reviews": 278665,
+    "positive": 86,
+    "score": 8,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/289070/45313f1ddb68c91c639ae4c9c6938e7dcf214b82/header.jpg?t=1797456354",
+    "price": {
+     "US": {
+      "initial": 5999,
+      "final": 599,
+      "discount": 90
+     },
+     "TW": {
+      "initial": 179000,
+      "final": 17900,
+      "discount": 90
+     }
+    }
+   }
+  },
+  {
+   "appid": 367520,
+   "hours": 23,
+   "lastPlayed": 40,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "Hollow Knight",
+     "zh-TW": "Hollow Knight"
+    },
+    "released": "2017-02-24",
+    "tags": [
+     1628,
+     1625,
+     29482,
+     4026,
+     1756,
+     492,
+     3871,
+     4182,
+     3834,
+     4166,
+     21,
+     1742,
+     6815,
+     6971,
+     19,
+     4604,
+     1695,
+     4726,
+     7481,
+     3798
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     28,
+     29,
+     41,
+     42,
+     43,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "german",
+     "spanish",
+     "koreana",
+     "schinese",
+     "italian",
+     "brazilian",
+     "russian",
+     "japanese",
+     "tchinese"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 514036,
+    "positive": 96,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/367520/3c3489495136b26b34f8a9543c7f5645b99d388c/header.jpg?t=1776125684",
+    "price": {
+     "US": {
+      "initial": 1499,
+      "final": 749,
+      "discount": 50
+     },
+     "TW": {
+      "initial": 26800,
+      "final": 13400,
+      "discount": 50
+     }
+    }
+   }
+  },
+  {
+   "appid": 1245620,
+   "hours": 112.4,
+   "lastPlayed": 1,
+   "installed": true,
+   "note": {
+    "status": "playing",
+    "rating": 5,
+    "text": {
+     "en": "Try a magic build next",
+     "zh-TW": "下次試試法師流派"
+    }
+   },
+   "store": {
+    "name": {
+     "en": "ELDEN RING",
+     "zh-TW": "艾爾登法環"
+    },
+    "released": "2022-02-24",
+    "tags": [
+     29482,
+     1695,
+     4604,
+     122,
+     4026,
+     4231,
+     3859,
+     1697,
+     1684,
+     4182,
+     3843,
+     19,
+     1685,
+     4166,
+     1756,
+     1775,
+     4667,
+     4191,
+     4747,
+     5350
+    ],
+    "categories": [
+     1,
+     2,
+     9,
+     22,
+     23,
+     28,
+     29,
+     36,
+     38,
+     49,
+     62,
+     67,
+     68,
+     69,
+     70,
+     74,
+     79
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "japanese",
+     "koreana",
+     "polish",
+     "brazilian",
+     "russian",
+     "schinese",
+     "latam",
+     "thai",
+     "tchinese",
+     "arabic"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 843923,
+    "positive": 93,
+    "score": 8,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/header.jpg?t=1790290043",
+    "price": {
+     "US": {
+      "initial": 5999,
+      "final": 3899,
+      "discount": 35
+     },
+     "TW": {
+      "initial": 179000,
+      "final": 116300,
+      "discount": 35
+     }
+    }
+   }
+  },
+  {
+   "appid": 892970,
+   "hours": 18.7,
+   "lastPlayed": null,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "Valheim",
+     "zh-TW": "Valheim"
+    },
+    "released": "2026-09-09",
+    "tags": [
+     1100689,
+     1662,
+     3843,
+     1695,
+     3859,
+     1643,
+     1702,
+     7332,
+     3834,
+     1685,
+     21,
+     4026,
+     16094,
+     3810,
+     6730,
+     1697,
+     19,
+     4182,
+     492,
+     493
+    ],
+    "categories": [
+     1,
+     2,
+     9,
+     15,
+     22,
+     23,
+     28,
+     38,
+     42,
+     55,
+     56,
+     57,
+     58,
+     62,
+     67,
+     68,
+     69,
+     78,
+     79
+    ],
+    "languages": [
+     "english",
+     "french",
+     "german",
+     "spanish",
+     "russian",
+     "schinese",
+     "turkish",
+     "japanese",
+     "brazilian",
+     "polish",
+     "ukrainian",
+     "italian",
+     "koreana",
+     "tchinese"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 504246,
+    "positive": 93,
+    "score": 8,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/892970/df65cafab20dae97a243c7cc988e8bf959e4b906/header.jpg?t=1791544831",
+    "price": {
+     "US": {
+      "initial": 2999,
+      "final": 2399,
+      "discount": 20
+     },
+     "TW": {
+      "initial": 64800,
+      "final": 51800,
+      "discount": 20
+     }
+    }
+   }
+  },
+  {
+   "appid": 620,
+   "hours": 6.5,
+   "lastPlayed": 200,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "Portal 2",
+     "zh-TW": "Portal 2"
+    },
+    "released": "2011-04-18",
+    "tags": [
+     4182,
+     1625,
+     1664,
+     3839,
+     5923,
+     1742,
+     5537,
+     4136,
+     7208,
+     5395,
+     1685,
+     4106,
+     19,
+     1663,
+     3968,
+     3942,
+     8122,
+     5794,
+     1719,
+     4166
+    ],
+    "categories": [
+     1,
+     2,
+     9,
+     13,
+     14,
+     15,
+     17,
+     22,
+     23,
+     24,
+     28,
+     29,
+     30,
+     38,
+     39,
+     41,
+     42,
+     43,
+     44,
+     51,
+     55,
+     56,
+     57,
+     58,
+     59,
+     62,
+     67,
+     68,
+     69,
+     70,
+     74,
+     79
+    ],
+    "languages": [
+     "english",
+     "french",
+     "german",
+     "spanish",
+     "czech",
+     "danish",
+     "dutch",
+     "finnish",
+     "hungarian",
+     "italian",
+     "japanese",
+     "koreana",
+     "norwegian",
+     "polish",
+     "portuguese",
+     "romanian",
+     "russian",
+     "schinese",
+     "swedish",
+     "thai",
+     "tchinese",
+     "turkish",
+     "bulgarian",
+     "greek",
+     "brazilian",
+     "latam",
+     "ukrainian"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 394119,
+    "positive": 98,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/faffc0f560786e2f05104a8d2fac837c6969bf13/header.jpg?t=1790187113",
+    "price": {
+     "US": {
+      "initial": 999,
+      "final": 199,
+      "discount": 80
+     },
+     "TW": {
+      "initial": 19800,
+      "final": 4000,
+      "discount": 80
+     }
+    }
+   }
+  },
+  {
+   "appid": 504230,
+   "hours": 14.1,
+   "lastPlayed": 95,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "Celeste",
+     "zh-TW": "Celeste"
+    },
+    "released": "2018-01-25",
+    "tags": [
+     3877,
+     4026,
+     3964,
+     1756,
+     492,
+     1625,
+     5379,
+     7208,
+     4182,
+     3871,
+     1742,
+     21,
+     4726,
+     44868,
+     5537,
+     4166,
+     19,
+     4004,
+     3798,
+     3834
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     28,
+     29,
+     41,
+     42,
+     43,
+     55,
+     56,
+     57,
+     58,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "japanese",
+     "brazilian",
+     "russian",
+     "schinese"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 135783,
+    "positive": 97,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/504230/header.jpg?t=1714089525",
+    "price": {
+     "US": {
+      "initial": 1999,
+      "final": 499,
+      "discount": 75
+     },
+     "TW": {
+      "initial": 34900,
+      "final": 8700,
+      "discount": 75
+     }
+    }
+   }
+  },
+  {
+   "appid": 1086940,
+   "hours": 64,
+   "lastPlayed": 6,
+   "installed": true,
+   "note": {
+    "status": "playing",
+    "rating": 4,
+    "text": null
+   },
+   "store": {
+    "name": {
+     "en": "Baldur's Gate 3",
+     "zh-TW": "柏德之門3"
+    },
+    "released": "2023-08-03",
+    "tags": [
+     122,
+     4747,
+     6426,
+     4325,
+     1742,
+     12095,
+     4474,
+     1684,
+     21,
+     4947,
+     3843,
+     3859,
+     6650,
+     9,
+     4182,
+     4508,
+     4155,
+     4604,
+     3993,
+     44868
+    ],
+    "categories": [
+     1,
+     2,
+     9,
+     22,
+     23,
+     27,
+     28,
+     29,
+     38,
+     43,
+     44,
+     48,
+     55,
+     56,
+     57,
+     58,
+     62,
+     64,
+     65,
+     66,
+     67,
+     68,
+     69,
+     70,
+     74,
+     78,
+     79
+    ],
+    "languages": [
+     "english",
+     "french",
+     "german",
+     "spanish",
+     "polish",
+     "russian",
+     "schinese",
+     "turkish",
+     "brazilian",
+     "italian",
+     "latam",
+     "tchinese",
+     "ukrainian",
+     "koreana",
+     "japanese"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 772078,
+    "positive": 96,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1086940/48a2fcbda8565bb45025e98fd8ebde8a7203f6a0/header.jpg?t=1797422384",
+    "price": {
+     "US": {
+      "initial": 5999,
+      "final": 3899,
+      "discount": 35
+     },
+     "TW": {
+      "initial": 159900,
+      "final": 103900,
+      "discount": 35
+     }
+    }
+   }
+  },
+  {
+   "appid": 1135690,
+   "hours": 0,
+   "lastPlayed": null,
+   "installed": false,
+   "note": {
+    "status": "want",
+    "rating": null,
+    "text": {
+     "en": "For a rainy weekend",
+     "zh-TW": "留給下雨的週末"
+    }
+   },
+   "store": {
+    "name": {
+     "en": "Unpacking",
+     "zh-TW": "Unpacking"
+    },
+    "released": "2021-11-01",
+    "tags": [
+     1654,
+     4726,
+     597,
+     3964,
+     1239876,
+     1664,
+     1742,
+     4182,
+     599,
+     492,
+     10235,
+     44868,
+     1698,
+     4166,
+     7208,
+     5851,
+     6276,
+     4305,
+     5350,
+     3871
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     28,
+     29,
+     55,
+     56,
+     57,
+     58,
+     62,
+     64,
+     66,
+     67,
+     68,
+     69,
+     74,
+     76,
+     78,
+     79
+    ],
+    "languages": [
+     "english",
+     "french",
+     "german",
+     "japanese",
+     "koreana",
+     "polish",
+     "brazilian",
+     "russian",
+     "schinese",
+     "latam",
+     "tchinese",
+     "italian",
+     "turkish",
+     "indonesian",
+     "malay"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 35676,
+    "positive": 93,
+    "score": 8,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1135690/header.jpg?t=1789426289",
+    "price": {
+     "US": {
+      "initial": 1999,
+      "final": 799,
+      "discount": 60
+     },
+     "TW": {
+      "initial": 31800,
+      "final": 12700,
+      "discount": 60
+     }
+    }
+   }
+  },
+  {
+   "appid": 590380,
+   "hours": 9.3,
+   "lastPlayed": 330,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "Into the Breach",
+     "zh-TW": "Into the Breach"
+    },
+    "released": "2018-02-27",
+    "tags": [
+     9,
+     1741,
+     3964,
+     492,
+     14139,
+     4821,
+     1716,
+     1664,
+     1677,
+     3959,
+     3942,
+     4182,
+     1708,
+     4325,
+     5851,
+     122,
+     4711,
+     5125,
+     599,
+     1756
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     28,
+     29,
+     41,
+     42,
+     43,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "japanese",
+     "polish",
+     "brazilian",
+     "russian",
+     "schinese",
+     "arabic",
+     "koreana",
+     "latam",
+     "swedish",
+     "thai",
+     "tchinese",
+     "turkish"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 19264,
+    "positive": 93,
+    "score": 8,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/590380/header.jpg?t=1755610784",
+    "price": {
+     "US": {
+      "initial": 1499,
+      "final": 464,
+      "discount": 69
+     },
+     "TW": {
+      "initial": 26800,
+      "final": 8300,
+      "discount": 69
+     }
+    }
+   }
+  },
+  {
+   "appid": 548430,
+   "hours": 12.8,
+   "lastPlayed": 60,
+   "installed": true,
+   "store": {
+    "name": {
+     "en": "Deep Rock Galactic",
+     "zh-TW": "Deep Rock Galactic"
+    },
+    "released": "2020-05-13",
+    "tags": [
+     4535,
+     1685,
+     6730,
+     1663,
+     5125,
+     4155,
+     1774,
+     3834,
+     3839,
+     4236,
+     3942,
+     19,
+     1755,
+     4166,
+     353880,
+     3993,
+     1662,
+     1667,
+     4342,
+     42804
+    ],
+    "categories": [
+     1,
+     2,
+     9,
+     13,
+     22,
+     23,
+     28,
+     29,
+     38,
+     42,
+     43,
+     62,
+     65,
+     66,
+     67,
+     68,
+     69,
+     74,
+     78
+    ],
+    "languages": [
+     "english",
+     "french",
+     "german",
+     "spanish",
+     "polish",
+     "brazilian",
+     "russian",
+     "schinese",
+     "tchinese",
+     "ukrainian",
+     "italian",
+     "japanese",
+     "koreana",
+     "turkish",
+     "latam",
+     "hungarian",
+     "romanian"
+    ],
+    "controller": "full",
+    "deck": 2,
+    "reviews": 308067,
+    "positive": 97,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/548430/9de0aefcb4b03e71147d8b0b8c0085944fa4a27c/header_alt_assets_29.jpg?t=1797509141",
+    "price": {
+     "US": {
+      "initial": 2999,
+      "final": 899,
+      "discount": 70
+     },
+     "TW": {
+      "initial": 48800,
+      "final": 14600,
+      "discount": 70
+     }
+    }
+   }
+  },
+  {
+   "appid": 632470,
+   "hours": 11.6,
+   "lastPlayed": 25,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "Disco Elysium - The Final Cut",
+     "zh-TW": "Disco Elysium - The Final Cut"
+    },
+    "released": "2019-10-15",
+    "tags": [
+     122,
+     1742,
+     6426,
+     5613,
+     5851,
+     4166,
+     4182,
+     1698,
+     4474,
+     6052,
+     1710,
+     3799,
+     4136,
+     3834,
+     492,
+     21,
+     1695,
+     4747,
+     12095,
+     1756
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     28,
+     29,
+     42,
+     55,
+     56,
+     57,
+     58,
+     62
+    ],
+    "languages": [
+     "english",
+     "schinese",
+     "spanish",
+     "koreana",
+     "brazilian",
+     "french",
+     "german",
+     "tchinese",
+     "russian",
+     "polish",
+     "japanese",
+     "turkish",
+     "arabic"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 120211,
+    "positive": 92,
+    "score": 8,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/632470/816ea59d6d8ac525f79a07c3a7afa94eddb3437c/header.jpg?t=1780913406",
+    "price": {
+     "US": {
+      "initial": 3999,
+      "final": 399,
+      "discount": 90
+     },
+     "TW": {
+      "initial": 68900,
+      "final": 6800,
+      "discount": 90
+     }
+    }
+   }
+  },
+  {
+   "appid": 294100,
+   "hours": 151.3,
+   "lastPlayed": 9,
+   "installed": true,
+   "note": {
+    "status": "finished",
+    "rating": 4,
+    "text": {
+     "en": "Try a harder storyteller next",
+     "zh-TW": "下次換更難的說書人"
+    }
+   },
+   "store": {
+    "name": {
+     "en": "RimWorld",
+     "zh-TW": "RimWorld"
+    },
+    "released": "2018-10-17",
+    "tags": [
+     220585,
+     7332,
+     1662,
+     9,
+     3810,
+     12472,
+     4182,
+     1669,
+     599,
+     3942,
+     1742,
+     4711,
+     1695,
+     3871,
+     5125,
+     4328,
+     1643,
+     492,
+     21725,
+     4166
+    ],
+    "categories": [
+     2,
+     18,
+     23,
+     30,
+     42,
+     62,
+     64,
+     67,
+     68,
+     74,
+     76,
+     78,
+     79
+    ],
+    "languages": [
+     "english",
+     "french",
+     "german",
+     "polish",
+     "russian",
+     "italian",
+     "spanish",
+     "czech",
+     "danish",
+     "dutch",
+     "hungarian",
+     "japanese",
+     "norwegian",
+     "portuguese",
+     "brazilian",
+     "schinese",
+     "swedish",
+     "tchinese",
+     "turkish",
+     "ukrainian",
+     "finnish",
+     "koreana",
+     "romanian",
+     "latam"
+    ],
+    "controller": "partial",
+    "deck": 3,
+    "reviews": 213602,
+    "positive": 97,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/294100/76e0613b8197327299d5dbabb0a7fd7828a689a2/header.jpg?t=1782756789",
+    "price": {
+     "US": {
+      "initial": 3499,
+      "final": 2799,
+      "discount": 20
+     },
+     "TW": {
+      "initial": 52900,
+      "final": 42300,
+      "discount": 20
+     }
+    }
+   }
+  },
+  {
+   "appid": 646570,
+   "hours": 27.4,
+   "lastPlayed": 4,
+   "installed": true,
+   "store": {
+    "name": {
+     "en": "Slay the Spire",
+     "zh-TW": "Slay the Spire"
+    },
+    "released": "2019-01-23",
+    "tags": [
+     1091588,
+     1666,
+     791774,
+     1716,
+     32322,
+     1677,
+     9,
+     4182,
+     3959,
+     4711,
+     492,
+     4026,
+     1720,
+     11123,
+     122,
+     3871,
+     1684,
+     5125,
+     1756,
+     597
+    ],
+    "categories": [
+     2,
+     15,
+     22,
+     23,
+     25,
+     28,
+     29,
+     30,
+     41,
+     42,
+     43,
+     62,
+     64,
+     68,
+     74,
+     76,
+     77,
+     79
+    ],
+    "languages": [
+     "english",
+     "schinese",
+     "french",
+     "german",
+     "koreana",
+     "russian",
+     "japanese",
+     "polish",
+     "ukrainian",
+     "spanish",
+     "italian",
+     "dutch",
+     "tchinese",
+     "turkish",
+     "thai",
+     "brazilian",
+     "vietnamese"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 194331,
+    "positive": 97,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/646570/header.jpg?t=1774015376",
+    "price": {
+     "US": {
+      "initial": 2499,
+      "final": 624,
+      "discount": 75
+     },
+     "TW": {
+      "initial": 49900,
+      "final": 12400,
+      "discount": 75
+     }
+    }
+   }
+  },
+  {
+   "appid": 322330,
+   "hours": 58.9,
+   "lastPlayed": 120,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "Don't Starve Together",
+     "zh-TW": "饑荒聯機版"
+    },
+    "released": "2016-04-21",
+    "tags": [
+     1662,
+     1100689,
+     3859,
+     1685,
+     1695,
+     21,
+     1702,
+     3843,
+     3810,
+     4026,
+     492,
+     3871,
+     4166,
+     3978,
+     4136,
+     9,
+     1667,
+     4182,
+     19,
+     1716
+    ],
+    "categories": [
+     1,
+     2,
+     9,
+     28,
+     29,
+     30,
+     35,
+     36,
+     38,
+     41,
+     42,
+     43,
+     47,
+     48,
+     49,
+     62,
+     64,
+     66,
+     67,
+     68,
+     69,
+     74,
+     75,
+     76,
+     78,
+     79
+    ],
+    "languages": [
+     "english",
+     "schinese",
+     "french",
+     "italian",
+     "german",
+     "japanese",
+     "koreana",
+     "polish",
+     "portuguese",
+     "russian",
+     "latam",
+     "tchinese"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 383793,
+    "positive": 94,
+    "score": 8,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/322330/8f41bb4a25f7f77460894b82356e61e66541cf5b/header_alt_assets_48.jpg?t=1797535746",
+    "price": {
+     "US": {
+      "initial": 1499,
+      "final": 494,
+      "discount": 67
+     },
+     "TW": {
+      "initial": 26800,
+      "final": 8800,
+      "discount": 67
+     }
+    }
+   }
+  },
+  {
+   "appid": 753640,
+   "hours": 0,
+   "lastPlayed": null,
+   "installed": false,
+   "note": {
+    "status": "want",
+    "rating": null,
+    "text": null
+   },
+   "store": {
+    "name": {
+     "en": "Outer Wilds",
+     "zh-TW": "Outer Wilds"
+    },
+    "released": "2020-06-18",
+    "tags": [
+     3834,
+     1755,
+     5716,
+     1742,
+     21,
+     1756,
+     4166,
+     1664,
+     1695,
+     4182,
+     492,
+     1667,
+     3942,
+     3839,
+     5411,
+     1721,
+     3965,
+     4191,
+     599,
+     19
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     28,
+     29,
+     41,
+     42,
+     43,
+     55,
+     56,
+     57,
+     58,
+     60,
+     62,
+     64,
+     66,
+     67,
+     68,
+     69,
+     70,
+     74,
+     75
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "japanese",
+     "koreana",
+     "polish",
+     "brazilian",
+     "russian",
+     "schinese",
+     "latam",
+     "spanish",
+     "turkish"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 92610,
+    "positive": 95,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/753640/079ae4a7ff4b5875adc5c63c4c0b84e5a3e6966b/header.jpg?t=1785424341",
+    "price": {
+     "US": {
+      "initial": 2499,
+      "final": 1249,
+      "discount": 50
+     },
+     "TW": {
+      "initial": 45900,
+      "final": 22900,
+      "discount": 50
+     }
+    }
+   }
+  },
+  {
+   "appid": 391540,
+   "hours": 4.2,
+   "lastPlayed": 450,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "Undertale",
+     "zh-TW": "Undertale"
+    },
+    "released": "2015-09-15",
+    "tags": [
+     1756,
+     1742,
+     6426,
+     6971,
+     3964,
+     4136,
+     122,
+     4182,
+     492,
+     3871,
+     1719,
+     4711,
+     4885,
+     4726,
+     10397,
+     4004,
+     4342,
+     1721,
+     9551,
+     1667
+    ],
+    "categories": [
+     2,
+     29,
+     41,
+     42,
+     62
+    ],
+    "languages": [
+     "english",
+     "japanese"
+    ],
+    "controller": "none",
+    "deck": 2,
+    "reviews": 316287,
+    "positive": 96,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/391540/header.jpg?t=1757349115",
+    "price": {
+     "US": {
+      "initial": 999,
+      "final": 199,
+      "discount": 80
+     },
+     "TW": {
+      "initial": 27800,
+      "final": 5500,
+      "discount": 80
+     }
+    }
+   }
+  },
+  {
+   "appid": 1426210,
+   "hours": 38,
+   "lastPlayed": 12,
+   "installed": true,
+   "store": {
+    "name": {
+     "en": "It Takes Two",
+     "zh-TW": "雙人成行"
+    },
+    "released": "2021-03-25",
+    "tags": [
+     1685,
+     3859,
+     10816,
+     3841,
+     3843,
+     1664,
+     21,
+     1742,
+     4508,
+     7368,
+     5537,
+     4106,
+     5395,
+     5608,
+     1625,
+     19,
+     3834,
+     4166,
+     8093,
+     7208
+    ],
+    "categories": [
+     1,
+     9,
+     22,
+     23,
+     24,
+     28,
+     29,
+     38,
+     39,
+     44,
+     55,
+     57,
+     69,
+     70
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "japanese",
+     "koreana",
+     "polish",
+     "brazilian",
+     "russian",
+     "schinese",
+     "tchinese"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 224671,
+    "positive": 95,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1426210/header.jpg?t=1796999535",
+    "price": {
+     "US": {
+      "initial": 3999,
+      "final": 799,
+      "discount": 80
+     },
+     "TW": {
+      "initial": 109900,
+      "final": 21900,
+      "discount": 80
+     }
+    }
+   }
+  },
+  {
+   "appid": 1272080,
+   "hours": 9.9,
+   "lastPlayed": 180,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "PAYDAY 3",
+     "zh-TW": "PAYDAY 3"
+    },
+    "released": "2023-09-21",
+    "tags": [
+     1680,
+     1685,
+     6378,
+     3859,
+     19,
+     1663,
+     1774,
+     1687,
+     1708,
+     3843,
+     5923,
+     3839,
+     6730,
+     5765,
+     3993,
+     122,
+     4191,
+     4175,
+     4255,
+     353880
+    ],
+    "categories": [
+     1,
+     2,
+     9,
+     18,
+     22,
+     23,
+     27,
+     29,
+     38,
+     55,
+     56,
+     57,
+     58,
+     62,
+     65,
+     67,
+     68,
+     69,
+     70,
+     78
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "japanese",
+     "koreana",
+     "polish",
+     "brazilian",
+     "russian",
+     "schinese",
+     "latam",
+     "tchinese",
+     "turkish"
+    ],
+    "controller": "partial",
+    "deck": 2,
+    "reviews": 51866,
+    "positive": 47,
+    "score": 5,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1272080/084d685595c32bd752e0a49d217d47a1c788ef7d/header_alt_assets_9.jpg?t=1797524403",
+    "price": {
+     "US": {
+      "initial": 2999,
+      "final": 1499,
+      "discount": 50
+     },
+     "TW": {
+      "initial": 52400,
+      "final": 26200,
+      "discount": 50
+     }
+    }
+   }
+  },
+  {
+   "appid": 227300,
+   "hours": 3.1,
+   "lastPlayed": 30,
+   "installed": true,
+   "store": {
+    "name": {
+     "en": "Euro Truck Simulator 2",
+     "zh-TW": "Euro Truck Simulator 2"
+    },
+    "released": "2012-10-12",
+    "tags": [
+     1644,
+     10383,
+     599,
+     1695,
+     1100687,
+     4175,
+     1669,
+     1654,
+     3834,
+     4695,
+     12472,
+     9204,
+     4166,
+     3859,
+     7481,
+     5350,
+     1697,
+     21,
+     597,
+     492
+    ],
+    "categories": [
+     1,
+     2,
+     9,
+     17,
+     18,
+     22,
+     23,
+     29,
+     30,
+     38,
+     41,
+     42,
+     44,
+     59,
+     62,
+     67,
+     68,
+     69,
+     70,
+     74,
+     75,
+     78,
+     79
+    ],
+    "languages": [
+     "english",
+     "german",
+     "french",
+     "italian",
+     "koreana",
+     "spanish",
+     "schinese",
+     "russian",
+     "japanese",
+     "portuguese",
+     "polish",
+     "danish",
+     "dutch",
+     "finnish",
+     "norwegian",
+     "swedish",
+     "hungarian",
+     "czech",
+     "romanian",
+     "turkish",
+     "brazilian",
+     "bulgarian",
+     "greek",
+     "ukrainian",
+     "tchinese"
+    ],
+    "controller": "partial",
+    "deck": 3,
+    "reviews": 774121,
+    "positive": 97,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/227300/9a81dc3126c56637297b654f9dcac057cfd79b77/header.jpg?t=1797325380",
+    "price": {
+     "US": {
+      "initial": 1999,
+      "final": 499,
+      "discount": 75
+     },
+     "TW": {
+      "initial": 45500,
+      "final": 11300,
+      "discount": 75
+     }
+    }
+   }
+  },
+  {
+   "appid": 292030,
+   "hours": 97.5,
+   "lastPlayed": 75,
+   "installed": false,
+   "note": {
+    "status": "finished",
+    "rating": 5,
+    "text": null
+   },
+   "store": {
+    "name": {
+     "en": "The Witcher 3: Wild Hunt — Remastered",
+     "zh-TW": "巫師3：狂獵 — 重製版"
+    },
+    "released": "2015-05-18",
+    "tags": [
+     1695,
+     122,
+     1742,
+     4166,
+     1684,
+     21,
+     4182,
+     6650,
+     6426,
+     1697,
+     1756,
+     4172,
+     19,
+     6971,
+     4231,
+     4604,
+     4057,
+     4342,
+     3810,
+     12095
+    ],
+    "categories": [
+     2,
+     18,
+     22,
+     23,
+     29,
+     30,
+     42,
+     43,
+     57,
+     58,
+     61,
+     62,
+     64,
+     66,
+     67,
+     68,
+     69,
+     70,
+     74,
+     78,
+     79
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "arabic",
+     "czech",
+     "hungarian",
+     "japanese",
+     "koreana",
+     "polish",
+     "brazilian",
+     "russian",
+     "tchinese",
+     "turkish",
+     "schinese",
+     "latam",
+     "ukrainian"
+    ],
+    "controller": "partial",
+    "deck": 3,
+    "reviews": 859800,
+    "positive": 96,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/292030/4b5b1ba5061b8a992cc69ac58b4245434edb4296/header.jpg?t=1797005586",
+    "price": {
+     "US": {
+      "initial": 4999,
+      "final": 1999,
+      "discount": 60
+     },
+     "TW": {
+      "initial": 99900,
+      "final": 39900,
+      "discount": 60
+     }
+    }
+   }
+  },
+  {
+   "appid": 728880,
+   "hours": 5.4,
+   "lastPlayed": 260,
+   "installed": false,
+   "note": {
+    "status": "abandoned",
+    "rating": 2,
+    "text": {
+     "en": "Too hectic alone",
+     "zh-TW": "一個人玩太手忙腳亂"
+    }
+   },
+   "store": {
+    "name": {
+     "en": "Overcooked! 2",
+     "zh-TW": "Overcooked! 2"
+    },
+    "released": "2018-08-07",
+    "tags": [
+     3859,
+     3843,
+     3841,
+     1685,
+     3920,
+     597,
+     4136,
+     4840,
+     7368,
+     492,
+     5350,
+     19,
+     7481,
+     4726,
+     1719,
+     4182,
+     599,
+     4026,
+     9,
+     4305
+    ],
+    "categories": [
+     1,
+     2,
+     9,
+     22,
+     23,
+     24,
+     28,
+     29,
+     36,
+     37,
+     38,
+     39,
+     41,
+     42,
+     43,
+     44,
+     49,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "japanese",
+     "schinese",
+     "koreana",
+     "polish",
+     "brazilian",
+     "tchinese",
+     "russian"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 63191,
+    "positive": 90,
+    "score": 8,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/728880/9305414f49b2f7aee7f7198dc507d6b66383fdd6/header.jpg?t=1797606594",
+    "price": {
+     "US": {
+      "initial": 2499,
+      "final": 624,
+      "discount": 75
+     },
+     "TW": {
+      "initial": 67500,
+      "final": 16800,
+      "discount": 75
+     }
+    }
+   }
+  },
+  {
+   "appid": 949230,
+   "hours": 0,
+   "lastPlayed": null,
+   "installed": false,
+   "note": {
+    "status": "want",
+    "rating": null,
+    "text": {
+     "en": "Wait for a sale?",
+     "zh-TW": "等特價？"
+    }
+   },
+   "store": {
+    "name": {
+     "en": "Cities: Skylines II",
+     "zh-TW": "Cities: Skylines II"
+    },
+    "released": "2023-10-24",
+    "tags": [
+     4328,
+     599,
+     1643,
+     3810,
+     12472,
+     4182,
+     4695,
+     9,
+     4175,
+     1669,
+     8945,
+     1654,
+     10383,
+     597,
+     4166,
+     493,
+     1695,
+     5348,
+     1756,
+     1721
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     28,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "japanese",
+     "koreana",
+     "polish",
+     "russian",
+     "schinese",
+     "brazilian",
+     "tchinese",
+     "spanish"
+    ],
+    "controller": "full",
+    "deck": 1,
+    "reviews": 66124,
+    "positive": 58,
+    "score": 5,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/949230/header.jpg?t=1796220173",
+    "price": {
+     "US": {
+      "initial": 4999,
+      "final": 3499,
+      "discount": 30
+     },
+     "TW": {
+      "initial": 139800,
+      "final": 97800,
+      "discount": 30
+     }
+    }
+   }
+  },
+  {
+   "appid": 1551360,
+   "hours": 7.7,
+   "lastPlayed": 510,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "Forza Horizon 5",
+     "zh-TW": "Forza Horizon 5"
+    },
+    "released": "2021-11-08",
+    "tags": [
+     699,
+     1695,
+     1644,
+     3859,
+     1100687,
+     4175,
+     599,
+     21,
+     1773,
+     3834,
+     3839,
+     1685,
+     3843,
+     701,
+     21978,
+     4182,
+     4166,
+     5411,
+     1775,
+     19
+    ],
+    "categories": [
+     1,
+     2,
+     9,
+     22,
+     23,
+     27,
+     28,
+     29,
+     36,
+     38,
+     49,
+     61,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "czech",
+     "hungarian",
+     "japanese",
+     "koreana",
+     "polish",
+     "brazilian",
+     "russian",
+     "schinese",
+     "latam",
+     "tchinese",
+     "turkish"
+    ],
+    "controller": "full",
+    "deck": 2,
+    "reviews": 264996,
+    "positive": 89,
+    "score": 8,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1551360/header.jpg?t=1788546569",
+    "price": {
+     "US": {
+      "initial": 5999,
+      "final": 2399,
+      "discount": 60
+     },
+     "TW": {
+      "initial": 168800,
+      "final": 67500,
+      "discount": 60
+     }
+    }
+   }
+  },
+  {
+   "appid": 1092790,
+   "hours": 15,
+   "lastPlayed": 50,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "Inscryption",
+     "zh-TW": "Inscryption"
+    },
+    "released": "2021-10-19",
+    "tags": [
+     791774,
+     1666,
+     1742,
+     32322,
+     1667,
+     1716,
+     4342,
+     1664,
+     3959,
+     9,
+     5186,
+     1710,
+     13782,
+     3839,
+     1698,
+     4191,
+     3871,
+     3964,
+     18594,
+     21
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     29,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "german",
+     "spanish",
+     "japanese",
+     "koreana",
+     "russian",
+     "schinese",
+     "italian",
+     "brazilian",
+     "tchinese",
+     "turkish"
+    ],
+    "controller": "none",
+    "deck": 2,
+    "reviews": 137439,
+    "positive": 96,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1092790/header.jpg?t=1777572925",
+    "price": {
+     "US": {
+      "initial": 1999,
+      "final": 499,
+      "discount": 75
+     },
+     "TW": {
+      "initial": 37800,
+      "final": 9400,
+      "discount": 75
+     }
+    }
+   }
+  },
+  {
+   "appid": 1794680,
+   "hours": 73.2,
+   "lastPlayed": 3,
+   "installed": true,
+   "note": {
+    "status": "playing",
+    "rating": 4,
+    "text": {
+     "en": "Unlock every character",
+     "zh-TW": "把角色全部解鎖"
+    }
+   },
+   "store": {
+    "name": {
+     "en": "Vampire Survivors",
+     "zh-TW": "Vampire Survivors"
+    },
+    "released": "2022-10-20",
+    "tags": [
+     42804,
+     4885,
+     3959,
+     3964,
+     12686,
+     3871,
+     492,
+     4182,
+     1716,
+     597,
+     1773,
+     19,
+     3841,
+     122,
+     7481,
+     4004,
+     5154,
+     4604,
+     4231,
+     1685
+    ],
+    "categories": [
+     1,
+     2,
+     9,
+     22,
+     23,
+     28,
+     29,
+     38,
+     44,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "japanese",
+     "koreana",
+     "polish",
+     "brazilian",
+     "russian",
+     "schinese",
+     "turkish",
+     "ukrainian",
+     "tchinese"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 254857,
+    "positive": 98,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1794680/2ca07b690dde645771125ed9d9206c4c5fde4dd4/header.jpg?t=1797451797",
+    "price": {
+     "US": {
+      "initial": 499,
+      "final": 374,
+      "discount": 25
+     },
+     "TW": {
+      "initial": 11000,
+      "final": 8200,
+      "discount": 25
+     }
+    }
+   }
+  },
+  {
+   "appid": 1145360,
+   "hours": 2,
+   "lastPlayed": 20,
+   "installed": true,
+   "store": {
+    "name": {
+     "en": "Hades",
+     "zh-TW": "Hades"
+    },
+    "released": "2020-09-17",
+    "tags": [
+     42804,
+     3959,
+     1646,
+     492,
+     16094,
+     19,
+     1716,
+     4182,
+     1756,
+     1742,
+     1720,
+     122,
+     4711,
+     5851,
+     4026,
+     6815,
+     4231,
+     4166,
+     44868,
+     1759
+    ],
+    "categories": [
+     2,
+     13,
+     22,
+     23,
+     28,
+     29,
+     41,
+     42,
+     43,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "koreana",
+     "brazilian",
+     "russian",
+     "schinese",
+     "polish",
+     "japanese"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 289325,
+    "positive": 97,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1145360/header.jpg?t=1758127023",
+    "price": {
+     "US": {
+      "initial": 2499,
+      "final": 624,
+      "discount": 75
+     },
+     "TW": {
+      "initial": 40800,
+      "final": 10200,
+      "discount": 75
+     }
+    }
+   }
+  },
+  {
+   "appid": 1174180,
+   "hours": 28.4,
+   "lastPlayed": 700,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "Red Dead Redemption 2",
+     "zh-TW": "Red Dead Redemption 2"
+    },
+    "released": "2019-12-05",
+    "tags": [
+     1695,
+     1742,
+     1647,
+     3859,
+     21,
+     19,
+     4175,
+     4182,
+     1774,
+     6041,
+     5411,
+     4166,
+     3814,
+     1756,
+     1697,
+     4345,
+     3810,
+     3839,
+     1663,
+     12095
+    ],
+    "categories": [
+     1,
+     2,
+     9,
+     18,
+     22,
+     35,
+     36,
+     38,
+     41,
+     42,
+     49
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "japanese",
+     "koreana",
+     "polish",
+     "russian",
+     "schinese",
+     "latam",
+     "tchinese",
+     "brazilian"
+    ],
+    "controller": "partial",
+    "deck": 2,
+    "reviews": 894500,
+    "positive": 92,
+    "score": 8,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1174180/header.jpg?t=1759502961",
+    "price": {
+     "US": {
+      "initial": 5999,
+      "final": 1499,
+      "discount": 75
+     },
+     "TW": {
+      "initial": 179000,
+      "final": 44700,
+      "discount": 75
+     }
+    }
+   }
+  },
+  {
+   "appid": 1055540,
+   "hours": 0,
+   "lastPlayed": null,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "A Short Hike",
+     "zh-TW": "A Short Hike"
+    },
+    "released": "2019-07-30",
+    "tags": [
+     3834,
+     1654,
+     492,
+     21,
+     4726,
+     3964,
+     1695,
+     597,
+     30358,
+     4234,
+     4182,
+     1756,
+     5395,
+     5350,
+     5411,
+     7208,
+     15045,
+     5900,
+     97376,
+     4136
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     25,
+     28,
+     29,
+     55,
+     57,
+     58,
+     60,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "latam",
+     "japanese",
+     "brazilian"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 19644,
+    "positive": 99,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1055540/header.jpg?t=1797389488",
+    "price": {
+     "US": {
+      "initial": 799,
+      "final": 439,
+      "discount": 45
+     },
+     "TW": {
+      "initial": 15200,
+      "final": 8300,
+      "discount": 45
+     }
+    }
+   }
+  },
+  {
+   "appid": 264710,
+   "hours": 44.6,
+   "lastPlayed": 45,
+   "installed": false,
+   "note": {
+    "status": "abandoned",
+    "rating": 3,
+    "text": null
+   },
+   "store": {
+    "name": {
+     "en": "Subnautica",
+     "zh-TW": "Subnautica"
+    },
+    "released": "2018-01-23",
+    "tags": [
+     1100689,
+     1662,
+     1667,
+     9157,
+     1695,
+     3834,
+     1702,
+     4182,
+     7332,
+     21,
+     3839,
+     3859,
+     3942,
+     4166,
+     1673,
+     3810,
+     3978,
+     21978,
+     492,
+     19
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     28,
+     29,
+     31,
+     43,
+     53,
+     55,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "german",
+     "polish",
+     "russian",
+     "schinese",
+     "turkish",
+     "finnish",
+     "italian",
+     "czech",
+     "hungarian",
+     "spanish",
+     "danish",
+     "japanese",
+     "koreana",
+     "brazilian",
+     "bulgarian",
+     "ukrainian",
+     "dutch",
+     "swedish",
+     "vietnamese",
+     "latam",
+     "tchinese",
+     "portuguese"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 345643,
+    "positive": 97,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/264710/header.jpg?t=1797241335",
+    "price": {
+     "US": {
+      "initial": 2999,
+      "final": 749,
+      "discount": 75
+     },
+     "TW": {
+      "initial": 89900,
+      "final": 22400,
+      "discount": 75
+     }
+    }
+   }
+  },
+  {
+   "appid": 1868140,
+   "hours": 19.3,
+   "lastPlayed": 16,
+   "installed": true,
+   "store": {
+    "name": {
+     "en": "DAVE THE DIVER",
+     "zh-TW": "潛水員戴夫 DAVE THE DIVER"
+    },
+    "released": "2023-06-28",
+    "tags": [
+     3964,
+     12472,
+     597,
+     21,
+     1654,
+     3834,
+     4182,
+     15564,
+     9157,
+     122,
+     599,
+     87918,
+     1742,
+     3959,
+     3871,
+     1702,
+     4136,
+     22602,
+     19,
+     492
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     28,
+     29,
+     55,
+     56,
+     57,
+     58,
+     62
+    ],
+    "languages": [
+     "english",
+     "koreana",
+     "japanese",
+     "schinese",
+     "german",
+     "spanish",
+     "tchinese",
+     "french",
+     "brazilian",
+     "italian",
+     "russian",
+     "polish",
+     "thai",
+     "turkish"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 146625,
+    "positive": 96,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1868140/81bdb3bce15d27ca1b4554a642d91096e89be229/header.jpg?t=1791478061",
+    "price": {
+     "US": {
+      "initial": 1999,
+      "final": 999,
+      "discount": 50
+     },
+     "TW": {
+      "initial": 35000,
+      "final": 17500,
+      "discount": 50
+     }
+    }
+   }
+  },
+  {
+   "appid": 427520,
+   "hours": 88.1,
+   "lastPlayed": 110,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "Factorio",
+     "zh-TW": "Factorio"
+    },
+    "released": "2020-08-14",
+    "tags": [
+     255534,
+     7332,
+     8945,
+     3810,
+     1702,
+     9,
+     3859,
+     1662,
+     12472,
+     1695,
+     1643,
+     1685,
+     3871,
+     1669,
+     4182,
+     1616,
+     599,
+     3964,
+     4328,
+     492
+    ],
+    "categories": [
+     1,
+     2,
+     9,
+     17,
+     18,
+     22,
+     23,
+     27,
+     38,
+     42,
+     48,
+     55,
+     56,
+     57,
+     58,
+     62,
+     64,
+     65,
+     67,
+     68,
+     74,
+     78,
+     79
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "hungarian",
+     "dutch",
+     "norwegian",
+     "polish",
+     "portuguese",
+     "brazilian",
+     "romanian",
+     "finnish",
+     "swedish",
+     "czech",
+     "russian",
+     "ukrainian",
+     "japanese",
+     "schinese",
+     "tchinese",
+     "koreana",
+     "turkish",
+     "greek",
+     "latam",
+     "thai",
+     "vietnamese"
+    ],
+    "controller": "partial",
+    "deck": 3,
+    "reviews": 194969,
+    "positive": 97,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/427520/ab9a2df0a77caebde20dc45adc021de8cdcf7cc5/header.jpg?t=1792752343",
+    "price": {
+     "US": {
+      "initial": 3500,
+      "final": 3500,
+      "discount": 0
+     },
+     "TW": {
+      "initial": 60000,
+      "final": 60000,
+      "discount": 0
+     }
+    }
+   }
+  },
+  {
+   "appid": 105600,
+   "hours": 124.7,
+   "lastPlayed": 7,
+   "installed": true,
+   "note": {
+    "status": "finished",
+    "rating": 5,
+    "text": {
+     "en": "Co-op with the family",
+     "zh-TW": "和家人一起合作玩"
+    }
+   },
+   "store": {
+    "name": {
+     "en": "Terraria",
+     "zh-TW": "Terraria"
+    },
+    "released": "2011-05-16",
+    "tags": [
+     1100689,
+     3810,
+     1662,
+     3859,
+     3871,
+     3964,
+     21,
+     1702,
+     1643,
+     3834,
+     1685,
+     1695,
+     492,
+     3843,
+     19,
+     122,
+     4182,
+     4711,
+     1625,
+     4166
+    ],
+    "categories": [
+     1,
+     2,
+     9,
+     22,
+     23,
+     28,
+     29,
+     30,
+     36,
+     38,
+     41,
+     42,
+     43,
+     49,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "polish",
+     "brazilian",
+     "russian",
+     "schinese",
+     "japanese",
+     "koreana",
+     "tchinese"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 1255429,
+    "positive": 97,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/105600/header.jpg?t=1792530636",
+    "price": {
+     "US": {
+      "initial": 999,
+      "final": 499,
+      "discount": 50
+     },
+     "TW": {
+      "initial": 18800,
+      "final": 9400,
+      "discount": 50
+     }
+    }
+   }
+  },
+  {
+   "appid": 588650,
+   "hours": 0,
+   "lastPlayed": null,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "Dead Cells",
+     "zh-TW": "Dead Cells"
+    },
+    "released": "2018-08-06",
+    "tags": [
+     21,
+     1716,
+     3964,
+     1628,
+     42804,
+     3871,
+     3959,
+     29482,
+     1646,
+     4711,
+     4182,
+     1625,
+     19,
+     4604,
+     4166,
+     5125,
+     4136,
+     4026,
+     492,
+     1756
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     28,
+     29,
+     30,
+     41,
+     42,
+     43,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "schinese",
+     "italian",
+     "german",
+     "spanish",
+     "japanese",
+     "portuguese",
+     "russian",
+     "turkish",
+     "koreana",
+     "tchinese",
+     "brazilian",
+     "latam",
+     "polish"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 158232,
+    "positive": 97,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/588650/header.jpg?t=1796953849",
+    "price": {
+     "US": {
+      "initial": 2499,
+      "final": 1249,
+      "discount": 50
+     },
+     "TW": {
+      "initial": 69800,
+      "final": 34900,
+      "discount": 50
+     }
+    }
+   }
+  },
+  {
+   "appid": 1091500,
+   "hours": 35.5,
+   "lastPlayed": 85,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "Cyberpunk 2077",
+     "zh-TW": "Cyberpunk 2077"
+    },
+    "released": "2020-12-09",
+    "tags": [
+     4115,
+     1695,
+     6650,
+     4182,
+     122,
+     1742,
+     1663,
+     3942,
+     4295,
+     3839,
+     4166,
+     3834,
+     19,
+     4667,
+     1756,
+     4231,
+     4747,
+     21,
+     9204,
+     44868
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     28,
+     29,
+     55,
+     57,
+     58,
+     61,
+     62,
+     64,
+     65,
+     66,
+     67,
+     68,
+     69,
+     70,
+     74,
+     78,
+     79
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "arabic",
+     "czech",
+     "hungarian",
+     "japanese",
+     "koreana",
+     "polish",
+     "brazilian",
+     "russian",
+     "schinese",
+     "latam",
+     "thai",
+     "tchinese",
+     "turkish",
+     "ukrainian"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 920463,
+    "positive": 87,
+    "score": 8,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1091500/e9047d8ec47ae3d94bb8b464fb0fc9e9972b4ac7/header.jpg?t=1794474878",
+    "price": {
+     "US": {
+      "initial": 5999,
+      "final": 1799,
+      "discount": 70
+     },
+     "TW": {
+      "initial": 159900,
+      "final": 47900,
+      "discount": 70
+     }
+    }
+   }
+  },
+  {
+   "appid": 275850,
+   "hours": 21.8,
+   "lastPlayed": 380,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "No Man's Sky",
+     "zh-TW": "No Man's Sky 無人深空"
+    },
+    "released": "2016-08-12",
+    "tags": [
+     1695,
+     1755,
+     1100689,
+     3834,
+     3942,
+     1662,
+     3859,
+     5125,
+     21,
+     3810,
+     3839,
+     4182,
+     4166,
+     1702,
+     16598,
+     492,
+     19,
+     599,
+     21978,
+     1663
+    ],
+    "categories": [
+     1,
+     2,
+     9,
+     22,
+     23,
+     27,
+     28,
+     29,
+     36,
+     38,
+     42,
+     43,
+     49,
+     52,
+     53,
+     55,
+     56,
+     57,
+     58,
+     59,
+     61,
+     62,
+     64,
+     65,
+     66,
+     67,
+     68,
+     69,
+     70,
+     72,
+     74,
+     78,
+     79
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "dutch",
+     "japanese",
+     "koreana",
+     "polish",
+     "portuguese",
+     "brazilian",
+     "russian",
+     "schinese",
+     "tchinese"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 325054,
+    "positive": 84,
+    "score": 8,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/275850/84d0df065c36eb8ded7bdf0d8fccd19d43b6c005/header.jpg?t=1795617043",
+    "price": {
+     "US": {
+      "initial": 5999,
+      "final": 2399,
+      "discount": 60
+     },
+     "TW": {
+      "initial": 89800,
+      "final": 35900,
+      "discount": 60
+     }
+    }
+   }
+  },
+  {
+   "appid": 1716740,
+   "hours": 8.8,
+   "lastPlayed": 28,
+   "installed": false,
+   "note": {
+    "status": "want",
+    "rating": null,
+    "text": null
+   },
+   "store": {
+    "name": {
+     "en": "Starfield",
+     "zh-TW": "Starfield"
+    },
+    "released": "2023-09-05",
+    "tags": [
+     1755,
+     1695,
+     4182,
+     122,
+     3942,
+     3834,
+     4747,
+     3839,
+     1742,
+     4106,
+     1697,
+     21,
+     4231,
+     16598,
+     4166,
+     1669,
+     19,
+     4145,
+     4175,
+     1756
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     28,
+     29,
+     62,
+     66,
+     69,
+     70,
+     74,
+     82
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "japanese",
+     "polish",
+     "brazilian",
+     "schinese"
+    ],
+    "controller": "full",
+    "deck": 1,
+    "reviews": 116083,
+    "positive": 58,
+    "score": 5,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1716740/header.jpg?t=1786648030",
+    "price": {
+     "US": {
+      "initial": 4999,
+      "final": 2499,
+      "discount": 50
+     },
+     "TW": {
+      "initial": 149000,
+      "final": 74500,
+      "discount": 50
+     }
+    }
+   }
+  },
+  {
+   "appid": 814380,
+   "hours": 16.4,
+   "lastPlayed": 600,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "Sekiro™: Shadows Die Twice - GOTY Edition",
+     "zh-TW": "Sekiro™: Shadows Die Twice - GOTY Edition"
+    },
+    "released": "2019-03-21",
+    "tags": [
+     29482,
+     4026,
+     19,
+     4182,
+     1688,
+     1687,
+     21,
+     1697,
+     1695,
+     1742,
+     4667,
+     97070,
+     4166,
+     4604,
+     1646,
+     122,
+     4345,
+     1756,
+     1752,
+     4342
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     28,
+     29,
+     42,
+     43,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "japanese",
+     "koreana",
+     "polish",
+     "russian",
+     "schinese",
+     "thai",
+     "tchinese",
+     "brazilian"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 264897,
+    "positive": 95,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/814380/header.jpg?t=1762888662",
+    "price": {
+     "US": {
+      "initial": 5999,
+      "final": 2999,
+      "discount": 50
+     },
+     "TW": {
+      "initial": 159000,
+      "final": 79500,
+      "discount": 50
+     }
+    }
+   }
+  },
+  {
+   "appid": 268500,
+   "hours": 0,
+   "lastPlayed": null,
+   "installed": true,
+   "store": {
+    "name": {
+     "en": "XCOM® 2",
+     "zh-TW": "XCOM® 2"
+    },
+    "released": "2016-02-04",
+    "tags": [
+     9,
+     4325,
+     1708,
+     4747,
+     122,
+     14139,
+     4182,
+     3942,
+     1678,
+     4168,
+     6730,
+     5851,
+     1759,
+     3835,
+     1741,
+     1677,
+     4598,
+     7569,
+     4791,
+     6129
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     29,
+     30,
+     42,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "japanese",
+     "koreana",
+     "polish",
+     "russian",
+     "schinese",
+     "tchinese"
+    ],
+    "controller": "none",
+    "deck": 2,
+    "reviews": 80805,
+    "positive": 84,
+    "score": 8,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/268500/header.jpg?t=1797629754",
+    "price": {
+     "US": {
+      "initial": 1999,
+      "final": 299,
+      "discount": 85
+     },
+     "TW": {
+      "initial": 59900,
+      "final": 8900,
+      "discount": 85
+     }
+    }
+   }
+  },
+  {
+   "appid": 255710,
+   "hours": 26.1,
+   "lastPlayed": 140,
+   "installed": false,
+   "store": {
+    "name": {
+     "en": "Cities: Skylines",
+     "zh-TW": "Cities: Skylines"
+    },
+    "released": "2015-03-10",
+    "tags": [
+     4328,
+     599,
+     1643,
+     12472,
+     9,
+     3810,
+     4182,
+     4695,
+     1669,
+     8945,
+     5348,
+     4175,
+     4711,
+     597,
+     5673,
+     7107,
+     5350,
+     1756,
+     4136,
+     19
+    ],
+    "categories": [
+     2,
+     17,
+     22,
+     23,
+     29,
+     30,
+     42,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "german",
+     "spanish",
+     "polish",
+     "brazilian",
+     "russian",
+     "schinese",
+     "koreana",
+     "japanese"
+    ],
+    "controller": "none",
+    "deck": 2,
+    "reviews": 220952,
+    "positive": 92,
+    "score": 8,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/255710/header.jpg?t=1797529722",
+    "price": {
+     "US": {
+      "initial": 2999,
+      "final": 899,
+      "discount": 70
+     },
+     "TW": {
+      "initial": 76800,
+      "final": 23000,
+      "discount": 70
+     }
+    }
+   }
+  }
+ ],
+ "wishlist": [
+  {
+   "appid": 1030300,
+   "added": 20,
+   "store": {
+    "name": {
+     "en": "Hollow Knight: Silksong",
+     "zh-TW": "Hollow Knight: Silksong"
+    },
+    "released": "2025-09-04",
+    "tags": [
+     1628,
+     4026,
+     492,
+     1756,
+     29482,
+     3871,
+     4182,
+     1625,
+     3834,
+     7208,
+     21,
+     5411,
+     4166,
+     1742,
+     5230,
+     6815,
+     19,
+     6971,
+     1695,
+     4726
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     28,
+     29,
+     43,
+     55,
+     56,
+     57,
+     58,
+     60,
+     62,
+     67,
+     69,
+     74,
+     75,
+     79
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "japanese",
+     "koreana",
+     "brazilian",
+     "russian",
+     "schinese",
+     "tchinese"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 411564,
+    "positive": 90,
+    "score": 8,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1030300/825cc71ed73a41c2c172be2ed8c4d970838a4720/header.jpg?t=1797001238",
+    "price": {
+     "US": {
+      "initial": 1999,
+      "final": 1499,
+      "discount": 25
+     },
+     "TW": {
+      "initial": 32800,
+      "final": 24600,
+      "discount": 25
+     }
+    }
+   }
+  },
+  {
+   "appid": 2379780,
+   "added": 65,
+   "store": {
+    "name": {
+     "en": "Balatro",
+     "zh-TW": "Balatro"
+    },
+    "released": "2024-02-20",
+    "tags": [
+     1666,
+     1716,
+     1091588,
+     32322,
+     4182,
+     3964,
+     9,
+     4711,
+     3959,
+     492,
+     1677,
+     597,
+     791774,
+     4026,
+     3871,
+     6426,
+     1654,
+     1741,
+     1773,
+     16250
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     28,
+     29,
+     57,
+     58,
+     62,
+     66,
+     68,
+     74,
+     76,
+     77
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "dutch",
+     "japanese",
+     "polish",
+     "brazilian",
+     "schinese",
+     "latam",
+     "tchinese"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 164309,
+    "positive": 97,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2379780/7a85430784e4d613cdb0547414d8cf16ffa45747/header.jpg?t=1790693638",
+    "price": {
+     "US": {
+      "initial": 1499,
+      "final": 1199,
+      "discount": 20
+     },
+     "TW": {
+      "initial": 25800,
+      "final": 20600,
+      "discount": 20
+     }
+    }
+   }
+  },
+  {
+   "appid": 2358720,
+   "added": 140,
+   "store": {
+    "name": {
+     "en": "Black Myth: Wukong",
+     "zh-TW": "黑神話：悟空"
+    },
+    "released": "2024-08-19",
+    "tags": [
+     16094,
+     4231,
+     19,
+     29482,
+     122,
+     3993,
+     1742,
+     4182,
+     4106,
+     4604,
+     4166,
+     21,
+     4191,
+     1684,
+     1646,
+     4026,
+     1697,
+     1621,
+     4667,
+     1695
+    ],
+    "categories": [
+     2,
+     22,
+     23,
+     28,
+     29,
+     57,
+     58,
+     60,
+     62,
+     69,
+     70,
+     74
+    ],
+    "languages": [
+     "english",
+     "french",
+     "german",
+     "spanish",
+     "japanese",
+     "koreana",
+     "polish",
+     "brazilian",
+     "russian",
+     "schinese",
+     "tchinese",
+     "italian",
+     "turkish",
+     "thai",
+     "czech"
+    ],
+    "controller": "full",
+    "deck": 1,
+    "reviews": 886622,
+    "positive": 96,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2358720/header.jpg?t=1760601605",
+    "price": {
+     "US": {
+      "initial": 5999,
+      "final": 4199,
+      "discount": 30
+     },
+     "TW": {
+      "initial": 128000,
+      "final": 89600,
+      "discount": 30
+     }
+    }
+   }
+  },
+  {
+   "appid": 1145350,
+   "added": 8,
+   "store": {
+    "name": {
+     "en": "Hades II",
+     "zh-TW": "Hades II"
+    },
+    "released": "2025-09-25",
+    "tags": [
+     19,
+     1716,
+     3959,
+     1646,
+     16094,
+     42804,
+     7208,
+     122,
+     1720,
+     4231,
+     1742,
+     492,
+     4182,
+     5851,
+     6815,
+     4166,
+     4026,
+     29482,
+     44868,
+     1759
+    ],
+    "categories": [
+     2,
+     13,
+     22,
+     23,
+     28,
+     29,
+     55,
+     56,
+     57,
+     58,
+     62
+    ],
+    "languages": [
+     "english",
+     "french",
+     "italian",
+     "german",
+     "spanish",
+     "greek",
+     "japanese",
+     "koreana",
+     "polish",
+     "brazilian",
+     "russian",
+     "schinese",
+     "tchinese",
+     "turkish",
+     "ukrainian"
+    ],
+    "controller": "full",
+    "deck": 3,
+    "reviews": 117469,
+    "positive": 95,
+    "score": 9,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1145350/91ac334a2c137d08968ccc0bc474a02579602100/header.jpg?t=1779901265",
+    "price": {
+     "US": {
+      "initial": 2999,
+      "final": 1799,
+      "discount": 40
+     },
+     "TW": {
+      "initial": 48800,
+      "final": 29200,
+      "discount": 40
+     }
+    }
+   }
+  }
+ ],
+ "friends": [
+  {
+   "accountid": 2,
+   "games": [
+    413150,
+    892970,
+    504230,
+    548430,
+    646570,
+    322330,
+    1426210,
+    728880,
+    1794680,
+    105600,
+    588650
+   ]
+  },
+  {
+   "accountid": 3,
+   "games": [
+    367520,
+    548430,
+    1426210,
+    1272080,
+    1868140,
+    105600
+   ]
+  }
+ ],
+ "collections": [
+  {
+   "id": "favorite",
+   "name": {
+    "en": "favorite",
+    "zh-TW": "favorite"
+   },
+   "games": [
+    1245620,
+    413150,
+    105600,
+    292030
+   ]
+  },
+  {
+   "id": "uc-cozy",
+   "name": {
+    "en": "Cozy evenings",
+    "zh-TW": "悠閒夜晚"
+   },
+   "games": [
+    367520,
+    620,
+    1135690,
+    391540,
+    1426210,
+    227300,
+    1055540,
+    1868140,
+    105600,
+    255710
+   ]
+  },
+  {
+   "id": "uc-backlog",
+   "name": {
+    "en": "Backlog",
+    "zh-TW": "之後再玩"
+   },
+   "games": [
+    892970,
+    1135690,
+    753640,
+    949230,
+    1055540,
+    588650,
+    1716740,
+    268500
+   ]
+  },
+  {
+   "id": "uc-indie-friends",
+   "name": {
+    "en": "Indie with friends",
+    "zh-TW": "和朋友玩獨立遊戲"
+   },
+   "friends": [
+    2,
+    3
+   ],
+   "tag": 492
+  },
+  {
+   "id": "uc-rpg",
+   "name": {
+    "en": "RPGs",
+    "zh-TW": "角色扮演合集"
+   },
+   "tag": 122
+  }
+ ]
+}

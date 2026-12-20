@@ -89,6 +89,7 @@ test("whole-file allowed paths hold such text, others do not", () => {
         "locales/ko.json",
         "README.zh-TW.md",
         "src/migrate.rs",
+        "demo/library.json",
         "tests/fixtures/sample.vdf",
         "tests/fixtures/sub/a.json",
         "tests\\fixtures\\a.json",
@@ -102,6 +103,7 @@ test("whole-file allowed paths hold such text, others do not", () => {
         "src/app/migrate.rs",
         "web/src/migrate.rs",
         "tests/locales.rs",
+        "demo/record.mjs",
         "other/tests/fixtures/a.json",
         "x/locales/zh-TW.json",
     ]) {

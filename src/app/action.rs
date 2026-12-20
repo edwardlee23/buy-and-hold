@@ -391,8 +391,12 @@ const OPENER: &str = "explorer.exe";
 #[cfg(test)]
 const OPENER: &str = "buy-and-hold-test-no-such-program.exe";
 
-/// The addresses are all made here; the front end only gives an appid.
+/// The addresses are all made here; the front end only gives an appid. The demo opens nothing:
+/// its games do not exist, and it hands no address to the system.
 fn open(url: &str) -> std::io::Result<()> {
+    if cfg!(feature = "demo") && !cfg!(test) {
+        return Ok(());
+    }
     std::process::Command::new(OPENER)
         .arg(url)
         .spawn()

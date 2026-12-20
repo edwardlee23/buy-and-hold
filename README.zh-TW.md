@@ -1,0 +1,165 @@
+<p align="center">
+  <img src="assets/icon-256.png" width="128" alt="Buy and Hold 的程式圖示">
+</p>
+
+# Buy and Hold
+
+[English](README.md) | 繁體中文
+
+[![CI](https://github.com/edwardlee23/buy-and-hold/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/edwardlee23/buy-and-hold/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+排序、篩選並註記你的 Steam 收藏庫。唯讀的 Windows 桌面程式與命令列工具。
+
+![依兩個欄位排序、用標籤篩選、切換成卡片，再開啟一款遊戲的詳細資料](docs/demo.zh-TW.gif)
+
+*錄影用的是程式的示範模式：真實的 Steam 遊戲及其公開的商店資料與封面圖，僅作示意，擁有者是一位虛構的玩家（帳號、遊玩時數、收藏與註記都是虛構的）。Buy and Hold 與 Valve 及各遊戲的發行商無關；商標與美術作品屬於其各自的擁有者。*
+
+## 用途
+
+Buy and Hold 讀取電腦上 Steam 資料夾裡的收藏與遊玩時數，從 Steam 商店與 Web API 補上評價、發行日、標籤、價格等欄位，把整個收藏庫放在同一張表格裡，也能切換成卡片。你可以：
+
+- 同時依多個欄位排序（Shift＋點欄位標題加一層），並依名稱、標籤、遊玩狀態、功能、語言、評價、時數等條件篩選；
+- 看各個收藏（含動態收藏）、整個收藏庫，以及願望清單的價格與折扣；
+- 開啟一款遊戲的詳細資料：所有欄位、成就清單、近一年的時數與記錄到的價格；
+- 為每款遊戲寫註記（狀態、自評、備註），用自訂權重替收藏庫打分數，並存成檢視；
+- 追蹤遊玩時數的變化：程式每天開啟時都會記錄。
+
+它不會改動 Steam 的任何東西：Steam 的檔案只會被讀取，你的收藏維持原樣。
+
+介面有英文、繁體中文、日文、德文與韓文。日文、德文與韓文的翻譯還沒有母語人士檢查過，歡迎用 issue 或 pull request 指正。
+
+與 Valve 無關。Steam 是 Valve Corporation 的商標。
+
+## 進度
+
+開發中，還沒有正式發佈的版本。
+
+## 安裝
+
+需要 64 位元的 Windows 10 或 11。到 [Releases](https://github.com/edwardlee23/buy-and-hold/releases) 下載最新版的 `…_x64-setup.exe` 並執行。它只安裝給目前的使用者，裝在 `%LOCALAPPDATA%\Buy and Hold`，不需要系統管理員權限。Windows 11 內建 WebView2；沒有的話安裝程式會自動下載。
+
+安裝檔沒有程式碼簽章，所以 Windows SmartScreen 可能會擋下它，顯示「Windows 已保護您的電腦」。請先確認檔案是從本 repository 的 Releases 頁面下載的，再按「其他資訊」與「仍要執行」。
+
+Steam Web API key 不是必要的。沒有 key 時，程式顯示你的收藏、願望清單與它能在電腦上讀到的資料；有 key 時還能列出整個收藏庫、算出動態收藏，並為動態收藏抓取好友的遊戲庫。到 [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey) 申請後，在「API key…」輸入。key 只存在 Windows 認證管理員。
+
+## 從舊名稱的程式搬移
+
+這個程式以前叫 steam-collection-sorter。第一次啟動時如果找到它的資料，會詢問要不要複製過來：註記、遊玩與價格紀錄、設定、快取、縮圖與 API key。
+
+- 搬移前請先關閉舊版程式。舊資料只會被讀取，不會變動或刪除。
+- 選「略過」會以空白資料開始；舊資料留在原處，程式之後不會再詢問。
+- 損壞的舊檔案不會搬移：註記、紀錄與設定會從空白開始，原檔在新的資料夾另存為 `.bak`。
+
+## 自動更新與對外連線
+
+程式會從本 repository 的 GitHub Releases 下載 `latest.json` 來檢查新版本，一天最多一次；可以在「設定…」關掉「自動檢查更新」，改成自己按「立即檢查更新」。這個請求不帶任何關於你或你的收藏庫的資料：沒有 SteamID、key 或收藏。只有在你選擇更新時才會安裝，而且會先驗證簽章。
+
+除此之外，程式只連到 Steam：
+
+- `store.steampowered.com` 與 `api.steampowered.com`：商店資料、評價、標籤、價格與你的願望清單；有 key 時還有擁有的遊戲、成就與好友的遊戲庫。取得你自己清單的請求會帶你的 SteamID，需要 key 的請求會依 Web API 的要求帶上 key；
+- Steam 的圖片伺服器：電腦上 Steam 自己的快取裡沒有的封面。
+
+對每個主機每秒最多一個請求，抓到的資料存在快取裡，要等過期才會再抓。程式不會回傳任何使用統計。
+
+## 命令列
+
+`bnh.exe` 裝在主程式旁邊。它以主程式顯示的方式列出你的收藏庫，資料來自主程式保存的內容：它以唯讀方式開啟資料，從不連網，也不會改動任何東西，所以主程式開著時也能用。使用前請先開過主程式一次。
+
+```
+bnh list                                  # 主程式目前顯示的樣子
+bnh list --view Backlog --tag Indie --limit 10
+bnh list --wishlist --sort discount --csv > wishlist.csv
+bnh show 620                              # 一款遊戲：資料、註記、價格紀錄
+bnh stats --period year
+bnh export --out backup.json              # 和主程式相同的備份檔
+bnh accounts
+```
+
+`list` 的每個選項只取代主程式顯示內容裡自己那一項。`--json` 與 `--csv` 在任何語言下欄位名稱都是英文；`bnh --help` 列出所有選項。結束碼：0 成功、1 執行失敗、2 用法錯誤。
+
+文字內容（遊戲名稱、標籤）和主程式一樣隨語言而變。腳本請加上 `--lang`，例如 `bnh list --json --lang en`，這樣主程式換了語言，輸出也不會變。
+
+### 在任何資料夾執行 bnh
+
+安裝程式不會修改你的 `PATH`。要在任何資料夾執行 `bnh`，請把程式的資料夾（預設是 `%LOCALAPPDATA%\Buy and Hold`）加進你帳號的 `Path`：
+
+1. 開啟「開始」功能表，搜尋「編輯您帳戶的環境變數」。
+2. 在「使用者變數」選 `Path`，按「編輯」。在開啟的視窗按「新增」，輸入 `%LOCALAPPDATA%\Buy and Hold`，按「確定」。
+   如果「使用者變數」裡沒有 `Path`，改在那裡按「新增」，名稱輸入 `Path`、值輸入 `%LOCALAPPDATA%\Buy and Hold`，按「確定」。
+3. 按「確定」關閉視窗，再開一個新的終端機。
+
+在 PowerShell 也能做到，它會保留 `%USERPROFILE%\...` 這類項目的原樣，資料夾已經在裡面時不會重複加入：
+
+```powershell
+$entry = '%LOCALAPPDATA%\Buy and Hold'
+$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+$path = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+$entries = @($path -split ';' | Where-Object { $_ })
+$expanded = $entries | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') }
+if ($expanded -notcontains [Environment]::ExpandEnvironmentVariables($entry)) {
+    $key.SetValue('Path', ($entries + $entry) -join ';', 'ExpandString')
+}
+$key.Close()
+```
+
+用這個方法改的話，之後啟動的程式要等你登出再登入才看得到；用上面的對話框改，新開的終端機馬上就看得到。
+
+## 資料存放
+
+- Steam Web API key 存在 Windows 認證管理員，項目名稱是 `steam-web-api-key.buy-and-hold`，可以在「API key…」刪除。
+- 其他資料都在 `%LOCALAPPDATA%\buy-and-hold\data\`：
+  - `cache.sqlite` 與 `thumbs\` 是快取：刪掉後程式會重新抓取。
+  - `notes.sqlite` 是你寫的註記（狀態、自評、備註）。**不要連同快取一起刪**：它抓不回來。
+  - `history.sqlite` 是每天的遊玩時數與願望清單的價格紀錄。過去的資料同樣抓不回來，**也不要連同快取一起刪**。
+  - `settings.json` 是設定與檢視；刪掉後程式會以預設值開始。
+  - `before-restore-<日期時間>.json` 是每次還原前自動另存的資料，確定用不到後可以自己刪掉。
+- WebView2 的檔案在 `%LOCALAPPDATA%\buy-and-hold\webview\`，可以刪。
+- 解除安裝不會刪除以上資料。
+
+### 備份與還原
+
+「備份…」把所有帳號的註記、遊玩與價格紀錄，以及設定與檢視存成一個檔案。檔案不含 API key，但含 Steam 帳號代號與你寫的所有備註，請不要公開分享。不要在程式執行中直接複製 `.sqlite` 檔，可能會漏掉剛寫入的資料。
+
+還原時先按「檢查檔案」看備份的內容，再按「還原」：
+
+- 註記與紀錄是合併的，不會刪掉這台電腦上的資料。同一款遊戲兩邊都有註記時留較新的；刪掉過的註記如果在備份裡，會再出現。
+- 設定與檢視整份換成備份裡的。
+
+要回到還原前的樣子：
+
+1. 關閉程式。
+2. 把資料夾裡的 `notes.sqlite`、`history.sqlite`（連同同名的 `-wal`、`-shm`）與 `settings.json` 移到別處，先不要刪掉。
+3. 開啟程式，還原當時自動另存的 `before-restore-<日期時間>.json`。
+
+## 開發
+
+只支援 Windows。需要：
+
+- Rust 1.96 以上（MSVC 工具鏈）
+- Node.js 24 以上
+- WebView2（Windows 11 內建）
+
+```
+npm ci
+npm run tauri dev      # 執行，前端改了會即時更新
+npm run installer      # 在本機建置安裝檔，在 target\release\bundle\nsis\
+npm run check          # CI 執行的所有檢查
+```
+
+程式從不寫入 Steam 資料夾。你的 Steam Web API key 只存在 Windows 認證管理員。
+
+上面這段 GIF 來自示範模式：一個以虛構玩家的 Steam 資料夾、遊玩時數與註記搭配真實 Steam 遊戲的建置，不連網、不用認證管理員、不開啟任何連結，也不碰你的資料。正式的安裝檔不包含它。遊戲的公開商店資料在 `demo/library.json`（`node demo/fetch-store.mjs` 會從 Steam 商店重新取得）。錄製腳本會在啟動示範版之前，從 Steam 的圖片伺服器下載封面圖；沒有下載時，示範版會自己畫封面。介面改了之後，要重錄這段和英文 README 的 GIF（需要 `ffmpeg`）：
+
+```
+npm run demo                                                     # 建置示範版
+npm run demo:record -- --lang en --work <空的資料夾>              # docs/demo.en.gif
+npm run demo:record -- --lang zh-TW --work <空的資料夾>           # docs/demo.zh-TW.gif
+# 工作資料夾必須在 repo 之外：下載的封面圖不能被提交
+```
+
+開 pull request 前請先看 [CONTRIBUTING.md](CONTRIBUTING.md)；開發規則與目錄結構見 [AGENTS.md](AGENTS.md)。
+
+## 授權
+
+[MIT](LICENSE)

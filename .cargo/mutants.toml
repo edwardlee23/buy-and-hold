@@ -2,6 +2,8 @@
 # The unit tests are all in the library; without --lib the executable is built too, which needs
 # web/dist.
 additional_cargo_test_args = ["--lib"]
+# The demo (src/demo.rs) is compiled, and so tested, only with its feature.
+features = ["demo"]
 # The tests of the Tauri shell are in the executable, which --lib does not run; test_app and
 # test_rig are shared test code.
 # bnh.exe's main is tested by tests/cli.rs, which needs the executables too.
@@ -29,4 +31,7 @@ exclude_re = [
     # Default is Taiwan, so on a computer set to Taiwan the result is the same; elsewhere (such as
     # the CI runner) the_region_of_this_computer catches it. Windows' region cannot be set in a test.
     'region\.rs:\d+:5: replace system_region -> Region with Default::default\(\)',
+    # A demo cover's ridge line is a sum of sines; a pixel row lands exactly on that float height
+    # only by coincidence: the hashed covers are the same with >= (cargo-mutants found no change).
+    'demo\.rs:\d+:19: replace > with >= in landscape',
 ]

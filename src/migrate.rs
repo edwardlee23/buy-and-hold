@@ -224,7 +224,7 @@ fn may_be_running(list: Option<&[(u32, String)]>) -> bool {
 
 /// The running processes; None when Windows does not give a complete list. Asks Windows
 /// directly, because tasklist can take most of a minute on a busy computer.
-fn process_list() -> Option<Vec<(u32, String)>> {
+pub(crate) fn process_list() -> Option<Vec<(u32, String)>> {
     // SAFETY: entry is a valid PROCESSENTRY32W with its dwSize set, as the calls need it, and
     // the handle is valid until it is closed here, once.
     unsafe {
