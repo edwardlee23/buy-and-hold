@@ -38,14 +38,6 @@ impl WindowsKeyStore {
         }
     }
 
-    /// The entry that another service name has for the same key.
-    pub(crate) fn for_service(service: &str) -> Self {
-        Self {
-            service: service.to_string(),
-            user: DEFAULT_USER.to_string(),
-        }
-    }
-
     /// (service, user).
     #[cfg(test)]
     pub(crate) fn target(&self) -> (&str, &str) {

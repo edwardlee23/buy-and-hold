@@ -51,11 +51,11 @@ fn emit(handle: &AppHandle, event: UpdateEvent) {
 
 /// What the update bar shows when the page starts: an automatic check may have found a version
 /// before the page listened.
-pub fn shown(handle: &AppHandle) -> Result<Option<UpdateEvent>, String> {
+pub fn shown(handle: &AppHandle) -> Option<UpdateEvent> {
     let (shell, updates) = (handle.state::<Shell>(), handle.state::<Updates>());
-    let app = shell.lock()?;
+    let app = shell.lock();
     let last = locked(&updates.last);
-    Ok(app.update_shown_again(last.as_ref()))
+    app.update_shown_again(last.as_ref())
 }
 
 /// Whether this build has a real public key; while it has the placeholder nothing is checked. The
@@ -74,25 +74,22 @@ fn can_update(handle: &AppHandle) -> bool {
     update::can_update(pubkey)
 }
 
-/// Checks in the background once the App exists (not while the decision about old data is
-/// pending), at most once a day and only when the user has not turned it off. Failures are not
-/// shown.
+/// Checks in the background, at most once a day and only when the user has not turned it off.
+/// Failures are not shown.
 pub fn auto_check(handle: &AppHandle) {
     if !can_update(handle) {
         return;
     }
     let shell = handle.state::<Shell>();
-    if shell.update(handle, App::begin_auto_check) == Ok(true) {
+    if shell.update(handle, App::begin_auto_check) {
         spawn_check(handle.clone(), false);
     }
 }
 
 /// A check the user asked for; the result comes as an "update" event.
-pub fn manual_check(handle: &AppHandle) -> Result<(), String> {
-    // Not while the decision about old data is pending.
-    drop(handle.state::<Shell>().lock()?);
+pub fn manual_check(handle: &AppHandle) {
     if handle.state::<Updates>().busy.running() {
-        return Ok(());
+        return;
     }
     if !can_update(handle) {
         emit(
@@ -102,10 +99,9 @@ pub fn manual_check(handle: &AppHandle) -> Result<(), String> {
                 message: t!("update.cannot_update"),
             },
         );
-        return Ok(());
+        return;
     }
     spawn_check(handle.clone(), true);
-    Ok(())
 }
 
 fn spawn_check(handle: AppHandle, manual: bool) {
@@ -138,13 +134,11 @@ fn spawn_check(handle: AppHandle, manual: bool) {
         };
         let updates = handle.state::<Updates>();
         let held = locked(&updates.found).as_ref().map(offer_of);
-        let Some(answer) = handle
-            .state::<Shell>()
-            .try_lock()
-            .map(|app| app.after_update_check(checked, manual, held.as_ref()))
-        else {
-            return;
-        };
+        let answer =
+            handle
+                .state::<Shell>()
+                .lock()
+                .after_update_check(checked, manual, held.as_ref());
         // A check during an installation changes nothing.
         if updates.busy.running() {
             return;
@@ -177,7 +171,6 @@ fn offer_of(u: &Update) -> Offer {
 /// Installs the version offered; a second press while one runs does nothing. The program ends
 /// when the installer starts; otherwise the offer is shown again with the reason.
 pub fn install(handle: &AppHandle) -> Result<(), String> {
-    drop(handle.state::<Shell>().lock()?);
     // The download has no whole-request limit (the plugin leaves Update::timeout as None);
     // STALL_TIMEOUT applies.
     let Some(found) = locked(&handle.state::<Updates>().found).clone() else {
@@ -238,7 +231,7 @@ impl InstallSteps for Steps<'_> {
     fn prepare(&mut self) -> Result<(), String> {
         self.handle
             .state::<Shell>()
-            .update(self.handle, App::prepare_update)?
+            .update(self.handle, App::prepare_update)
     }
 
     fn install(&mut self, bytes: &[u8]) -> Result<(), String> {
@@ -246,8 +239,7 @@ impl InstallSteps for Steps<'_> {
     }
 
     fn resume(&mut self) {
-        let _ = self
-            .handle
+        self.handle
             .state::<Shell>()
             .update(self.handle, App::resume_after_update_failure);
         // In case anything hid the window before the installer failed to start: the failure

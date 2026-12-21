@@ -19,9 +19,6 @@ use crate::t;
 const FORMAT: &str = "buy-and-hold-backup";
 /// Price records and settings may have a store region; without one they are from Taiwan.
 const VERSION: u32 = 2;
-/// Backups of the app under its earlier name: the same content, only ever in this version.
-const OLD_FORMAT: &str = "steam-collection-sorter-backup";
-const OLD_VERSION: u32 = 1;
 
 /// The end of the year 9999 (Unix seconds); any later time is surely wrong.
 const MAX_TIME: i64 = 253_402_300_799;
@@ -149,11 +146,10 @@ impl Backup {
         let version = value["version"].as_u64();
         match value["format"].as_str() {
             Some(FORMAT) if version == Some(VERSION.into()) => {}
-            Some(OLD_FORMAT) if version == Some(OLD_VERSION.into()) => {}
             Some(FORMAT) if version > Some(VERSION.into()) => {
                 return Err(t!("backup.too_new", version = version.unwrap_or_default()));
             }
-            Some(FORMAT | OLD_FORMAT) => {
+            Some(FORMAT) => {
                 return Err(t!("backup.version_mismatch"));
             }
             _ => return Err(t!("backup.not_ours")),
@@ -279,11 +275,9 @@ mod tests {
         assert_eq!(regions, [Region::Us, Region::Tw]);
     }
 
-    /// A sample from before store regions, in the old format or as version 2.
-    fn without_regions(format: &str, version: u32) -> Value {
+    /// A sample from before store regions.
+    fn without_regions() -> Value {
         let mut v = sample();
-        v["format"] = json!(format);
-        v["version"] = json!(version);
         v["data"]["prices"][0]
             .as_object_mut()
             .unwrap()
@@ -297,15 +291,14 @@ mod tests {
         v
     }
 
-    /// A backup of the app under its earlier name, written before columns had ids.
+    /// Column widths saved under an old column title are read under the column's id.
     #[test]
-    fn version_1_is_read_and_written_back_as_version_2() {
-        let mut v = without_regions("steam-collection-sorter-backup", 1);
+    fn old_column_titles_become_ids() {
+        let mut v = without_regions();
         v["data"]["settings"]["column_widths"] = json!({"名稱": 300, "price": 120, "x": 1}); // cjk-ok: an old Chinese column title
         let b = parse(&v).unwrap();
         let want = [("name".to_string(), 300), ("price".to_string(), 120)];
         assert_eq!(b.settings.column_widths, want.into());
-        assert_eq!(b.app_version, "0.6.0");
         let again: Value = serde_json::from_str(&b.to_json().unwrap()).unwrap();
         assert_eq!(again["format"], "buy-and-hold-backup");
         assert_eq!(again["version"], 2);
@@ -320,16 +313,11 @@ mod tests {
     /// the region of their price limit.
     #[test]
     fn backups_without_regions_are_from_taiwan() {
-        for (format, version) in [
-            ("steam-collection-sorter-backup", 1),
-            ("buy-and-hold-backup", 2),
-        ] {
-            let b = parse(&without_regions(format, version)).unwrap();
-            assert_eq!(b.history.prices[0].region, Region::Tw, "{version}");
-            assert_eq!(b.settings.region, Region::Tw, "{version}");
-            assert_eq!(b.settings.filter.price_region, None, "{version}");
-            assert_eq!(b.settings.filter.price_max_region(), Some(Region::Tw));
-        }
+        let b = parse(&without_regions()).unwrap();
+        assert_eq!(b.history.prices[0].region, Region::Tw);
+        assert_eq!(b.settings.region, Region::Tw);
+        assert_eq!(b.settings.filter.price_region, None);
+        assert_eq!(b.settings.filter.price_max_region(), Some(Region::Tw));
         // Version 2 with regions keeps them.
         assert_eq!(
             parse(&sample()).unwrap().history.prices[0].region,
@@ -344,9 +332,6 @@ mod tests {
                 ("buy-and-hold-backup", 3, "請先更新程式"), // cjk-ok: zh-TW wording
                 ("buy-and-hold-backup", 1, "不是有效的備份檔"), // cjk-ok: zh-TW wording
                 ("buy-and-hold-backup", 0, "不是有效的備份檔"), // cjk-ok: zh-TW wording
-                ("steam-collection-sorter-backup", 0, "不是有效的備份檔"), // cjk-ok: zh-TW wording
-                ("steam-collection-sorter-backup", 2, "不是有效的備份檔"), // cjk-ok: zh-TW wording
-                ("steam-collection-sorter-backup", 3, "不是有效的備份檔"), // cjk-ok: zh-TW wording
                 ("another-backup", 2, "不是本程式的備份檔"), // cjk-ok: zh-TW wording
             ] {
                 let mut v = sample();

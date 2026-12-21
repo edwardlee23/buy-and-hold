@@ -5,12 +5,11 @@ use buy_and_hold::app::ThumbDirs;
 use tauri::http::{Response, StatusCode, header};
 
 /// path is the path part of the URL; 404 when it is not a plain appid or there is no image.
-/// dirs is None while the migration is pending.
-pub fn response(dirs: Option<&ThumbDirs>, path: &str) -> Response<Vec<u8>> {
+pub fn response(dirs: &ThumbDirs, path: &str) -> Response<Vec<u8>> {
     let image = path
         .strip_prefix('/')
         .and_then(|id| id.parse().ok())
-        .and_then(|id| dirs?.read(id));
+        .and_then(|id| dirs.read(id));
     let mut response = Response::new(Vec::new());
     // The version counts from 0 at each start, so a cache could return a replaced old image;
     // reading a local file is fast, so no cache is needed.

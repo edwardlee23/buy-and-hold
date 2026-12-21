@@ -5,7 +5,6 @@ import type {
     Acted,
     Action,
     Details,
-    MigrationReport,
     NoteEdit,
     Period,
     Row,
@@ -36,11 +35,6 @@ export const exportBackup = (path: string) => invoke<string>("export_backup", { 
 /** Returns a summary of the contents; restoreBackup restores this one. */
 export const checkBackup = (path: string) => invoke<string[]>("check_backup", { path });
 export const restoreBackup = () => invoke<string>("restore_backup");
-
-/** While this is "pending", only the two commands below and finishClose work. */
-export const getMigration = () => invoke<"none" | "pending">("get_migration");
-export const runMigration = () => invoke<MigrationReport>("run_migration");
-export const skipMigration = () => invoke<void>("skip_migration");
 
 /** The backend state changed; a payload of true means the table rows changed too. */
 export const onChanged = (f: (rows: boolean) => void) =>

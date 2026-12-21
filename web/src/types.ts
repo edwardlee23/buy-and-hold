@@ -306,16 +306,6 @@ export type UpdateEvent =
  */
 export type Acted = { version: number; ok: boolean };
 
-/** What was moved from the app's earlier name (Report in src/migrate.rs). */
-export type MigrationReport = {
-    notes: number;
-    play_records: number;
-    price_records: number;
-    /** A key that was not moved is not in here but in key_failed. */
-    damaged: ("notes" | "history" | "settings" | "cache" | "thumbs")[];
-    key_failed: boolean;
-};
-
 /**
  * Sends an action; returns the state version that holds its result, or null when it was not done
  * (the reason shows on screen).
