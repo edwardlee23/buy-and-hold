@@ -140,6 +140,11 @@ export type Row = {
     p?: number;
     /** The reviews' rating class, coloured as on Steam; left out when there is none. */
     r?: "positive" | "mixed" | "negative";
+    /**
+     * The thumbnail opens the store page, as the game is not owned (wishlist); left out when it
+     * opens the game's page in the Steam library.
+     */
+    w?: boolean;
 };
 
 export type Note = { status: NoteStatus | null; rating: number | null; text: string };
@@ -279,6 +284,8 @@ export type Action =
     | { type: "bulk_note"; account: number; ids: number[]; change: NoteChange }
     | { type: "force"; id: number }
     | { type: "open_steam"; id: number }
+    /** A click on the table thumbnail; the back end decides between library and store page. */
+    | { type: "open_thumb"; id: number }
     | { type: "open_store"; id: number }
     | { type: "dismiss_error"; line: string }
     | { type: "dismiss_dropped" }

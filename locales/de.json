@@ -316,6 +316,7 @@
     "wishlist.failed_recently": "Die Wunschliste konnte zuletzt nicht abgerufen werden; ein neuer Versuch folgt erst einen Tag danach",
     "filter.not_applied": "Der Filter konnte nicht angewendet werden: {error}",
     "store.steam_not_opened": "Die Shopseite konnte nicht in der Steam-App geöffnet werden: {error}",
+    "store.library_not_opened": "Das Spiel konnte nicht in der Steam-Bibliothek geöffnet werden: {error}",
     "store.browser_not_opened": "Die Shopseite konnte nicht im Browser geöffnet werden: {error}",
     "steam_files.kept_previous": "{error} (es gelten weiter die bisherigen Daten)",
     "steam_files.appinfo_skipped": {
@@ -571,8 +572,10 @@
     "menu.open_this_steam": "Dieses Spiel in der Steam-App öffnen",
     "menu.open_store": "Shopseite im Browser öffnen",
     "menu.open_this_store": "Shopseite dieses Spiels im Browser öffnen",
-    "thumb.hint": "Klicken, um die Shopseite in der Steam-App zu öffnen",
-    "thumb.open": "{game} in der Steam-App öffnen",
+    "thumb.hint": "Klicken, um das Spiel in der Steam-Bibliothek zu öffnen",
+    "thumb.open": "{game} in der Steam-Bibliothek öffnen",
+    "thumb.store_hint": "Klicken, um die Shopseite in der Steam-App zu öffnen",
+    "thumb.store_open": "{game} in der Steam-App öffnen",
     "bulk.selected": {
         "one": "{count} Spiel ausgewählt",
         "other": "{count} Spiele ausgewählt"

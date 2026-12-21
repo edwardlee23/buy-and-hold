@@ -20,18 +20,23 @@ export function Picture({ image }: { image: Image }) {
 }
 
 /**
- * The table thumbnail. A click opens the store page in the Steam app; on the keyboard, the same
- * item in the context menu. Focus must stay on the list: after scrolling this row is removed, and
- * focus here would vanish with it.
+ * The table thumbnail. A click opens the game's page in the Steam library, or the store page in the
+ * Steam app for a game not owned (row.w); on the keyboard, the context menu opens the store page.
+ * Focus must stay on the list: after scrolling this row is removed, and focus here would vanish
+ * with it.
  */
 export function Thumb({ row, open }: { row: Row; open: () => void }) {
+    const game = row.c[0] ?? "";
+    const [hint, label] = row.w
+        ? [t("thumb.store_hint"), t("thumb.store_open", { game })]
+        : [t("thumb.hint"), t("thumb.open", { game })];
     return (
         <button
             type="button"
             className="thumb"
             tabIndex={-1}
-            title={t("thumb.hint")}
-            aria-label={t("thumb.open", { game: row.c[0] ?? "" })}
+            title={hint}
+            aria-label={label}
             onMouseDown={(e) => {
                 e.preventDefault();
                 focusList();

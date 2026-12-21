@@ -135,8 +135,8 @@ test.each(["Table", "Cards"] as const)("%s: the rows change without new rows", a
     const { backend } = await start(sampleUi({ layout }));
     await switchTo(backend, "en");
     if (layout === "Table") {
-        const picture = screen.getByRole("button", { name: "Open Game 1 in the Steam app" });
-        expect(picture.title).toBe("Click to open the store page in the Steam app");
+        const picture = screen.getByRole("button", { name: "Open Game 1 in the Steam library" });
+        expect(picture.title).toBe("Click to open the game in the Steam library");
     } else {
         expect(screen.getAllByText("Reviews: 95% · 極度好評（1,234 則）")).toHaveLength(2); // cjk-ok: zh-TW sample state
         expect(screen.getAllByText("Score 72 · 想玩＊")).toHaveLength(2); // cjk-ok: zh-TW sample state

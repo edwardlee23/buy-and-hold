@@ -216,6 +216,10 @@ pub struct Row<'a> {
     /// The reviews' rating class, for their colour; left out when there is none.
     #[serde(skip_serializing_if = "Option::is_none")]
     r: Option<ReviewClass>,
+    /// The thumbnail opens the store page, not the library page: the game is not owned (see
+    /// App::has_library_page); left out when false.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    w: bool,
 }
 
 impl App {
@@ -407,6 +411,7 @@ impl App {
                 h: r.price_trend.as_ref().map(price_record_hint),
                 p: r.score.map(score_share),
                 r: r.review.as_ref().and_then(review_class),
+                w: !self.has_library_page(r.appid),
             })
             .collect()
     }
@@ -595,6 +600,47 @@ mod tests {
             assert!(app.explain(1).contains("分 × 權重")); // cjk-ok: zh-TW wording
             assert_eq!(app.explain(999), "");
         });
+    }
+
+    /// Only a game not owned, which only the wishlist shows, has no library page for its thumbnail.
+    #[test]
+    fn table_rows_mark_the_thumbnail_of_a_game_not_owned() {
+        use crate::fetch::parse::WishlistItem;
+        let (mut app, _jobs, _ev) = app();
+        // Collection uc-a = [1, 2]: 2 is owned, 7 is only on the wishlist.
+        app.wishlist = Source::Ready(
+            [2, 7]
+                .map(|appid| WishlistItem {
+                    appid,
+                    priority: None,
+                    date_added: None,
+                })
+                .to_vec(),
+        );
+        let marked = |app: &mut App, choice: CollectionChoice| {
+            app.settings.collection = choice;
+            app.rebuild_all(false);
+            let rows = serde_json::to_value(app.table()).unwrap();
+            let mut ids: Vec<(u64, Option<bool>)> = (rows.as_array().unwrap().iter())
+                .map(|r| {
+                    (
+                        r["id"].as_u64().unwrap(),
+                        r.get("w").map(|w| w.as_bool().unwrap()),
+                    )
+                })
+                .collect();
+            ids.sort_unstable();
+            ids
+        };
+        assert_eq!(
+            marked(&mut app, CollectionChoice::Wishlist),
+            [(2, None), (7, Some(true))]
+        );
+        assert!(
+            marked(&mut app, CollectionChoice::AllCollections)
+                .iter()
+                .all(|(_, w)| w.is_none())
+        );
     }
 
     #[test]

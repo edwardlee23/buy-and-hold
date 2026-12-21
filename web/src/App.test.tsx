@@ -375,7 +375,7 @@ test("the current preset is matched by id and shown by its label", async () => {
 
 test("a thumbnail that fails to load shows the reason, and is tried again when the version changes", async () => {
     const { backend } = await start(sampleUi(), sampleRows(1));
-    const button = screen.getByRole("button", { name: "在 Steam 應用程式開啟Game 1" }); // cjk-ok: zh-TW wording
+    const button = screen.getByRole("button", { name: "在 Steam 收藏庫開啟Game 1" }); // cjk-ok: zh-TW wording
     const image = () => button.querySelector("img");
     fireEvent.error(image() as HTMLImageElement);
     expect(button.textContent).toBe("…");
@@ -715,11 +715,23 @@ test("details panel: closes when the game is not in the list; with a menu open, 
     await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
 });
 
-test("a click on the thumbnail only opens the store page, not the details panel", async () => {
+test("a click on the thumbnail only opens the game in the Steam library, not the details panel", async () => {
     const { backend, user } = await start();
-    await user.click(screen.getByRole("button", { name: "在 Steam 應用程式開啟Game 1" })); // cjk-ok: zh-TW wording
-    expect(backend.actions()).toEqual([{ type: "open_steam", id: 1 }]);
+    const thumb = screen.getByRole("button", { name: "在 Steam 收藏庫開啟Game 1" }); // cjk-ok: zh-TW wording
+    expect(thumb.title).toBe("點擊在 Steam 收藏庫開啟這款遊戲"); // cjk-ok: zh-TW wording
+    await user.click(thumb);
+    expect(backend.actions()).toEqual([{ type: "open_thumb", id: 1 }]);
     expect(screen.queryByRole("complementary")).toBeNull();
+});
+
+test("the thumbnail of a game not owned says it opens the store page", async () => {
+    const rows = sampleRows(2).map((r) => (r.id === 2 ? { ...r, w: true } : r));
+    const { backend, user } = await start(sampleUi(), rows);
+    expect(screen.getByRole("button", { name: "在 Steam 收藏庫開啟Game 1" })).toBeTruthy(); // cjk-ok: zh-TW wording
+    const thumb = screen.getByRole("button", { name: "在 Steam 應用程式開啟Game 2" }); // cjk-ok: zh-TW wording
+    expect(thumb.title).toBe("點擊在 Steam 應用程式開啟商店頁"); // cjk-ok: zh-TW wording
+    await user.click(thumb);
+    expect(backend.actions()).toEqual([{ type: "open_thumb", id: 2 }]);
 });
 
 test("details panel: a comment of only whitespace is saved as empty without touching the text being typed; changes made elsewhere update it", async () => {

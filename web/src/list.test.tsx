@@ -79,7 +79,7 @@ test("the status column hints the comment; the score column fetches its details 
 
 test("a double click on the thumbnail does not open the notes dialog", async () => {
     const { backend, user } = await start();
-    await user.dblClick(screen.getByRole("button", { name: "在 Steam 應用程式開啟Game 1" })); // cjk-ok: zh-TW wording
+    await user.dblClick(screen.getByRole("button", { name: "在 Steam 收藏庫開啟Game 1" })); // cjk-ok: zh-TW wording
     // Double-click another row too, to be sure the first one read no notes.
     await user.dblClick(screen.getByRole("gridcell", { name: "Game 2" }));
     await screen.findByRole("dialog");
@@ -101,8 +101,8 @@ test("with focus on a column title button, Enter presses only that button", asyn
 test("after a click on the thumbnail, focus is on the list and the arrow keys keep going", async () => {
     const { backend, user } = await start(sampleUi(), sampleRows(100));
     const list = screen.getByRole("grid");
-    await user.click(screen.getByRole("button", { name: "在 Steam 應用程式開啟Game 1" })); // cjk-ok: zh-TW wording
-    await waitFor(() => expect(backend.actions()).toEqual([{ type: "open_steam", id: 1 }]));
+    await user.click(screen.getByRole("button", { name: "在 Steam 收藏庫開啟Game 1" })); // cjk-ok: zh-TW wording
+    await waitFor(() => expect(backend.actions()).toEqual([{ type: "open_thumb", id: 1 }]));
     expect(document.activeElement).toBe(list);
     await user.keyboard("{ArrowDown>40/}");
     expect(list.getAttribute("aria-activedescendant")).toBe("game-40");
