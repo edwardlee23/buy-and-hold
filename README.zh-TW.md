@@ -31,10 +31,6 @@ Buy and Hold 讀取電腦上 Steam 資料夾裡的收藏與遊玩時數，從 St
 
 與 Valve 無關。Steam 是 Valve Corporation 的商標。
 
-## 進度
-
-開發中，還沒有正式發佈的版本。
-
 ## 安裝
 
 需要 64 位元的 Windows 10 或 11。到 [Releases](https://github.com/edwardlee23/buy-and-hold/releases) 下載最新版的 `…_x64-setup.exe` 並執行。它只安裝給目前的使用者，裝在 `%LOCALAPPDATA%\Buy and Hold`，不需要系統管理員權限。Windows 11 內建 WebView2；沒有的話安裝程式會自動下載。

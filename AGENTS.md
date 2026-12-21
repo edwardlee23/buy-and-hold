@@ -192,4 +192,4 @@ assets/icon-256.png        256px icon; icon-16.png is the hand-drawn 16px versio
 
 ## Phase status
 
-The code has been imported; there is no release yet. Further features and fixes go through issues and pull requests.
+Version 1.0.0 is the first release. Further features and fixes go through issues and pull requests.
