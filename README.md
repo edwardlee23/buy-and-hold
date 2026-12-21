@@ -31,10 +31,6 @@ The interface is in English, Traditional Chinese, Japanese, German and Korean. T
 
 Not affiliated with Valve. Steam is a trademark of Valve Corporation.
 
-## Status
-
-Work in progress: there is no release yet.
-
 ## Install
 
 You need 64-bit Windows 10 or 11. Download the `…_x64-setup.exe` file of the latest release from [Releases](https://github.com/edwardlee23/buy-and-hold/releases) and run it. It installs for your account only, into `%LOCALAPPDATA%\Buy and Hold`, and needs no administrator rights. WebView2 is part of Windows 11; where it is missing, the installer downloads it.
