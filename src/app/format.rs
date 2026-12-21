@@ -1,6 +1,7 @@
 //! Text format of each table column.
 
 use chrono::{Local, Offset, TimeZone};
+use serde::Serialize;
 
 use crate::history::PriceTrend;
 use crate::i18n::{Lang, join, lang};
@@ -66,7 +67,7 @@ fn group_thousands(n: u32) -> String {
 /// Rating: `92% · desc (1,234 reviews)`, the percentage first so a narrow column or a card cuts
 /// off the end and not the number; with fewer than 10 reviews there is no percentage.
 pub fn format_review(r: &Review) -> String {
-    let text = if r.total >= 10 {
+    let text = if r.total >= MIN_RATED_REVIEWS {
         let total = group_thousands(r.total);
         if r.desc.is_empty() {
             t!("review.percent", percent = r.percent, total = total)
@@ -83,6 +84,33 @@ pub fn format_review(r: &Review) -> String {
     };
     // Without a description, the text would start with the space after it.
     text.trim_start().to_string()
+}
+
+/// Below this many reviews there is no percentage and no rating class, as on Steam.
+const MIN_RATED_REVIEWS: u32 = 10;
+
+/// Steam's rating class of a review summary, which the front end colours as Steam does; the text
+/// stays the source of meaning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReviewClass {
+    Positive,
+    Mixed,
+    Negative,
+}
+
+/// Steam's bands: 70% and up is positive, 40% to 69% mixed, below 40% negative; none with too
+/// few reviews to have a percentage.
+pub fn review_class(r: &Review) -> Option<ReviewClass> {
+    if r.total < MIN_RATED_REVIEWS {
+        None
+    } else if r.percent >= 70 {
+        Some(ReviewClass::Positive)
+    } else if r.percent >= 40 {
+        Some(ReviewClass::Mixed)
+    } else {
+        Some(ReviewClass::Negative)
+    }
 }
 
 /// Achievements: `12/40 (30%)`; the percentage is rounded down.
@@ -283,6 +311,32 @@ mod tests {
             let r = Review::from_counts("", 1135, 1234);
             assert_eq!(format_review(&r), "92%（1,234 則）"); // cjk-ok: zh-TW wording
         });
+    }
+
+    #[test]
+    fn review_class_follows_steams_bands() {
+        let class = |positive, total| review_class(&Review::from_counts("", positive, total));
+        // Fewer than 10 reviews have no class, whatever the share.
+        assert_eq!(class(0, 0), None);
+        assert_eq!(class(9, 9), None);
+        assert_eq!(class(0, 9), None);
+        for (percent, want) in [
+            (100, ReviewClass::Positive),
+            (70, ReviewClass::Positive),
+            (69, ReviewClass::Mixed),
+            (40, ReviewClass::Mixed),
+            (39, ReviewClass::Negative),
+            (0, ReviewClass::Negative),
+        ] {
+            let r = Review {
+                desc: String::new(),
+                percent,
+                positive: 0,
+                total: 10,
+            };
+            assert_eq!(review_class(&r), Some(want), "{percent}%");
+        }
+        assert_eq!(serde_json::to_value(ReviewClass::Mixed).unwrap(), "mixed");
     }
 
     #[test]

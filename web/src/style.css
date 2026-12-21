@@ -8,9 +8,14 @@
     --line: light-dark(#d3d9e2, #313a49);
     --text: light-dark(#1b2230, #dfe5ee);
     --muted: light-dark(#566176, #9aa7bb);
-    --accent: light-dark(#1b62b8, #69b1ff);
+    /* The amber of the icon's disc. */
+    --accent: light-dark(#a14d00, #f0a050);
     --error: light-dark(#b3261e, #ff8a80);
     --on-accent: light-dark(#ffffff, #14181f);
+    /* Steam's review colours, each readable on every background a row or card can have. */
+    --positive: light-dark(#1a64a6, #66c0f4);
+    --mixed: light-dark(#7a5f1e, #c9ad78);
+    --negative: light-dark(#b23c17, #f08a6c);
     font:
         14px / 1.4 "Segoe UI",
         "Microsoft JhengHei UI",
@@ -734,6 +739,20 @@ form {
     border-radius: 5px;
     color: var(--accent);
     font-size: 12px;
+}
+
+/* The text says the rating; the colour only lets it be read at a glance. High contrast mode
+   replaces it with the text colour. */
+.review-positive {
+    color: var(--positive);
+}
+
+.review-mixed {
+    color: var(--mixed);
+}
+
+.review-negative {
+    color: var(--negative);
 }
 
 .hint,

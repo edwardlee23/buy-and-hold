@@ -138,6 +138,8 @@ export type Row = {
     h?: string;
     /** The score in whole points (0 to 100), for its bar; left out when there is no score. */
     p?: number;
+    /** The reviews' rating class, coloured as on Steam; left out when there is none. */
+    r?: "positive" | "mixed" | "negative";
 };
 
 export type Note = { status: NoteStatus | null; rating: number | null; text: string };
