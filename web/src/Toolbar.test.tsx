@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { sampleUi } from "./test/backend";
 import { start } from "./test/start";
@@ -87,4 +87,45 @@ test("clicking the current view: not sent again when unchanged, back to the save
     await screen.findByRole("button", { name: "檢視：Backlog（已修改）" }); // cjk-ok: zh-TW wording
     await pick();
     expect(backend.actions()).toEqual([{ type: "view", action: { Switch: "Backlog" } }]);
+});
+
+test("what is shown, the app's commands and the filters are separate groups", async () => {
+    await start();
+    const group = (name: string) => screen.getByRole("group", { name });
+    const shown = group("顯示內容"); // cjk-ok: zh-TW wording
+    const commands = group("操作"); // cjk-ok: zh-TW wording
+    const filters = group("篩選："); // cjk-ok: zh-TW wording
+    expect(within(shown).getByRole("combobox", { name: "帳號：" })).toBeTruthy(); // cjk-ok: zh-TW wording
+    expect(within(shown).getByRole("group", { name: "顯示方式" })).toBeTruthy(); // cjk-ok: zh-TW wording
+    expect(
+        within(commands)
+            .getAllByRole("button")
+            .map((b) => b.textContent),
+    ).toEqual([
+        "重新抓取", // cjk-ok: zh-TW wording
+        "分數設定…", // cjk-ok: zh-TW wording
+        "備份…", // cjk-ok: zh-TW wording
+        "統計…", // cjk-ok: zh-TW wording
+        "API key…",
+        "設定…", // cjk-ok: zh-TW wording
+    ]);
+    expect(within(filters).getByRole("searchbox", { name: "搜尋名稱" })).toBeTruthy(); // cjk-ok: zh-TW wording
+    expect(within(filters).queryByRole("button", { name: "重新抓取" })).toBeNull(); // cjk-ok: zh-TW wording
+});
+
+test("the layout switch: only the shown mode is pressed, and the other one is sent", async () => {
+    const { backend, user } = await start();
+    const layout = screen.getByRole("group", { name: "顯示方式" }); // cjk-ok: zh-TW wording
+    const mode = (name: string) => within(layout).getByRole("button", { name });
+    expect(layout.className).toBe("segmented");
+    expect(mode("表格").getAttribute("aria-pressed")).toBe("true"); // cjk-ok: zh-TW wording
+    expect(mode("卡片").getAttribute("aria-pressed")).toBe("false"); // cjk-ok: zh-TW wording
+    await user.click(mode("卡片")); // cjk-ok: zh-TW wording
+    expect(backend.actions()).toEqual([{ type: "layout", layout: "Cards" }]);
+});
+
+test("the fetch progress is told in the filter row", async () => {
+    await start(sampleUi({ progress: "Fetching 3/9" }));
+    const filters = screen.getByRole("group", { name: "篩選：" }); // cjk-ok: zh-TW wording
+    expect(within(filters).getByRole("status").textContent).toBe("Fetching 3/9");
 });

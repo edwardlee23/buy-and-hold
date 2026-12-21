@@ -446,6 +446,8 @@
     "toolbar.collection": "コレクション：",
     "toolbar.collection_shown": "コレクション：{collection}",
     "toolbar.layout": "表示形式",
+    "toolbar.shown": "表示内容",
+    "toolbar.commands": "操作",
     "toolbar.layout.table": "表",
     "toolbar.layout.cards": "カード",
     "toolbar.filters": "絞り込み：",

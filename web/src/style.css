@@ -10,6 +10,7 @@
     --muted: light-dark(#566176, #9aa7bb);
     --accent: light-dark(#1b62b8, #69b1ff);
     --error: light-dark(#b3261e, #ff8a80);
+    --on-accent: light-dark(#ffffff, #14181f);
     font:
         14px / 1.4 "Segoe UI",
         "Microsoft JhengHei UI",
@@ -178,10 +179,6 @@ header + .center {
     margin-bottom: 4px;
 }
 
-.gap {
-    margin-left: 10px;
-}
-
 .small {
     padding: 0 5px;
     border-color: transparent;
@@ -309,6 +306,66 @@ header + .center {
 button[aria-pressed="true"] {
     color: var(--accent);
     font-weight: 600;
+}
+
+/* First what is shown, with the app's commands apart on the right; the filters on a row below. */
+.toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 24px;
+    margin-bottom: 4px;
+}
+
+.toolbar > .bar {
+    margin-bottom: 0;
+}
+
+.toolbar > .filters {
+    flex-basis: 100%;
+}
+
+.toolbar .filters [role="status"] {
+    margin-left: auto;
+    color: var(--muted);
+}
+
+/* One switch: the chosen mode is filled, not only coloured. */
+.segmented {
+    display: inline-flex;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--panel);
+}
+
+.segmented button:enabled {
+    border: 0;
+    padding: 3px 12px;
+    border-radius: 4px;
+    background: none;
+}
+
+.segmented button:hover:enabled {
+    background: var(--hover);
+}
+
+.segmented button[aria-pressed="true"]:enabled {
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+.commands {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 2px;
+    margin-left: auto;
+}
+
+/* Quieter than the controls of what is shown: no frame until pointed at or reached by keyboard. */
+.commands button:enabled:not(:hover, :focus-visible) {
+    border-color: transparent;
+    background: none;
 }
 
 .split {
@@ -873,5 +930,11 @@ td {
     .card[aria-selected="true"] {
         outline: 3px solid Highlight;
         outline-offset: -3px;
+    }
+
+    .segmented button[aria-pressed="true"]:enabled {
+        forced-color-adjust: none;
+        background: Highlight;
+        color: HighlightText;
     }
 }

@@ -462,6 +462,8 @@
     "toolbar.collection": "Kollektion:",
     "toolbar.collection_shown": "Kollektion: {collection}",
     "toolbar.layout": "Darstellung",
+    "toolbar.shown": "Angezeigte Inhalte",
+    "toolbar.commands": "Befehle",
     "toolbar.layout.table": "Tabelle",
     "toolbar.layout.cards": "Karten",
     "toolbar.filters": "Filter:",
