@@ -12,6 +12,12 @@ beforeEach(() => setLang("zh-TW"));
 // Unmount first (which unsubscribes from events), then remove the fake IPC.
 afterEach(async () => {
     cleanup();
+    // A test may leave an input method composing (useDraft.ts records it for the whole page). End
+    // it, and drop the send it schedules, so it does not fire during the next test.
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    document.dispatchEvent(new CompositionEvent("compositionend"));
+    vi.clearAllTimers();
+    vi.useRealTimers();
     await new Promise((done) => setTimeout(done));
     clearMocks();
 });

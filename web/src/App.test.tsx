@@ -226,7 +226,7 @@ test("a double click on a row edits notes, and closing the dialog sends text not
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByRole("textbox");
     // While an input method composes, the pause sends nothing, however slowly the clicks go: only
-    // closing the dialog can send it.
+    // closing the dialog can send it. setup.ts ends the composition after the test.
     fireEvent.compositionStart(input);
     await user.click(within(dialog).getByRole("radio", { name: "想玩" })); // cjk-ok: zh-TW wording
     await user.type(input, "Fun");
