@@ -195,6 +195,8 @@ header + .center {
 .errors {
     max-height: 20vh;
     overflow-y: auto;
+    /* A message can hold a long path. */
+    overflow-wrap: anywhere;
 }
 
 .update .notes {

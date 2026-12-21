@@ -15,7 +15,7 @@ use buy_and_hold::history::Period;
 use buy_and_hold::steam::paths::steam_root;
 use buy_and_hold::update::UpdateEvent;
 use tauri::ipc::Response;
-use tauri::{AppHandle, State, Window};
+use tauri::{AppHandle, Manager, State, Window};
 
 use super::{Shell, update};
 
@@ -41,7 +41,17 @@ pub fn get_rows(shell: State<Shell>) -> Result<Response, String> {
 /// whether it was done.
 #[tauri::command(async)]
 pub fn act(handle: AppHandle, shell: State<Shell>, action: Action) -> Acted {
-    shell.update(&handle, |app| app.act(action))
+    let (acted, handoff) = shell.update(&handle, |app| (app.act(action), app.take_handoff()));
+    if let Some(handoff) = handoff {
+        // Opening something can take long, so it holds neither the App lock nor the front end's
+        // next action; how it went comes as a change of its own.
+        tauri::async_runtime::spawn_blocking(move || {
+            let outcome = handoff.run();
+            let shell = handle.state::<Shell>();
+            shell.update(&handle, |app| app.handed_over(outcome));
+        });
+    }
+    acted
 }
 
 #[tauri::command(async)]

@@ -143,6 +143,20 @@ export function App() {
                     <section className="errors" aria-label={t("app.messages")} tabIndex={0}>
                         <UpdateBar run={run} />
                         <ErrorBar ui={ui} run={run} />
+                        {ui.notice && (
+                            <p role="status">
+                                {ui.notice}
+                                <button
+                                    type="button"
+                                    className="small"
+                                    title={t("button.close")}
+                                    aria-label={t("app.close_message")}
+                                    onClick={() => run({ type: "dismiss_notice" })}
+                                >
+                                    ✕
+                                </button>
+                            </p>
+                        )}
                         {problem && (
                             <p className="error" role="alert">
                                 {t("app.action_failed", { error: problem })}

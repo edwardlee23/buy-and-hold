@@ -1,0 +1,253 @@
+//! The desktop shortcut of a game: an Internet Shortcut (.url) file that starts the game through
+//! Steam, with the icon Steam keeps for it. It is the only file the app writes outside its own data
+//! folder on its own, and it never replaces a file.
+
+use std::fs::File;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use super::notes::is_taken;
+
+/// The longest name in characters, so that the number and the extension always fit too.
+const MAX_NAME: usize = 100;
+
+/// Names Windows keeps for devices, with any extension.
+const DEVICES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
+/// The same with a digit after them.
+const NUMBERED_DEVICES: [&str; 2] = ["COM", "LPT"];
+
+/// Where the shortcut goes. Tests put a temporary folder or nothing in its place, never the real
+/// desktop.
+#[cfg(not(test))]
+pub(super) const DESKTOP: fn() -> Option<PathBuf> = desktop;
+#[cfg(test)]
+pub(super) const DESKTOP: fn() -> Option<PathBuf> = tests::fake_desktop;
+
+/// The user's desktop, asked from Windows (FOLDERID_Desktop), as it can be moved, to OneDrive for
+/// example.
+fn desktop() -> Option<PathBuf> {
+    directories::UserDirs::new()?
+        .desktop_dir()
+        .map(Path::to_path_buf)
+}
+
+#[derive(Debug)]
+pub(super) struct Shortcut {
+    pub appid: u32,
+    /// The address that starts the game.
+    pub url: String,
+    pub name: String,
+    /// The icon file Steam would have for the game; left out when it is not there.
+    pub icon: Option<PathBuf>,
+}
+
+impl Shortcut {
+    /// Writes the file into the folder and returns its path. A name that is taken gets " (2)",
+    /// " (3)" and so on: create_new never opens a file that exists.
+    pub(super) fn write(&self, folder: &Path) -> io::Result<PathBuf> {
+        let text = self.text();
+        let name = self.file_name();
+        let mut number = 1;
+        loop {
+            let path = folder.join(match number {
+                1 => format!("{name}.url"),
+                n => format!("{name} ({n}).url"),
+            });
+            match File::create_new(&path) {
+                Ok(mut file) => {
+                    if let Err(e) = file.write_all(text.as_bytes()) {
+                        // Only the unfinished file made just now.
+                        drop(file);
+                        let _ = std::fs::remove_file(&path);
+                        return Err(e);
+                    }
+                    return Ok(path);
+                }
+                // By a file, a folder (which Windows reports as access denied) or a broken link.
+                Err(_) if is_taken(&path) => number += 1,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    fn text(&self) -> String {
+        let mut text = format!("[InternetShortcut]\r\nURL={}\r\n", self.url);
+        if let Some(icon) = self.icon.as_deref().filter(|p| p.is_file()).and_then(plain) {
+            text += &format!("IconIndex=0\r\nIconFile={icon}\r\n");
+        }
+        text
+    }
+
+    /// The game's name without what Windows does not allow in a file name.
+    fn file_name(&self) -> String {
+        let allowed = |c: &char| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c);
+        let name: String = self.name.chars().filter(allowed).collect();
+        let words: Vec<&str> = name.split_whitespace().collect();
+        let name: String = words.join(" ").chars().take(MAX_NAME).collect();
+        let name = name.trim_end();
+        if name.is_empty() || is_device(name) {
+            format!("Steam {}", self.appid)
+        } else {
+            name.to_string()
+        }
+    }
+}
+
+fn is_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    let stem = stem.to_ascii_uppercase();
+    DEVICES.contains(&stem.as_str())
+        || stem
+            .strip_suffix(|c: char| c.is_ascii_digit())
+            .is_some_and(|s| NUMBERED_DEVICES.contains(&s))
+}
+
+/// The path as the file can hold it. Windows reads a .url file in the system's code page, so a
+/// path with other characters than ASCII could name another file: then there is no icon.
+fn plain(path: &Path) -> Option<String> {
+    let path = path.to_str()?.replace('/', "\\");
+    path.is_ascii().then_some(path)
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+
+    thread_local! {
+        /// The desktop of this test; None when it has none.
+        pub(in crate::app) static FAKE_DESKTOP: std::cell::RefCell<Option<PathBuf>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    pub(super) fn fake_desktop() -> Option<PathBuf> {
+        FAKE_DESKTOP.with_borrow(Clone::clone)
+    }
+
+    /// Only asks Windows where it is.
+    #[test]
+    fn windows_says_where_the_desktop_is() {
+        assert!(desktop().is_some_and(|p| p.is_absolute()));
+    }
+
+    /// An empty temporary folder; removed when it leaves scope.
+    pub(in crate::app) struct TempFolder(pub PathBuf);
+    impl TempFolder {
+        pub(in crate::app) fn new(tag: &str) -> Self {
+            let p = std::env::temp_dir().join(format!(
+                "buy-and-hold-shortcut-{tag}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&p);
+            std::fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+
+        pub(in crate::app) fn files(&self) -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(&self.0)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        }
+    }
+    impl Drop for TempFolder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn shortcut(name: &str) -> Shortcut {
+        Shortcut {
+            appid: 620,
+            url: "steam://rungameid/620".into(),
+            name: name.into(),
+            icon: None,
+        }
+    }
+
+    #[test]
+    fn the_file_starts_the_game_and_shows_its_icon() {
+        let dir = TempFolder::new("text");
+        let mut s = shortcut("Sample");
+        let bare = "[InternetShortcut]\r\nURL=steam://rungameid/620\r\n";
+        assert_eq!(s.text(), bare);
+        // An icon that is not there is left out.
+        let icon = dir.0.join("a.ico");
+        s.icon = Some(icon.clone());
+        assert_eq!(s.text(), bare);
+        std::fs::write(&icon, "x").unwrap();
+        let path = s.write(&dir.0).unwrap();
+        assert_eq!(path, dir.0.join("Sample.url"));
+        let icon = icon.display();
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            format!("{bare}IconIndex=0\r\nIconFile={icon}\r\n")
+        );
+    }
+
+    #[test]
+    fn an_icon_path_is_ascii_with_backslashes() {
+        assert_eq!(
+            plain(Path::new("c:/games/steam/a.ico")).as_deref(),
+            Some("c:\\games\\steam\\a.ico")
+        );
+        assert_eq!(plain(Path::new("c:/spi\u{e9}l/a.ico")), None);
+    }
+
+    #[test]
+    fn a_taken_name_gets_a_number_and_nothing_is_overwritten() {
+        let dir = TempFolder::new("taken");
+        std::fs::write(dir.0.join("Sample.url"), "mine").unwrap();
+        // A folder takes the name too.
+        std::fs::create_dir(dir.0.join("Sample (3).url")).unwrap();
+        let s = shortcut("Sample");
+        assert_eq!(s.write(&dir.0).unwrap(), dir.0.join("Sample (2).url"));
+        assert_eq!(s.write(&dir.0).unwrap(), dir.0.join("Sample (4).url"));
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join("Sample.url")).unwrap(),
+            "mine"
+        );
+        assert_eq!(
+            dir.files(),
+            [
+                "Sample (2).url",
+                "Sample (3).url",
+                "Sample (4).url",
+                "Sample.url"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_folder_that_is_gone_is_an_error_and_is_not_created() {
+        let dir = TempFolder::new("gone");
+        let gone = dir.0.join("no such folder");
+        assert!(shortcut("Sample").write(&gone).is_err());
+        assert!(!gone.exists());
+    }
+
+    #[test]
+    fn the_name_is_one_windows_allows() {
+        let long = "x".repeat(MAX_NAME);
+        for (name, want) in [
+            ("Sample: The \"Game\"?", "Sample The Game"),
+            ("..\\..\\a/b|<c>*", "....abc"),
+            ("  a \t :  b\n", "a b"),
+            ("Sample\u{2122} 2", "Sample\u{2122} 2"),
+            ("", "Steam 620"),
+            (" ?? ", "Steam 620"),
+            ("con", "Steam 620"),
+            ("NUL.x", "Steam 620"),
+            ("Com1", "Steam 620"),
+            ("LPT9 .x", "Steam 620"),
+            ("COM", "COM"),
+            ("Icon", "Icon"),
+            ("Room1", "Room1"),
+            (&format!("{long}yz"), &long),
+            (&format!("{} bc", &long[1..]), &long[1..]),
+        ] {
+            assert_eq!(shortcut(name).file_name(), want, "{name:?}");
+        }
+    }
+}

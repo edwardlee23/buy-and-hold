@@ -136,6 +136,7 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
         progress: null,
         errors: [],
         dropped: null,
+        notice: null,
         count: "共 2 款", // cjk-ok: zh-TW sample state
         note: null,
         has_key: false,

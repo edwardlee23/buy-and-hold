@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Buy and Hold: a read-only Windows desktop app (Rust, Tauri 2, React). It reads the local Steam collections and play data, then fills in ratings, release dates, tags and other columns from the Steam store and Web API, so the user can sort and filter the library in one table by several columns. The app only reads and never writes: it never changes the user's Steam collections.
+Buy and Hold: a read-only Windows desktop app (Rust, Tauri 2, React). It reads the local Steam collections and play data, then fills in ratings, release dates, tags and other columns from the Steam store and Web API, so the user can sort and filter the library in one table by several columns. The app only reads what is not its own and never changes the user's Steam collections; apart from its own data and the exports the user asks for, the only file it writes is a game's desktop shortcut (see [Rules](#rules)).
 
 ## Commands
 
@@ -21,6 +21,7 @@ cargo is usually in `%USERPROFILE%\.cargo\bin\cargo.exe` and may not be on PATH:
 
 - Write into the Steam folder (temporary files and lock files included); Steam files are only ever read, read-only.
 - Put the API key in any file, log or error message; the key is stored only in the Windows Credential Manager.
+- Overwrite or delete a file on the desktop, or write any file there other than a game's shortcut.
 - Force a refetch of everything at once; while a cache entry has not expired, do not query it again.
 - Delete or overwrite the update signing key secrets (see [Releases](#releases)): there is no backup.
 
@@ -28,6 +29,8 @@ cargo is usually in `%USERPROFILE%\.cargo\bin\cargo.exe` and may not be on PATH:
 
 - Commit messages, code, comments, tests and documents are in English; commits follow Conventional Commits. Interface texts live in `locales/`, one JSON file per language (en, zh-TW, ja, de, ko): a new text goes into all five. Chinese, Japanese and Korean text appears only where `npm run check:cjk` allows it.
 - The app's own data lives in `%LOCALAPPDATA%\buy-and-hold\data\` (`cache.sqlite`, `thumbs\`, `settings.json`, `notes.sqlite`, `history.sqlite`). `notes.sqlite` holds the user's personal notes and `history.sqlite` the play time and price records built up over time: neither can be fetched again, neither is a cache, and neither may be treated as data that can be deleted. WebView2's files are in `webview\` next to it. Only `AppEnv` in `src/env.rs` decides these locations; for manual testing set the environment variable `LOCALAPPDATA` to a temporary folder (an absolute path), so the real data is not used (the API key is still in the Credential Manager).
+- The app may write one file outside its own data folder without the user choosing the place: a game's desktop shortcut, only when the user picks that action (`src/app/shortcut.rs`). It asks Windows for the desktop folder, uses the next free name (" (2)"), and says where it wrote. Tests write it only in a temporary folder, and the demo writes none. (Notes and backups are exported to a path the user gives.)
+- What an action opens or writes for the user (`src/app/handoff.rs`) runs without the App lock: it can block for long.
 - The version number is written only in `Cargo.toml`; `package.json` and `tauri.conf.json` do not have one.
 - Throttling: at most 1 request per second per host, and 1 per 1.5 seconds to store.steampowered.com; on HTTP 429 (or a 403 from the store, or `null` from appdetails) that host pauses for 60 seconds.
 - Steam data follows the interface language: a worker job carries its language, and a reply is stored under the language of its request. When a language has no data, the others stand in (`Lang::fallbacks`: the current language, English, Traditional Chinese, then the rest). Traditional Chinese cache keys and thumbnail file names have no suffix and must not be changed, so old data stays readable. The store region does not depend on the language.
@@ -174,7 +177,9 @@ src/app/backup.rs          Backup, the summary before a restore, merging and rep
 src/app/notes.rs           Saving notes, export and import, reloading on account switch
 src/app/stats.rs           Contents of the statistics window
 src/app/details.rs         Contents of the details panel
-src/app/game_actions.rs    Steam's own actions for a game (play, install, uninstall, verify, its pages) as steam:// addresses, and its install folder; which ones a game has
+src/app/game_actions.rs    Steam's own actions for a game (play, install, uninstall, verify, back up, its pages) as steam:// addresses, its install folder and its desktop shortcut; which ones a game has
+src/app/handoff.rs         What an action opens or writes, run by the shell without the App lock, and the message about how it went
+src/app/shortcut.rs        The desktop shortcut (.url) of a game: its text, a file name Windows allows, never overwriting
 src/app/game_history.rs    The "history" section of the details panel: one game's hours and price changes
 src/app/achievements.rs    Achievement list of the details panel (read when the panel opens) and completion filled in through the API
 src/app/errors.rs          Error list (counts repeats, notes what was left out)

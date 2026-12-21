@@ -110,6 +110,8 @@ export type Ui = {
     progress: string | null;
     errors: string[];
     dropped: string | null;
+    /** A message that is not an error, such as where the desktop shortcut was written. */
+    notice: string | null;
     count: string;
     /** Conditions not applied for now because their data could not be read. */
     note: string | null;
@@ -156,22 +158,28 @@ export type NoteChange = { status?: NoteStatus | null; rating?: number | null; t
 
 export type NoteEdit = { account: number; id: number; name: string; note: Note };
 
-/** One of Steam's own actions for a game (GameAction in src/app/game_actions.rs). */
+/** One of Steam's own actions for a game, its install folder or a desktop shortcut (GameAction in src/app/game_actions.rs). */
 export type GameAction =
     | "play"
     | "install"
     | "library"
     | "properties"
+    | "desktop_shortcut"
     | "open_folder"
     | "verify"
+    | "back_up"
     | "uninstall"
     | "achievements"
     | "news"
     | "community_hub"
     | "discussions"
     | "guides"
+    | "reviews"
     | "workshop"
-    | "screenshots";
+    | "screenshots"
+    | "dlc"
+    | "points_shop"
+    | "support";
 
 /** A game action in a menu, with its label. */
 export type GameActionItem = { action: GameAction; label: string };
@@ -313,6 +321,7 @@ export type Action =
     | { type: "game"; id: number; action: GameAction }
     | { type: "dismiss_error"; line: string }
     | { type: "dismiss_dropped" }
+    | { type: "dismiss_notice" }
     /** Turn the automatic update check on or off. */
     | { type: "auto_check"; on: boolean }
     /** Do not offer this version again after an automatic check. */

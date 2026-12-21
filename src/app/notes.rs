@@ -42,7 +42,7 @@ pub(super) fn default_path(kind: &str) -> PathBuf {
 }
 
 /// Whether something is already at the path (a link to a missing target too).
-fn is_taken(path: &Path) -> bool {
+pub(super) fn is_taken(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 

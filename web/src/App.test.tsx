@@ -254,6 +254,15 @@ test("the context menu lists Steam's actions exactly as the back end offers them
     expect(menuGroups(screen.getByRole("menu"))).toEqual([own]);
 });
 
+test("scrolling inside a long context menu keeps it open; scrolling elsewhere closes it", async () => {
+    await start();
+    fireEvent.contextMenu(screen.getByRole("gridcell", { name: "Game 2" }));
+    fireEvent.scroll(screen.getByRole("menu"));
+    expect(screen.queryByRole("menu")).toBeTruthy();
+    fireEvent.scroll(document);
+    expect(screen.queryByRole("menu")).toBeNull();
+});
+
 test("a double click on a row edits notes, and closing the dialog sends text not saved yet", async () => {
     const { backend, user } = await start();
     await user.dblClick(screen.getByRole("gridcell", { name: "Game 1" }));
@@ -369,6 +378,17 @@ test("the error bar can be closed", async () => {
         { type: "dismiss_dropped" },
         { type: "dismiss_error", line: "network error (×2)" },
     ]);
+});
+
+test("a notice is a status, not an error, and can be closed", async () => {
+    const notice = "Desktop shortcut created: D:\\Desktop\\Game 1.url";
+    const { backend, user } = await start(sampleUi({ notice }));
+    const line = screen.getByText(notice);
+    expect(line.getAttribute("role")).toBe("status");
+    expect(line.classList.contains("error")).toBe(false);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(within(line).getByRole("button", { name: "關閉這則訊息" })); // cjk-ok: zh-TW wording
+    expect(backend.actions()).toEqual([{ type: "dismiss_notice" }]);
 });
 
 test("errors, failed actions and restore results share one region that scrolls by keyboard", async () => {

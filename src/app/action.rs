@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 use super::App;
 use super::columns::{COLUMNS, default_key, header_click};
 use super::game_actions::GameAction;
+use super::handoff::{Asked, Handoff, Task};
 use crate::i18n::{self, LangChoice};
 use crate::model::{Filter, NoteStatus, SortField};
 use crate::notes::NoteChange;
@@ -136,6 +137,7 @@ pub enum Action {
         line: String,
     },
     DismissDropped,
+    DismissNotice,
     /// Turn the automatic update check on or off.
     AutoCheck {
         on: bool,
@@ -357,29 +359,19 @@ impl App {
                     self.request_achievements(true);
                 }
             }
-            Action::OpenSteam { id } => {
-                if let Err(e) = open(steam_uri(id)) {
-                    self.push_error(t!("store.steam_not_opened", error = e));
-                }
-            }
             Action::OpenThumb { id } if self.has_library_page(id) => {
-                if let Err(e) = open(library_uri(id)) {
-                    self.push_error(t!("store.library_not_opened", error = e));
-                }
+                self.hand_over(Asked::Library, Task::Open(library_uri(id)));
             }
-            Action::OpenThumb { id } => {
-                if let Err(e) = open(steam_uri(id)) {
-                    self.push_error(t!("store.steam_not_opened", error = e));
-                }
+            Action::OpenSteam { id } | Action::OpenThumb { id } => {
+                self.hand_over(Asked::StoreInSteam, Task::Open(steam_uri(id)));
             }
             Action::OpenStore { id } => {
-                if let Err(e) = open(store_url(id)) {
-                    self.push_error(t!("store.browser_not_opened", error = e));
-                }
+                self.hand_over(Asked::StoreInBrowser, Task::Open(store_url(id)));
             }
             Action::Game { id, action } => self.run_game_action(id, action),
             Action::DismissError { line } => self.errors.dismiss(&line),
             Action::DismissDropped => self.errors.clear_dropped(),
+            Action::DismissNotice => self.notice = None,
             Action::AutoCheck { on } => {
                 self.settings.update.auto_check = on;
                 self.mark_dirty();
@@ -393,6 +385,11 @@ impl App {
             version: self.version,
             ok,
         }
+    }
+
+    /// Leaves work for the shell to run without the App lock.
+    pub(super) fn hand_over(&mut self, asked: Asked, task: Task) {
+        self.handoff = Some(Handoff { asked, task });
     }
 
     fn filter_changed(&mut self) {
@@ -484,11 +481,15 @@ fn explore(path: &[u16]) -> std::io::Result<()> {
             SW_SHOWNORMAL,
         )
     } as isize;
-    // More than 32 is success; the rest are error codes such as 2 (not found).
-    if code > 32 {
-        Ok(())
-    } else {
-        Err(std::io::Error::from_raw_os_error(code as i32))
+    // More than 32 is success. The rest are ShellExecute's own codes, not Windows error codes: 0 is
+    // out of memory, 2 and 3 a file or path not found.
+    match code {
+        33.. => Ok(()),
+        0 => Err(std::io::ErrorKind::OutOfMemory.into()),
+        2 | 3 => Err(std::io::ErrorKind::NotFound.into()),
+        _ => Err(std::io::Error::other(format!(
+            "ShellExecute returned {code}"
+        ))),
     }
 }
 
@@ -567,11 +568,17 @@ mod tests {
             let calls = EXECUTED.with_borrow(|e| e.1.clone());
             assert_eq!(calls, [("explore".into(), "D:\\Games\\a, b".into())]);
         }
-        EXECUTED.with_borrow_mut(|e| *e = (2, Vec::new()));
-        assert_eq!(
-            open_folder(path).unwrap_err().kind(),
-            std::io::ErrorKind::NotFound
-        );
+        for (code, kind, text) in [
+            (0, std::io::ErrorKind::OutOfMemory, "out of memory"),
+            (2, std::io::ErrorKind::NotFound, "entity not found"),
+            (3, std::io::ErrorKind::NotFound, "entity not found"),
+            (5, std::io::ErrorKind::Other, "ShellExecute returned 5"),
+            (32, std::io::ErrorKind::Other, "ShellExecute returned 32"),
+        ] {
+            EXECUTED.with_borrow_mut(|e| *e = (code, Vec::new()));
+            let e = open_folder(path).unwrap_err();
+            assert_eq!((e.kind(), e.to_string().as_str()), (kind, text), "{code}");
+        }
     }
 
     #[test]
@@ -607,7 +614,7 @@ mod tests {
                 app.settings.collection = choice.clone();
                 app.rebuild_all(false);
                 assert!(shown(&app).contains(&id), "{choice:?} {id}");
-                send(&mut app, json!({"type": "open_thumb", "id": id}));
+                app.act_through(Action::OpenThumb { id });
                 let shown = app.errors.lines();
                 assert_eq!(shown.len(), 1, "{shown:?}");
                 assert!(shown[0].starts_with(want), "{choice:?} {id}: {shown:?}");
@@ -1187,8 +1194,8 @@ mod tests {
         ] {
             with_lang(lang, || {
                 let (mut app, _jobs, _ev) = app();
-                app.act(Action::OpenSteam { id: 620 });
-                app.act(Action::OpenStore { id: 620 });
+                app.act_through(Action::OpenSteam { id: 620 });
+                app.act_through(Action::OpenStore { id: 620 });
                 let filter = serde_json::json!({"type": "filter", "filter": {"min_rating": 300}});
                 send(&mut app, filter);
                 let shown = app.errors.lines();
