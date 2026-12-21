@@ -11,6 +11,7 @@ mod data;
 pub mod details;
 mod errors;
 pub(crate) mod format;
+pub mod game_actions;
 mod game_history;
 mod key;
 mod menus;

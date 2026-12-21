@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AchievementList } from "./AchievementList";
 import { getDetails } from "./api";
 import { History } from "./History";
 import { t, useLang } from "./i18n";
 import { NoteFields } from "./NoteDialog";
+import { GameActionItems, PopupMenu } from "./PopupMenu";
 import { Picture } from "./Thumb";
 import type { Details, Option, Row, Run, Ui } from "./types";
 import { useTagPick } from "./useTagPick";
@@ -24,6 +25,10 @@ export function DetailsPanel({
 }) {
     const lang = useLang();
     const [details, setDetails] = useState<Details | null>(null);
+    /** Where the menu of Steam's other actions opens; null while it is closed. */
+    const [more, setMore] = useState<{ x: number; y: number } | null>(null);
+    const moreButton = useRef<HTMLButtonElement>(null);
+    const closeMore = useCallback(() => setMore(null), []);
 
     // biome-ignore lint/correctness/useExhaustiveDependencies: new rows can mean new data, and the backend words the details in lang
     useEffect(() => {
@@ -79,18 +84,51 @@ export function DetailsPanel({
                 <button type="button" onClick={() => run({ type: "open_store", id: details.id })}>
                     {t("details.open_browser")}
                 </button>
-                {/* A quiet icon on the right: it is used far less than the two above, and with its
-                    words the three would not fit on one row in German. */}
+                {/* Quiet icons on the right: they are used far less than the two above, and with
+                    their words the row would not fit on one line in German. */}
                 <button
                     type="button"
-                    className="small"
+                    className="small apart"
                     aria-label={t("details.force")}
                     title={t("details.force")}
                     onClick={() => run({ type: "force", id: details.id })}
                 >
                     <span aria-hidden="true">↻</span>
                 </button>
+                {details.actions.length > 0 && (
+                    <button
+                        type="button"
+                        className="small"
+                        ref={moreButton}
+                        aria-label={t("game_action.more")}
+                        title={t("game_action.more")}
+                        aria-haspopup="menu"
+                        aria-expanded={more !== null}
+                        onClick={(e) => {
+                            const r = e.currentTarget.getBoundingClientRect();
+                            setMore(more ? null : { x: r.left, y: r.bottom + 3 });
+                        }}
+                    >
+                        <span aria-hidden="true">⋯</span>
+                    </button>
+                )}
             </div>
+            {more && details.actions.length > 0 && (
+                <PopupMenu
+                    x={more.x}
+                    y={more.y}
+                    label={t("game_action.more")}
+                    anchor={moreButton.current}
+                    close={closeMore}
+                >
+                    <GameActionItems
+                        id={details.id}
+                        groups={details.actions}
+                        run={run}
+                        close={closeMore}
+                    />
+                </PopupMenu>
+            )}
             <h3>{t("details.tags")}</h3>
             <div className="inline">
                 {details.tags.length === 0 && t("value.no_data")}

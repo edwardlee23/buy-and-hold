@@ -174,6 +174,7 @@ src/app/backup.rs          Backup, the summary before a restore, merging and rep
 src/app/notes.rs           Saving notes, export and import, reloading on account switch
 src/app/stats.rs           Contents of the statistics window
 src/app/details.rs         Contents of the details panel
+src/app/game_actions.rs    Steam's own actions for a game (play, install, uninstall, verify, its pages) as steam:// addresses, and its install folder; which ones a game has
 src/app/game_history.rs    The "history" section of the details panel: one game's hours and price changes
 src/app/achievements.rs    Achievement list of the details panel (read when the panel opens) and completion filled in through the API
 src/app/errors.rs          Error list (counts repeats, notes what was left out)

@@ -5,6 +5,7 @@ use serde::Serialize;
 use super::App;
 use super::columns::{COLUMNS, column_label};
 use super::format::{cell_texts, price_record_hint};
+use super::game_actions::GameActionItem;
 use super::game_history::GameHistory;
 use super::notes::NoteEdit;
 use super::snapshot::Item;
@@ -42,6 +43,8 @@ pub struct Details {
     /// The note; None when it was not read, with the reason in note_problem.
     note: Option<NoteEdit>,
     note_problem: Option<String>,
+    /// Steam's own actions for the game, in menu groups (App::game_actions).
+    actions: Vec<Vec<GameActionItem>>,
     /// Same as Ui.
     version: u64,
 }
@@ -132,6 +135,7 @@ impl App {
             history: self.game_history(appid),
             note,
             note_problem,
+            actions: self.game_actions(appid),
             version: self.version,
         })
     }
@@ -151,6 +155,18 @@ mod tests {
     fn value<'a>(d: &'a Details, id: &str) -> Option<&'a str> {
         let field = d.fields.iter().find(|f| f.id == id)?;
         Some(&field.value)
+    }
+
+    #[test]
+    fn the_details_carry_the_game_actions() {
+        let (mut app, _jobs, _ev) = app();
+        app.rebuild_all(false);
+        let d = serde_json::to_value(app.details(1).unwrap()).unwrap();
+        assert_eq!(
+            d["actions"],
+            serde_json::to_value(app.game_actions(1)).unwrap()
+        );
+        assert!(!d["actions"].as_array().unwrap().is_empty());
     }
 
     #[test]

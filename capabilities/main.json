@@ -15,6 +15,7 @@
         "allow-get-note",
         "allow-get-stats",
         "allow-get-details",
+        "allow-get-game-actions",
         "allow-get-achievements",
         "allow-set-key",
         "allow-delete-key",

@@ -4,6 +4,7 @@ import type {
     Achievement,
     Action,
     Details,
+    GameActionItem,
     GameHistory,
     Region,
     Row,
@@ -244,8 +245,24 @@ export function sampleDetails(id: number): Details {
             note: { status: null, rating: null, text: "" },
         },
         note_problem: null,
+        actions: sampleGameActions(),
         version: 0,
     };
+}
+
+/** Steam's actions for an installed game, in the back end's groups. */
+export function sampleGameActions(): GameActionItem[][] {
+    return [
+        [
+            { action: "play", label: "開始遊戲" }, // cjk-ok: zh-TW sample state
+            { action: "library", label: "在 Steam 收藏庫開啟" }, // cjk-ok: zh-TW sample state
+        ],
+        [
+            { action: "open_folder", label: "開啟安裝資料夾" }, // cjk-ok: zh-TW sample state
+            { action: "uninstall", label: "解除安裝" }, // cjk-ok: zh-TW sample state
+        ],
+        [{ action: "news", label: "新聞" }], // cjk-ok: zh-TW sample state
+    ];
 }
 
 export function sampleAchievements(): Achievement[] {
@@ -348,6 +365,8 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
         get_stats: () => sampleStats(),
         get_details: ({ id }) => ({ ...sampleDetails(Number(id)), version: version() }),
         get_achievements: () => sampleAchievements(),
+        // None by default, so the row menu keeps the same items whenever its keys are pressed.
+        get_game_actions: () => [],
         finish_close: () => undefined,
         flushed: () => undefined,
         get_update: () => null,

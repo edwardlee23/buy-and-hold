@@ -10,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "get_note",
     "get_stats",
     "get_details",
+    "get_game_actions",
     "get_achievements",
     "set_key",
     "delete_key",

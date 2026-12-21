@@ -450,7 +450,7 @@ const STORE_TAG_GROUP: usize = 4;
 const FRIEND_GROUP: usize = 6;
 
 /// steamapps\libraryfolders.vdf with the Steam folder as the only library, and an appmanifest
-/// for each installed game.
+/// and an empty install folder for each installed game.
 fn write_installed(steam: &Path, lib: &Library) -> io::Result<()> {
     let apps = steam.join("steamapps");
     let path = steam.display().to_string().replace('\\', "\\\\");
@@ -462,8 +462,11 @@ fn write_installed(steam: &Path, lib: &Library) -> io::Result<()> {
         let id = g.appid;
         write(
             &apps.join(format!("appmanifest_{id}.acf")),
-            &format!("\"AppState\"\n{{\n\t\"appid\"\t\t\"{id}\"\n\t\"StateFlags\"\t\t\"4\"\n}}\n"),
+            &format!(
+                "\"AppState\"\n{{\n\t\"appid\"\t\t\"{id}\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"installdir\"\t\t\"app{id}\"\n}}\n"
+            ),
         )?;
+        std::fs::create_dir_all(apps.join("common").join(format!("app{id}")))?;
     }
     Ok(())
 }
@@ -1165,6 +1168,12 @@ mod tests {
             .map(|g| g.appid)
             .collect();
         assert_eq!(installed, want);
+        for id in &want {
+            assert!(
+                crate::steam::installed::install_folder(&folders, *id).is_some(),
+                "{id} has its folder"
+            );
+        }
         let meta = load_app_meta(&steam).unwrap().map;
         assert_eq!(meta[&STARDEW_VALLEY].controller, ControllerSupport::Full);
         assert_eq!(meta[&RIMWORLD].controller, ControllerSupport::Partial);

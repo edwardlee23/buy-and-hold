@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 
 use super::App;
 use super::columns::{COLUMNS, default_key, header_click};
+use super::game_actions::GameAction;
 use crate::i18n::{self, LangChoice};
 use crate::model::{Filter, NoteStatus, SortField};
 use crate::notes::NoteChange;
@@ -124,6 +125,12 @@ pub enum Action {
     /// Open the store page in the browser.
     OpenStore {
         id: u32,
+    },
+    /// One of Steam's own actions for the game, or its install folder (see game_actions.rs);
+    /// done only when the game has it now.
+    Game {
+        id: u32,
+        action: GameAction,
     },
     DismissError {
         line: String,
@@ -351,25 +358,26 @@ impl App {
                 }
             }
             Action::OpenSteam { id } => {
-                if let Err(e) = open(&steam_uri(id)) {
+                if let Err(e) = open(steam_uri(id)) {
                     self.push_error(t!("store.steam_not_opened", error = e));
                 }
             }
             Action::OpenThumb { id } if self.has_library_page(id) => {
-                if let Err(e) = open(&library_uri(id)) {
+                if let Err(e) = open(library_uri(id)) {
                     self.push_error(t!("store.library_not_opened", error = e));
                 }
             }
             Action::OpenThumb { id } => {
-                if let Err(e) = open(&steam_uri(id)) {
+                if let Err(e) = open(steam_uri(id)) {
                     self.push_error(t!("store.steam_not_opened", error = e));
                 }
             }
             Action::OpenStore { id } => {
-                if let Err(e) = open(&store_url(id)) {
+                if let Err(e) = open(store_url(id)) {
                     self.push_error(t!("store.browser_not_opened", error = e));
                 }
             }
+            Action::Game { id, action } => self.run_game_action(id, action),
             Action::DismissError { line } => self.errors.dismiss(&line),
             Action::DismissDropped => self.errors.clear_dropped(),
             Action::AutoCheck { on } => {
@@ -411,9 +419,9 @@ const OPENER: &str = "explorer.exe";
 #[cfg(test)]
 const OPENER: &str = "buy-and-hold-test-no-such-program.exe";
 
-/// The addresses are all made here; the front end only gives an appid. The demo opens nothing:
-/// its games do not exist, and it hands no address to the system.
-fn open(url: &str) -> std::io::Result<()> {
+/// The addresses are all made here (and in game_actions.rs); the front end only gives an appid.
+/// The demo opens nothing: its games do not exist, and it hands no address to the system.
+pub(super) fn open(url: impl AsRef<std::ffi::OsStr>) -> std::io::Result<()> {
     if cfg!(feature = "demo") && !cfg!(test) {
         return Ok(());
     }

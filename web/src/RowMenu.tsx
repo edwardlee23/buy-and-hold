@@ -1,17 +1,14 @@
-import {
-    type KeyboardEvent as ReactKeyboardEvent,
-    useEffect,
-    useLayoutEffect,
-    useRef,
-    useState,
-} from "react";
+import { useEffect, useState } from "react";
+import { getGameActions } from "./api";
 import { t } from "./i18n";
+import { GameActionItems, MenuItem, PopupMenu } from "./PopupMenu";
 import type { Menu } from "./Table";
-import type { Action } from "./types";
+import type { Action, GameActionItem } from "./types";
 
 /**
- * The context menu of a row; a click outside, scrolling, Esc or Tab closes it, and focus goes back
- * to the element focused before it opened.
+ * The context menu of a row: notes and the app's own commands, then Steam's actions for the game
+ * as the back end offers them (asked for when the menu opens). With several games selected, the
+ * Steam actions are left out: they would act on the clicked game only.
  */
 export function RowMenu({
     menu,
@@ -29,74 +26,28 @@ export function RowMenu({
     editMany: () => void;
     close: () => void;
 }) {
-    const ref = useRef<HTMLDivElement>(null);
-    const [at, setAt] = useState({ left: menu.x, top: menu.y });
-
-    // Remembered before focus moves below.
-    useLayoutEffect(() => {
-        const from = document.activeElement as HTMLElement | null;
-        return () => from?.focus({ preventScroll: true });
-    }, []);
-
-    useLayoutEffect(() => {
-        const el = ref.current;
-        if (!el) return;
-        // Moved back near the window edge, so the menu is not cut off.
-        const { width, height } = el.getBoundingClientRect();
-        setAt({
-            left: Math.max(0, Math.min(menu.x, window.innerWidth - width)),
-            top: Math.max(0, Math.min(menu.y, window.innerHeight - height)),
-        });
-        el.querySelector("button")?.focus();
-    }, [menu]);
-
-    useEffect(() => {
-        const outside = (e: Event) => {
-            if (!ref.current?.contains(e.target as Node)) close();
-        };
-        const onKey = (e: KeyboardEvent) => {
-            if (e.key === "Escape") close();
-        };
-        document.addEventListener("pointerdown", outside);
-        document.addEventListener("scroll", close, true);
-        document.addEventListener("keydown", onKey);
-        return () => {
-            document.removeEventListener("pointerdown", outside);
-            document.removeEventListener("scroll", close, true);
-            document.removeEventListener("keydown", onKey);
-        };
-    }, [close]);
-
-    const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-        if (e.key === "Tab") {
-            e.preventDefault();
-            close();
-            return;
-        }
-        const items = [...e.currentTarget.querySelectorAll("button")];
-        const i = items.indexOf(document.activeElement as HTMLButtonElement);
-        const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: -1 }[e.key];
-        if (to === undefined) return;
-        e.preventDefault();
-        items.at(to % items.length)?.focus();
-    };
-
     const { id } = menu;
+    const [groups, setGroups] = useState<GameActionItem[][]>([]);
+    useEffect(() => {
+        setGroups([]);
+        if (many > 1) return;
+        let stopped = false;
+        getGameActions(id).then(
+            (g) => {
+                if (!stopped) setGroups(g);
+            },
+            () => {},
+        );
+        return () => {
+            stopped = true;
+        };
+    }, [id, many]);
+
     const item = (label: string, f: () => void) => (
-        <button
-            type="button"
-            role="menuitem"
-            className="item"
-            onClick={() => {
-                f();
-                close();
-            }}
-        >
-            {label}
-        </button>
+        <MenuItem label={label} onClick={f} close={close} />
     );
     return (
-        <div className="menu" role="menu" ref={ref} style={at} onKeyDown={onKeyDown}>
+        <PopupMenu x={menu.x} y={menu.y} close={close}>
             {many > 1 && item(t("menu.edit_many", { count: many }), editMany)}
             {item(many > 1 ? t("menu.edit_this_note") : t("menu.edit_note"), () => editNote(id))}
             {item(t("menu.force"), () => run({ type: "force", id }))}
@@ -106,6 +57,7 @@ export function RowMenu({
             {item(many > 1 ? t("menu.open_this_store") : t("menu.open_store"), () =>
                 run({ type: "open_store", id }),
             )}
-        </div>
+            <GameActionItems id={id} groups={groups} run={run} close={close} />
+        </PopupMenu>
     );
 }

@@ -4,7 +4,13 @@ import { expect, test, vi } from "vitest";
 import { cardLayout } from "./Cards";
 import { moveIndex, visibleRange } from "./list";
 import { defaultWidth } from "./Table";
-import { sampleDetails, sampleRows, sampleStats, sampleUi } from "./test/backend";
+import {
+    sampleDetails,
+    sampleGameActions,
+    sampleRows,
+    sampleStats,
+    sampleUi,
+} from "./test/backend";
 import { start } from "./test/start";
 
 test("builds only the rows near the visible range", async () => {
@@ -218,6 +224,29 @@ test("context menu actions", async () => {
     ]);
     await menu("編輯註記…"); // cjk-ok: zh-TW wording
     expect(await screen.findByRole("dialog", { name: "編輯註記：Game 2" })).toBeTruthy(); // cjk-ok: zh-TW wording
+});
+
+test("the context menu lists Steam's actions exactly as the back end offers them", async () => {
+    const { backend, user } = await start();
+    backend.replies.get_game_actions = ({ id }) => (id === 2 ? sampleGameActions() : []);
+    fireEvent.contextMenu(screen.getByRole("gridcell", { name: "Game 2" }));
+    const menu = screen.getByRole("menu");
+    const groups = await within(menu).findAllByRole("group");
+    expect(
+        groups.map((g) =>
+            within(g)
+                .getAllByRole("menuitem")
+                .map((b) => b.textContent),
+        ),
+    ).toEqual(sampleGameActions().map((g) => g.map((i) => i.label)));
+    expect(backend.args("get_game_actions")).toEqual([{ id: 2 }]);
+    await user.click(within(menu).getByRole("menuitem", { name: "解除安裝" })); // cjk-ok: zh-TW wording
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(backend.actions()).toEqual([{ type: "game", id: 2, action: "uninstall" }]);
+    // A game the back end offers nothing for has no groups.
+    fireEvent.contextMenu(screen.getByRole("gridcell", { name: "Game 1" }));
+    await waitFor(() => expect(backend.args("get_game_actions")).toHaveLength(2));
+    expect(within(screen.getByRole("menu")).queryAllByRole("group")).toEqual([]);
 });
 
 test("a double click on a row edits notes, and closing the dialog sends text not saved yet", async () => {
