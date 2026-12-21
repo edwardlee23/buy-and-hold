@@ -362,8 +362,8 @@ button[aria-pressed="true"] {
     margin-left: auto;
 }
 
-/* Quieter than the controls of what is shown: no frame until pointed at. */
-.commands button:enabled:not(:hover) {
+/* Quieter than the controls of what is shown: no frame until pointed at or reached by keyboard. */
+.commands button:enabled:not(:hover, :focus-visible) {
     border-color: transparent;
     background: none;
 }
