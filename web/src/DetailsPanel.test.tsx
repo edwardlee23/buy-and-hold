@@ -108,7 +108,9 @@ test.each([
     await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const input = (await screen.findByRole("textbox", { name: "備註" })) as HTMLTextAreaElement; // cjk-ok: zh-TW wording
     backend.replies.act = () => fail(backend.version());
-    await user.type(input, "A long review");
+    // Pasted at once: typed key by key, a slow machine could send it in parts.
+    await user.click(input);
+    await user.paste("A long review");
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     /** After the row updates, the panel fetches the old contents of the backend. */
     const refresh = async () => {

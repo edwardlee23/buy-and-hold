@@ -224,16 +224,23 @@ test("a double click on a row edits notes, and closing the dialog sends text not
     const { backend, user } = await start();
     await user.dblClick(screen.getByRole("gridcell", { name: "Game 1" }));
     const dialog = await screen.findByRole("dialog");
+    const input = within(dialog).getByRole("textbox");
+    // While an input method composes, the pause sends nothing, however slowly the clicks go: only
+    // closing the dialog can send it. setup.ts ends the composition after the test.
+    fireEvent.compositionStart(input);
     await user.click(within(dialog).getByRole("radio", { name: "想玩" })); // cjk-ok: zh-TW wording
-    await user.type(within(dialog).getByRole("textbox"), "Fun");
+    await user.type(input, "Fun");
+    expect(backend.actions()).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "關閉" })); // cjk-ok: zh-TW wording
     await waitFor(() =>
-        expect(backend.actions().at(-1)).toEqual({
-            type: "save_note",
-            account: 1,
-            id: 1,
-            change: { status: "want", text: "Fun" },
-        }),
+        expect(backend.actions()).toEqual([
+            {
+                type: "save_note",
+                account: 1,
+                id: 1,
+                change: { status: "want", text: "Fun" },
+            },
+        ]),
     );
 });
 
