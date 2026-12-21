@@ -161,7 +161,9 @@ const Card = memo(function Card({
             <strong>{c[NAME]}</strong>
             <span title={labelled}>
                 <span className="sr-only">{labelled}</span>
-                <span aria-hidden="true">{reviews}</span>
+                <span aria-hidden="true" className={row.r && `review-${row.r}`}>
+                    {reviews}
+                </span>
             </span>
             <span>
                 {status

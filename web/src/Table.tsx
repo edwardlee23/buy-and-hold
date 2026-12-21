@@ -33,6 +33,7 @@ const WIDE_CHAR = 14;
 const NARROW_CHAR = 8;
 const TITLE_REST = 32;
 const SCORE_CELL = 1;
+const REVIEWS_CELL = 3;
 const STATUS_CELL = 10;
 const PRICE_CELL = 12;
 
@@ -270,8 +271,13 @@ const GameRow = memo(function GameRow({
                 ) : (
                     // biome-ignore lint/a11y/useSemanticElements: as in the table
                     // biome-ignore lint/a11y/useFocusableInteractive: selected row by row
-                    // biome-ignore lint/suspicious/noArrayIndexKey: the column order and count are fixed
-                    <div role="gridcell" key={i} title={cellHint(row, i)}>
+                    <div
+                        role="gridcell"
+                        // biome-ignore lint/suspicious/noArrayIndexKey: the column order and count are fixed
+                        key={i}
+                        title={cellHint(row, i)}
+                        className={i === REVIEWS_CELL && row.r ? `review-${row.r}` : undefined}
+                    >
                         {i === PRICE_CELL && row.s && <span className="mark">{row.s}</span>}
                         {text}
                     </div>

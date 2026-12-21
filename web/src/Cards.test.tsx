@@ -26,6 +26,16 @@ test("a card draws its score as a bar along the picture, hidden from screen read
     expect(unscored.querySelector(".score-bar")).toBeNull();
 });
 
+test("a card colours its reviews value by the rating class, and leaves it plain without one", async () => {
+    const rows = sampleRows(2);
+    if (rows[1]) delete rows[1].r;
+    await start(sampleUi({ layout: "Cards" }), rows);
+    const value = (name: RegExp) =>
+        within(screen.getByRole("option", { name })).getByText("95% · 極度好評（1,234 則）"); // cjk-ok: zh-TW sample state
+    expect(value(/Game 1/).className).toBe("review-positive");
+    expect(value(/Game 2/).className).toBe("");
+});
+
 test("a card without reviews or status shows neither, and no label", async () => {
     const rows = sampleRows(1);
     for (const r of rows) {

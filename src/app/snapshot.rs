@@ -6,7 +6,9 @@ use super::App;
 use super::columns::{
     ALL_FIELDS, COLUMNS, column_label, direction_label, field_label, header_hint,
 };
-use super::format::{cell_texts, price_mark, price_record_hint, score_share};
+use super::format::{
+    ReviewClass, cell_texts, price_mark, price_record_hint, review_class, score_share,
+};
 use super::menus::{
     CollectionEntry, CollectionView, account_label, choice_label, collection_entries, count_text,
     shown_choice, tag_filter_text, tag_options, view_title,
@@ -211,6 +213,9 @@ pub struct Row<'a> {
     /// The score in whole points (0 to 100), for its bar; left out when the game has no score.
     #[serde(skip_serializing_if = "Option::is_none")]
     p: Option<u8>,
+    /// The reviews' rating class, for their colour; left out when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    r: Option<ReviewClass>,
 }
 
 impl App {
@@ -401,6 +406,7 @@ impl App {
                 s: r.price_trend.as_ref().map(price_mark).unwrap_or_default(),
                 h: r.price_trend.as_ref().map(price_record_hint),
                 p: r.score.map(score_share),
+                r: r.review.as_ref().and_then(review_class),
             })
             .collect()
     }
@@ -420,7 +426,7 @@ mod tests {
     use super::super::test_app::app;
     use super::*;
     use crate::i18n::{Lang, with_lang};
-    use crate::model::Note;
+    use crate::model::{Note, Review};
     use crate::state::{Reason, Source};
 
     fn ui(app: &App) -> serde_json::Value {
@@ -606,6 +612,25 @@ mod tests {
                 assert_eq!(r["p"], 87);
             } else {
                 assert!(r.get("p").is_none(), "{r}");
+            }
+        }
+    }
+
+    #[test]
+    fn table_rows_carry_the_rating_class_only_when_there_is_one() {
+        let (mut app, _jobs, _ev) = app();
+        app.rebuild_all(false);
+        let rated = app.rows[0].appid;
+        app.rows[0].review = Some(Review::from_counts("", 30, 100));
+        app.rows[1].review = None;
+        let rows = serde_json::to_value(app.table()).unwrap();
+        let rows = rows.as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        for r in rows {
+            if r["id"] == rated {
+                assert_eq!(r["r"], "negative");
+            } else {
+                assert!(r.get("r").is_none(), "{r}");
             }
         }
     }

@@ -478,6 +478,27 @@ test("the score cell keeps its number as the name and draws a bar of how full it
     expect(unscored.querySelector(".score-bar")).toBeNull();
 });
 
+test("the reviews cell is coloured by its rating class, and plain without one", async () => {
+    const rows = sampleRows(3);
+    if (rows[1]) {
+        rows[1].c[3] = "35% · Mostly Negative (40 reviews)";
+        rows[1].r = "negative";
+    }
+    if (rows[2]) {
+        rows[2].c[3] = "Need more user reviews (4 reviews)";
+        delete rows[2].r;
+    }
+    await start(sampleUi(), rows);
+    const positive = screen.getByRole("gridcell", { name: "95% · 極度好評（1,234 則）" }); // cjk-ok: zh-TW sample state
+    expect(positive.className).toBe("review-positive");
+    const negative = screen.getByRole("gridcell", { name: /Mostly Negative/ });
+    expect(negative.className).toBe("review-negative");
+    const unrated = screen.getByRole("gridcell", { name: /Need more/ });
+    expect(unrated.className).toBe("");
+    // Other cells never take a rating colour.
+    expect(screen.getAllByRole("gridcell", { name: "2026-11-02" })[0]?.className).toBe("");
+});
+
 test("the image column stays even when saved with width 0", async () => {
     const ui = sampleUi();
     ui.columns = ui.columns.map((c, i) => ({ ...c, width: i === 0 ? 0 : null }));
