@@ -74,8 +74,8 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
         ],
         shown: { choice: "AllCollections", label: "所有收藏" }, // cjk-ok: zh-TW sample state
         sort: [
-            { field: "Rating", label: "好評%", descending: true }, // cjk-ok: zh-TW sample state
-            { field: "Name", label: "名稱", descending: false }, // cjk-ok: zh-TW sample state
+            { field: "Rating", label: "好評%", descending: true, direction: "由高到低" }, // cjk-ok: zh-TW sample state
+            { field: "Name", label: "名稱", descending: false, direction: "A 到 Z" }, // cjk-ok: zh-TW sample state
         ],
         sort_addable: [{ field: "Score", label: "分數" }], // cjk-ok: zh-TW sample state
         columns: COLUMNS.map(([id, title, field]) => ({

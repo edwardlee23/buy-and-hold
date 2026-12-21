@@ -14,6 +14,7 @@ export function SortBar({ ui, run }: { ui: Ui; run: (a: Action) => void }) {
                             type="button"
                             className="small"
                             title={t("sort.earlier")}
+                            aria-label={t("sort.earlier")}
                             onClick={() =>
                                 run({ type: "move_sort", field: k.field, forward: true })
                             }
@@ -22,11 +23,21 @@ export function SortBar({ ui, run }: { ui: Ui; run: (a: Action) => void }) {
                         </button>
                     )}
                     {i + 1}.{k.label}
+                    <button
+                        type="button"
+                        className="small sort-dir"
+                        title={t("sort.flip")}
+                        aria-label={t("sort.flip_named", { direction: k.direction })}
+                        onClick={() => run({ type: "flip_sort", field: k.field })}
+                    >
+                        {k.direction}
+                    </button>
                     {i < ui.sort.length - 1 && (
                         <button
                             type="button"
                             className="small"
                             title={t("sort.later")}
+                            aria-label={t("sort.later")}
                             onClick={() =>
                                 run({ type: "move_sort", field: k.field, forward: false })
                             }
@@ -37,15 +48,8 @@ export function SortBar({ ui, run }: { ui: Ui; run: (a: Action) => void }) {
                     <button
                         type="button"
                         className="small"
-                        title={t("sort.flip")}
-                        onClick={() => run({ type: "flip_sort", field: k.field })}
-                    >
-                        {k.descending ? "↓" : "↑"}
-                    </button>
-                    <button
-                        type="button"
-                        className="small"
                         title={t("sort.remove")}
+                        aria-label={t("sort.remove")}
                         onClick={() => run({ type: "remove_sort", field: k.field })}
                     >
                         ✕

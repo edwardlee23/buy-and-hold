@@ -4,6 +4,7 @@ use chrono::NaiveDate;
 
 use super::format::format_date;
 use crate::model::{GameRow, SortField, SortKey};
+use crate::notes::NoteStatus;
 use crate::region::Region;
 use crate::t;
 
@@ -110,6 +111,51 @@ pub fn default_key(field: SortField) -> SortKey {
             field,
             SortField::Name | SortField::Tag | SortField::Status | SortField::Price
         ),
+    }
+}
+
+/// The direction of a sort level in words, by what the column holds: "A to Z" for text, "Newest first" for dates,
+/// the status that comes first for the note status, and "High to low" for numbers.
+pub fn direction_label(key: SortKey) -> String {
+    let d = key.descending;
+    match key.field {
+        SortField::Name | SortField::Tag => {
+            if d {
+                t!("sort.dir.z_a")
+            } else {
+                t!("sort.dir.a_z")
+            }
+        }
+        SortField::LastUpdate
+        | SortField::Release
+        | SortField::LastPlayed
+        | SortField::WishlistAdded => {
+            if d {
+                t!("sort.dir.newest")
+            } else {
+                t!("sort.dir.oldest")
+            }
+        }
+        SortField::Status => {
+            let all = NoteStatus::ALL;
+            let first = if d { all[all.len() - 1] } else { all[0] };
+            t!("sort.dir.first", value = first.label())
+        }
+        SortField::Score
+        | SortField::Rating
+        | SortField::ReviewCount
+        | SortField::Playtime
+        | SortField::Recent
+        | SortField::Achievements
+        | SortField::MyRating
+        | SortField::Price
+        | SortField::Discount => {
+            if d {
+                t!("sort.dir.high_low")
+            } else {
+                t!("sort.dir.low_high")
+            }
+        }
     }
 }
 
@@ -268,6 +314,62 @@ mod tests {
             keys,
             [key(SortField::Tag, true), key(SortField::Rating, true)]
         );
+    }
+
+    #[test]
+    fn direction_labels_name_the_order_by_what_the_column_holds() {
+        use SortField::*;
+        let expected = [
+            (Name, "A to Z", "Z to A"),
+            (Score, "Low to high", "High to low"),
+            (Tag, "A to Z", "Z to A"),
+            (Rating, "Low to high", "High to low"),
+            (ReviewCount, "Low to high", "High to low"),
+            (LastUpdate, "Oldest first", "Newest first"),
+            (Release, "Oldest first", "Newest first"),
+            (Playtime, "Low to high", "High to low"),
+            (Recent, "Low to high", "High to low"),
+            (LastPlayed, "Oldest first", "Newest first"),
+            (Achievements, "Low to high", "High to low"),
+            (Status, "Want to play first", "Abandoned first"),
+            (MyRating, "Low to high", "High to low"),
+            (Price, "Low to high", "High to low"),
+            (Discount, "Low to high", "High to low"),
+            (WishlistAdded, "Oldest first", "Newest first"),
+        ];
+        assert_eq!(expected.map(|(f, _, _)| f), ALL_FIELDS, "every field, once");
+        let check = |lang: Lang, cases: &[(SortField, &str, &str)]| {
+            with_lang(lang, || {
+                for &(f, asc, desc) in cases {
+                    assert_eq!(
+                        direction_label(key(f, false)),
+                        asc,
+                        "{lang:?} {f:?} ascending"
+                    );
+                    assert_eq!(
+                        direction_label(key(f, true)),
+                        desc,
+                        "{lang:?} {f:?} descending"
+                    );
+                }
+            });
+        };
+        check(Lang::En, &expected);
+        check(
+            Lang::ZhTw,
+            &[
+                (Name, "A 到 Z", "Z 到 A"),        // cjk-ok: zh-TW wording
+                (Release, "由舊到新", "由新到舊"), // cjk-ok: zh-TW wording
+                (Status, "想玩在前", "放棄在前"),  // cjk-ok: zh-TW wording
+                (Price, "由低到高", "由高到低"),   // cjk-ok: zh-TW wording
+            ],
+        );
+        check(
+            Lang::De,
+            &[(Status, "Vorgemerkt zuerst", "Abgebrochen zuerst")],
+        );
+        check(Lang::Ja, &[(LastPlayed, "古い順", "新しい順")]); // cjk-ok: ja wording
+        check(Lang::Ko, &[(Discount, "낮은 순", "높은 순")]); // cjk-ok: ko wording
     }
 
     #[test]
