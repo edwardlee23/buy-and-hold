@@ -27,6 +27,7 @@ export type Filter = {
     languages: number[];
     min_rating: number | null;
     min_reviews: number | null;
+    min_players: number | null;
     year_from: number | null;
     year_to: number | null;
     hours_min: number | null;
@@ -126,7 +127,7 @@ export type Ui = {
 /** One table row; field names are short to cut the transfer size. */
 export type Row = {
     id: number;
-    /** The text of the 14 columns other than the thumbnail. */
+    /** The text of the 15 columns other than the thumbnail. */
     c: string[];
     /** Thumbnail version; goes up by one after a new download. */
     t: number;

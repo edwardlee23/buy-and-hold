@@ -178,7 +178,7 @@ mod tests {
             assert_eq!(app.rows[1].recent_min, None, "no record of this game");
             let rows = serde_json::to_value(app.table()).unwrap();
             assert_eq!(
-                (&rows[0]["c"][7], &rows[1]["c"][7]),
+                (&rows[0]["c"][8], &rows[1]["c"][8]),
                 (&"1.5 小時".into(), &"無資料".into()) // cjk-ok: zh-TW wording
             );
 
@@ -254,7 +254,7 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let recent = |app: &App| {
                 let rows = serde_json::to_value(app.table()).unwrap();
-                rows[0]["c"][7].as_str().unwrap().to_string()
+                rows[0]["c"][8].as_str().unwrap().to_string()
             };
             let app = read_on([76].into_iter());
             assert_eq!(recent(&app), "81.7 小時（含更早）"); // cjk-ok: zh-TW wording

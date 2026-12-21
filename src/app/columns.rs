@@ -9,12 +9,13 @@ use crate::region::Region;
 use crate::t;
 
 /// Sortable columns, in the order of the "+ add level" menu.
-pub const ALL_FIELDS: [SortField; 16] = [
+pub const ALL_FIELDS: [SortField; 17] = [
     SortField::Name,
     SortField::Score,
     SortField::Tag,
     SortField::Rating,
     SortField::ReviewCount,
+    SortField::Players,
     SortField::LastUpdate,
     SortField::Release,
     SortField::Playtime,
@@ -41,12 +42,13 @@ const fn column(id: &'static str, field: Option<SortField>) -> ColumnDef {
 }
 
 /// The table's columns, in display order.
-pub const COLUMNS: [ColumnDef; 15] = [
+pub const COLUMNS: [ColumnDef; 16] = [
     column("thumbnail", None),
     column("name", Some(SortField::Name)),
     column("score", Some(SortField::Score)),
     column("tags", Some(SortField::Tag)),
     column("rating", Some(SortField::Rating)),
+    column("players", Some(SortField::Players)),
     column("updated", Some(SortField::LastUpdate)),
     column("released", Some(SortField::Release)),
     column("playtime", Some(SortField::Playtime)),
@@ -67,6 +69,7 @@ pub fn column_label(id: &'static str) -> String {
         "score" => t!("column.score"),
         "tags" => t!("column.tags"),
         "rating" => t!("column.rating"),
+        "players" => t!("column.players"),
         "updated" => t!("column.updated"),
         "released" => t!("column.released"),
         "playtime" => t!("column.playtime"),
@@ -87,6 +90,7 @@ pub fn field_label(f: SortField) -> String {
         SortField::Tag => t!("column.tags"),
         SortField::Rating => t!("sort.rating"),
         SortField::ReviewCount => t!("sort.review_count"),
+        SortField::Players => t!("column.players"),
         SortField::LastUpdate => t!("column.updated"),
         SortField::Release => t!("column.released"),
         SortField::Playtime => t!("column.playtime"),
@@ -144,6 +148,7 @@ pub fn direction_label(key: SortKey) -> String {
         SortField::Score
         | SortField::Rating
         | SortField::ReviewCount
+        | SortField::Players
         | SortField::Playtime
         | SortField::Recent
         | SortField::Achievements
@@ -196,6 +201,7 @@ pub fn header_hint(
     match field {
         SortField::Price => format!("{}\n{how}", price_hint(rows, region)),
         SortField::Recent => format!("{}\n{how}", recent_hint(rows, since)),
+        SortField::Players => format!("{}\n{how}", t!("header.players")),
         _ => how,
     }
 }
@@ -255,6 +261,7 @@ mod tests {
                 wishlist_added: None,
                 recent_min: None,
                 recent_earlier: false,
+                players: None,
                 price_trend: None,
                 note: Default::default(),
                 score: None,
@@ -325,6 +332,7 @@ mod tests {
             (Tag, "A to Z", "Z to A"),
             (Rating, "Low to high", "High to low"),
             (ReviewCount, "Low to high", "High to low"),
+            (Players, "Low to high", "High to low"),
             (LastUpdate, "Oldest first", "Newest first"),
             (Release, "Oldest first", "Newest first"),
             (Playtime, "Low to high", "High to low"),
@@ -383,6 +391,7 @@ mod tests {
                 "標籤",             // cjk-ok: zh-TW wording
                 "好評%",            // cjk-ok: zh-TW wording
                 "評論數",           // cjk-ok: zh-TW wording
+                "線上人數",         // cjk-ok: zh-TW wording
                 "最近更新",         // cjk-ok: zh-TW wording
                 "發行日",           // cjk-ok: zh-TW wording
                 "時數",             // cjk-ok: zh-TW wording
@@ -404,6 +413,7 @@ mod tests {
                 "Tags",
                 "Positive %",
                 "Review count",
+                "Players now",
                 "Last update",
                 "Release date",
                 "Playtime",
@@ -429,6 +439,7 @@ mod tests {
                 header_hint(SortField::Price, &[], day, Region::Tw),
                 header_hint(SortField::Recent, &[], day, Region::Tw),
                 header_hint(SortField::Recent, &[], None, Region::Tw),
+                header_hint(SortField::Players, &[], day, Region::Tw),
             ]
         };
         let zh = "點擊：只依此欄排序（再點切換方向）\nShift+點擊：加為下一層"; // cjk-ok: zh-TW wording
@@ -439,6 +450,7 @@ mod tests {
                 format!("新台幣，商店頁的售價；每 6 小時更新\n{zh}"), // cjk-ok: zh-TW wording
                 format!("近 30 天的遊玩時數，由本程式的紀錄計算；從 2026-12-01 開始記錄\n{zh}"), // cjk-ok: zh-TW wording
                 format!("近 30 天的遊玩時數，由本程式的紀錄計算；還沒有紀錄\n{zh}"), // cjk-ok: zh-TW wording
+                format!("現在正在玩的人數，由 Steam 提供；最多每小時更新一次\n{zh}"), // cjk-ok: zh-TW wording
             ]
         );
         let en = "Click: sort by this column only (again to reverse)\n\
@@ -451,6 +463,7 @@ mod tests {
                 format!("Store price in New Taiwan dollars, updated every 6 hours\n{en}"),
                 format!("{recent} recorded since 2026-12-01\n{en}"),
                 format!("{recent} no records yet\n{en}"),
+                format!("Players in the game now, from Steam; updated at most once an hour\n{en}"),
             ]
         );
     }

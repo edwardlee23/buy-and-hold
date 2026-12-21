@@ -68,6 +68,8 @@ pub enum Source {
     Reviews(Lang),
     /// IStoreService/GetTagList; appid is always 0. The English one also converts English tag filters in old settings.
     TagList(Lang),
+    /// One game's GetNumberOfCurrentPlayers reply, also when Steam has no count for it.
+    Players,
     /// GetItems for the price of one game only (a game on the wishlist that is not owned), in a
     /// store region. The same for every language.
     Price(Region),
@@ -85,7 +87,7 @@ pub enum Source {
 
 impl Source {
     /// Cache lifetime in seconds: appdetails and the tag list 30 days, GetItems, reviews and achievements 7 days (GetItems includes reviews),
-    /// the wishlist 1 day, prices 6 hours (they change fast).
+    /// the wishlist 1 day, prices 6 hours (they change fast), the number of players now 1 hour.
     pub fn ttl_secs(self) -> i64 {
         match self {
             Source::AppDetails(_) | Source::TagList(_) => 30 * 86_400,
@@ -95,6 +97,7 @@ impl Source {
             | Source::AchievementsPrivate(_) => 7 * 86_400,
             Source::Wishlist | Source::Owned(_) => 86_400,
             Source::Price(_) => 6 * 3_600,
+            Source::Players => 3_600,
         }
     }
 
@@ -109,6 +112,7 @@ impl Source {
             // Taiwan has no suffix: before there were other regions every price was from there.
             Source::Price(Region::Tw) => "price".into(),
             Source::Price(region) => format!("price:{}", region.code()).into(),
+            Source::Players => "players".into(),
             Source::Wishlist => "wishlist".into(),
             Source::Achievements(accountid, lang) => {
                 with_language(format!("achievements_{accountid}"), lang)
@@ -284,6 +288,26 @@ impl Cache {
             )
             .optional()?;
         Ok(body.flatten())
+    }
+
+    /// The stored content when it was fetched less than max_age seconds before now, ignoring
+    /// failure records. For data that says nothing once it is old, such as who is playing now.
+    pub fn recent_body(
+        &self,
+        appid: u32,
+        src: Source,
+        max_age: i64,
+        now: i64,
+    ) -> rusqlite::Result<Option<String>> {
+        let row: Option<(String, i64)> = self
+            .conn
+            .prepare_cached(
+                "SELECT body, ABS(fetched_at) FROM entries
+                 WHERE appid = ?1 AND source = ?2 AND body IS NOT NULL",
+            )?
+            .query_row((appid, src.as_str()), |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        Ok(row.and_then(|(body, at)| within(at, now, max_age).then_some(body)))
     }
 
     /// What is stored of a source in every language that has it, whatever its age and failures:
@@ -854,6 +878,26 @@ mod tests {
             c.get(51, Source::Reviews(Lang::ZhTw), 2).unwrap(),
             Cached::Fresh(_)
         ));
+    }
+
+    #[test]
+    fn players_expire_after_an_hour_and_an_old_count_is_not_read() {
+        let c = Cache::open_in_memory().unwrap();
+        c.put_ok(10, Source::Players, "p", 1_000).unwrap();
+        let at = |t| c.get(10, Source::Players, t).unwrap();
+        assert_eq!(at(1_000 + 3_599), Cached::Fresh("p".into()));
+        assert_eq!(at(1_000 + 3_600), Cached::Stale("p".into()));
+        let recent = |id, t| c.recent_body(id, Source::Players, DAY, t).unwrap();
+        assert_eq!(recent(10, 1_000 + DAY - 1).as_deref(), Some("p"));
+        assert_eq!(recent(10, 1_000 + DAY), None);
+        assert_eq!(recent(11, 1_000), None);
+        // Marked for a refetch, or failed since: still as old as it is.
+        c.expire_app(10).unwrap();
+        c.put_failed(10, Source::Players, 1_000).unwrap();
+        assert_eq!(recent(10, 1_000).as_deref(), Some("p"));
+        assert_eq!(recent(10, 1_000 + DAY), None);
+        c.put_failed(12, Source::Players, 1_000).unwrap();
+        assert_eq!(recent(12, 1_000), None, "only a failure record");
     }
 
     /// The fetch time is the update time on screen, and what price records are compared against.

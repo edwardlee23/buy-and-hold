@@ -6,6 +6,7 @@ mod achievements;
 mod batch;
 mod friends;
 mod lists;
+mod players;
 mod queue;
 mod report;
 mod row;
@@ -106,6 +107,9 @@ pub enum Job {
     /// The prices are those of the store region; each answer is stored under the region it
     /// was asked for in, also when another region comes in the meantime.
     Prices(Lang, Region, Vec<u32>),
+    /// Appids whose number of players now is asked, in this order; the whole set replaces the last one; empty means stop asking.
+    /// Ones cached within 1 hour are not fetched again, and their turn comes after everything else.
+    Players(Vec<u32>),
     /// Appids whose achievements are asked through the API; the whole set replaces the last one; empty means stop asking.
     /// Ones cached within 7 days are not fetched again, and their turn comes only after all store data is processed.
     Achievements {
@@ -292,6 +296,8 @@ struct Worker {
     /// The store region of the last Job::Prices: prices are asked for, and stored, in it.
     price_region: Region,
     achievements: AchievementQueue,
+    /// Games whose number of players now is still to be asked (the latest Job::Players).
+    players: VecDeque<u32>,
     key_version: KeyVersion,
 }
 
@@ -328,6 +334,7 @@ impl Worker {
             price_ids: HashSet::new(),
             price_region: Region::Tw,
             achievements: AchievementQueue::default(),
+            players: VecDeque::new(),
             key_version,
         }
     }
@@ -384,10 +391,15 @@ impl Worker {
                 self.next_achievement();
                 continue;
             }
+            if self.players_ready() {
+                self.next_players();
+                continue;
+            }
             // Wait for a host pause to end, for the next probe, or for nothing; new Jobs are still received meanwhile.
             let wait = if self.queue.all_deferred()
                 || !self.friends.is_empty()
                 || self.achievements_waiting()
+                || self.players_waiting()
             {
                 Some(IDLE_WAIT)
             } else if self.needs_probe() {
@@ -482,6 +494,7 @@ impl Worker {
                 self.queue.merge(&ids);
                 self.send_progress();
             }
+            Job::Players(ids) => self.players = ids.into(),
             Job::Achievements {
                 key,
                 accountid,
@@ -688,6 +701,49 @@ mod tests {
             "store data first"
         );
         assert_eq!(net.calls_to("GetPlayerAchievements"), 1);
+    }
+
+    const SEVEN_PLAY: &str = r#"{"response":{"player_count":7,"result":1}}"#;
+
+    /// The number of players comes last, even when its job arrives first.
+    #[test]
+    fn run_asks_for_players_after_store_data_and_achievements() {
+        let mut r = Rig::new();
+        r.serve_all_ok();
+        r.net.route("GetPlayerAchievements", Reply::ok(ONE_DONE));
+        r.net
+            .route("GetNumberOfCurrentPlayers", Reply::ok(SEVEN_PLAY));
+        r.w.http =
+            Http::with_transport(Box::new(r.net.clone()), Box::new(FastClock(Instant::now())));
+        let net = r.net.clone();
+        r.w.handle(Job::Players(vec![620]));
+        r.w.handle(ask_achievements(&[620, 621]));
+        // The first update of the row is the store data, the second one the players.
+        let mut updates = 0;
+        run_until(r.w, r.rx, Job::Refresh(Lang::ZhTw, vec![620]), move |e| {
+            updates += usize::from(*e == Event::AppUpdated(620));
+            updates == 2
+        });
+        let calls = net.calls.borrow();
+        let last = |part: &str| calls.iter().rposition(|u| u.contains(part)).unwrap();
+        let players = last("GetNumberOfCurrentPlayers");
+        assert!(last("GetItems") < players, "{calls:?}");
+        assert!(last("GetPlayerAchievements") < players, "{calls:?}");
+    }
+
+    /// With nothing else to do, the main loop goes on by itself once a pause ends or the network is back.
+    #[test]
+    fn run_resumes_players_after_rate_limit_or_network_error() {
+        for reply in [Reply::status(429), Reply::Network] {
+            let mut r = Rig::new();
+            r.net
+                .route("GetNumberOfCurrentPlayers", Reply::ok(SEVEN_PLAY));
+            first_reply(&mut r, reply);
+            let evs = run_until(r.w, r.rx, Job::Players(vec![1]), |e| {
+                *e == Event::AppUpdated(1)
+            });
+            assert_eq!(evs.last(), Some(&Event::AppUpdated(1)), "{evs:?}");
+        }
     }
 
     /// When the image host is unreachable once, thumbnails need not wait for all achievements to be asked.

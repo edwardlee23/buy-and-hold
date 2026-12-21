@@ -618,18 +618,13 @@ fn list(
 }
 
 /// The columns of the table, by their ids in the app; price and discount only for a list with
-/// prices.
+/// prices, players only when the app has fetched some within a day.
 fn game_table(rows: &[&GameRow]) -> Vec<String> {
-    let mut ids = vec![
-        "name",
-        "score",
-        "tags",
-        "rating",
-        "released",
-        "playtime",
-        "last_played",
-        "status",
-    ];
+    let mut ids = vec!["name", "score", "tags", "rating"];
+    if rows.iter().any(|r| r.players.is_some()) {
+        ids.push("players");
+    }
+    ids.extend(["released", "playtime", "last_played", "status"]);
     if rows.iter().any(|r| r.price_wanted) {
         ids.extend(["price", "discount"]);
     }
@@ -657,7 +652,7 @@ fn game_table(rows: &[&GameRow]) -> Vec<String> {
     let mut right = vec![true];
     right.extend(
         ids.iter()
-            .map(|id| matches!(*id, "score" | "playtime" | "price" | "discount")),
+            .map(|id| matches!(*id, "score" | "players" | "playtime" | "price" | "discount")),
     );
     table(&header, &cells, &right)
 }
@@ -678,6 +673,7 @@ struct Game<'a> {
     tags: Vec<&'a str>,
     rating_percent: Option<u32>,
     review_count: Option<u32>,
+    players: Option<u32>,
     updated_at: Option<i64>,
     release_date: Option<&'a str>,
     released_at: Option<i64>,
@@ -705,6 +701,7 @@ impl<'a> Game<'a> {
             tags: r.tags.iter().map(|t| t.name.as_str()).collect(),
             rating_percent: r.rating_percent(),
             review_count: r.review.as_ref().map(|v| v.total),
+            players: r.players,
             updated_at: r.last_update,
             release_date: r.release_date.as_deref(),
             released_at: r.release_ts,
@@ -732,6 +729,7 @@ impl<'a> Game<'a> {
             Cell::text(self.tags.join(";")),
             Cell::opt(self.rating_percent),
             Cell::opt(self.review_count),
+            Cell::opt(self.players),
             Cell::opt(self.updated_at),
             Cell::opt_text(self.release_date),
             Cell::opt(self.released_at),
@@ -752,13 +750,14 @@ impl<'a> Game<'a> {
 }
 
 /// The CSV header: the field names of Game, in its order (a test holds them together).
-const GAME_FIELDS: [&str; 21] = [
+const GAME_FIELDS: [&str; 22] = [
     "appid",
     "name",
     "score",
     "tags",
     "rating_percent",
     "review_count",
+    "players",
     "updated_at",
     "release_date",
     "released_at",

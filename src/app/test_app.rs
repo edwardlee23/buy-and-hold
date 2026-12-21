@@ -117,6 +117,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         notes_closed_for_update: false,
         pending_restore: None,
         restored_choice: None,
+        players_asked: Default::default(),
         today: super::data::local_day(super::data::now_secs()),
         changes: None,
         version: 0,

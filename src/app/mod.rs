@@ -17,6 +17,7 @@ pub mod handoff;
 mod key;
 mod menus;
 mod notes;
+mod players;
 mod reader;
 mod score_options;
 mod shortcut;
@@ -189,6 +190,8 @@ pub struct App {
     pending_restore: Option<Backup>,
     /// The collection selected in the restored settings; kept while it is unknown whether it can be used, and explained once the collections are read.
     restored_choice: Option<CollectionChoice>,
+    /// The games whose number of players was last asked for, and when (see players.rs).
+    players_asked: (Vec<u32>, i64),
     /// The day of the last tick; "last 30 days" moves with the date, so a new day rebuilds the list.
     today: NaiveDate,
     /// Changes since the last take_changes: None for none, Some(true) when the table rows changed too.
@@ -332,6 +335,7 @@ impl App {
             notes_closed_for_update: false,
             pending_restore: None,
             restored_choice: None,
+            players_asked: Default::default(),
             today: data::local_day(data::now_secs()),
             changes: None,
             version: 0,
@@ -952,6 +956,7 @@ impl App {
         }
         self.request_wishlist();
         self.request_achievements(true);
+        self.refresh_players();
         // The tag list of the current language did not arrive, or the English list did not and old tag filters (in views too) are not converted yet: ask again.
         let s = &self.settings;
         let unconverted = std::iter::once(&s.filter)

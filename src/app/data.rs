@@ -8,6 +8,7 @@ use chrono::NaiveDate;
 use super::App;
 use super::format::Pending;
 use super::menus::effective_choice;
+use super::players::players_of;
 use crate::cache::{Cache, Cached, Source as CacheSource};
 use crate::fetch::parse::OwnedGame;
 use crate::history::{PlayLog, PlaySource, Total};
@@ -57,6 +58,8 @@ fn pending_of(cache: &Cache, appid: u32, lang: Lang, now: i64) -> Pending {
         tags: false,
         // Only wishlist rows need a price; build_row decides.
         price: false,
+        // build_row_data looks it up.
+        players: false,
     }
 }
 
@@ -562,12 +565,15 @@ impl App {
                 let mut pending = pending_of(c, appid, lang(), now);
                 // No tags yet, and the store data (GetItems, which also carries tags) is not fetched yet: they may come later.
                 pending.tags = tags.is_empty() && pending.details;
+                let (players, players_pending) = players_of(c, appid, now);
+                pending.players = players_pending;
                 (
                     GameRow {
                         last_update,
                         tags,
                         achievements,
                         note,
+                        players,
                         ..row
                     },
                     pending,
@@ -593,6 +599,7 @@ impl App {
                     wishlist_added: None,
                     recent_min: None,
                     recent_earlier: false,
+                    players: None,
                     price_trend: None,
                     score: None,
                 },
@@ -602,6 +609,7 @@ impl App {
     }
 
     /// Rebuilds the whole list; with refresh true, asks the worker to fill in these appids.
+    /// The number of players is asked for either way: it is due again after an hour.
     pub(super) fn rebuild_all(&mut self, refresh: bool) {
         let ids = self.visible_appids();
         self.loading = ids.is_none();
@@ -627,6 +635,7 @@ impl App {
         if refresh && !ids.is_empty() {
             self.send(Job::Refresh(lang(), ids));
         }
+        self.request_players();
     }
 
     /// Rebuilds only the updated rows, then sorts once (handle_events already merged one frame's events into one batch).
@@ -716,6 +725,7 @@ mod tests {
             wishlist_added: None,
             recent_min: None,
             recent_earlier: false,
+            players: None,
             price_trend: None,
         };
         let rows = [
@@ -1372,7 +1382,7 @@ mod tests {
         let name = |app: &App| app.rows.iter().find(|r| r.appid == 1).unwrap().name.clone();
         app.rebuild_all(true);
         assert_eq!(name(&app), "甲"); // cjk-ok: a name in the stored language
-        assert_eq!(app.pending[&1], Pending::default());
+        assert_eq!(app.pending[&1], ONLY_PLAYERS);
         assert!(app.pending[&2].details && app.pending[&2].reviews);
         assert!(
             jobs.try_iter()
@@ -1403,7 +1413,7 @@ mod tests {
             let name = |app: &App| app.rows.iter().find(|r| r.appid == 1).unwrap().name.clone();
             app.rebuild_all(true);
             assert_eq!(name(&app), "A");
-            assert_eq!(app.pending[&1], Pending::default());
+            assert_eq!(app.pending[&1], ONLY_PLAYERS);
             assert!(
                 jobs.try_iter()
                     .any(|j| matches!(j, Job::Refresh(Lang::ZhTw, ids) if ids.contains(&1)))
@@ -1413,6 +1423,15 @@ mod tests {
             assert_eq!(name(&app), "甲"); // cjk-ok: a name in the stored language
         });
     }
+
+    /// Everything of a row is there but the number of players.
+    const ONLY_PLAYERS: Pending = Pending {
+        details: false,
+        reviews: false,
+        tags: false,
+        price: false,
+        players: true,
+    };
 
     #[test]
     fn update_rows_clears_pending() {
@@ -1425,7 +1444,7 @@ mod tests {
             .put_failed(1, CacheSource::StoreItems(Lang::En), now_secs())
             .unwrap();
         app.update_rows(&HashSet::from([1]));
-        assert_eq!(app.pending[&1], Pending::default());
+        assert_eq!(app.pending[&1], ONLY_PLAYERS);
         assert!(app.pending[&2].details, "rows not updated stay the same");
     }
 

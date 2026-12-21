@@ -40,7 +40,7 @@ test("a card without reviews or status shows neither, and no label", async () =>
     const rows = sampleRows(1);
     for (const r of rows) {
         r.c[3] = "";
-        r.c[10] = "";
+        r.c[11] = "";
     }
     await start(sampleUi({ layout: "Cards" }), rows);
     const card = screen.getByRole("option", { name: /Game 1/ });

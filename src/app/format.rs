@@ -207,6 +207,8 @@ pub struct Pending {
     pub tags: bool,
     /// Price (only for rows with price_wanted).
     pub price: bool,
+    /// Number of players now (none less than a day old).
+    pub players: bool,
 }
 
 fn or_status(value: Option<String>, pending: bool) -> String {
@@ -234,8 +236,8 @@ pub fn score_share(score: f64) -> u8 {
     score.round().clamp(0.0, 100.0) as u8
 }
 
-/// Text of each column: the 14 columns other than the thumbnail.
-pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 14] {
+/// Text of each column: the 15 columns other than the thumbnail.
+pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 15] {
     // Owned rows (no price wanted): the price and discount columns are blank.
     let price = |f: fn(&Price) -> String| {
         if r.price_wanted {
@@ -260,6 +262,8 @@ pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 14] {
         or_status(r.score.map(|s| score_share(s).to_string()), false),
         or_status(tags, p.tags),
         or_status(r.review.as_ref().map(format_review), p.reviews),
+        // 0 is a count too.
+        or_status(r.players.map(group_thousands), p.players),
         // Last updated comes from the local appinfo, so it need not wait for the network.
         or_status(r.last_update.map(format_date), false),
         // Use the store's own text when it has one (a planned quarter, say), else the release date.
@@ -409,6 +413,7 @@ mod tests {
             wishlist_added: None,
             recent_min: None,
             recent_earlier: false,
+            players: None,
             price_trend: None,
             score: None,
         }
@@ -423,15 +428,33 @@ mod tests {
                 reviews: true,
                 tags: true,
                 price: true,
+                players: true,
             };
             let t = cell_texts(&r, all_pending);
             // Last updated comes from the local appinfo; without it there is no data, not "…".
-            assert_eq!(t[2..6], ["…", "…", "無資料", "…"]); // cjk-ok: zh-TW wording
+            assert_eq!(t[2..7], ["…", "…", "…", "無資料", "…"]); // cjk-ok: zh-TW wording
             let t = cell_texts(&r, Pending::default());
-            assert_eq!(t[2..6], ["無資料", "無資料", "無資料", "無資料"]); // cjk-ok: zh-TW wording
+            assert_eq!(t[2..7], ["無資料"; 5]); // cjk-ok: zh-TW wording
             assert_eq!(t[1], "無資料", "沒有分數"); // cjk-ok: zh-TW wording
-            assert_eq!(t[6], "沒玩過"); // cjk-ok: zh-TW wording
-            assert_eq!((t[7].as_str(), t[8].as_str()), ("無資料", "")); // cjk-ok: zh-TW wording
+            assert_eq!(t[7], "沒玩過"); // cjk-ok: zh-TW wording
+            assert_eq!((t[8].as_str(), t[9].as_str()), ("無資料", "")); // cjk-ok: zh-TW wording
+        });
+    }
+
+    #[test]
+    fn players_cell_has_thousands_and_shows_zero() {
+        let cell = |players| {
+            let r = GameRow {
+                players,
+                ..blank_row()
+            };
+            cell_texts(&r, Pending::default())[4].clone()
+        };
+        assert_eq!(cell(Some(1_234_567)), "1,234,567");
+        assert_eq!(cell(Some(0)), "0");
+        assert_eq!(cell(None), "No data");
+        with_lang(Lang::De, || {
+            assert_eq!(cell(Some(1_234_567)), "1.234.567");
         });
     }
 
@@ -445,9 +468,9 @@ mod tests {
             r.release_date = Some("2011 年 4 月 18 日".into()); // cjk-ok: zh-TW store sample
             let t = cell_texts(&r, Pending::default());
             assert_eq!(t[2], "類 Rogue、獨立"); // cjk-ok: zh-TW wording
-            assert_eq!(t[4], "2011-04-18");
-            assert_eq!(t[5], "2011 年 4 月 18 日"); // cjk-ok: zh-TW wording
-            assert_eq!(t[8], "2011-04-18");
+            assert_eq!(t[5], "2011-04-18");
+            assert_eq!(t[6], "2011 年 4 月 18 日"); // cjk-ok: zh-TW wording
+            assert_eq!(t[9], "2011-04-18");
         });
     }
 
@@ -457,13 +480,13 @@ mod tests {
         r.release_ts = Some(1_303_128_000);
         let t = cell_texts(&r, Pending::default());
         assert_eq!(
-            t[5],
+            t[6],
             format_date(1_303_128_000),
             "the release date without a text"
         );
         r.release_date = Some("Q1 2028".into());
         let t = cell_texts(&r, Pending::default());
-        assert_eq!(t[5], "Q1 2028", "the store's own text wins");
+        assert_eq!(t[6], "Q1 2028", "the store's own text wins");
     }
 
     #[test]
@@ -473,18 +496,18 @@ mod tests {
             let mut r = blank_row();
             let t = cell_texts(&r, Pending::default());
             assert_eq!(
-                (t[10].as_str(), t[11].as_str()),
+                (t[11].as_str(), t[12].as_str()),
                 ("", ""),
                 "unset columns are blank"
             );
             r.note.status = Some(NoteStatus::Playing);
             r.note.rating = Some(4);
             let t = cell_texts(&r, Pending::default());
-            assert_eq!((t[10].as_str(), t[11].as_str()), ("玩到一半", "★★★★☆")); // cjk-ok: zh-TW wording
+            assert_eq!((t[11].as_str(), t[12].as_str()), ("玩到一半", "★★★★☆")); // cjk-ok: zh-TW wording
             r.note.text = "Chapter two".into();
-            assert_eq!(cell_texts(&r, Pending::default())[10], "玩到一半＊"); // cjk-ok: zh-TW wording
+            assert_eq!(cell_texts(&r, Pending::default())[11], "玩到一半＊"); // cjk-ok: zh-TW wording
             r.note.status = None;
-            assert_eq!(cell_texts(&r, Pending::default())[10], "＊", "只有備註"); // cjk-ok: zh-TW wording
+            assert_eq!(cell_texts(&r, Pending::default())[11], "＊", "只有備註"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -493,14 +516,14 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let mut r = blank_row();
             let t = cell_texts(&r, Pending::default());
-            assert_eq!((t[12].as_str(), t[13].as_str()), ("", ""), "owned: blank");
+            assert_eq!((t[13].as_str(), t[14].as_str()), ("", ""), "owned: blank");
             r.price_wanted = true;
             let pending = Pending {
                 price: true,
                 ..Pending::default()
             };
-            assert_eq!(cell_texts(&r, pending)[12], "…");
-            assert_eq!(cell_texts(&r, Pending::default())[13], "無資料"); // cjk-ok: zh-TW wording
+            assert_eq!(cell_texts(&r, pending)[13], "…");
+            assert_eq!(cell_texts(&r, Pending::default())[14], "無資料"); // cjk-ok: zh-TW wording
             let price = |original_cents, final_cents, discount_pct| {
                 Some(Price {
                     region: Region::Tw,
@@ -512,13 +535,13 @@ mod tests {
             };
             r.price = price(159_900, 47_900, 70);
             let t = cell_texts(&r, Pending::default());
-            assert_eq!(t[12], "NT$ 479（原價 NT$ 1,599）"); // cjk-ok: zh-TW wording
-            assert_eq!(t[13], "-70%");
+            assert_eq!(t[13], "NT$ 479（原價 NT$ 1,599）"); // cjk-ok: zh-TW wording
+            assert_eq!(t[14], "-70%");
             r.price = price(39_800, 39_800, 0);
             let t = cell_texts(&r, Pending::default());
-            assert_eq!((t[12].as_str(), t[13].as_str()), ("NT$ 398", "0%"));
+            assert_eq!((t[13].as_str(), t[14].as_str()), ("NT$ 398", "0%"));
             r.price = price(0, 0, 0);
-            assert_eq!(cell_texts(&r, Pending::default())[12], "免費"); // cjk-ok: zh-TW wording
+            assert_eq!(cell_texts(&r, Pending::default())[13], "免費"); // cjk-ok: zh-TW wording
             assert_eq!(format_cents(Region::Tw, 12_345), "NT$ 123.45");
             // In the currency of the price's region.
             r.price = Some(Price {
@@ -527,14 +550,14 @@ mod tests {
             });
             let t = cell_texts(&r, Pending::default());
             assert_eq!(
-                (t[12].as_str(), t[13].as_str()),
+                (t[13].as_str(), t[14].as_str()),
                 ("9,99 €（原價 19,99 €）", "-50%") // cjk-ok: zh-TW wording
             );
             r.price = Some(Price {
                 region: Region::Us,
                 ..price(0, 0, 0).unwrap()
             });
-            assert_eq!(cell_texts(&r, Pending::default())[12], "免費"); // cjk-ok: zh-TW wording
+            assert_eq!(cell_texts(&r, Pending::default())[13], "免費"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -542,17 +565,17 @@ mod tests {
     fn achievements_cell() {
         with_lang(Lang::ZhTw, || {
             let mut r = blank_row();
-            assert_eq!(cell_texts(&r, Pending::default())[9], "無資料"); // cjk-ok: zh-TW wording
+            assert_eq!(cell_texts(&r, Pending::default())[10], "無資料"); // cjk-ok: zh-TW wording
             r.achievements = Some(Achievements {
                 unlocked: 12,
                 total: 40,
             });
-            assert_eq!(cell_texts(&r, Pending::default())[9], "12/40（30%）"); // cjk-ok: zh-TW wording
+            assert_eq!(cell_texts(&r, Pending::default())[10], "12/40（30%）"); // cjk-ok: zh-TW wording
             r.achievements = Some(Achievements {
                 unlocked: 199,
                 total: 200,
             });
-            assert_eq!(cell_texts(&r, Pending::default())[9], "199/200（99%）"); // cjk-ok: zh-TW wording
+            assert_eq!(cell_texts(&r, Pending::default())[10], "199/200（99%）"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -591,7 +614,7 @@ mod tests {
                 (90, "1.5 小時"), // cjk-ok: zh-TW wording
             ] {
                 r.recent_min = Some(min);
-                assert_eq!(cell_texts(&r, Pending::default())[7], want);
+                assert_eq!(cell_texts(&r, Pending::default())[8], want);
             }
         });
     }
@@ -663,8 +686,8 @@ mod tests {
         r.note.text = "Chapter 2".into();
         let t = cell_texts(&r, Pending::default());
         assert_eq!(t[2], "Roguelike, Indie");
-        assert_eq!(t[9], "12/40 (30%)");
-        assert_eq!(t[10], "Playing*");
+        assert_eq!(t[10], "12/40 (30%)");
+        assert_eq!(t[11], "Playing*");
         for (positive, total, want) in [
             (0, 0, "Mixed (0 reviews)"),
             (1, 1, "Mixed (1 review)"),

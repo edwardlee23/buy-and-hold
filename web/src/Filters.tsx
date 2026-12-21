@@ -157,6 +157,7 @@ function MoreFilters({ ui, run }: Props) {
             <h3>{t("filter.numbers")}</h3>
             {number("min_rating", t("filter.min_rating", { value: SLOT }), 80, 0, 100)}
             {number("min_reviews", t("filter.min_reviews", { value: SLOT }), 100, 0, 10_000_000)}
+            {number("min_players", t("filter.min_players", { value: SLOT }), 100, 0, 10_000_000)}
             {number(
                 "year_from",
                 t("filter.year_from", { value: SLOT }),

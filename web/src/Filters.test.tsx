@@ -16,6 +16,7 @@ test.each([
     ["單人", { type: "filter_item", item: { features: 7 }, on: true }], // cjk-ok: Steam sample in Traditional Chinese
     ["好評率至少", filter({ min_rating: 80 })], // cjk-ok: zh-TW wording
     ["評論數至少", filter({ min_reviews: 100 })], // cjk-ok: zh-TW wording
+    ["線上人數至少", filter({ min_players: 100 })], // cjk-ok: zh-TW wording
     ["發行年份從", filter({ year_from: 2021 })], // cjk-ok: zh-TW wording
     ["發行年份到", filter({ year_to: 2026 })], // cjk-ok: zh-TW wording
     ["遊玩時數至少", filter({ hours_min: 1 })], // cjk-ok: zh-TW wording
@@ -109,6 +110,7 @@ test("the number filters read as one sentence in each language", async () => {
     const all = {
         min_rating: 80,
         min_reviews: 100,
+        min_players: 1000,
         year_from: 2020,
         year_to: 2026,
         hours_min: 1,
@@ -122,9 +124,10 @@ test("the number filters read as one sentence in each language", async () => {
     const { backend, user } = await start(ui);
     await user.click(screen.getByRole("button", { name: "More filters…" }));
     const names = () => screen.getAllByRole("spinbutton").map((i) => i.getAttribute("aria-label"));
-    expect(names().slice(0, 3)).toEqual([
+    expect(names().slice(0, 4)).toEqual([
         "Positive reviews: at least (%)",
         "Reviews: at least",
+        "Players now: at least",
         "Released from",
     ]);
     const whole = () =>
@@ -134,14 +137,14 @@ test("the number filters read as one sentence in each language", async () => {
         backend.state.ui.lang = lang;
         await act(() => backend.changed(false));
         await waitFor(() => expect(document.documentElement.lang).toBe(lang));
-        expect(new Set(names()).size, lang).toBe(9);
+        expect(new Set(names()).size, lang).toBe(10);
         for (const name of names()) expect(name, lang).toMatch(/^[^\s({（]/); // cjk-ok: full-width parenthesis
         const checks = screen
             .getAllByRole("checkbox")
             .map((box) => box.closest("label")?.textContent?.trim());
         expect(new Set(checks).size, "each check box has its own label").toBe(checks.length);
         if (lang === "de") {
-            expect(names().slice(2, 5)).toEqual([
+            expect(names().slice(3, 6)).toEqual([
                 "Erschienen ab",
                 "Erschienen bis",
                 "Spielzeit: mind. (Std.)",

@@ -8,6 +8,8 @@ import {
     itemsUrl,
     languages,
     PAUSE_MS,
+    players,
+    playersUrl,
     refused,
     TRIES,
     tagList,
@@ -78,6 +80,19 @@ test("missing parts are left out or empty", () => {
     assert.equal(facts(en, tw, { ...item, reviews: null }).reviews, undefined);
     const soon = facts({ ...en, release_date: { coming_soon: true, date: "Coming soon" } }, tw, item);
     assert.equal(soon.released, null);
+});
+
+test("the number of players now needs no key, and may be missing", async () => {
+    const url = "https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=620";
+    assert.equal(playersUrl(620), url);
+    const reply = (r) => players(fake([r]).get, 620);
+    assert.equal(await reply({ status: 200, body: { response: { player_count: 7, result: 1 } } }), 7);
+    assert.equal(await reply({ status: 200, body: { response: { player_count: 7, result: 42 } } }), null);
+    assert.equal(await reply({ status: 404 }), null);
+    await assert.rejects(reply({ status: 500 }), /HTTP 500/);
+    assert.equal(facts(en, tw, item, 7).players, 7);
+    assert.equal(facts(en, tw, item, 0).players, 0);
+    assert.equal("players" in facts(en, tw, item, null), false);
 });
 
 test("partial controller support comes from its field or from category 18", () => {

@@ -235,6 +235,9 @@ impl Pc {
         cache
             .put_ok(70, Source::Price(Region::Tw), price, NOW)
             .unwrap();
+        let players = r#"{"response":{"player_count":4321,"result":1}}"#;
+        let fetched = chrono::Utc::now().timestamp() - 7_200;
+        cache.put_ok(20, Source::Players, players, fetched).unwrap();
         drop(cache);
         let mut notes = NotesStore::open(&pc.data().join("notes.sqlite")).unwrap();
         let change = NoteChange {
@@ -575,6 +578,7 @@ fn json_is_the_same_in_every_language() {
         "tags",
         "rating_percent",
         "review_count",
+        "players",
         "updated_at",
         "release_date",
         "released_at",
@@ -593,6 +597,7 @@ fn json_is_the_same_in_every_language() {
     ];
     expected.sort_unstable();
     assert_eq!(fields, expected);
+    assert_eq!(wished["players"], Value::Null);
     assert_eq!(wished["appid"], 70);
     assert_eq!(wished["price_cents"], 8000);
     assert_eq!(wished["original_price_cents"], 26800);
@@ -623,8 +628,8 @@ fn csv_quotes_and_defuses_formulas() {
     let lines: Vec<&str> = run.out.split("\r\n").collect();
     assert_eq!(
         lines[0],
-        "appid,name,score,tags,rating_percent,review_count,updated_at,release_date,released_at,\
-         playtime_minutes,recent_minutes,last_played_at,achievements_unlocked,achievements_total,\
+        "appid,name,score,tags,rating_percent,review_count,players,updated_at,release_date,\
+         released_at,playtime_minutes,recent_minutes,last_played_at,achievements_unlocked,achievements_total,\
          status,my_rating,note,price_cents,original_price_cents,discount_percent,region"
     );
     assert!(
@@ -669,6 +674,31 @@ fn table_columns_line_up_with_wide_characters() {
             .unwrap();
         assert_eq!(column_at(line, tag), start, "{line}");
     }
+}
+
+/// The counts the app fetched: in every format, sortable, and a table column only when there are some.
+#[test]
+fn players_are_listed_when_the_app_has_fetched_some() {
+    let pc = Pc::new("players");
+    let run = pc.bnh(&["list", "--no-filter", "--sort", "players"]);
+    let lines: Vec<&str> = run.out.lines().collect();
+    assert!(lines[0].contains("Players now"), "{}", run.out);
+    assert!(lines[1].starts_with("   20"), "{}", run.out);
+    assert!(lines[1].contains("4,321"), "{}", run.out);
+    // Numbers are on the right of the column.
+    let end = |line: &str, text: &str| {
+        let before = line.split_once(text).unwrap().0;
+        before.chars().count() + text.len()
+    };
+    assert_eq!(end(lines[0], "Players now"), end(lines[1], "4,321"));
+    let run = pc.bnh(&["list", "--json", "--no-filter", "--sort", "players"]);
+    assert_eq!(run.json()["games"][0]["players"], 4321);
+    let run = pc.bnh(&["list", "--csv", "--no-filter", "--sort", "players"]);
+    assert!(run.out.contains("20,Beta,"), "{}", run.out);
+    assert!(run.out.contains(",70,200,4321,"), "{}", run.out);
+    let run = pc.bnh(&["list", "--wishlist", "--no-filter"]);
+    assert!(run.out.contains("Wished"), "{}", run.out);
+    assert!(!run.out.contains("Players now"), "{}", run.out);
 }
 
 #[test]

@@ -45,7 +45,7 @@ The app looks for a new version by downloading `latest.json` from this repositor
 
 Besides that, the app connects only to Steam:
 
-- `store.steampowered.com` and `api.steampowered.com` for store data, ratings, tags, prices and your wishlist and, with a key, your owned games, achievements and friends' libraries. The requests for your own lists carry your SteamID, and those that need the key carry it, as the Web API asks;
+- `store.steampowered.com` and `api.steampowered.com` for store data, ratings, tags, prices, the number of players in each game and your wishlist and, with a key, your owned games, achievements and friends' libraries. The requests for your own lists carry your SteamID, and those that need the key carry it, as the Web API asks;
 - Steam's image servers for covers that are not already in Steam's own cache on your computer.
 
 It sends at most one request per second to each of them, keeps what it fetched in a cache and asks again only once an entry has expired. There is no telemetry.

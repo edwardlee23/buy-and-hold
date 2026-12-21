@@ -225,7 +225,9 @@ impl App {
             Action::Layout { layout } => {
                 self.settings.layout = layout;
                 self.mark_dirty();
-                self.touch(false);
+                // The rows too: whether a number of players is on its way depends on it.
+                self.touch(true);
+                self.request_players();
             }
             Action::Language { choice } => {
                 self.settings.language = choice;
@@ -254,6 +256,7 @@ impl App {
                     .filter_map(|(c, width)| Some((c.id.to_string(), width?)))
                     .collect();
                 self.mark_dirty();
+                self.request_players();
             }
             Action::Filter { filter } => {
                 let limit_set = filter.contains_key("price_max");
@@ -362,6 +365,7 @@ impl App {
                 if self.wanted_achievements().contains(&id) {
                     self.request_achievements(true);
                 }
+                self.force_players(id);
             }
             Action::OpenThumb { id } if self.has_library_page(id) => {
                 self.hand_over(Asked::Library, Task::Open(library_uri(id)));
@@ -399,11 +403,13 @@ impl App {
     fn filter_changed(&mut self) {
         self.mark_dirty();
         self.touch(true);
+        self.request_players();
     }
 
     fn sort_changed(&mut self) {
         self.mark_dirty();
         self.resort();
+        self.request_players();
     }
 
     fn score_changed(&mut self) {
@@ -909,6 +915,7 @@ mod tests {
         let (mut app, jobs, _ev) = app();
         app.rebuild_all(false);
         app.take_changes();
+        jobs.try_iter().count();
         let before = shown(&app);
         send(
             &mut app,
@@ -918,9 +925,12 @@ mod tests {
         let back: crate::settings::Settings = serde_json::from_str(&saved).unwrap();
         assert_eq!(back.layout, Layout::Cards);
         assert!(app.settings_dirty.is_some());
-        assert_eq!(app.take_changes(), Some(false), "the rows did not change");
         assert_eq!(shown(&app), before);
-        assert!(jobs.try_iter().next().is_none());
+        let sent: Vec<Job> = jobs.try_iter().collect();
+        assert!(
+            matches!(&sent[..], [Job::Players(ids)] if ids.is_empty()),
+            "only the number of players, which the cards do not show, is no longer asked for"
+        );
     }
 
     #[test]
@@ -1053,7 +1063,7 @@ mod tests {
         assert!(!app.thumbs.is_failed(2));
         assert_eq!(app.take_changes(), Some(true));
         let sent: Vec<Job> = jobs.try_iter().collect();
-        assert!(matches!(sent[..], [Job::ForceOne(_, 2)]));
+        assert!(matches!(&sent[..], [Job::ForceOne(_, 2), Job::Players(ids)] if ids == &[2]));
     }
 
     #[test]

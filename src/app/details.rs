@@ -72,7 +72,7 @@ impl App {
     /// Details of a game in the list; None when it is not in the current list (the collection or account changed).
     pub fn details(&self, appid: u32) -> Option<Details> {
         let r = self.rows.iter().find(|r| r.appid == appid)?;
-        let cells = cell_texts(r, self.pending.get(&appid).copied().unwrap_or_default());
+        let cells = cell_texts(r, self.pending_for(appid));
         let mut fields = Vec::new();
         for (column, text) in COLUMNS.into_iter().skip(1).zip(cells) {
             match column.field {
@@ -267,6 +267,7 @@ mod tests {
                 [
                     ("score", "分數"),             // cjk-ok: zh-TW wording
                     ("rating", "評價"),            // cjk-ok: zh-TW wording
+                    ("players", "線上人數"),       // cjk-ok: zh-TW wording
                     ("updated", "最近更新"),       // cjk-ok: zh-TW wording
                     ("released", "發行日"),        // cjk-ok: zh-TW wording
                     ("playtime", "時數"),          // cjk-ok: zh-TW wording
