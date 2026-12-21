@@ -44,7 +44,7 @@ This is a public repository: what is pushed cannot be taken back, and commits, i
 
 ## Releases
 
-Applies from v1.0.0. The workflow (`.github/workflows/release.yml`) exists; the signing key does not yet. Until it does, `tauri.conf.json` holds the placeholder public key `UPDATE-SIGNING-KEY-NOT-SET-YET`: the app then never checks for updates, and the workflow refuses to build.
+Applies from v1.0.0. The signing key exists: its public key is in `tauri.conf.json`, the private key and its password are secrets of the `release` environment. A build whose `tauri.conf.json` holds the placeholder public key `UPDATE-SIGNING-KEY-NOT-SET-YET` never checks for updates, and the workflow refuses to build it.
 
 - Pushing a `v*` tag starts the release workflow. The tag must be annotated: its message is the release notes, shown in the app's update bar. It checks that the tag matches the version in `Cargo.toml` (npm and the Tauri configuration have no version of their own), runs `npm run check`, builds and signs the installer (only that step gets the key), writes `latest.json` with `scripts/latest-json.mjs` (which fails unless the installer's signature verifies against the public key in `tauri.conf.json`), and puts them in a **draft** release; a tag with `-` (such as `-rc.1`) is a prerelease. A person tests the installer and then publishes the release by hand; only then do users get the update.
 - The app updates itself with `tauri-plugin-updater` from `releases/latest/download/latest.json` on GitHub Releases, the only endpoint, written only in `tauri.conf.json`. A prerelease never becomes `releases/latest`. The front end can only ask to check and to install the version found, never pass a URL; the plugin's own commands are not granted to it.
