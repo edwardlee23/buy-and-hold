@@ -446,6 +446,8 @@
     "toolbar.collection": "收藏：",
     "toolbar.collection_shown": "收藏：{collection}",
     "toolbar.layout": "顯示方式",
+    "toolbar.shown": "顯示內容",
+    "toolbar.commands": "操作",
     "toolbar.layout.table": "表格",
     "toolbar.layout.cards": "卡片",
     "toolbar.filters": "篩選：",

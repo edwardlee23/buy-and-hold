@@ -446,6 +446,8 @@
     "toolbar.collection": "모음집:",
     "toolbar.collection_shown": "모음집: {collection}",
     "toolbar.layout": "표시 방식",
+    "toolbar.shown": "표시 내용",
+    "toolbar.commands": "작업",
     "toolbar.layout.table": "표",
     "toolbar.layout.cards": "카드",
     "toolbar.filters": "필터:",
