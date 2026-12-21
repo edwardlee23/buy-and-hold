@@ -32,7 +32,7 @@
     },
     "plugins": {
         "updater": {
-            "pubkey": "UPDATE-SIGNING-KEY-NOT-SET-YET",
+            "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI2MzkzMUUzNDI4MEExNDcKUldSSG9ZQkM0ekU1SnRCeXNLVTNwM2phTk42TjFZbDZzUHZ4cjQ1U1NjTytENEtoMmk3WUVsSlcK",
             "endpoints": [
                 "https://github.com/edwardlee23/buy-and-hold/releases/latest/download/latest.json"
             ],
