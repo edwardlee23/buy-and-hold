@@ -63,16 +63,21 @@ fn group_thousands(n: u32) -> String {
     out
 }
 
-/// Rating: `desc (92%, 1,234 reviews)`; with fewer than 10 reviews there is no percentage.
+/// Rating: `92% · desc (1,234 reviews)`, the percentage first so a narrow column or a card cuts
+/// off the end and not the number; with fewer than 10 reviews there is no percentage.
 pub fn format_review(r: &Review) -> String {
     let text = if r.total >= 10 {
         let total = group_thousands(r.total);
-        t!(
-            "review.summary",
-            desc = r.desc,
-            percent = r.percent,
-            total = total
-        )
+        if r.desc.is_empty() {
+            t!("review.percent", percent = r.percent, total = total)
+        } else {
+            t!(
+                "review.summary",
+                desc = r.desc,
+                percent = r.percent,
+                total = total
+            )
+        }
     } else {
         t!("review.few", desc = r.desc, count = r.total)
     };
@@ -268,7 +273,9 @@ mod tests {
     fn review_format() {
         with_lang(Lang::ZhTw, || {
             let r = Review::from_counts("極度好評", 1135, 1234); // cjk-ok: zh-TW sample review
-            assert_eq!(format_review(&r), "極度好評（92%，1,234 則）"); // cjk-ok: zh-TW wording
+            assert_eq!(format_review(&r), "92% · 極度好評（1,234 則）"); // cjk-ok: zh-TW wording
+            let r = Review::from_counts("", 1135, 1234);
+            assert_eq!(format_review(&r), "92%（1,234 則）"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -588,12 +595,17 @@ mod tests {
             (0, 0, "Mixed (0 reviews)"),
             (1, 1, "Mixed (1 review)"),
             (1, 2, "Mixed (2 reviews)"),
-            (1135, 1234, "Mixed (92%, 1,234 reviews)"),
+            (1135, 1234, "92% · Mixed (1,234 reviews)"),
+            (9, 10, "90% · Mixed (10 reviews)"),
         ] {
             let review = Review::from_counts("Mixed", positive, total);
             assert_eq!(format_review(&review), want);
         }
         assert_eq!(format_review(&Review::from_counts("", 1, 1)), "(1 review)");
+        assert_eq!(
+            format_review(&Review::from_counts("", 9, 10)),
+            "90% (10 reviews)"
+        );
     }
 
     #[test]

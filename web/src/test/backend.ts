@@ -267,7 +267,7 @@ export function sampleRows(count: number): Row[] {
             `Game ${i + 1}`,
             "72",
             "動作、獨立", // cjk-ok: Steam tag sample
-            "極度好評（95%，1,234 則）", // cjk-ok: zh-TW sample state
+            "95% · 極度好評（1,234 則）", // cjk-ok: zh-TW sample state
             "2026-11-02",
             "2019-05-01",
             "12.5 小時", // cjk-ok: zh-TW sample state

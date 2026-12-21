@@ -8,7 +8,8 @@
         "other": "{count} 分鐘"
     },
     "recent.with_earlier": "{time}（含更早）",
-    "review.summary": "{desc}（{percent}%，{total} 則）",
+    "review.percent": "{percent}%（{total} 則）",
+    "review.summary": "{percent}% · {desc}（{total} 則）",
     "review.few": {
         "other": "{desc}（{count} 則）"
     },
@@ -438,8 +439,8 @@
     "app.close_message": "關閉這則訊息",
     "games.list": "遊戲清單",
     "card.reviews": "評價：{reviews}",
-    "card.score": "分數：{score}",
-    "card.score_and_status": "分數：{score} · {status}",
+    "card.score": "分數 {score}",
+    "card.score_and_status": "分數 {score} · {status}",
     "toolbar.account": "帳號：",
     "toolbar.no_account": "（無帳號）",
     "toolbar.collection": "收藏：",

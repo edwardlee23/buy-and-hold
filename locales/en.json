@@ -9,7 +9,8 @@
         "other": "{count} minutes"
     },
     "recent.with_earlier": "{time} (incl. earlier)",
-    "review.summary": "{desc} ({percent}%, {total} reviews)",
+    "review.percent": "{percent}% ({total} reviews)",
+    "review.summary": "{percent}% · {desc} ({total} reviews)",
     "review.few": {
         "one": "{desc} ({count} review)",
         "other": "{desc} ({count} reviews)"
@@ -454,8 +455,8 @@
     "app.close_message": "Close this message",
     "games.list": "List of games",
     "card.reviews": "Reviews: {reviews}",
-    "card.score": "Score: {score}",
-    "card.score_and_status": "Score: {score} · {status}",
+    "card.score": "Score {score}",
+    "card.score_and_status": "Score {score} · {status}",
     "toolbar.account": "Account:",
     "toolbar.no_account": "(no account)",
     "toolbar.collection": "Collection:",

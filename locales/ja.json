@@ -8,7 +8,8 @@
         "other": "{count} 分"
     },
     "recent.with_earlier": "{time}（以前の分を含む）",
-    "review.summary": "{desc}（{percent}%、{total} 件）",
+    "review.percent": "{percent}%（{total} 件）",
+    "review.summary": "{percent}% · {desc}（{total} 件）",
     "review.few": {
         "other": "{desc}（{count} 件）"
     },
@@ -438,8 +439,8 @@
     "app.close_message": "このメッセージを閉じる",
     "games.list": "ゲーム一覧",
     "card.reviews": "レビュー：{reviews}",
-    "card.score": "スコア：{score}",
-    "card.score_and_status": "スコア：{score} · {status}",
+    "card.score": "スコア {score}",
+    "card.score_and_status": "スコア {score} · {status}",
     "toolbar.account": "アカウント：",
     "toolbar.no_account": "（アカウントなし）",
     "toolbar.collection": "コレクション：",

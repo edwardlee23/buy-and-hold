@@ -587,7 +587,7 @@ mod tests {
             };
 
             let a = reviewed(1, 57, 100);
-            assert_eq!(format_review(a.review.as_ref().unwrap()), "（57%，100 則）"); // cjk-ok: zh-TW wording
+            assert_eq!(format_review(a.review.as_ref().unwrap()), "57%（100 則）"); // cjk-ok: zh-TW wording
             assert_eq!(ids(std::slice::from_ref(&a), &rating(57), &ctx), [1]);
             assert_eq!(
                 ids(std::slice::from_ref(&a), &rating(58), &ctx),
@@ -597,7 +597,7 @@ mod tests {
             let b = reviewed(2, 795, 1000);
             assert_eq!(
                 format_review(b.review.as_ref().unwrap()),
-                "（80%，1,000 則）" // cjk-ok: zh-TW wording
+                "80%（1,000 則）" // cjk-ok: zh-TW wording
             );
             assert_eq!(ids(std::slice::from_ref(&b), &rating(80), &ctx), [2]);
             assert_eq!(
@@ -659,7 +659,7 @@ mod tests {
                     let review = parse_store_item(&json).unwrap().unwrap().review;
                     let text = format_review(review.as_ref().unwrap());
                     assert!(
-                        text.starts_with(&format!("（{pct}%，")), // cjk-ok: zh-TW wording
+                        text.starts_with(&format!("{pct}%")),
                         "{total} reviews, {pct}%: {text}"
                     );
                     let r = GameRow { review, ..row(1) };
@@ -688,7 +688,7 @@ mod tests {
                     let positive = ((u64::from(total) * pct + 50) / 100) as u32;
                     let r = reviewed(1, positive, total);
                     let text = format_review(r.review.as_ref().unwrap());
-                    let shown: u8 = text["（".len()..text.find('%').unwrap()].parse().unwrap(); // cjk-ok: zh-TW full-width parenthesis
+                    let shown: u8 = text[..text.find('%').unwrap()].parse().unwrap();
                     let f = Filter {
                         min_rating: Some(shown),
                         ..Filter::default()
