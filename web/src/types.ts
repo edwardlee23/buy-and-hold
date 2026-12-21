@@ -156,6 +156,26 @@ export type NoteChange = { status?: NoteStatus | null; rating?: number | null; t
 
 export type NoteEdit = { account: number; id: number; name: string; note: Note };
 
+/** One of Steam's own actions for a game (GameAction in src/app/game_actions.rs). */
+export type GameAction =
+    | "play"
+    | "install"
+    | "library"
+    | "properties"
+    | "open_folder"
+    | "verify"
+    | "uninstall"
+    | "achievements"
+    | "news"
+    | "community_hub"
+    | "discussions"
+    | "guides"
+    | "workshop"
+    | "screenshots";
+
+/** A game action in a menu, with its label. */
+export type GameActionItem = { action: GameAction; label: string };
+
 /** The contents of the details panel. */
 export type Details = {
     id: number;
@@ -177,6 +197,8 @@ export type Details = {
     /** The notes; null when not read, with the reason in note_problem. */
     note: NoteEdit | null;
     note_problem: string | null;
+    /** Steam's own actions for the game, in menu groups; the back end decides which. */
+    actions: GameActionItem[][];
     /** As in Ui. */
     version: number;
 };
@@ -287,6 +309,8 @@ export type Action =
     /** A click on the table thumbnail; the back end decides between library and store page. */
     | { type: "open_thumb"; id: number }
     | { type: "open_store"; id: number }
+    /** One of Steam's own actions for the game, or its install folder; done only when offered. */
+    | { type: "game"; id: number; action: GameAction }
     | { type: "dismiss_error"; line: string }
     | { type: "dismiss_dropped" }
     /** Turn the automatic update check on or off. */

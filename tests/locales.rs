@@ -27,6 +27,8 @@ const SAME_AS_ENGLISH: &[(&str, &str)] = &[
     ("de", "feature.workshop"),
     ("de", "filter.label_with_unit"),
     ("de", "filter.status"),
+    ("de", "game_action.screenshots"),
+    ("de", "game_action.workshop"),
     ("de", "language.thai"),
     ("de", "list.group_separator"),
     ("de", "list.sentences"),

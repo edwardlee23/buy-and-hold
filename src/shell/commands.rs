@@ -8,6 +8,7 @@ use std::path::Path;
 use buy_and_hold::app::achievements::AchievementItem;
 use buy_and_hold::app::action::{Acted, Action};
 use buy_and_hold::app::details::Details;
+use buy_and_hold::app::game_actions::GameActionItem;
 use buy_and_hold::app::stats::Stats;
 use buy_and_hold::app::{NoteEdit, default_backup_path, default_port_path};
 use buy_and_hold::history::Period;
@@ -62,6 +63,12 @@ pub fn get_stats(shell: State<Shell>, period: Period) -> Stats {
 #[tauri::command(async)]
 pub fn get_details(shell: State<Shell>, id: u32) -> Option<Details> {
     shell.lock().details(id)
+}
+
+/// Steam's own actions for the game, in menu groups; none when it is not in the current list.
+#[tauri::command(async)]
+pub fn get_game_actions(shell: State<Shell>, id: u32) -> Vec<Vec<GameActionItem>> {
+    shell.lock().game_actions(id)
 }
 
 /// When there is no list to show, the error is the reason for the user.

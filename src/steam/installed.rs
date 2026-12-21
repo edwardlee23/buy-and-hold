@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::DirEntry;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
 use keyvalues_parser::{Obj, Value};
@@ -70,6 +70,38 @@ pub fn parse_app_manifest(text: &str) -> Option<u32> {
     let appid = field(obj, "appid")?.trim().parse::<u32>().ok()?;
     let flags = field(obj, "StateFlags")?.trim().parse::<u32>().ok()?;
     (flags & FULLY_INSTALLED != 0).then_some(appid)
+}
+
+/// The installdir of an appmanifest_*.acf: the game's folder under steamapps\common. None when it
+/// is missing, or is anything other than one plain folder name (such as `..` or a path), so the
+/// folder can never be outside steamapps\common. A name that ends in a dot or a space is refused
+/// too: Windows drops those, so `...` would be steamapps\common itself.
+pub fn parse_install_dir(text: &str) -> Option<String> {
+    let vdf = keyvalues_parser::parse(text).ok()?;
+    if !vdf.key.eq_ignore_ascii_case("AppState") {
+        return None;
+    }
+    let dir = field(vdf.value.get_obj()?, "installdir")?;
+    if dir.ends_with(['.', ' ']) {
+        return None;
+    }
+    let mut parts = Path::new(dir).components();
+    match (parts.next(), parts.next()) {
+        (Some(Component::Normal(_)), None) => Some(dir.to_string()),
+        _ => None,
+    }
+}
+
+/// The install folder of a game: steamapps\common\<installdir> in the first library whose
+/// appmanifest names it and where that folder exists. Only reads; a folder that does not exist
+/// is never created, and gives None.
+pub fn install_folder(folders: &[PathBuf], appid: u32) -> Option<PathBuf> {
+    folders.iter().find_map(|library| {
+        let apps = library.join("steamapps");
+        let text = read_text_with_retry(&apps.join(format!("appmanifest_{appid}.acf"))).ok()?;
+        let path = apps.join("common").join(parse_install_dir(&text)?);
+        path.is_dir().then_some(path)
+    })
 }
 
 /// Path of libraryfolders.vdf.
@@ -328,6 +360,71 @@ mod tests {
         // A different folder is still added.
         add_root_folder(&mut folders, Path::new("D:/Steam"));
         assert_eq!(folders.len(), 2);
+    }
+
+    fn manifest_in(dir: &str) -> String {
+        format!("\"AppState\"\n{{\n\t\"appid\"\t\t\"10\"\n\t\"installdir\"\t\t\"{dir}\"\n}}\n")
+    }
+
+    #[test]
+    fn install_dir_is_one_plain_folder_name() {
+        assert_eq!(
+            parse_install_dir(&manifest_in("Sample Game")).as_deref(),
+            Some("Sample Game")
+        );
+        assert_eq!(
+            parse_install_dir(&manifest_in(" Leading.space")).as_deref(),
+            Some(" Leading.space")
+        );
+        for bad in [
+            "",
+            "..",
+            ".",
+            "...",
+            "....",
+            "Game.",
+            "Game ",
+            " ",
+            "Game. ",
+            "a\\\\b",
+            "a/b",
+            "C:\\\\Games",
+            "\\\\x",
+            "/x",
+        ] {
+            assert_eq!(parse_install_dir(&manifest_in(bad)), None, "{bad}");
+        }
+        // No installdir, another root key, or text that is not understood.
+        assert_eq!(parse_install_dir(&manifest("10", "4")), None);
+        assert_eq!(
+            parse_install_dir("\"Other\" { \"installdir\" \"x\" }"),
+            None
+        );
+        assert_eq!(parse_install_dir("garbage {"), None);
+    }
+
+    #[test]
+    fn install_folder_is_found_in_the_library_that_has_it() {
+        let root = TempRoot::new("folder");
+        let first = root.0.join("one");
+        let second = root.0.join("two");
+        // The first library names a folder that is gone; the second has it.
+        root.write("one/steamapps/appmanifest_10.acf", &manifest_in("Gone"));
+        root.write("two/steamapps/appmanifest_10.acf", &manifest_in("Here"));
+        std::fs::create_dir_all(second.join("steamapps/common/Here")).unwrap();
+        let folders = [first.clone(), second.clone()];
+        assert_eq!(
+            install_folder(&folders, 10),
+            Some(second.join("steamapps").join("common").join("Here"))
+        );
+        // A game without an appmanifest, or whose folder is missing everywhere, has none, and
+        // nothing is created.
+        assert_eq!(install_folder(&folders, 11), None);
+        assert_eq!(install_folder(&folders[..1], 10), None);
+        assert!(!first.join("steamapps/common").exists());
+        // A file with the folder's name is not a folder.
+        root.write("one/steamapps/common/Gone", "x");
+        assert_eq!(install_folder(&folders[..1], 10), None);
     }
 
     #[test]

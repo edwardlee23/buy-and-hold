@@ -5,6 +5,7 @@ import type {
     Acted,
     Action,
     Details,
+    GameActionItem,
     NoteEdit,
     Period,
     Row,
@@ -69,6 +70,10 @@ export const thumbUrl = (id: number, version: number) =>
 
 /** null when not in the current list. */
 export const getDetails = (id: number) => invoke<Details | null>("get_details", { id });
+
+/** Steam's own actions for the game, in menu groups; none when it is not in the current list. */
+export const getGameActions = (id: number) =>
+    invoke<GameActionItem[][]>("get_game_actions", { id });
 
 /** Rejects with the reason when there is no list to show. */
 export const getAchievements = (id: number) => invoke<Achievement[]>("get_achievements", { id });

@@ -285,9 +285,19 @@ header + .center {
 
 .menu {
     position: fixed;
+    max-height: 100vh;
+    overflow-y: auto;
     /* Placed at the pointer before measuring the width; otherwise near the right edge it measures a
        squeezed width. */
     width: max-content;
+}
+
+/* A line between groups of a menu. */
+.menu > .separator {
+    width: 100%;
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--line);
 }
 
 .item {
@@ -483,11 +493,15 @@ button[aria-pressed="true"] {
     align-items: flex-start;
 }
 
-/* The two ways to open the game, and fetching its data again as an icon apart on the right. */
-.actions > :last-child {
-    margin-left: auto;
-    /* As tall as the buttons beside it, so it is as easy to hit; still no frame until pointed at. */
+/* The two ways to open the game, and as icons apart on the right, fetching its data again and the
+   menu of Steam's other actions. */
+.actions > .small {
+    /* As tall as the buttons beside it, so they are as easy to hit; still no frame until pointed at. */
     padding: 3px 8px;
+}
+
+.actions > .apart {
+    margin-left: auto;
 }
 
 .details summary h3 {

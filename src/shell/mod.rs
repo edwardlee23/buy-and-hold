@@ -177,6 +177,7 @@ pub fn run() {
             commands::get_note,
             commands::get_stats,
             commands::get_details,
+            commands::get_game_actions,
             commands::get_achievements,
             commands::set_key,
             commands::delete_key,

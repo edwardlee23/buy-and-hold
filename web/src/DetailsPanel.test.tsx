@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { sampleDetails } from "./test/backend";
+import { menuGroups, sampleDetails, sampleGameActions } from "./test/backend";
 import { start } from "./test/start";
 import type { Note } from "./types";
 
@@ -26,7 +26,7 @@ test("clearing all of the notes", async () => {
     );
 });
 
-test("fetching the data again is an icon named by its label, apart from the open buttons", async () => {
+test("fetching the data again and Steam's other actions are icons named by their labels", async () => {
     const { backend, user } = await start();
     await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const panel = within(await screen.findByRole("complementary"));
@@ -42,9 +42,45 @@ test("fetching the data again is an icon named by its label, apart from the open
         "在 Steam 開啟", // cjk-ok: zh-TW wording
         "在瀏覽器開啟", // cjk-ok: zh-TW wording
         "強制更新", // cjk-ok: zh-TW wording
+        "更多 Steam 動作", // cjk-ok: zh-TW wording
     ]);
     await user.click(force);
     await waitFor(() => expect(backend.actions()).toEqual([{ type: "force", id: 1 }]));
+});
+
+test("the menu of Steam's other actions offers exactly the details' actions", async () => {
+    const { backend, user } = await start();
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    const panel = within(await screen.findByRole("complementary"));
+    const more = panel.getByRole("button", { name: "更多 Steam 動作" }); // cjk-ok: zh-TW wording
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    await user.click(more);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    const menu = screen.getByRole("menu", { name: "更多 Steam 動作" }); // cjk-ok: zh-TW wording
+    // A line only between groups, none above the first.
+    expect(menuGroups(menu)).toEqual(sampleGameActions().map((g) => g.map((i) => i.label)));
+    expect(document.activeElement?.textContent).toBe("開始遊戲"); // cjk-ok: zh-TW wording
+    // The button closes it again; Esc closes only the menu, and focus goes back to the button.
+    await user.click(more);
+    expect(screen.queryByRole("menu")).toBeNull();
+    await user.click(more);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByRole("complementary")).toBeTruthy();
+    expect(document.activeElement).toBe(more);
+    await user.click(more);
+    await user.click(screen.getByRole("menuitem", { name: "開啟安裝資料夾" })); // cjk-ok: zh-TW wording
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(backend.actions()).toEqual([{ type: "game", id: 1, action: "open_folder" }]);
+});
+
+test("without any Steam action, there is no menu button", async () => {
+    const { backend, user } = await start();
+    backend.replies.get_details = () => ({ ...sampleDetails(1), actions: [] });
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    const panel = within(await screen.findByRole("complementary"));
+    expect(panel.getByRole("button", { name: "強制更新" })).toBeTruthy(); // cjk-ok: zh-TW wording
+    expect(panel.queryByRole("button", { name: "更多 Steam 動作" })).toBeNull(); // cjk-ok: zh-TW wording
 });
 
 test("the completion is found by field id, whatever the labels say", async () => {
