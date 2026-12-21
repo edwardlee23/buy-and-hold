@@ -26,6 +26,27 @@ test("clearing all of the notes", async () => {
     );
 });
 
+test("fetching the data again is an icon named by its label, apart from the open buttons", async () => {
+    const { backend, user } = await start();
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    const panel = within(await screen.findByRole("complementary"));
+    const force = panel.getByRole("button", { name: "強制更新" }); // cjk-ok: zh-TW wording
+    expect(force.title).toBe("強制更新"); // cjk-ok: zh-TW wording
+    expect(force.textContent).toBe("↻");
+    const row = force.parentElement as HTMLElement;
+    expect(
+        within(row)
+            .getAllByRole("button")
+            .map((b) => b.getAttribute("aria-label") ?? b.textContent),
+    ).toEqual([
+        "在 Steam 開啟", // cjk-ok: zh-TW wording
+        "在瀏覽器開啟", // cjk-ok: zh-TW wording
+        "強制更新", // cjk-ok: zh-TW wording
+    ]);
+    await user.click(force);
+    await waitFor(() => expect(backend.actions()).toEqual([{ type: "force", id: 1 }]));
+});
+
 test("the completion is found by field id, whatever the labels say", async () => {
     const { backend, user } = await start();
     const show = (value: string) => {

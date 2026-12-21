@@ -72,15 +72,23 @@ export function DetailsPanel({
             <div className="picture">
                 <Picture image={details} />
             </div>
-            <div className="inline">
+            <div className="inline actions">
                 <button type="button" onClick={() => run({ type: "open_steam", id: details.id })}>
                     {t("details.open_steam")}
                 </button>
                 <button type="button" onClick={() => run({ type: "open_store", id: details.id })}>
                     {t("details.open_browser")}
                 </button>
-                <button type="button" onClick={() => run({ type: "force", id: details.id })}>
-                    {t("details.force")}
+                {/* A quiet icon on the right: it is used far less than the two above, and with its
+                    words the three would not fit on one row in German. */}
+                <button
+                    type="button"
+                    className="small"
+                    aria-label={t("details.force")}
+                    title={t("details.force")}
+                    onClick={() => run({ type: "force", id: details.id })}
+                >
+                    <span aria-hidden="true">↻</span>
                 </button>
             </div>
             <h3>{t("details.tags")}</h3>
