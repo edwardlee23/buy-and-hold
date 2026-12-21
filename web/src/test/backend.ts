@@ -352,7 +352,6 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
         get_update: () => null,
         check_update: () => undefined,
         install_update: () => undefined,
-        get_migration: () => "none",
         notes_path: () => "C:\\文件\\註記.json", // cjk-ok: non-ASCII path sample
     };
     mockIPC(

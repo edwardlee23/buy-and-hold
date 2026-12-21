@@ -39,14 +39,6 @@ The installer is not code-signed, so Windows SmartScreen may stop it with "Windo
 
 A Steam Web API key is optional. Without one the app shows your collections, your wishlist and what it can read on your computer; with one it can also list your whole library, work out dynamic collections and fetch friends' libraries for them. Get a key at [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey) and enter it under "API key…". It is kept only in the Windows Credential Manager.
 
-## Moving from the app's earlier name
-
-This app used to be called steam-collection-sorter. When it finds that app's data on first start, it asks whether to copy it over: notes, play time and price records, settings, cache, covers and the API key.
-
-- Close the old app first. The old data is only read, never changed or deleted.
-- "Skip" starts with empty data; the old data stays where it is, and the app does not ask again.
-- A damaged old file is not moved: notes, records and settings then start out empty, and the original is kept as `.bak` in the new folder.
-
 ## Updates and network connections
 
 The app looks for a new version by downloading `latest.json` from this repository's GitHub Releases, at most once a day; you can turn this off in "Settings…" and check by hand instead. The request carries nothing about you or your library: no SteamID, key or collection. An update is installed only when you choose to, and only after its signature is checked.

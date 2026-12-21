@@ -1,5 +1,5 @@
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { act, finishClose, flushed, getMigration, getNote, onClosing, onFlush } from "./api";
+import { act, finishClose, flushed, getNote, onClosing, onFlush } from "./api";
 import { BackupDialog } from "./BackupDialog";
 import { BulkBar, BulkDialog } from "./Bulk";
 import { Cards } from "./Cards";
@@ -8,7 +8,6 @@ import { ErrorBar } from "./ErrorBar";
 import { LangContext, t } from "./i18n";
 import { KeyDialog } from "./KeyDialog";
 import { focusList, useSelected } from "./list";
-import { MigrateDialog } from "./MigrateDialog";
 import { NoteDialog } from "./NoteDialog";
 import { ScoreDialog } from "./ScoreDialog";
 import { SettingsDialog } from "./SettingsDialog";
@@ -22,18 +21,6 @@ import { useBackend } from "./useBackend";
 import { flushDrafts, saveDrafts, track } from "./useDraft";
 import { useFileJob } from "./useFileJob";
 
-/** The normal screen, or first the question what to do with data from the earlier name. */
-export function App() {
-    const [migration, setMigration] = useState<"none" | "pending" | null>(null);
-    const [failure, setFailure] = useState<string | null>(null);
-    useEffect(() => {
-        getMigration().then(setMigration, (e) => setFailure(String(e)));
-    }, []);
-    if (migration === "none") return <Main />;
-    if (migration === "pending") return <MigrateDialog done={() => setMigration("none")} />;
-    return <Waiting failure={failure} />;
-}
-
 function Waiting({ failure }: { failure: string | null }) {
     return (
         <p className="center">
@@ -42,7 +29,8 @@ function Waiting({ failure }: { failure: string | null }) {
     );
 }
 
-function Main() {
+/** The main screen. */
+export function App() {
     const { ui, rows, failure } = useBackend();
     const [dialog, setDialog] = useState<DialogName | null>(null);
     const job = useFileJob();

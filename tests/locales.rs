@@ -31,7 +31,6 @@ const SAME_AS_ENGLISH: &[(&str, &str)] = &[
     ("de", "list.group_separator"),
     ("de", "list.sentences"),
     ("de", "list.separator"),
-    ("de", "migrate.file_error"),
     ("de", "note.status_label"),
     ("de", "note.text_label"),
     ("de", "note.text_mark"),
@@ -52,7 +51,6 @@ const SAME_AS_ENGLISH: &[(&str, &str)] = &[
     ("ko", "list.group_separator"),
     ("ko", "list.sentences"),
     ("ko", "list.separator"),
-    ("ko", "migrate.file_error"),
     ("ko", "note.text_mark"),
     ("ko", "settings.problem_and_backup"),
     ("ko", "settings.region_option"),
@@ -234,8 +232,6 @@ fn messages_quote_the_names_on_the_screen() {
                     "missing.friends_failed.reason",
                 ][..],
             ),
-            ("migrate.retry", &["migrate.old_app_running"]),
-            ("migrate.skip", &["migrate.about_skipping"]),
             (
                 "filter.installed",
                 &[
