@@ -385,6 +385,7 @@ button[aria-pressed="true"] {
 }
 
 .picture {
+    position: relative;
     display: flex;
     flex: none;
     align-items: center;
@@ -570,6 +571,43 @@ dd,
 
 .row > div:first-child {
     padding: 0;
+}
+
+/* The score is the app's own idea, so it is the one column that stands out: its number in a
+   heavier weight and a thin bar of how full it is below; the rest of the table stays plain. */
+.score {
+    position: relative;
+    font-weight: 600;
+}
+
+.score-bar {
+    display: block;
+    height: 4px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--line);
+}
+
+.score-bar span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+}
+
+.score .score-bar {
+    position: absolute;
+    right: 6px;
+    bottom: 9px;
+    left: 6px;
+}
+
+/* On a card it runs along the bottom edge of the picture. */
+.picture .score-bar {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    border-radius: 0;
 }
 
 .thumb {
@@ -814,6 +852,18 @@ td {
 
     .prices path {
         stroke: CanvasText;
+    }
+
+    .score-bar {
+        forced-color-adjust: none;
+        background: Canvas;
+        outline: 1px solid CanvasText;
+        outline-offset: -1px;
+    }
+
+    .score-bar span {
+        forced-color-adjust: none;
+        background: CanvasText;
     }
 
     .card[aria-selected="true"] {

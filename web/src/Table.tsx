@@ -18,6 +18,7 @@ import {
     visibleRange,
 } from "./list";
 import { RowMenu } from "./RowMenu";
+import { ScoreBar } from "./ScoreBar";
 import { Thumb } from "./Thumb";
 import type { Action, Row, Run, Ui } from "./types";
 import { useDraft } from "./useDraft";
@@ -265,7 +266,7 @@ const GameRow = memo(function GameRow({
             </div>
             {row.c.map((text, i) =>
                 !shown[i + 1] ? null : i === SCORE_CELL ? (
-                    <ScoreCell key="score" id={row.id} text={text} />
+                    <ScoreCell key="score" id={row.id} text={text} share={row.p} />
                 ) : (
                     // biome-ignore lint/a11y/useSemanticElements: as in the table
                     // biome-ignore lint/a11y/useFocusableInteractive: selected row by row
@@ -291,19 +292,21 @@ function cellHint(row: Row, i: number): string | undefined {
 }
 
 /** Asks the backend for the factor details only on mouse-over. */
-function ScoreCell({ id, text }: { id: number; text: string }) {
+function ScoreCell({ id, text, share }: { id: number; text: string; share?: number }) {
     const [hint, setHint] = useState("");
     return (
         // biome-ignore lint/a11y/useSemanticElements: as in the table
         // biome-ignore lint/a11y/useFocusableInteractive: selected row by row
         <div
             role="gridcell"
+            className="score"
             title={hint}
             onPointerEnter={() => {
                 explain(id).then(setHint, () => {});
             }}
         >
             {text}
+            <ScoreBar share={share} />
         </div>
     );
 }

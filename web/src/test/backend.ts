@@ -282,6 +282,7 @@ export function sampleRows(count: number): Row[] {
         t: 0,
         x: false,
         m: "Recommended by a friend",
+        p: 72,
     }));
 }
 

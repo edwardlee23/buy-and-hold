@@ -201,6 +201,11 @@ pub fn format_status(n: &Note) -> String {
     s
 }
 
+/// The score in whole points, kept within 0 to 100: how full its bar is.
+pub fn score_share(score: f64) -> u8 {
+    score.round().clamp(0.0, 100.0) as u8
+}
+
 /// Text of each column: the 14 columns other than the thumbnail.
 pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 14] {
     // Owned rows (no price wanted): the price and discount columns are blank.
@@ -541,6 +546,16 @@ mod tests {
         let mut r = blank_row();
         r.score = Some(86.6);
         assert_eq!(cell_texts(&r, Pending::default())[1], "87");
+    }
+
+    #[test]
+    fn score_share_is_whole_points_within_the_bar() {
+        assert_eq!(score_share(86.6), 87);
+        assert_eq!(score_share(86.4), 86);
+        assert_eq!(score_share(0.0), 0);
+        assert_eq!(score_share(100.0), 100);
+        assert_eq!(score_share(-3.0), 0);
+        assert_eq!(score_share(130.0), 100);
     }
 
     #[test]

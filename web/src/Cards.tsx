@@ -2,6 +2,7 @@ import { type MouseEvent, memo, useRef, useState } from "react";
 import { t, useLang } from "./i18n";
 import { modifiedDown, type Selection, useSelection, useViewport, visibleRange } from "./list";
 import { RowMenu } from "./RowMenu";
+import { ScoreBar } from "./ScoreBar";
 import type { Menu } from "./Table";
 import { Picture } from "./Thumb";
 import type { Row, Run, Ui } from "./types";
@@ -155,6 +156,7 @@ const Card = memo(function Card({
         >
             <div className="picture">
                 <Picture image={row} />
+                <ScoreBar share={row.p} />
             </div>
             <strong>{c[NAME]}</strong>
             <span title={labelled}>
