@@ -111,6 +111,12 @@ impl App {
             || self.cols().iter().any(|c| c.apps.contains(&appid))
     }
 
+    /// Whether the game has a page in the Steam library, which the table thumbnail opens: only an
+    /// owned game has one, and only the wishlist shows games that are not owned.
+    pub(super) fn has_library_page(&self, appid: u32) -> bool {
+        self.settings.collection != CollectionChoice::Wishlist || self.owns(appid)
+    }
+
     /// This game on the wishlist.
     pub(super) fn wishlist_item(&self, appid: u32) -> Option<&WishlistItem> {
         self.wishlist.value()?.iter().find(|i| i.appid == appid)

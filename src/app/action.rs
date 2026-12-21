@@ -116,6 +116,11 @@ pub enum Action {
     OpenSteam {
         id: u32,
     },
+    /// A click on the table thumbnail: the game's page in the Steam library, or its store page in
+    /// the Steam app when it has no library page (see App::has_library_page).
+    OpenThumb {
+        id: u32,
+    },
     /// Open the store page in the browser.
     OpenStore {
         id: u32,
@@ -168,6 +173,11 @@ fn set_item<T: PartialEq>(list: &mut Vec<T>, item: T, on: bool) {
 /// The store page address for the Steam app; when Windows opens it, Steam handles it.
 fn steam_uri(appid: u32) -> String {
     format!("steam://store/{appid}")
+}
+
+/// The game's page in the Steam library; only an owned game has one.
+fn library_uri(appid: u32) -> String {
+    format!("steam://nav/games/details/{appid}")
 }
 
 fn store_url(appid: u32) -> String {
@@ -345,6 +355,16 @@ impl App {
                     self.push_error(t!("store.steam_not_opened", error = e));
                 }
             }
+            Action::OpenThumb { id } if self.has_library_page(id) => {
+                if let Err(e) = open(&library_uri(id)) {
+                    self.push_error(t!("store.library_not_opened", error = e));
+                }
+            }
+            Action::OpenThumb { id } => {
+                if let Err(e) = open(&steam_uri(id)) {
+                    self.push_error(t!("store.steam_not_opened", error = e));
+                }
+            }
             Action::OpenStore { id } => {
                 if let Err(e) = open(&store_url(id)) {
                     self.push_error(t!("store.browser_not_opened", error = e));
@@ -425,7 +445,42 @@ mod tests {
     #[test]
     fn urls_contain_only_appid() {
         assert_eq!(steam_uri(620), "steam://store/620");
+        assert_eq!(library_uri(620), "steam://nav/games/details/620");
         assert_eq!(store_url(620), "https://store.steampowered.com/app/620");
+    }
+
+    /// Nothing is opened (see OPENER): the message says which page the click tried to open.
+    #[test]
+    fn the_thumbnail_opens_the_store_page_only_for_a_game_not_owned_on_the_wishlist() {
+        use crate::fetch::parse::WishlistItem;
+        let library = "Could not open the game in the Steam library: ";
+        let store = "Could not open the store page in the Steam app: ";
+        // Collection uc-a = [1, 2]: 2 is owned, 7 is only on the wishlist.
+        for (choice, id, want) in [
+            (CollectionChoice::AllCollections, 2, library),
+            (CollectionChoice::Wishlist, 2, library),
+            (CollectionChoice::Wishlist, 7, store),
+        ] {
+            with_lang(Lang::En, || {
+                let (mut app, _jobs, _ev) = app();
+                app.wishlist = Source::Ready(
+                    [2, 7]
+                        .map(|appid| WishlistItem {
+                            appid,
+                            priority: None,
+                            date_added: None,
+                        })
+                        .to_vec(),
+                );
+                app.settings.collection = choice.clone();
+                app.rebuild_all(false);
+                assert!(shown(&app).contains(&id), "{choice:?} {id}");
+                send(&mut app, json!({"type": "open_thumb", "id": id}));
+                let shown = app.errors.lines();
+                assert_eq!(shown.len(), 1, "{shown:?}");
+                assert!(shown[0].starts_with(want), "{choice:?} {id}: {shown:?}");
+            });
+        }
     }
 
     #[test]

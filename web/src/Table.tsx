@@ -263,7 +263,7 @@ const GameRow = memo(function GameRow({
             {/* biome-ignore lint/a11y/useSemanticElements: as in the table */}
             {/* biome-ignore lint/a11y/useFocusableInteractive: selected row by row */}
             <div role="gridcell">
-                <Thumb row={row} open={() => run({ type: "open_steam", id: row.id })} />
+                <Thumb row={row} open={() => run({ type: "open_thumb", id: row.id })} />
             </div>
             {row.c.map((text, i) =>
                 !shown[i + 1] ? null : i === SCORE_CELL ? (
