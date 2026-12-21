@@ -228,7 +228,8 @@ pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 14] {
     });
     [
         r.name.clone(),
-        or_status(r.score.map(|s| format!("{s:.0}")), false),
+        // From score_share, so the number and its bar always agree.
+        or_status(r.score.map(|s| score_share(s).to_string()), false),
         or_status(tags, p.tags),
         or_status(r.review.as_ref().map(format_review), p.reviews),
         // Last updated comes from the local appinfo, so it need not wait for the network.
@@ -546,6 +547,10 @@ mod tests {
         let mut r = blank_row();
         r.score = Some(86.6);
         assert_eq!(cell_texts(&r, Pending::default())[1], "87");
+        // At an exact half the text and the bar agree.
+        r.score = Some(86.5);
+        assert_eq!(cell_texts(&r, Pending::default())[1], "87");
+        assert_eq!(score_share(86.5), 87);
     }
 
     #[test]

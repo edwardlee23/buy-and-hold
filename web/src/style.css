@@ -594,10 +594,11 @@ dd,
     background: var(--accent);
 }
 
+/* Just below the number, which is centred in the row. */
 .score .score-bar {
     position: absolute;
     right: 6px;
-    bottom: 9px;
+    bottom: calc(var(--row-height) / 2 - 16px);
     left: 6px;
 }
 
@@ -608,6 +609,8 @@ dd,
     bottom: 0;
     left: 0;
     border-radius: 0;
+    /* A faint dark backing, so the track shows on light and busy covers alike. */
+    background: rgb(0 0 0 / 35%);
 }
 
 .thumb {
@@ -854,7 +857,8 @@ td {
         stroke: CanvasText;
     }
 
-    .score-bar {
+    .score-bar,
+    .picture .score-bar {
         forced-color-adjust: none;
         background: Canvas;
         outline: 1px solid CanvasText;
