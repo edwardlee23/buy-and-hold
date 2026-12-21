@@ -97,8 +97,6 @@ struct Facts {
     /// None while it is not known which games are installed: then neither playing nor
     /// installing is offered.
     installed: Option<bool>,
-    /// Its install folder exists.
-    folder: bool,
     /// appinfo says it has achievements, or a workshop.
     achievements: bool,
     workshop: bool,
@@ -117,7 +115,8 @@ fn offered(f: Facts) -> Vec<Vec<GameAction>> {
         (Properties, f.owned),
     ];
     let files = [
-        (OpenFolder, installed && f.folder),
+        // From what the loader knows: the folder itself is looked up only when it is opened.
+        (OpenFolder, installed),
         (Verify, installed),
         (Uninstall, installed),
     ];
@@ -151,8 +150,6 @@ impl App {
         Facts {
             owned: self.has_library_page(appid),
             installed,
-            // Read only for an installed game: the folder of one that is not is not offered.
-            folder: installed == Some(true) && self.install_folder(appid).is_some(),
             achievements: has(ACHIEVEMENTS_CATEGORY),
             workshop: has(WORKSHOP_CATEGORY),
         }
@@ -181,8 +178,8 @@ impl App {
             .collect()
     }
 
-    /// The game's install folder, read from the Steam files each time; None when it does not
-    /// exist.
+    /// The game's install folder, read from the Steam files; None when it does not exist. Only
+    /// when it is opened, not for every menu.
     pub(super) fn install_folder(&self, appid: u32) -> Option<PathBuf> {
         let root = self.thumb_dirs.steam_root.as_deref()?;
         install_folder(&library_folders(root).ok()?, appid)
@@ -198,8 +195,11 @@ impl App {
         let opened = match action.uri(appid) {
             Some(uri) => super::action::open(uri),
             None => match self.install_folder(appid) {
-                Some(folder) => super::action::open(folder.as_os_str()),
-                None => Err(std::io::ErrorKind::NotFound.into()),
+                Some(folder) => super::action::open_folder(&folder),
+                None => {
+                    self.push_error(t!("game_action.no_folder"));
+                    return;
+                }
             },
         };
         if let Err(e) = opened {
@@ -269,7 +269,6 @@ mod tests {
         Facts {
             owned,
             installed,
-            folder: true,
             ..Facts::default()
         }
     }
@@ -284,12 +283,6 @@ mod tests {
                 PAGES.to_vec(),
             ]
         );
-        // Without its folder, the rest stays.
-        let no_folder = Facts {
-            folder: false,
-            ..facts(true, Some(true))
-        };
-        assert_eq!(offered(no_folder)[1], [Verify, Uninstall]);
     }
 
     #[test]
@@ -387,24 +380,35 @@ mod tests {
 
     /// Collection uc-a = [1, 2], both installed; only game 1's folder exists.
     #[test]
-    fn the_folder_is_offered_only_when_it_exists() {
-        let steam = TempSteam::new("folder");
-        let (mut app, _jobs, _ev) = app();
-        app.thumb_dirs.steam_root = Some(steam.0.clone());
-        app.installed = Source::Ready(HashSet::from([1, 2]));
-        app.rebuild_all(false);
-        assert!(actions(&app, 1).contains(&OpenFolder));
-        assert!(actions(&app, 2).contains(&Verify));
-        assert!(!actions(&app, 2).contains(&OpenFolder));
-        assert_eq!(
-            app.install_folder(1),
-            Some(steam.0.join("steamapps").join("common").join("Game 1"))
-        );
-        // A game not installed is not even looked up.
-        app.installed = Source::Ready(HashSet::from([2]));
-        assert!(!actions(&app, 1).contains(&OpenFolder));
-        // Nothing was created.
-        assert!(!steam.0.join("steamapps/common/Game 2").exists());
+    fn the_folder_is_offered_for_an_installed_game_and_looked_up_when_opened() {
+        with_lang(Lang::En, || {
+            let steam = TempSteam::new("folder");
+            let (mut app, _jobs, _ev) = app();
+            app.thumb_dirs.steam_root = Some(steam.0.clone());
+            app.installed = Source::Ready(HashSet::from([1, 2]));
+            app.rebuild_all(false);
+            // Offered from the installed list alone, without reading the Steam files.
+            assert!(actions(&app, 1).contains(&OpenFolder));
+            assert!(actions(&app, 2).contains(&OpenFolder));
+            assert_eq!(
+                app.install_folder(1),
+                Some(steam.0.join("steamapps").join("common").join("Game 1"))
+            );
+            assert_eq!(app.install_folder(2), None);
+            // Opening game 2's missing folder says so, and creates nothing.
+            app.act(super::super::action::Action::Game {
+                id: 2,
+                action: OpenFolder,
+            });
+            assert_eq!(
+                app.errors.lines(),
+                ["The install folder of this game was not found"]
+            );
+            assert!(!steam.0.join("steamapps/common/Game 2").exists());
+            // A game not installed has none.
+            app.installed = Source::Ready(HashSet::from([2]));
+            assert!(!actions(&app, 1).contains(&OpenFolder));
+        });
     }
 
     #[test]
@@ -426,13 +430,15 @@ mod tests {
                 .to_vec(),
         );
         app.rebuild_all(false);
-        // No Steam folder: the folder of installed game 1 cannot be found.
+        // No Steam folder: the folder of installed game 1 is still offered; opening it would say
+        // it is missing.
         assert_eq!(
             actions(&app, 1),
             [
                 Play,
                 Library,
                 Properties,
+                OpenFolder,
                 Verify,
                 Uninstall,
                 News,

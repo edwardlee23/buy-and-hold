@@ -324,6 +324,7 @@
     "game_action.more": "Steam 작업 더 보기",
     "game_action.unavailable": "지금 이 게임에서는 \"{action}\"을(를) 할 수 없습니다",
     "game_action.not_done": "\"{action}\"을(를) 하지 못했습니다: {error}",
+    "game_action.no_folder": "이 게임의 설치 폴더를 찾을 수 없습니다",
     "steam_files.kept_previous": "{error}(이전 데이터를 계속 사용합니다)",
     "steam_files.appinfo_skipped": {
         "other": "Steam의 appinfo 데이터(appcache\\appinfo.vdf 또는 appcache\\appinfo 안의 파일)에서 게임 {count}개의 내용을 해석할 수 없어 건너뛰었습니다. 이 게임에는 태그, 최근 업데이트, 기능, 언어 정보가 없습니다"

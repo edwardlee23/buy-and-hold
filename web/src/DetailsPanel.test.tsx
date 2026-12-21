@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { sampleDetails, sampleGameActions } from "./test/backend";
+import { menuGroups, sampleDetails, sampleGameActions } from "./test/backend";
 import { start } from "./test/start";
 import type { Note } from "./types";
 
@@ -57,15 +57,8 @@ test("the menu of Steam's other actions offers exactly the details' actions", as
     await user.click(more);
     expect(more.getAttribute("aria-expanded")).toBe("true");
     const menu = screen.getByRole("menu", { name: "更多 Steam 動作" }); // cjk-ok: zh-TW wording
-    expect(
-        within(menu)
-            .getAllByRole("group")
-            .map((g) =>
-                within(g)
-                    .getAllByRole("menuitem")
-                    .map((b) => b.textContent),
-            ),
-    ).toEqual(sampleGameActions().map((g) => g.map((i) => i.label)));
+    // A line only between groups, none above the first.
+    expect(menuGroups(menu)).toEqual(sampleGameActions().map((g) => g.map((i) => i.label)));
     expect(document.activeElement?.textContent).toBe("開始遊戲"); // cjk-ok: zh-TW wording
     // The button closes it again; Esc closes only the menu, and focus goes back to the button.
     await user.click(more);

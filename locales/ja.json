@@ -324,6 +324,7 @@
     "game_action.more": "Steam のその他の操作",
     "game_action.unavailable": "このゲームでは今「{action}」を使えません",
     "game_action.not_done": "「{action}」を実行できませんでした：{error}",
+    "game_action.no_folder": "このゲームのインストールフォルダが見つかりません",
     "steam_files.kept_previous": "{error}（前回のデータを使います）",
     "steam_files.appinfo_skipped": {
         "other": "Steam の appinfo データ（appcache\\appinfo.vdf または appcache\\appinfo 内のファイル）の {count} 本分の内容を解釈できないため、無視しました。これらのゲームにはタグ、最終更新、機能、言語の情報がありません"

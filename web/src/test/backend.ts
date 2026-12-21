@@ -250,6 +250,16 @@ export function sampleDetails(id: number): Details {
     };
 }
 
+/** The labels of a menu's items, split into groups at its separators. */
+export function menuGroups(menu: HTMLElement): string[][] {
+    const groups: string[][] = [[]];
+    for (const el of menu.children) {
+        if (el.getAttribute("role") === "separator" || el.tagName === "HR") groups.push([]);
+        else if (el.getAttribute("role") === "menuitem") groups.at(-1)?.push(el.textContent ?? "");
+    }
+    return groups;
+}
+
 /** Steam's actions for an installed game, in the back end's groups. */
 export function sampleGameActions(): GameActionItem[][] {
     return [

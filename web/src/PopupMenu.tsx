@@ -1,4 +1,5 @@
 import {
+    Fragment,
     type KeyboardEvent as ReactKeyboardEvent,
     type ReactNode,
     useEffect,
@@ -128,21 +129,25 @@ export function MenuItem({
 }
 
 /**
- * Steam's own actions for a game, as the back end offers them, with a line before each group.
+ * Steam's own actions for a game, as the back end offers them, with a line between groups; with
+ * `after`, also a line before the first, which then follows other items of the menu.
  */
 export function GameActionItems({
     id,
     groups,
+    after = false,
     run,
     close,
 }: {
     id: number;
     groups: GameActionItem[][];
+    after?: boolean;
     run: (a: Action) => void;
     close: () => void;
 }) {
-    return groups.map((group) => (
-        <fieldset key={group[0]?.action} className="group">
+    return groups.map((group, i) => (
+        <Fragment key={group[0]?.action}>
+            {(after || i > 0) && <hr className="separator" />}
             {group.map((item) => (
                 <MenuItem
                     key={item.action}
@@ -151,6 +156,6 @@ export function GameActionItems({
                     close={close}
                 />
             ))}
-        </fieldset>
+        </Fragment>
     ));
 }

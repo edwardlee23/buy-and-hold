@@ -57,7 +57,7 @@ export function RowMenu({
             {item(many > 1 ? t("menu.open_this_store") : t("menu.open_store"), () =>
                 run({ type: "open_store", id }),
             )}
-            <GameActionItems id={id} groups={groups} run={run} close={close} />
+            <GameActionItems id={id} groups={groups} after run={run} close={close} />
         </PopupMenu>
     );
 }

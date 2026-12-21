@@ -74,13 +74,17 @@ pub fn parse_app_manifest(text: &str) -> Option<u32> {
 
 /// The installdir of an appmanifest_*.acf: the game's folder under steamapps\common. None when it
 /// is missing, or is anything other than one plain folder name (such as `..` or a path), so the
-/// folder can never be outside steamapps\common.
+/// folder can never be outside steamapps\common. A name that ends in a dot or a space is refused
+/// too: Windows drops those, so `...` would be steamapps\common itself.
 pub fn parse_install_dir(text: &str) -> Option<String> {
     let vdf = keyvalues_parser::parse(text).ok()?;
     if !vdf.key.eq_ignore_ascii_case("AppState") {
         return None;
     }
-    let dir = field(vdf.value.get_obj()?, "installdir")?.trim();
+    let dir = field(vdf.value.get_obj()?, "installdir")?;
+    if dir.ends_with(['.', ' ']) {
+        return None;
+    }
     let mut parts = Path::new(dir).components();
     match (parts.next(), parts.next()) {
         (Some(Component::Normal(_)), None) => Some(dir.to_string()),
@@ -369,10 +373,25 @@ mod tests {
             Some("Sample Game")
         );
         assert_eq!(
-            parse_install_dir(&manifest_in(" Padded ")).as_deref(),
-            Some("Padded")
+            parse_install_dir(&manifest_in(" Leading.space")).as_deref(),
+            Some(" Leading.space")
         );
-        for bad in ["", "..", ".", "a\\\\b", "a/b", "C:\\\\Games", "\\\\x", "/x"] {
+        for bad in [
+            "",
+            "..",
+            ".",
+            "...",
+            "....",
+            "Game.",
+            "Game ",
+            " ",
+            "Game. ",
+            "a\\\\b",
+            "a/b",
+            "C:\\\\Games",
+            "\\\\x",
+            "/x",
+        ] {
             assert_eq!(parse_install_dir(&manifest_in(bad)), None, "{bad}");
         }
         // No installdir, another root key, or text that is not understood.

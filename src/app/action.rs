@@ -431,6 +431,67 @@ pub(super) fn open(url: impl AsRef<std::ffi::OsStr>) -> std::io::Result<()> {
         .map(drop)
 }
 
+/// The folder as a NUL-terminated wide string, the whole path as one argument; a path with a
+/// NUL in it cannot be given.
+fn wide(path: &std::path::Path) -> std::io::Result<Vec<u16>> {
+    use std::os::windows::ffi::OsStrExt;
+    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    if wide.contains(&0) {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    wide.push(0);
+    Ok(wide)
+}
+
+/// Opens a folder in Explorer with ShellExecuteW's "explore" verb: the path is one argument with
+/// no command line in between (explorer.exe would split one at commas), and the verb opens only
+/// folders, never runs a file. The demo opens nothing.
+pub(super) fn open_folder(folder: &std::path::Path) -> std::io::Result<()> {
+    let path = wide(folder)?;
+    if cfg!(feature = "demo") && !cfg!(test) {
+        return Ok(());
+    }
+    explore(&path)
+}
+
+/// ShellExecuteW's shape. Tests put a stand-in in its place (see EXECUTE), so the code around it
+/// runs in tests too, and nothing is opened.
+type Execute = unsafe extern "system" fn(
+    *mut std::ffi::c_void,
+    *const u16,
+    *const u16,
+    *const u16,
+    *const u16,
+    i32,
+) -> *mut std::ffi::c_void;
+
+#[cfg(not(test))]
+const EXECUTE: Execute = windows_sys::Win32::UI::Shell::ShellExecuteW;
+#[cfg(test)]
+const EXECUTE: Execute = tests::fake_execute;
+
+fn explore(path: &[u16]) -> std::io::Result<()> {
+    const SW_SHOWNORMAL: i32 = 1;
+    let verb: Vec<u16> = "explore\0".encode_utf16().collect();
+    // SAFETY: both strings are NUL-terminated and outlive the call; the other pointers may be null.
+    let code = unsafe {
+        EXECUTE(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            path.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    } as isize;
+    // More than 32 is success; the rest are error codes such as 2 (not found).
+    if code > 32 {
+        Ok(())
+    } else {
+        Err(std::io::Error::from_raw_os_error(code as i32))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::test_app::{app, refreshed};
@@ -448,6 +509,69 @@ mod tests {
 
     fn shown(app: &App) -> Vec<u32> {
         app.visible().iter().map(|r| r.appid).collect()
+    }
+
+    thread_local! {
+        /// What the stand-in for ShellExecuteW returns, and the verb and file it was given.
+        static EXECUTED: std::cell::RefCell<(isize, Vec<(String, String)>)> =
+            const { std::cell::RefCell::new((2, Vec::new())) };
+    }
+
+    /// Reads a NUL-terminated wide string.
+    unsafe fn read(p: *const u16) -> String {
+        let mut n = 0;
+        // SAFETY: the caller gives a NUL-terminated string.
+        while unsafe { *p.add(n) } != 0 {
+            n += 1;
+        }
+        // SAFETY: n characters were read above.
+        String::from_utf16(unsafe { std::slice::from_raw_parts(p, n) }).unwrap()
+    }
+
+    pub(super) unsafe extern "system" fn fake_execute(
+        _: *mut std::ffi::c_void,
+        verb: *const u16,
+        file: *const u16,
+        _: *const u16,
+        _: *const u16,
+        _: i32,
+    ) -> *mut std::ffi::c_void {
+        // SAFETY: explore passes NUL-terminated strings.
+        let call = unsafe { (read(verb), read(file)) };
+        EXECUTED.with_borrow_mut(|(code, calls)| {
+            calls.push(call);
+            *code as *mut std::ffi::c_void
+        })
+    }
+
+    /// The whole path, commas included, is one NUL-terminated argument of the "explore" verb;
+    /// only a result above 32 is success.
+    #[test]
+    fn a_folder_is_given_whole() {
+        let path = std::path::Path::new("D:\\Games\\a, b");
+        let got = wide(path).unwrap();
+        assert_eq!(got.last(), Some(&0));
+        assert_eq!(got.iter().filter(|c| **c == 0).count(), 1);
+        let nul = std::path::Path::new("a\0b");
+        assert_eq!(
+            wide(nul).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            open_folder(nul).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidInput
+        );
+        for (code, ok) in [(33, true), (32, false), (2, false), (0, false)] {
+            EXECUTED.with_borrow_mut(|e| *e = (code, Vec::new()));
+            assert_eq!(open_folder(path).is_ok(), ok, "{code}");
+            let calls = EXECUTED.with_borrow(|e| e.1.clone());
+            assert_eq!(calls, [("explore".into(), "D:\\Games\\a, b".into())]);
+        }
+        EXECUTED.with_borrow_mut(|e| *e = (2, Vec::new()));
+        assert_eq!(
+            open_folder(path).unwrap_err().kind(),
+            std::io::ErrorKind::NotFound
+        );
     }
 
     #[test]

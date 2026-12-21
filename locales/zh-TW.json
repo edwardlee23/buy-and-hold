@@ -324,6 +324,7 @@
     "game_action.more": "更多 Steam 動作",
     "game_action.unavailable": "這款遊戲目前不能「{action}」",
     "game_action.not_done": "無法「{action}」：{error}",
+    "game_action.no_folder": "找不到這款遊戲的安裝資料夾",
     "steam_files.kept_previous": "{error}（沿用上次的資料）",
     "steam_files.appinfo_skipped": {
         "other": "Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）有 {count} 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料"

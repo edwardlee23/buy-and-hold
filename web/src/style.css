@@ -292,14 +292,10 @@ header + .center {
     width: max-content;
 }
 
-/* A group of a menu, with a line above it. */
-.menu > .group {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
+/* A line between groups of a menu. */
+.menu > .separator {
+    width: 100%;
     margin: 0;
-    padding: 3px 0 0;
     border: 0;
     border-top: 1px solid var(--line);
 }

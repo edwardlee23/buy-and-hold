@@ -5,6 +5,7 @@ import { cardLayout } from "./Cards";
 import { moveIndex, visibleRange } from "./list";
 import { defaultWidth } from "./Table";
 import {
+    menuGroups,
     sampleDetails,
     sampleGameActions,
     sampleRows,
@@ -231,22 +232,26 @@ test("the context menu lists Steam's actions exactly as the back end offers them
     backend.replies.get_game_actions = ({ id }) => (id === 2 ? sampleGameActions() : []);
     fireEvent.contextMenu(screen.getByRole("gridcell", { name: "Game 2" }));
     const menu = screen.getByRole("menu");
-    const groups = await within(menu).findAllByRole("group");
-    expect(
-        groups.map((g) =>
-            within(g)
-                .getAllByRole("menuitem")
-                .map((b) => b.textContent),
-        ),
-    ).toEqual(sampleGameActions().map((g) => g.map((i) => i.label)));
+    const own = [
+        "編輯註記…", // cjk-ok: zh-TW wording
+        "強制更新這一款", // cjk-ok: zh-TW wording
+        "在 Steam 應用程式開啟", // cjk-ok: zh-TW wording
+        "在瀏覽器開啟商店頁", // cjk-ok: zh-TW wording
+    ];
+    await waitFor(() =>
+        expect(menuGroups(menu)).toEqual([
+            own,
+            ...sampleGameActions().map((g) => g.map((i) => i.label)),
+        ]),
+    );
     expect(backend.args("get_game_actions")).toEqual([{ id: 2 }]);
     await user.click(within(menu).getByRole("menuitem", { name: "解除安裝" })); // cjk-ok: zh-TW wording
     expect(screen.queryByRole("menu")).toBeNull();
     expect(backend.actions()).toEqual([{ type: "game", id: 2, action: "uninstall" }]);
-    // A game the back end offers nothing for has no groups.
+    // A game the back end offers nothing for has only the app's own items, and no line.
     fireEvent.contextMenu(screen.getByRole("gridcell", { name: "Game 1" }));
     await waitFor(() => expect(backend.args("get_game_actions")).toHaveLength(2));
-    expect(within(screen.getByRole("menu")).queryAllByRole("group")).toEqual([]);
+    expect(menuGroups(screen.getByRole("menu"))).toEqual([own]);
 });
 
 test("a double click on a row edits notes, and closing the dialog sends text not saved yet", async () => {
