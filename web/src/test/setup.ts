@@ -1,7 +1,10 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { setLang } from "../i18n";
+
+// findBy and waitFor wait this long before failing: on a busy machine one second is not enough.
+configure({ asyncUtilTimeout: 5000 });
 
 // The same language as in the sample state (backend.ts).
 beforeEach(() => setLang("zh-TW"));

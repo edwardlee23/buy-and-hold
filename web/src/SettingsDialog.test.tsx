@@ -96,6 +96,9 @@ test("a new language changes the texts on screen but keeps a note being typed", 
     await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const panel = within(await screen.findByRole("complementary", { name: "詳細資料：Game 1" })); // cjk-ok: zh-TW wording
     const note = panel.getByRole<HTMLTextAreaElement>("textbox", { name: "備註" }); // cjk-ok: zh-TW wording
+    // Nothing is saved meanwhile, however slowly the keys go: the fake backend keeps no notes, so
+    // a fetch after a save would show its empty comment instead.
+    const release = backend.hold("act");
     await user.type(note, "half a sen");
     const search = screen.getByRole<HTMLInputElement>("searchbox", { name: "搜尋名稱" }); // cjk-ok: zh-TW wording
     await user.type(search, "ab");
@@ -117,6 +120,7 @@ test("a new language changes the texts on screen but keeps a note being typed", 
     expect(screen.queryByText("重新抓取")).toBeNull(); // cjk-ok: zh-TW wording
     await user.type(note, "tence");
     expect(note.value).toBe("half a sentence");
+    await act(async () => release());
 });
 
 test("an open window stays open with what was typed in it", async () => {
