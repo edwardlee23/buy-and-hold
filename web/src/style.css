@@ -472,6 +472,13 @@ button[aria-pressed="true"] {
     align-items: flex-start;
 }
 
+/* The two ways to open the game, and fetching its data again as an icon apart on the right. */
+.actions > :last-child {
+    margin-left: auto;
+    /* As tall as the buttons beside it, so it is as easy to hit; still no frame until pointed at. */
+    padding: 3px 8px;
+}
+
 .details summary h3 {
     display: inline;
 }
