@@ -27,6 +27,7 @@ export function SortBar({ ui, run }: { ui: Ui; run: (a: Action) => void }) {
                         type="button"
                         className="small sort-dir"
                         title={t("sort.flip")}
+                        aria-label={t("sort.flip_named", { direction: k.direction })}
                         onClick={() => run({ type: "flip_sort", field: k.field })}
                     >
                         {k.direction}

@@ -534,6 +534,7 @@
     "sort.earlier": "앞으로 이동",
     "sort.later": "뒤로 이동",
     "sort.flip": "정렬 방향 바꾸기",
+    "sort.flip_named": "{direction}. 정렬 방향 바꾸기",
     "sort.remove": "이 정렬 기준 제거",
     "sort.add": "+ 기준 추가",
     "sort.dir.a_z": "A에서 Z",

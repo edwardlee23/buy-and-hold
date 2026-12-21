@@ -534,6 +534,7 @@
     "sort.earlier": "前へ移動",
     "sort.later": "後ろへ移動",
     "sort.flip": "昇順・降順を切り替え",
+    "sort.flip_named": "{direction}。昇順・降順を切り替え",
     "sort.remove": "この並べ替えキーを削除",
     "sort.add": "+ キーを追加",
     "sort.dir.a_z": "A から Z",

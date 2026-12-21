@@ -550,6 +550,7 @@
     "sort.earlier": "Nach vorn",
     "sort.later": "Nach hinten",
     "sort.flip": "Richtung umkehren",
+    "sort.flip_named": "{direction}. Richtung umkehren",
     "sort.remove": "Diese Ebene entfernen",
     "sort.add": "+ Ebene",
     "sort.dir.a_z": "A bis Z",

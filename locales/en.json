@@ -550,6 +550,7 @@
     "sort.earlier": "Move earlier",
     "sort.later": "Move later",
     "sort.flip": "Reverse the order",
+    "sort.flip_named": "{direction}. Reverse the order",
     "sort.remove": "Remove this level",
     "sort.add": "+ Add level",
     "sort.dir.a_z": "A to Z",
