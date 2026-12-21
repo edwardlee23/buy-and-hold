@@ -552,6 +552,13 @@
     "sort.flip": "Reverse the order",
     "sort.remove": "Remove this level",
     "sort.add": "+ Add level",
+    "sort.dir.a_z": "A to Z",
+    "sort.dir.z_a": "Z to A",
+    "sort.dir.oldest": "Oldest first",
+    "sort.dir.newest": "Newest first",
+    "sort.dir.low_high": "Low to high",
+    "sort.dir.high_low": "High to low",
+    "sort.dir.first": "{value} first",
     "menu.edit_many": {
         "one": "Set status and rating of {count} game…",
         "other": "Set status and rating of {count} games…"

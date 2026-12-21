@@ -764,7 +764,7 @@ test("clicking a tag before the search text is sent keeps both conditions", asyn
 
 test("two sort levels removed in a row before the state updates are both removed", async () => {
     const ui = sampleUi();
-    ui.sort.push({ field: "Score", label: "分數", descending: true }); // cjk-ok: zh-TW sample state
+    ui.sort.push({ field: "Score", label: "分數", descending: true, direction: "由高到低" }); // cjk-ok: zh-TW sample state
     const { backend, user } = await start(ui);
     for (const name of [
         "好評%", // cjk-ok: zh-TW wording

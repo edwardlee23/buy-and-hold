@@ -4,6 +4,7 @@ use chrono::NaiveDate;
 
 use super::format::format_date;
 use crate::model::{GameRow, SortField, SortKey};
+use crate::notes::NoteStatus;
 use crate::region::Region;
 use crate::t;
 
@@ -110,6 +111,51 @@ pub fn default_key(field: SortField) -> SortKey {
             field,
             SortField::Name | SortField::Tag | SortField::Status | SortField::Price
         ),
+    }
+}
+
+/// The direction of a sort level in words, by what the column holds: "A to Z" for text, "Newest first" for dates,
+/// the status that comes first for the note status, and "High to low" for numbers.
+pub fn direction_label(key: SortKey) -> String {
+    let d = key.descending;
+    match key.field {
+        SortField::Name | SortField::Tag => {
+            if d {
+                t!("sort.dir.z_a")
+            } else {
+                t!("sort.dir.a_z")
+            }
+        }
+        SortField::LastUpdate
+        | SortField::Release
+        | SortField::LastPlayed
+        | SortField::WishlistAdded => {
+            if d {
+                t!("sort.dir.newest")
+            } else {
+                t!("sort.dir.oldest")
+            }
+        }
+        SortField::Status => {
+            let all = NoteStatus::ALL;
+            let first = if d { all[all.len() - 1] } else { all[0] };
+            t!("sort.dir.first", value = first.label())
+        }
+        SortField::Score
+        | SortField::Rating
+        | SortField::ReviewCount
+        | SortField::Playtime
+        | SortField::Recent
+        | SortField::Achievements
+        | SortField::MyRating
+        | SortField::Price
+        | SortField::Discount => {
+            if d {
+                t!("sort.dir.high_low")
+            } else {
+                t!("sort.dir.low_high")
+            }
+        }
     }
 }
 
@@ -267,6 +313,58 @@ mod tests {
         assert_eq!(
             keys,
             [key(SortField::Tag, true), key(SortField::Rating, true)]
+        );
+    }
+
+    #[test]
+    fn direction_labels_name_the_order_by_what_the_column_holds() {
+        let both = |f: SortField| {
+            [
+                direction_label(key(f, false)),
+                direction_label(key(f, true)),
+            ]
+        };
+        let labels = || ALL_FIELDS.map(both);
+        let en = labels();
+        let s = |a: &str, b: &str| [a.to_string(), b.to_string()];
+        assert_eq!(
+            en,
+            [
+                s("A to Z", "Z to A"),
+                s("Low to high", "High to low"),
+                s("A to Z", "Z to A"),
+                s("Low to high", "High to low"),
+                s("Low to high", "High to low"),
+                s("Oldest first", "Newest first"),
+                s("Oldest first", "Newest first"),
+                s("Low to high", "High to low"),
+                s("Low to high", "High to low"),
+                s("Oldest first", "Newest first"),
+                s("Low to high", "High to low"),
+                s("Want to play first", "Abandoned first"),
+                s("Low to high", "High to low"),
+                s("Low to high", "High to low"),
+                s("Low to high", "High to low"),
+                s("Oldest first", "Newest first"),
+            ]
+        );
+        let zh = with_lang(Lang::ZhTw, || {
+            [
+                SortField::Name,
+                SortField::Release,
+                SortField::Status,
+                SortField::Price,
+            ]
+            .map(both)
+        });
+        assert_eq!(
+            zh,
+            [
+                s("A 到 Z", "Z 到 A"),     // cjk-ok: zh-TW wording
+                s("由舊到新", "由新到舊"), // cjk-ok: zh-TW wording
+                s("想玩在前", "放棄在前"), // cjk-ok: zh-TW wording
+                s("由低到高", "由高到低"), // cjk-ok: zh-TW wording
+            ]
         );
     }
 

@@ -76,7 +76,7 @@ export type Ui = {
      * collections".
      */
     shown: { choice: Choice; label: string };
-    sort: { field: string; label: string; descending: boolean }[];
+    sort: { field: string; label: string; descending: boolean; direction: string }[];
     sort_addable: { field: string; label: string }[];
     /** id is a fixed code; width is the column width the user set, null when never set. */
     columns: {

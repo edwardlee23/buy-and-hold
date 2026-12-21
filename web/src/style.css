@@ -176,6 +176,12 @@ header + .center {
     border-radius: 5px;
 }
 
+/* The direction in words: a quieter part of the level, apart from its name. */
+.sort-dir {
+    margin-left: 2px;
+    color: var(--muted);
+}
+
 .error {
     color: var(--error);
 }

@@ -3,7 +3,9 @@
 use serde::Serialize;
 
 use super::App;
-use super::columns::{ALL_FIELDS, COLUMNS, column_label, field_label, header_hint};
+use super::columns::{
+    ALL_FIELDS, COLUMNS, column_label, direction_label, field_label, header_hint,
+};
 use super::format::{cell_texts, price_mark, price_record_hint, score_share};
 use super::menus::{
     CollectionEntry, CollectionView, account_label, choice_label, collection_entries, count_text,
@@ -64,6 +66,8 @@ struct SortLayer {
     field: SortField,
     label: String,
     descending: bool,
+    /// The direction in words, such as "High to low".
+    direction: String,
 }
 
 #[derive(Serialize)]
@@ -322,6 +326,7 @@ impl App {
                     field: k.field,
                     label: field_label(k.field),
                     descending: k.descending,
+                    direction: direction_label(*k),
                 })
                 .collect(),
             sort_addable: ALL_FIELDS

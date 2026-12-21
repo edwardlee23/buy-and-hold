@@ -552,6 +552,13 @@
     "sort.flip": "Richtung umkehren",
     "sort.remove": "Diese Ebene entfernen",
     "sort.add": "+ Ebene",
+    "sort.dir.a_z": "A bis Z",
+    "sort.dir.z_a": "Z bis A",
+    "sort.dir.oldest": "Älteste zuerst",
+    "sort.dir.newest": "Neueste zuerst",
+    "sort.dir.low_high": "Aufsteigend",
+    "sort.dir.high_low": "Absteigend",
+    "sort.dir.first": "{value} zuerst",
     "menu.edit_many": {
         "one": "Status und Wertung für {count} Spiel festlegen …",
         "other": "Status und Wertung für {count} Spiele festlegen …"
