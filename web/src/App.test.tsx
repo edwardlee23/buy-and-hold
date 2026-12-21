@@ -254,6 +254,15 @@ test("the context menu lists Steam's actions exactly as the back end offers them
     expect(menuGroups(screen.getByRole("menu"))).toEqual([own]);
 });
 
+test("scrolling inside a long context menu keeps it open; scrolling elsewhere closes it", async () => {
+    await start();
+    fireEvent.contextMenu(screen.getByRole("gridcell", { name: "Game 2" }));
+    fireEvent.scroll(screen.getByRole("menu"));
+    expect(screen.queryByRole("menu")).toBeTruthy();
+    fireEvent.scroll(document);
+    expect(screen.queryByRole("menu")).toBeNull();
+});
+
 test("a double click on a row edits notes, and closing the dialog sends text not saved yet", async () => {
     const { backend, user } = await start();
     await user.dblClick(screen.getByRole("gridcell", { name: "Game 1" }));
@@ -369,6 +378,27 @@ test("the error bar can be closed", async () => {
         { type: "dismiss_dropped" },
         { type: "dismiss_error", line: "network error (×2)" },
     ]);
+});
+
+test("a notice changes a status that is always there, and can be closed", async () => {
+    const notice = "Desktop shortcut created: D:\\Desktop\\Game 1.url";
+    const { backend, user } = await start();
+    const header = within(screen.getByRole("banner"));
+    const status = header.getByRole("status");
+    expect(status.textContent).toBe("");
+    // style.css hides the message area only while it is empty, so Tab does not stop there.
+    const messages = document.querySelector(".errors") as HTMLElement;
+    expect(messages.matches(":empty")).toBe(true);
+    const close = { name: "關閉這則訊息" }; // cjk-ok: zh-TW wording
+    expect(header.queryByRole("button", close)).toBeNull();
+    backend.state.ui.notice = notice;
+    await act(() => backend.changed(false));
+    await waitFor(() => expect(status.textContent).toBe(notice));
+    expect(header.getByRole("status")).toBe(status);
+    expect(messages.matches(":empty")).toBe(true);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(header.getByRole("button", close));
+    expect(backend.actions()).toEqual([{ type: "dismiss_notice" }]);
 });
 
 test("errors, failed actions and restore results share one region that scrolls by keyboard", async () => {

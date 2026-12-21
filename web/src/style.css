@@ -197,6 +197,11 @@ header + .center {
     overflow-y: auto;
 }
 
+/* It can hold a long path. */
+.notice {
+    overflow-wrap: anywhere;
+}
+
 .update .notes {
     white-space: pre-wrap;
 }

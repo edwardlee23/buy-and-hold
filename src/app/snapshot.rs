@@ -184,6 +184,8 @@ pub struct Ui<'a> {
     progress: Option<String>,
     errors: Vec<String>,
     dropped: Option<String>,
+    /// A message that is not an error.
+    notice: Option<&'a str>,
     count: String,
     /// Conditions not applied for now because their data cannot be read.
     note: Option<String>,
@@ -390,6 +392,7 @@ impl App {
                 .map(|(done, total)| t!("fetch.progress", done = done, total = total)),
             errors: self.errors.lines(),
             dropped: self.errors.dropped_note(),
+            notice: self.notice.as_deref(),
             count: count_text(visible.len(), self.rows.len()),
             note: unavailable_note(&s.filter, &self.filter_context()),
             has_key: self.key.value().is_some(),

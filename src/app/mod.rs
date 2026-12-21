@@ -13,11 +13,13 @@ mod errors;
 pub(crate) mod format;
 pub mod game_actions;
 mod game_history;
+pub mod handoff;
 mod key;
 mod menus;
 mod notes;
 mod reader;
 mod score_options;
+mod shortcut;
 pub mod snapshot;
 pub mod stats;
 #[cfg(test)]
@@ -63,6 +65,7 @@ use crate::worker::{self, Event, FriendResult, Job, KeyVersion, ListError, Notif
 pub use backup::default_backup_path;
 use errors::ErrorLog;
 use format::Pending;
+use handoff::Handoff;
 pub use notes::{NoteEdit, default_port_path};
 pub use thumbs::ThumbDirs;
 use thumbs::Thumbs;
@@ -170,6 +173,10 @@ pub struct App {
     tag_names: TagNames,
     progress: Option<(usize, usize)>,
     errors: ErrorLog,
+    /// A message that is not an error (where the desktop shortcut was written); a new one replaces it.
+    notice: Option<String>,
+    /// What the last action left to do without the App lock (see handoff.rs).
+    handoff: Option<Handoff>,
     /// The current account's personal notes; read again when switching accounts.
     notes: Source<NoteMap>,
     /// The notes database; None means it could not be opened, so no editing this run.
@@ -317,6 +324,8 @@ impl App {
             tag_names: TagNames::default(),
             progress: None,
             errors: ErrorLog::default(),
+            notice: None,
+            handoff: None,
             notes: Source::NotLoaded,
             note_store,
             history,

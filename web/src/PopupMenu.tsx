@@ -9,7 +9,7 @@ import {
 import type { Action, GameActionItem } from "./types";
 
 /**
- * A menu at a point of the window; a click outside, scrolling, Esc or Tab closes it, and focus
+ * A menu at a point of the window; a click or scrolling outside, Esc or Tab closes it, and focus
  * goes back to the element focused before it opened. Arrow keys, Home and End move between its
  * items.
  */
@@ -66,11 +66,11 @@ export function PopupMenu({
             if (e.key === "Escape") close();
         };
         document.addEventListener("pointerdown", outside);
-        document.addEventListener("scroll", close, true);
+        document.addEventListener("scroll", outside, true);
         document.addEventListener("keydown", onKey);
         return () => {
             document.removeEventListener("pointerdown", outside);
-            document.removeEventListener("scroll", close, true);
+            document.removeEventListener("scroll", outside, true);
             document.removeEventListener("keydown", onKey);
         };
     }, [close, anchor]);

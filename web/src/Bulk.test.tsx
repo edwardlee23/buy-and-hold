@@ -13,7 +13,7 @@ const picked = () =>
     );
 const ctrl = (id: number) => fireEvent.click(game(id), { ctrlKey: true });
 const shift = (id: number) => fireEvent.click(game(id), { shiftKey: true });
-const status = () => screen.getByRole("status").textContent;
+const status = () => within(screen.getByRole("main")).getByRole("status").textContent;
 const list = () => document.querySelector(".table, .cards") as HTMLElement;
 const focus = () => act(() => list().focus());
 

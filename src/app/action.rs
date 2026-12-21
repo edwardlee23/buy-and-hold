@@ -3,9 +3,14 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use windows_sys::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+};
+
 use super::App;
 use super::columns::{COLUMNS, default_key, header_click};
 use super::game_actions::GameAction;
+use super::handoff::{Asked, Handoff, Task};
 use crate::i18n::{self, LangChoice};
 use crate::model::{Filter, NoteStatus, SortField};
 use crate::notes::NoteChange;
@@ -136,6 +141,7 @@ pub enum Action {
         line: String,
     },
     DismissDropped,
+    DismissNotice,
     /// Turn the automatic update check on or off.
     AutoCheck {
         on: bool,
@@ -357,29 +363,19 @@ impl App {
                     self.request_achievements(true);
                 }
             }
-            Action::OpenSteam { id } => {
-                if let Err(e) = open(steam_uri(id)) {
-                    self.push_error(t!("store.steam_not_opened", error = e));
-                }
-            }
             Action::OpenThumb { id } if self.has_library_page(id) => {
-                if let Err(e) = open(library_uri(id)) {
-                    self.push_error(t!("store.library_not_opened", error = e));
-                }
+                self.hand_over(Asked::Library, Task::Open(library_uri(id)));
             }
-            Action::OpenThumb { id } => {
-                if let Err(e) = open(steam_uri(id)) {
-                    self.push_error(t!("store.steam_not_opened", error = e));
-                }
+            Action::OpenSteam { id } | Action::OpenThumb { id } => {
+                self.hand_over(Asked::StoreInSteam, Task::Open(steam_uri(id)));
             }
             Action::OpenStore { id } => {
-                if let Err(e) = open(store_url(id)) {
-                    self.push_error(t!("store.browser_not_opened", error = e));
-                }
+                self.hand_over(Asked::StoreInBrowser, Task::Open(store_url(id)));
             }
             Action::Game { id, action } => self.run_game_action(id, action),
             Action::DismissError { line } => self.errors.dismiss(&line),
             Action::DismissDropped => self.errors.clear_dropped(),
+            Action::DismissNotice => self.notice = None,
             Action::AutoCheck { on } => {
                 self.settings.update.auto_check = on;
                 self.mark_dirty();
@@ -393,6 +389,11 @@ impl App {
             version: self.version,
             ok,
         }
+    }
+
+    /// Leaves work for the shell to run without the App lock.
+    pub(super) fn hand_over(&mut self, asked: Asked, task: Task) {
+        self.handoff = Some(Handoff { asked, task });
     }
 
     fn filter_changed(&mut self) {
@@ -470,8 +471,36 @@ const EXECUTE: Execute = windows_sys::Win32::UI::Shell::ShellExecuteW;
 #[cfg(test)]
 const EXECUTE: Execute = tests::fake_execute;
 
+/// COM for the current thread while this lives: ShellExecuteW can hand the work to a shell extension
+/// that needs it.
+struct Com {
+    /// false when the thread already has COM of another kind; it is used as it is.
+    ours: bool,
+}
+
+impl Com {
+    const KIND: u32 = (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32;
+
+    fn start() -> Self {
+        // SAFETY: the reserved pointer must be null.
+        let result = unsafe { CoInitializeEx(std::ptr::null(), Self::KIND) };
+        Self { ours: result >= 0 }
+    }
+}
+
+impl Drop for Com {
+    fn drop(&mut self) {
+        if self.ours {
+            // SAFETY: matches the successful CoInitializeEx of start; Com stays on its thread, as
+            // it is only a local variable of explore.
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
 fn explore(path: &[u16]) -> std::io::Result<()> {
     const SW_SHOWNORMAL: i32 = 1;
+    let _com = Com::start();
     let verb: Vec<u16> = "explore\0".encode_utf16().collect();
     // SAFETY: both strings are NUL-terminated and outlive the call; the other pointers may be null.
     let code = unsafe {
@@ -484,11 +513,15 @@ fn explore(path: &[u16]) -> std::io::Result<()> {
             SW_SHOWNORMAL,
         )
     } as isize;
-    // More than 32 is success; the rest are error codes such as 2 (not found).
-    if code > 32 {
-        Ok(())
-    } else {
-        Err(std::io::Error::from_raw_os_error(code as i32))
+    // More than 32 is success. 0 is out of memory. 2, 3, 5 and 8 are the same as Windows' error
+    // codes, which have a text in the user's language; the rest are ShellExecute's own.
+    match code {
+        33.. => Ok(()),
+        0 => Err(std::io::ErrorKind::OutOfMemory.into()),
+        2 | 3 | 5 | 8 => Err(std::io::Error::from_raw_os_error(code as i32)),
+        _ => Err(std::io::Error::other(format!(
+            "ShellExecute returned {code}"
+        ))),
     }
 }
 
@@ -501,6 +534,10 @@ mod tests {
     use crate::state::Source;
     use crate::steam::appinfo::AppMeta;
     use serde_json::json;
+    use windows_sys::Win32::System::Com::{
+        APTTYPE, APTTYPE_MAINSTA, APTTYPE_MTA, APTTYPE_STA, COINIT_MULTITHREADED,
+        CoGetApartmentType,
+    };
 
     /// The JSON the front end sends.
     fn send(app: &mut App, json: serde_json::Value) {
@@ -515,6 +552,39 @@ mod tests {
         /// What the stand-in for ShellExecuteW returns, and the verb and file it was given.
         static EXECUTED: std::cell::RefCell<(isize, Vec<(String, String)>)> =
             const { std::cell::RefCell::new((2, Vec::new())) };
+    }
+
+    thread_local! {
+        /// The kind of COM the stand-in for ShellExecuteW ran with.
+        static APARTMENT: std::cell::Cell<Option<APTTYPE>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// The kind of COM of this thread; None without COM.
+    fn apartment() -> Option<APTTYPE> {
+        let (mut kind, mut qualifier) = (0, 0);
+        // SAFETY: both point to variables of the right type.
+        let result = unsafe { CoGetApartmentType(&mut kind, &mut qualifier) };
+        (result >= 0).then_some(kind)
+    }
+
+    /// A single-threaded apartment for the call only; COM the thread has already is left alone.
+    #[test]
+    fn a_folder_is_opened_with_com() {
+        let single = |a| matches!(a, Some(APTTYPE_STA | APTTYPE_MAINSTA));
+        let path = std::path::Path::new("D:\\Games");
+        std::thread::spawn(move || {
+            let _ = open_folder(path);
+            assert!(single(APARTMENT.get()), "{:?}", APARTMENT.get());
+            assert!(!single(apartment()), "ended with the call");
+            // SAFETY: the reserved pointer is null; ended below.
+            assert!(unsafe { CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED as u32) } >= 0);
+            let _ = open_folder(path);
+            assert_eq!(APARTMENT.get(), Some(APTTYPE_MTA));
+            // SAFETY: ends the COM started above.
+            unsafe { CoUninitialize() };
+        })
+        .join()
+        .unwrap();
     }
 
     /// Reads a NUL-terminated wide string.
@@ -538,6 +608,7 @@ mod tests {
     ) -> *mut std::ffi::c_void {
         // SAFETY: explore passes NUL-terminated strings.
         let call = unsafe { (read(verb), read(file)) };
+        APARTMENT.set(apartment());
         EXECUTED.with_borrow_mut(|(code, calls)| {
             calls.push(call);
             *code as *mut std::ffi::c_void
@@ -567,11 +638,21 @@ mod tests {
             let calls = EXECUTED.with_borrow(|e| e.1.clone());
             assert_eq!(calls, [("explore".into(), "D:\\Games\\a, b".into())]);
         }
-        EXECUTED.with_borrow_mut(|e| *e = (2, Vec::new()));
-        assert_eq!(
-            open_folder(path).unwrap_err().kind(),
-            std::io::ErrorKind::NotFound
-        );
+        for (code, kind, windows) in [
+            (0, std::io::ErrorKind::OutOfMemory, None),
+            (2, std::io::ErrorKind::NotFound, Some(2)),
+            (3, std::io::ErrorKind::NotFound, Some(3)),
+            (5, std::io::ErrorKind::PermissionDenied, Some(5)),
+            (8, std::io::ErrorKind::OutOfMemory, Some(8)),
+            (31, std::io::ErrorKind::Other, None),
+        ] {
+            EXECUTED.with_borrow_mut(|e| *e = (code, Vec::new()));
+            let e = open_folder(path).unwrap_err();
+            assert_eq!((e.kind(), e.raw_os_error()), (kind, windows), "{code}");
+            if kind == std::io::ErrorKind::Other {
+                assert_eq!(e.to_string(), "ShellExecute returned 31");
+            }
+        }
     }
 
     #[test]
@@ -607,7 +688,7 @@ mod tests {
                 app.settings.collection = choice.clone();
                 app.rebuild_all(false);
                 assert!(shown(&app).contains(&id), "{choice:?} {id}");
-                send(&mut app, json!({"type": "open_thumb", "id": id}));
+                app.act_through(Action::OpenThumb { id });
                 let shown = app.errors.lines();
                 assert_eq!(shown.len(), 1, "{shown:?}");
                 assert!(shown[0].starts_with(want), "{choice:?} {id}: {shown:?}");
@@ -1187,8 +1268,8 @@ mod tests {
         ] {
             with_lang(lang, || {
                 let (mut app, _jobs, _ev) = app();
-                app.act(Action::OpenSteam { id: 620 });
-                app.act(Action::OpenStore { id: 620 });
+                app.act_through(Action::OpenSteam { id: 620 });
+                app.act_through(Action::OpenStore { id: 620 });
                 let filter = serde_json::json!({"type": "filter", "filter": {"min_rating": 300}});
                 send(&mut app, filter);
                 let shown = app.errors.lines();

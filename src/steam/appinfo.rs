@@ -112,6 +112,9 @@ pub struct AppMeta {
     /// depots/branches/public/timeupdated: the time of the last public branch release (Unix seconds);
     /// None when missing or not positive.
     pub updated: Option<i64>,
+    /// common/clienticon: the name, without .ico, of the icon Steam keeps in steam\games once it has
+    /// needed it. Only a plain hash is taken, as it becomes a file name.
+    pub client_icon: Option<String>,
 }
 
 impl AppMeta {
@@ -128,6 +131,7 @@ impl AppMeta {
         frame: 0,
         languages: 0,
         updated: None,
+        client_icon: None,
     };
 }
 
@@ -512,6 +516,8 @@ fn extract(root: &Node) -> AppMeta {
         frame: to_compat(frame.and_then(|f| f.child(b"category"))),
         languages: languages(common),
         updated,
+        client_icon: lower(common.child(b"clienticon"))
+            .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit())),
     }
 }
 
@@ -1083,6 +1089,7 @@ pub(crate) mod tests {
                                 Kv::U64("gameid", 10),
                                 Kv::Str("controller_support", "full"),
                                 Kv::Str("sortas", "Sample Game, The"),
+                                Kv::Str("clienticon", "00AA11bb"),
                                 Kv::Obj(
                                     "category",
                                     vec![
@@ -1197,6 +1204,7 @@ pub(crate) mod tests {
                 languages: 1 | 1 << 7,
                 // Only the public branch counts, not beta.
                 updated: Some(1_700_000_123),
+                client_icon: Some("00aa11bb".into()),
             }
         );
         assert_eq!(
@@ -1219,6 +1227,17 @@ pub(crate) mod tests {
     fn parses_v28_and_v27_with_inline_keys() {
         check_sample(&build(0x28, &sample_apps()));
         check_sample(&build(0x27, &sample_apps()));
+    }
+
+    /// It becomes part of a path, so only a plain hash is taken.
+    #[test]
+    fn a_client_icon_that_is_not_a_hash_is_left_out() {
+        for name in ["", "..\\..\\x", "a b", "a.ico", "xyz"] {
+            let common = vec![Kv::Str("clienticon", name)];
+            let app = vec![(5, vec![Kv::Obj("appinfo", vec![Kv::Obj("common", common)])])];
+            let meta = &parse_appinfo(&build(0x29, &app)).unwrap().map[&5];
+            assert_eq!(meta.client_icon, None, "{name:?}");
+        }
     }
 
     #[test]

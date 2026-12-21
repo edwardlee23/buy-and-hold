@@ -1,14 +1,14 @@
-//! Steam's own actions for one game (play, install, uninstall, verify, its pages in Steam), and
-//! opening its install folder. The app changes nothing itself: each action is a steam:// address
-//! handed to Steam, which asks first where it has a question of its own, or a folder opened in
-//! Explorer. Nothing that changes the Steam library (collections, hiding, favourites) is here.
-
-use std::path::PathBuf;
+//! Steam's own actions for one game (play, install, uninstall, verify, back up, its pages in
+//! Steam), opening its install folder, and a desktop shortcut to it. Except for that shortcut (see
+//! shortcut.rs) the app changes nothing itself: each action is a steam:// address handed to Steam,
+//! which asks first where it has a question of its own, or a folder opened in Explorer. Nothing
+//! that changes the Steam library (collections, hiding, favourites) is here.
 
 use serde::{Deserialize, Serialize};
 
 use super::App;
-use crate::steam::installed::{install_folder, library_folders};
+use super::handoff::{Asked, Task};
+use super::shortcut::Shortcut;
 use crate::t;
 
 /// Matches GameAction in web/src/types.ts.
@@ -20,64 +20,87 @@ pub enum GameAction {
     /// The game's page in the Steam library.
     Library,
     Properties,
+    /// A shortcut on the desktop that starts the game.
+    DesktopShortcut,
     /// The install folder in Explorer.
     OpenFolder,
     Verify,
+    /// Steam asks for the folder to back up to.
+    BackUp,
     Uninstall,
     Achievements,
     News,
     CommunityHub,
     Discussions,
     Guides,
+    Reviews,
     Workshop,
     Screenshots,
+    Dlc,
+    PointsShop,
+    Support,
 }
 
 /// Store category ids in appinfo (common/category).
 const ACHIEVEMENTS_CATEGORY: u32 = 22;
+const TRADING_CARDS_CATEGORY: u32 = 29;
 const WORKSHOP_CATEGORY: u32 = 30;
 
 impl GameAction {
-    /// The address Steam is given; None for the folder, which is not a Steam address. Steam's
-    /// own client names the steam://url pages (its URL list in steamui) and opens them in its own
-    /// window; the screenshots have no such name, so they go through steam://openurl.
+    /// The address Steam is given; None for the folder and the shortcut, which are not Steam
+    /// addresses. Steam's own client names the steam://url pages (its URL list in steamui) and
+    /// opens them in its own window; the others have no such name with an appid, so they go
+    /// through steam://openurl.
     pub(super) fn uri(self, appid: u32) -> Option<String> {
         Some(match self {
             Self::Play => format!("steam://rungameid/{appid}"),
             Self::Install => format!("steam://install/{appid}"),
             Self::Library => format!("steam://nav/games/details/{appid}"),
             Self::Properties => format!("steam://gameproperties/{appid}"),
-            Self::OpenFolder => return None,
+            Self::OpenFolder | Self::DesktopShortcut => return None,
             Self::Verify => format!("steam://validate/{appid}"),
+            Self::BackUp => format!("steam://backup/{appid}"),
             Self::Uninstall => format!("steam://uninstall/{appid}"),
             Self::Achievements => format!("steam://url/SteamIDAchievementsPage/{appid}"),
             Self::News => format!("steam://url/GameHubNews/{appid}"),
             Self::CommunityHub => format!("steam://url/GameHub/{appid}"),
             Self::Discussions => format!("steam://url/GameHubDiscussions/{appid}"),
             Self::Guides => format!("steam://url/GameHubGuides/{appid}"),
+            Self::Reviews => format!("steam://url/GameHubReviews/{appid}"),
             Self::Workshop => format!("steam://url/SteamWorkshopPage/{appid}"),
             Self::Screenshots => {
                 format!("steam://openurl/https://steamcommunity.com/app/{appid}/screenshots/")
             }
+            Self::Dlc => format!("steam://openurl/https://store.steampowered.com/dlc/{appid}/"),
+            Self::PointsShop => {
+                format!("steam://openurl/https://store.steampowered.com/points/shop/app/{appid}")
+            }
+            Self::Support => format!("steam://url/HelpAppPage/{appid}"),
         })
     }
 
-    fn label(self) -> String {
+    pub(super) fn label(self) -> String {
         match self {
             Self::Play => t!("game_action.play"),
             Self::Install => t!("game_action.install"),
             Self::Library => t!("game_action.library"),
             Self::Properties => t!("game_action.properties"),
+            Self::DesktopShortcut => t!("game_action.desktop_shortcut"),
             Self::OpenFolder => t!("game_action.open_folder"),
             Self::Verify => t!("game_action.verify"),
+            Self::BackUp => t!("game_action.back_up"),
             Self::Uninstall => t!("game_action.uninstall"),
             Self::Achievements => t!("game_action.achievements"),
             Self::News => t!("game_action.news"),
             Self::CommunityHub => t!("game_action.community_hub"),
             Self::Discussions => t!("game_action.discussions"),
             Self::Guides => t!("game_action.guides"),
+            Self::Reviews => t!("game_action.reviews"),
             Self::Workshop => t!("game_action.workshop"),
             Self::Screenshots => t!("game_action.screenshots"),
+            Self::Dlc => t!("game_action.dlc"),
+            Self::PointsShop => t!("game_action.points_shop"),
+            Self::Support => t!("game_action.support"),
         }
     }
 }
@@ -100,9 +123,13 @@ struct Facts {
     /// appinfo says it has achievements, or a workshop.
     achievements: bool,
     workshop: bool,
+    /// Its trading cards, which Steam itself goes by to link a game's Points Shop page; None
+    /// while appinfo does not have the game.
+    trading_cards: Option<bool>,
 }
 
-/// The actions in menu groups: the Steam app, the installed files, the game's pages. Empty
+/// The actions in menu groups: the game itself, the installed files, its community pages, its
+/// store and support pages. Whether a game has DLC is not known, so that is always there. Empty
 /// groups are left out.
 fn offered(f: Facts) -> Vec<Vec<GameAction>> {
     use GameAction::*;
@@ -113,23 +140,32 @@ fn offered(f: Facts) -> Vec<Vec<GameAction>> {
         (Install, not_installed),
         (Library, f.owned),
         (Properties, f.owned),
+        (DesktopShortcut, installed),
     ];
     let files = [
         // From what the loader knows: the folder itself is looked up only when it is opened.
         (OpenFolder, installed),
         (Verify, installed),
+        (BackUp, installed),
         (Uninstall, installed),
     ];
-    let pages = [
+    let community = [
         (Achievements, f.owned && f.achievements),
         (News, true),
         (CommunityHub, true),
         (Discussions, true),
         (Guides, true),
+        (Reviews, true),
         (Workshop, f.workshop),
         (Screenshots, true),
     ];
-    [&app[..], &files, &pages]
+    let store = [
+        (Dlc, true),
+        (PointsShop, f.trading_cards != Some(false)),
+        // Support helps with the games on the account.
+        (Support, f.owned),
+    ];
+    [&app[..], &files, &community, &store]
         .into_iter()
         .map(|group| {
             group
@@ -152,6 +188,7 @@ impl App {
             installed,
             achievements: has(ACHIEVEMENTS_CATEGORY),
             workshop: has(WORKSHOP_CATEGORY),
+            trading_cards: meta.map(|_| has(TRADING_CARDS_CATEGORY)),
         }
     }
 
@@ -178,37 +215,46 @@ impl App {
             .collect()
     }
 
-    /// The game's install folder, read from the Steam files; None when it does not exist. Only
-    /// when it is opened, not for every menu.
-    pub(super) fn install_folder(&self, appid: u32) -> Option<PathBuf> {
-        let root = self.thumb_dirs.steam_root.as_deref()?;
-        install_folder(&library_folders(root).ok()?, appid)
+    /// The shortcut for the desktop. Its icon is the one Steam keeps for the game, which may not
+    /// be there.
+    fn shortcut(&self, appid: u32, url: String) -> Shortcut {
+        let row = self.rows.iter().find(|r| r.appid == appid);
+        let meta = self.app_meta.value().and_then(|m| m.get(&appid));
+        let icon = meta
+            .and_then(|m| m.client_icon.as_deref())
+            .zip(self.thumb_dirs.steam_root.as_deref())
+            .map(|(icon, root)| root.join("steam").join("games").join(format!("{icon}.ico")));
+        Shortcut {
+            appid,
+            url,
+            name: row.map(|r| r.name.clone()).unwrap_or_default(),
+            icon,
+        }
     }
 
-    /// Hands the action to Steam, or opens the folder. One the game no longer has (it was
-    /// installed or removed since the menu was shown) is not done, and the error bar says so.
+    /// Leaves the action to be handed to Steam, the folder to be opened or the shortcut to be
+    /// written (see handoff.rs). One the game no longer has (it was installed or removed since the
+    /// menu was shown) is not done, and the error bar says so.
     pub(super) fn run_game_action(&mut self, appid: u32, action: GameAction) {
         if !self.offered(appid).iter().flatten().any(|a| *a == action) {
             self.push_error(t!("game_action.unavailable", action = action.label()));
             return;
         }
-        let opened = match action.uri(appid) {
-            Some(uri) => super::action::open(uri),
-            None => match self.install_folder(appid) {
-                Some(folder) => super::action::open_folder(&folder),
-                None => {
-                    self.push_error(t!("game_action.no_folder"));
-                    return;
+        let task = match (action, action.uri(appid)) {
+            (_, Some(uri)) => Task::Open(uri),
+            (GameAction::DesktopShortcut, None) => {
+                let play = GameAction::Play.uri(appid).unwrap_or_default();
+                Task::Shortcut {
+                    shortcut: self.shortcut(appid, play),
+                    steam_root: self.thumb_dirs.steam_root.clone(),
                 }
+            }
+            (_, None) => Task::InstallFolder {
+                steam_root: self.thumb_dirs.steam_root.clone(),
+                appid,
             },
         };
-        if let Err(e) = opened {
-            self.push_error(t!(
-                "game_action.not_done",
-                action = action.label(),
-                error = e
-            ));
-        }
+        self.hand_over(Asked::Game(action), task);
     }
 }
 
@@ -216,6 +262,8 @@ impl App {
 mod tests {
     use super::super::test_app::app;
     use super::*;
+    use crate::app::action::Action;
+    use crate::app::shortcut::tests::{FAKE_DESKTOP, TempFolder};
     use crate::fetch::parse::WishlistItem;
     use crate::i18n::{Lang, with_lang};
     use crate::settings::CollectionChoice;
@@ -223,6 +271,7 @@ mod tests {
     use crate::steam::appinfo::AppMeta;
     use GameAction::*;
     use std::collections::{HashMap, HashSet};
+    use std::path::PathBuf;
 
     #[test]
     fn each_action_has_its_steam_address() {
@@ -232,22 +281,34 @@ mod tests {
             (Library, "steam://nav/games/details/620"),
             (Properties, "steam://gameproperties/620"),
             (Verify, "steam://validate/620"),
+            (BackUp, "steam://backup/620"),
             (Uninstall, "steam://uninstall/620"),
             (Achievements, "steam://url/SteamIDAchievementsPage/620"),
             (News, "steam://url/GameHubNews/620"),
             (CommunityHub, "steam://url/GameHub/620"),
             (Discussions, "steam://url/GameHubDiscussions/620"),
             (Guides, "steam://url/GameHubGuides/620"),
+            (Reviews, "steam://url/GameHubReviews/620"),
             (Workshop, "steam://url/SteamWorkshopPage/620"),
             (
                 Screenshots,
                 "steam://openurl/https://steamcommunity.com/app/620/screenshots/",
             ),
+            (
+                Dlc,
+                "steam://openurl/https://store.steampowered.com/dlc/620/",
+            ),
+            (
+                PointsShop,
+                "steam://openurl/https://store.steampowered.com/points/shop/app/620",
+            ),
+            (Support, "steam://url/HelpAppPage/620"),
         ];
         for (action, uri) in want {
             assert_eq!(action.uri(620).as_deref(), Some(uri), "{action:?}");
         }
         assert_eq!(OpenFolder.uri(620), None);
+        assert_eq!(DesktopShortcut.uri(620), None);
     }
 
     #[test]
@@ -256,6 +317,9 @@ mod tests {
             ("play", Play),
             ("open_folder", OpenFolder),
             ("community_hub", CommunityHub),
+            ("desktop_shortcut", DesktopShortcut),
+            ("back_up", BackUp),
+            ("points_shop", PointsShop),
         ] {
             let parsed: GameAction = serde_json::from_value(serde_json::json!(name)).unwrap();
             assert_eq!(parsed, action);
@@ -263,7 +327,15 @@ mod tests {
         }
     }
 
-    const PAGES: [GameAction; 5] = [News, CommunityHub, Discussions, Guides, Screenshots];
+    const PAGES: [GameAction; 6] = [
+        News,
+        CommunityHub,
+        Discussions,
+        Guides,
+        Reviews,
+        Screenshots,
+    ];
+    const STORE: [GameAction; 3] = [Dlc, PointsShop, Support];
 
     fn facts(owned: bool, installed: Option<bool>) -> Facts {
         Facts {
@@ -278,9 +350,10 @@ mod tests {
         assert_eq!(
             offered(facts(true, Some(true))),
             [
-                vec![Play, Library, Properties],
-                vec![OpenFolder, Verify, Uninstall],
+                vec![Play, Library, Properties, DesktopShortcut],
+                vec![OpenFolder, Verify, BackUp, Uninstall],
                 PAGES.to_vec(),
+                STORE.to_vec(),
             ]
         );
     }
@@ -289,7 +362,11 @@ mod tests {
     fn an_owned_game_not_installed_can_be_installed() {
         assert_eq!(
             offered(facts(true, Some(false))),
-            [vec![Install, Library, Properties], PAGES.to_vec()]
+            [
+                vec![Install, Library, Properties],
+                PAGES.to_vec(),
+                STORE.to_vec()
+            ]
         );
     }
 
@@ -297,7 +374,7 @@ mod tests {
     fn while_installs_are_unknown_neither_play_nor_install() {
         assert_eq!(
             offered(facts(true, None)),
-            [vec![Library, Properties], PAGES.to_vec()]
+            [vec![Library, Properties], PAGES.to_vec(), STORE.to_vec()]
         );
     }
 
@@ -310,7 +387,11 @@ mod tests {
                 achievements: true,
                 ..facts(false, installed)
             };
-            assert_eq!(offered(f), [PAGES.to_vec()], "{installed:?}");
+            assert_eq!(
+                offered(f),
+                [PAGES.to_vec(), vec![Dlc, PointsShop]],
+                "{installed:?}"
+            );
         }
     }
 
@@ -329,10 +410,24 @@ mod tests {
                 CommunityHub,
                 Discussions,
                 Guides,
+                Reviews,
                 Workshop,
                 Screenshots
             ]
         );
+    }
+
+    /// As in Steam; a game appinfo does not have may have items.
+    #[test]
+    fn the_points_shop_is_left_out_only_without_trading_cards() {
+        for (trading_cards, offers) in [(None, true), (Some(true), true), (Some(false), false)] {
+            let f = Facts {
+                trading_cards,
+                ..facts(true, None)
+            };
+            let all = offered(f).concat();
+            assert_eq!(all.contains(&PointsShop), offers, "{trading_cards:?}");
+        }
     }
 
     /// A fake Steam folder in a temporary place; removed when it leaves scope.
@@ -390,13 +485,21 @@ mod tests {
             // Offered from the installed list alone, without reading the Steam files.
             assert!(actions(&app, 1).contains(&OpenFolder));
             assert!(actions(&app, 2).contains(&OpenFolder));
-            assert_eq!(
-                app.install_folder(1),
-                Some(steam.0.join("steamapps").join("common").join("Game 1"))
+            // Opening game 1's folder is tried (see action::explore's test).
+            app.act_through(Action::Game {
+                id: 1,
+                action: OpenFolder,
+            });
+            let shown = app.errors.lines();
+            assert_eq!(shown.len(), 1, "{shown:?}");
+            // Windows' own text follows, in its language.
+            assert!(
+                shown[0].starts_with("Could not do \"Open install folder\": "),
+                "{shown:?}"
             );
-            assert_eq!(app.install_folder(2), None);
+            app.errors = Default::default();
             // Opening game 2's missing folder says so, and creates nothing.
-            app.act(super::super::action::Action::Game {
+            app.act_through(Action::Game {
                 id: 2,
                 action: OpenFolder,
             });
@@ -438,14 +541,20 @@ mod tests {
                 Play,
                 Library,
                 Properties,
+                DesktopShortcut,
                 OpenFolder,
                 Verify,
+                BackUp,
                 Uninstall,
                 News,
                 CommunityHub,
                 Discussions,
                 Guides,
-                Screenshots
+                Reviews,
+                Screenshots,
+                Dlc,
+                PointsShop,
+                Support
             ]
         );
         assert_eq!(
@@ -459,16 +568,76 @@ mod tests {
                 CommunityHub,
                 Discussions,
                 Guides,
+                Reviews,
                 Workshop,
-                Screenshots
-            ]
+                Screenshots,
+                Dlc,
+                Support
+            ],
+            "no trading cards"
         );
         // Game 7 is only on the wishlist; outside the wishlist it is not in the list at all.
         assert!(actions(&app, 7).is_empty());
         app.settings.collection = CollectionChoice::Wishlist;
         app.rebuild_all(false);
-        assert_eq!(actions(&app, 7), PAGES);
+        assert_eq!(actions(&app, 7), [&PAGES[..], &[Dlc, PointsShop]].concat());
+        let mut cards = app.app_meta.value().unwrap().clone();
+        cards.get_mut(&2).unwrap().categories = vec![TRADING_CARDS_CATEGORY];
+        app.app_meta = Source::Ready(cards);
+        assert!(actions(&app, 2).contains(&PointsShop));
         assert_eq!(actions(&app, 2)[0], Install, "owned, on the wishlist too");
+    }
+
+    /// Written to a temporary folder in place of the desktop.
+    #[test]
+    fn the_shortcut_is_written_after_the_action_and_the_notice_says_where() {
+        with_lang(Lang::En, || {
+            let steam = TempSteam::new("shortcut");
+            let icons = steam.0.join("steam").join("games");
+            std::fs::create_dir_all(&icons).unwrap();
+            std::fs::write(icons.join("00aa.ico"), "x").unwrap();
+            let (mut app, _jobs, _ev) = app();
+            app.thumb_dirs.steam_root = Some(steam.0.clone());
+            app.installed = Source::Ready(HashSet::from([1]));
+            let meta = AppMeta {
+                client_icon: Some("00aa".into()),
+                ..AppMeta::default()
+            };
+            app.app_meta = Source::Ready(HashMap::from([(1, meta)]));
+            app.rebuild_all(false);
+            app.rows.iter_mut().find(|r| r.appid == 1).unwrap().name = "Sample: 1".into();
+            let action = || Action::Game {
+                id: 1,
+                action: DesktopShortcut,
+            };
+            app.act_through(action());
+            assert_eq!(app.errors.lines(), ["The desktop folder was not found"]);
+            app.errors = Default::default();
+
+            let desktop = TempFolder::new("action");
+            FAKE_DESKTOP.set(Some(desktop.0.clone()));
+            // The action alone writes nothing: the shell runs the rest without the App lock.
+            app.act(action());
+            assert!(desktop.files().is_empty());
+            let outcome = app.take_handoff().unwrap().run();
+            assert!(app.take_handoff().is_none());
+            let _ = app.take_changes();
+            app.handed_over(outcome);
+            FAKE_DESKTOP.set(None);
+            assert_eq!(app.take_changes(), Some(false), "the front end is told");
+            assert!(app.errors.lines().is_empty());
+            let path = desktop.0.join("Sample 1.url");
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.contains("\r\nURL=steam://rungameid/1\r\n"), "{text}");
+            assert!(text.contains("\\steam\\games\\00aa.ico\r\n"), "{text}");
+            let notice = |app: &App| serde_json::to_value(app.ui()).unwrap()["notice"].clone();
+            assert_eq!(
+                notice(&app),
+                format!("Desktop shortcut created: {}", path.display())
+            );
+            app.act(Action::DismissNotice);
+            assert_eq!(notice(&app), serde_json::Value::Null);
+        });
     }
 
     #[test]
@@ -482,7 +651,7 @@ mod tests {
                 groups[0][0],
                 serde_json::json!({"action": "install", "label": "Install"})
             );
-            assert_eq!(groups.as_array().unwrap().len(), 2);
+            assert_eq!(groups.as_array().unwrap().len(), 3);
         });
     }
 
@@ -497,7 +666,7 @@ mod tests {
             app.rebuild_all(false);
             let mut errors = |id, action| {
                 app.errors = Default::default();
-                app.act(super::super::action::Action::Game { id, action });
+                app.act_through(Action::Game { id, action });
                 app.errors.lines()
             };
             let tried = |e: &[String], what: &str| {
@@ -510,7 +679,14 @@ mod tests {
             tried(&errors(1, Play), "Play");
             tried(&errors(1, OpenFolder), "Open install folder");
             tried(&errors(2, Install), "Install");
-            for (id, action) in [(2, Play), (2, Uninstall), (1, Install), (9, News)] {
+            tried(&errors(1, BackUp), "Back up game files");
+            for (id, action) in [
+                (2, Play),
+                (2, Uninstall),
+                (2, DesktopShortcut),
+                (1, Install),
+                (9, News),
+            ] {
                 let e = errors(id, action);
                 assert_eq!(e.len(), 1, "{e:?}");
                 assert!(
