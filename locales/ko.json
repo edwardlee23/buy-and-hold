@@ -8,7 +8,8 @@
         "other": "{count}분"
     },
     "recent.with_earlier": "{time}(이전 포함)",
-    "review.summary": "{desc}({percent}%, {total}개)",
+    "review.percent": "{percent}%({total}개)",
+    "review.summary": "{percent}% · {desc}({total}개)",
     "review.few": {
         "other": "{desc}({count}개)"
     },
@@ -438,8 +439,8 @@
     "app.close_message": "이 메시지 닫기",
     "games.list": "게임 목록",
     "card.reviews": "평가: {reviews}",
-    "card.score": "점수: {score}",
-    "card.score_and_status": "점수: {score} · {status}",
+    "card.score": "점수 {score}",
+    "card.score_and_status": "점수 {score} · {status}",
     "toolbar.account": "계정:",
     "toolbar.no_account": "(계정 없음)",
     "toolbar.collection": "모음집:",

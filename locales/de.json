@@ -9,7 +9,8 @@
         "other": "{count} Minuten"
     },
     "recent.with_earlier": "{time} (inkl. früher)",
-    "review.summary": "{desc} ({percent} %, {total} Rezensionen)",
+    "review.percent": "{percent} % ({total} Rezensionen)",
+    "review.summary": "{percent} % · {desc} ({total} Rezensionen)",
     "review.few": {
         "one": "{desc} ({count} Rezension)",
         "other": "{desc} ({count} Rezensionen)"
@@ -454,8 +455,8 @@
     "app.close_message": "Diese Meldung schließen",
     "games.list": "Spieleliste",
     "card.reviews": "Rezensionen: {reviews}",
-    "card.score": "Punkte: {score}",
-    "card.score_and_status": "Punkte: {score} · {status}",
+    "card.score": "Punkte {score}",
+    "card.score_and_status": "Punkte {score} · {status}",
     "toolbar.account": "Account:",
     "toolbar.no_account": "(kein Account)",
     "toolbar.collection": "Kollektion:",

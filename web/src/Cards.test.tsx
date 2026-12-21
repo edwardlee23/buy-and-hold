@@ -1,0 +1,30 @@
+import { screen, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import { sampleRows, sampleUi } from "./test/backend";
+import { start } from "./test/start";
+
+test("a card shows its values without field labels, which stay in the tooltip and the accessible name", async () => {
+    await start(sampleUi({ layout: "Cards" }));
+    const card = screen.getByRole("option", { name: /Game 2/ });
+    const reviews = within(card).getByTitle("評價：95% · 極度好評（1,234 則）"); // cjk-ok: zh-TW wording
+    const value = within(reviews).getByText("95% · 極度好評（1,234 則）"); // cjk-ok: zh-TW sample state
+    expect(value.getAttribute("aria-hidden")).toBe("true");
+    expect(card.textContent).toContain("分數 72 · 想玩＊"); // cjk-ok: zh-TW wording
+    expect(card.textContent).not.toContain("分數："); // cjk-ok: zh-TW wording
+    // The accessible name keeps the label.
+    expect(screen.getByRole("option", { name: /^Game 2評價：95% · 極度好評/ })).toBe(card); // cjk-ok: zh-TW wording
+});
+
+test("a card without reviews or status shows neither, and no label", async () => {
+    const rows = sampleRows(1);
+    for (const r of rows) {
+        r.c[3] = "";
+        r.c[10] = "";
+    }
+    await start(sampleUi({ layout: "Cards" }), rows);
+    const card = screen.getByRole("option", { name: /Game 1/ });
+    expect(card.textContent).not.toContain("評價"); // cjk-ok: zh-TW wording
+    expect(card.textContent).toContain("分數 72"); // cjk-ok: zh-TW wording
+    expect(card.textContent).not.toContain("·");
+    expect(card.querySelector("[title]:not(.card)")).toBeNull();
+});

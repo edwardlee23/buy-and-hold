@@ -128,7 +128,9 @@ const Card = memo(function Card({
 }) {
     useLang();
     const { c } = row;
-    const reviews = t("card.reviews", { reviews: c[RATING] ?? "" });
+    // The value alone, so it fits; the label stays in the tooltip and the accessible name.
+    const reviews = c[RATING] ?? "";
+    const labelled = reviews ? t("card.reviews", { reviews }) : undefined;
     const score = c[SCORE] ?? "";
     const status = c[STATUS];
     const context = (e: MouseEvent) => {
@@ -155,7 +157,10 @@ const Card = memo(function Card({
                 <Picture image={row} />
             </div>
             <strong>{c[NAME]}</strong>
-            <span title={reviews}>{reviews}</span>
+            <span title={labelled}>
+                <span className="sr-only">{labelled}</span>
+                <span aria-hidden="true">{reviews}</span>
+            </span>
             <span>
                 {status
                     ? t("card.score_and_status", { score, status })
