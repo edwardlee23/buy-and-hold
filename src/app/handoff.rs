@@ -18,7 +18,7 @@ use crate::t;
 
 /// What was asked for; it chooses the words when it fails.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Asked {
+pub enum Asked {
     StoreInSteam,
     Library,
     StoreInBrowser,
@@ -43,7 +43,8 @@ pub(super) enum Task {
 /// Work to run without the App; it holds all it needs.
 #[derive(Debug)]
 pub struct Handoff {
-    pub(super) asked: Asked,
+    /// Kept by the shell in case the work cannot start.
+    pub asked: Asked,
     pub(super) task: Task,
 }
 
@@ -63,6 +64,16 @@ enum Done {
 pub struct Outcome {
     asked: Asked,
     result: io::Result<Done>,
+}
+
+impl Outcome {
+    /// The work could not even start: there was no thread to run it on.
+    pub fn not_started(asked: Asked, error: io::Error) -> Self {
+        Self {
+            asked,
+            result: Err(error),
+        }
+    }
 }
 
 impl Handoff {
@@ -206,6 +217,24 @@ mod tests {
             url: "steam://rungameid/1".into(),
             name: "Sample".into(),
             icon: None,
+        }
+    }
+
+    #[test]
+    fn work_that_cannot_start_is_reported_in_the_users_language() {
+        for (lang, want) in [
+            (
+                Lang::En,
+                "Could not do \"Create desktop shortcut\": no thread",
+            ),
+            (Lang::ZhTw, "無法「建立桌面捷徑」：no thread"), // cjk-ok: zh-TW wording
+        ] {
+            with_lang(lang, || {
+                let (mut app, _jobs, _ev) = app();
+                let asked = Asked::Game(GameAction::DesktopShortcut);
+                app.handed_over(Outcome::not_started(asked, io::Error::other("no thread")));
+                assert_eq!(app.errors.lines(), [want]);
+            });
         }
     }
 

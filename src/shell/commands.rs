@@ -9,6 +9,7 @@ use buy_and_hold::app::achievements::AchievementItem;
 use buy_and_hold::app::action::{Acted, Action};
 use buy_and_hold::app::details::Details;
 use buy_and_hold::app::game_actions::GameActionItem;
+use buy_and_hold::app::handoff::Outcome;
 use buy_and_hold::app::stats::Stats;
 use buy_and_hold::app::{NoteEdit, default_backup_path, default_port_path};
 use buy_and_hold::history::Period;
@@ -41,15 +42,19 @@ pub fn get_rows(shell: State<Shell>) -> Result<Response, String> {
 /// whether it was done.
 #[tauri::command(async)]
 pub fn act(handle: AppHandle, shell: State<Shell>, action: Action) -> Acted {
-    let (acted, handoff) = shell.update(&handle, |app| (app.act(action), app.take_handoff()));
-    let Some(handoff) = handoff else {
+    let (acted, handoff) = shell.update(&handle, |app| {
+        let acted = app.act(action);
+        // Counted while the App is still locked, so no wait can come between the action and this.
+        let handoff = app.take_handoff().map(|h| (h, shell.handoffs.start()));
+        (acted, handoff)
+    });
+    let Some((handoff, running)) = handoff else {
         return acted;
     };
     // Opening something can take long, so it holds neither the App lock nor the front end's next
-    // action; how it went comes as a change of its own. It counts from before act returns, so the
-    // program, which ends only after that, waits for it (see HANDOFF_WAIT). The thread is its own
-    // because ShellExecuteW starts COM on it.
-    let running = shell.handoffs.start();
+    // action; how it went comes as a change of its own. The program waits for it before it ends (see
+    // HANDOFF_WAIT). The thread is its own because COM is started on it for ShellExecuteW.
+    let asked = handoff.asked;
     let thread = {
         let handle = handle.clone();
         std::thread::Builder::new()
@@ -62,7 +67,9 @@ pub fn act(handle: AppHandle, shell: State<Shell>, action: Action) -> Acted {
             })
     };
     if let Err(e) = thread {
-        shell.update(&handle, |app| app.push_error(e.to_string()));
+        shell.update(&handle, |app| {
+            app.handed_over(Outcome::not_started(asked, e))
+        });
     }
     acted
 }

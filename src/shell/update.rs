@@ -230,7 +230,10 @@ impl InstallSteps for Steps<'_> {
 
     fn prepare(&mut self) -> Result<(), String> {
         let shell = self.handle.state::<Shell>();
-        // The installer ends the program: a shortcut may still be on its way to the desktop.
+        // The installer ends the program: a shortcut may still be on its way to the desktop. This
+        // comes first because prepare_update does not refuse new actions, so waiting after it would
+        // close no gap, only keep the notes closed for longer. The front end sends none from here
+        // on: its window is covered since the "installing" event, and flush waited for those before.
         shell.handoffs.wait(HANDOFF_WAIT);
         shell.update(self.handle, App::prepare_update)
     }
