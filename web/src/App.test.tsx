@@ -462,6 +462,22 @@ test("a column saved with width 0 is left out of the table", async () => {
     expect(row?.querySelectorAll("[role=gridcell]")).toHaveLength(ui.columns.length - 1);
 });
 
+test("the score cell keeps its number as the name and draws a bar of how full it is", async () => {
+    const rows = sampleRows(2);
+    if (rows[1]) {
+        rows[1].c[1] = "無資料"; // cjk-ok: zh-TW sample state
+        delete rows[1].p;
+    }
+    await start(sampleUi(), rows);
+    const scored = screen.getByRole("gridcell", { name: "72" });
+    expect(scored.classList).toContain("score");
+    const bar = scored.querySelector(".score-bar");
+    expect(bar?.getAttribute("aria-hidden")).toBe("true");
+    expect((bar?.firstChild as HTMLElement | null)?.style.width).toBe("72%");
+    const unscored = screen.getByRole("gridcell", { name: "無資料" }); // cjk-ok: zh-TW sample state
+    expect(unscored.querySelector(".score-bar")).toBeNull();
+});
+
 test("the image column stays even when saved with width 0", async () => {
     const ui = sampleUi();
     ui.columns = ui.columns.map((c, i) => ({ ...c, width: i === 0 ? 0 : null }));

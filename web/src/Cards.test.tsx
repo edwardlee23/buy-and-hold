@@ -15,6 +15,17 @@ test("a card shows its values without field labels, which stay in the tooltip an
     expect(screen.getByRole("option", { name: /^Game 2評價：95% · 極度好評/ })).toBe(card); // cjk-ok: zh-TW wording
 });
 
+test("a card draws its score as a bar along the picture, hidden from screen readers", async () => {
+    const rows = sampleRows(2);
+    delete rows[1]?.p;
+    await start(sampleUi({ layout: "Cards" }), rows);
+    const bar = screen.getByRole("option", { name: /Game 1/ }).querySelector(".picture .score-bar");
+    expect(bar?.getAttribute("aria-hidden")).toBe("true");
+    expect((bar?.firstChild as HTMLElement | null)?.style.width).toBe("72%");
+    const unscored = screen.getByRole("option", { name: /Game 2/ });
+    expect(unscored.querySelector(".score-bar")).toBeNull();
+});
+
 test("a card without reviews or status shows neither, and no label", async () => {
     const rows = sampleRows(1);
     for (const r of rows) {

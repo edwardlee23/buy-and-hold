@@ -136,6 +136,8 @@ export type Row = {
     s?: string;
     /** The tooltip of the price column; left out when there is no price record. */
     h?: string;
+    /** The score in whole points (0 to 100), for its bar; left out when there is no score. */
+    p?: number;
 };
 
 export type Note = { status: NoteStatus | null; rating: number | null; text: string };

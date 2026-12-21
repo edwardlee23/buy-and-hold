@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use super::App;
 use super::columns::{ALL_FIELDS, COLUMNS, column_label, field_label, header_hint};
-use super::format::{cell_texts, price_mark, price_record_hint};
+use super::format::{cell_texts, price_mark, price_record_hint, score_share};
 use super::menus::{
     CollectionEntry, CollectionView, account_label, choice_label, collection_entries, count_text,
     shown_choice, tag_filter_text, tag_options, view_title,
@@ -204,6 +204,9 @@ pub struct Row<'a> {
     /// Tooltip of the price column.
     #[serde(skip_serializing_if = "Option::is_none")]
     h: Option<String>,
+    /// The score in whole points (0 to 100), for its bar; left out when the game has no score.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    p: Option<u8>,
 }
 
 impl App {
@@ -392,6 +395,7 @@ impl App {
                 m: r.note.text.trim(),
                 s: r.price_trend.as_ref().map(price_mark).unwrap_or_default(),
                 h: r.price_trend.as_ref().map(price_record_hint),
+                p: r.score.map(score_share),
             })
             .collect()
     }
@@ -580,6 +584,25 @@ mod tests {
             assert!(app.explain(1).contains("分 × 權重")); // cjk-ok: zh-TW wording
             assert_eq!(app.explain(999), "");
         });
+    }
+
+    #[test]
+    fn table_rows_carry_the_score_share_only_when_there_is_a_score() {
+        let (mut app, _jobs, _ev) = app();
+        app.rebuild_all(false);
+        let scored = app.rows[0].appid;
+        app.rows[0].score = Some(86.6);
+        app.rows[1].score = None;
+        let rows = serde_json::to_value(app.table()).unwrap();
+        let rows = rows.as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        for r in rows {
+            if r["id"] == scored {
+                assert_eq!(r["p"], 87);
+            } else {
+                assert!(r.get("p").is_none(), "{r}");
+            }
+        }
     }
 
     /// Step by step what the user sees, without anything being rebuilt in between.
