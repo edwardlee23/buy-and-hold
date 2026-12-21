@@ -244,7 +244,10 @@ impl App {
             (_, Some(uri)) => Task::Open(uri),
             (GameAction::DesktopShortcut, None) => {
                 let play = GameAction::Play.uri(appid).unwrap_or_default();
-                Task::Shortcut(self.shortcut(appid, play))
+                Task::Shortcut {
+                    shortcut: self.shortcut(appid, play),
+                    steam_root: self.thumb_dirs.steam_root.clone(),
+                }
             }
             (_, None) => Task::InstallFolder {
                 steam_root: self.thumb_dirs.steam_root.clone(),
@@ -487,9 +490,12 @@ mod tests {
                 id: 1,
                 action: OpenFolder,
             });
-            assert_eq!(
-                app.errors.lines(),
-                ["Could not do \"Open install folder\": entity not found"]
+            let shown = app.errors.lines();
+            assert_eq!(shown.len(), 1, "{shown:?}");
+            // Windows' own text follows, in its language.
+            assert!(
+                shown[0].starts_with("Could not do \"Open install folder\": "),
+                "{shown:?}"
             );
             app.errors = Default::default();
             // Opening game 2's missing folder says so, and creates nothing.

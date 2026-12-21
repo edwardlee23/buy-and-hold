@@ -13,8 +13,9 @@ const MAX_NAME: usize = 100;
 
 /// Names Windows keeps for devices, with any extension.
 const DEVICES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
-/// The same with a digit after them.
+/// The same with a digit after them; Windows takes a superscript 1, 2 or 3 as the digit too.
 const NUMBERED_DEVICES: [&str; 2] = ["COM", "LPT"];
+const SUPERSCRIPTS: [char; 3] = ['\u{b9}', '\u{b2}', '\u{b3}'];
 
 /// Where the shortcut goes. Tests put a temporary folder or nothing in its place, never the real
 /// desktop.
@@ -54,13 +55,8 @@ impl Shortcut {
                 n => format!("{name} ({n}).url"),
             });
             match File::create_new(&path) {
-                Ok(mut file) => {
-                    if let Err(e) = file.write_all(text.as_bytes()) {
-                        // Only the unfinished file made just now.
-                        drop(file);
-                        let _ = std::fs::remove_file(&path);
-                        return Err(e);
-                    }
+                Ok(file) => {
+                    fill(file, &path, |f| f.write_all(text.as_bytes()))?;
                     return Ok(path);
                 }
                 // By a file, a folder (which Windows reports as access denied) or a broken link.
@@ -93,12 +89,27 @@ impl Shortcut {
     }
 }
 
+/// Writes the new file at path; when that fails, the unfinished file is removed.
+fn fill(
+    mut file: File,
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    let written = write(&mut file);
+    // On Windows a file must be closed before it can be deleted.
+    drop(file);
+    if written.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    written
+}
+
 fn is_device(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or(name).trim_end();
     let stem = stem.to_ascii_uppercase();
     DEVICES.contains(&stem.as_str())
         || stem
-            .strip_suffix(|c: char| c.is_ascii_digit())
+            .strip_suffix(|c: char| c.is_ascii_digit() || SUPERSCRIPTS.contains(&c))
             .is_some_and(|s| NUMBERED_DEVICES.contains(&s))
 }
 
@@ -220,6 +231,19 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_file_that_cannot_be_written_is_removed() {
+        let dir = TempFolder::new("partial");
+        let path = dir.0.join("Sample.url");
+        let file = File::create_new(&path).unwrap();
+        let result = fill(file, &path, |f| {
+            f.write_all(b"[Inter")?;
+            Err(io::Error::other("disk full"))
+        });
+        assert_eq!(result.unwrap_err().to_string(), "disk full");
+        assert!(dir.files().is_empty());
+    }
+
+    #[test]
     fn a_folder_that_is_gone_is_an_error_and_is_not_created() {
         let dir = TempFolder::new("gone");
         let gone = dir.0.join("no such folder");
@@ -241,6 +265,10 @@ pub(super) mod tests {
             ("NUL.x", "Steam 620"),
             ("Com1", "Steam 620"),
             ("LPT9 .x", "Steam 620"),
+            ("com\u{b9}", "Steam 620"),
+            ("COM\u{b2}.x", "Steam 620"),
+            ("LPT\u{b3}", "Steam 620"),
+            ("COM\u{2074}", "COM\u{2074}"),
             ("COM", "COM"),
             ("Icon", "Icon"),
             ("Room1", "Room1"),

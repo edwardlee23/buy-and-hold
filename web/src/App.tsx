@@ -58,7 +58,8 @@ export function App() {
             );
         last.current = result;
         // Waited for before an update, so an action still under way is done first and a failed
-        // one is reported.
+        // one is reported. What an action opens or writes for the user goes on after this; the
+        // backend waits for that itself, before an update and before the program ends.
         track(result.then((version) => version !== null));
         return result;
     }, []);
@@ -143,20 +144,6 @@ export function App() {
                     <section className="errors" aria-label={t("app.messages")} tabIndex={0}>
                         <UpdateBar run={run} />
                         <ErrorBar ui={ui} run={run} />
-                        {ui.notice && (
-                            <p role="status">
-                                {ui.notice}
-                                <button
-                                    type="button"
-                                    className="small"
-                                    title={t("button.close")}
-                                    aria-label={t("app.close_message")}
-                                    onClick={() => run({ type: "dismiss_notice" })}
-                                >
-                                    ✕
-                                </button>
-                            </p>
-                        )}
                         {problem && (
                             <p className="error" role="alert">
                                 {t("app.action_failed", { error: problem })}
@@ -177,6 +164,22 @@ export function App() {
                             </p>
                         )}
                     </section>
+                    {/* Outside the section, which is hidden while empty: a screen reader announces
+                        only a change in a status that was there before. */}
+                    <div className="notice">
+                        <span role="status">{ui.notice}</span>
+                        {ui.notice && (
+                            <button
+                                type="button"
+                                className="small"
+                                title={t("button.close")}
+                                aria-label={t("app.close_message")}
+                                onClick={() => run({ type: "dismiss_notice" })}
+                            >
+                                ✕
+                            </button>
+                        )}
+                    </div>
                 </header>
                 {ui.loading ? (
                     <p className="center">{t("app.loading")}</p>

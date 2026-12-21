@@ -380,14 +380,24 @@ test("the error bar can be closed", async () => {
     ]);
 });
 
-test("a notice is a status, not an error, and can be closed", async () => {
+test("a notice changes a status that is always there, and can be closed", async () => {
     const notice = "Desktop shortcut created: D:\\Desktop\\Game 1.url";
-    const { backend, user } = await start(sampleUi({ notice }));
-    const line = screen.getByText(notice);
-    expect(line.getAttribute("role")).toBe("status");
-    expect(line.classList.contains("error")).toBe(false);
+    const { backend, user } = await start();
+    const header = within(screen.getByRole("banner"));
+    const status = header.getByRole("status");
+    expect(status.textContent).toBe("");
+    // style.css hides the message area only while it is empty, so Tab does not stop there.
+    const messages = document.querySelector(".errors") as HTMLElement;
+    expect(messages.matches(":empty")).toBe(true);
+    const close = { name: "關閉這則訊息" }; // cjk-ok: zh-TW wording
+    expect(header.queryByRole("button", close)).toBeNull();
+    backend.state.ui.notice = notice;
+    await act(() => backend.changed(false));
+    await waitFor(() => expect(status.textContent).toBe(notice));
+    expect(header.getByRole("status")).toBe(status);
+    expect(messages.matches(":empty")).toBe(true);
     expect(screen.queryByRole("alert")).toBeNull();
-    await user.click(within(line).getByRole("button", { name: "關閉這則訊息" })); // cjk-ok: zh-TW wording
+    await user.click(header.getByRole("button", close));
     expect(backend.actions()).toEqual([{ type: "dismiss_notice" }]);
 });
 

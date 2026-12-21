@@ -11,6 +11,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use buy_and_hold::app::handoff::Running;
 use buy_and_hold::app::{App, ThumbDirs};
 use buy_and_hold::env::{APP_NAME, AppEnv, EnvProblem};
 use buy_and_hold::i18n::{Lang, lang};
@@ -33,10 +34,15 @@ const IDLE_INTERVAL: Duration = Duration::from_secs(60);
 /// When the window closes, the longest wait for the front end to send its input.
 const CLOSE_WAIT: Duration = Duration::from_secs(1);
 
+/// The longest wait for what an action opens or writes (see commands::act) before the program ends;
+/// what still blocks then is given up.
+const HANDOFF_WAIT: Duration = Duration::from_secs(2);
+
 struct Shell {
     app: Mutex<App>,
     thumbs: ThumbDirs,
     wake: SyncSender<()>,
+    handoffs: Arc<Running>,
 }
 
 impl Shell {
@@ -51,6 +57,7 @@ impl Shell {
             app: Mutex::new(app),
             thumbs,
             wake,
+            handoffs: Arc::default(),
         }
     }
 
@@ -225,7 +232,10 @@ pub fn run() {
         .expect("the app can be built")
         .run(|handle, event| {
             if let RunEvent::Exit = event {
-                handle.state::<Shell>().lock().close();
+                let shell = handle.state::<Shell>();
+                // Without the App lock, which a handoff takes when it ends.
+                shell.handoffs.wait(HANDOFF_WAIT);
+                shell.lock().close();
             }
         });
 }

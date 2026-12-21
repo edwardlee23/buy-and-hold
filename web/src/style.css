@@ -195,7 +195,10 @@ header + .center {
 .errors {
     max-height: 20vh;
     overflow-y: auto;
-    /* A message can hold a long path. */
+}
+
+/* It can hold a long path. */
+.notice {
     overflow-wrap: anywhere;
 }
 

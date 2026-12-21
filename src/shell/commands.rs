@@ -42,14 +42,27 @@ pub fn get_rows(shell: State<Shell>) -> Result<Response, String> {
 #[tauri::command(async)]
 pub fn act(handle: AppHandle, shell: State<Shell>, action: Action) -> Acted {
     let (acted, handoff) = shell.update(&handle, |app| (app.act(action), app.take_handoff()));
-    if let Some(handoff) = handoff {
-        // Opening something can take long, so it holds neither the App lock nor the front end's
-        // next action; how it went comes as a change of its own.
-        tauri::async_runtime::spawn_blocking(move || {
-            let outcome = handoff.run();
-            let shell = handle.state::<Shell>();
-            shell.update(&handle, |app| app.handed_over(outcome));
-        });
+    let Some(handoff) = handoff else {
+        return acted;
+    };
+    // Opening something can take long, so it holds neither the App lock nor the front end's next
+    // action; how it went comes as a change of its own. It counts from before act returns, so the
+    // program, which ends only after that, waits for it (see HANDOFF_WAIT). The thread is its own
+    // because ShellExecuteW starts COM on it.
+    let running = shell.handoffs.start();
+    let thread = {
+        let handle = handle.clone();
+        std::thread::Builder::new()
+            .name("handoff".into())
+            .spawn(move || {
+                let _running = running;
+                let outcome = handoff.run();
+                let shell = handle.state::<Shell>();
+                shell.update(&handle, |app| app.handed_over(outcome));
+            })
+    };
+    if let Err(e) = thread {
+        shell.update(&handle, |app| app.push_error(e.to_string()));
     }
     acted
 }

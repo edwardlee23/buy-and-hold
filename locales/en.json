@@ -344,6 +344,7 @@
     "game_action.no_folder": "The install folder of this game was not found",
     "game_action.shortcut_created": "Desktop shortcut created: {path}",
     "game_action.no_desktop": "The desktop folder was not found",
+    "game_action.desktop_in_steam": "The desktop is inside the Steam folder, where the app writes nothing",
     "steam_files.kept_previous": "{error} (still using the earlier data)",
     "steam_files.appinfo_skipped": {
         "one": "The entry of {count} game in Steam’s appinfo data (appcache\\appinfo.vdf or the files in appcache\\appinfo) could not be understood and was skipped; this game has no tags, last update, features or languages",

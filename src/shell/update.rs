@@ -15,7 +15,7 @@ use buy_and_hold::update::{
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-use super::Shell;
+use super::{HANDOFF_WAIT, Shell};
 
 /// The longest a check may take (reqwest's timeout covers the whole request).
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
@@ -229,9 +229,10 @@ impl InstallSteps for Steps<'_> {
     }
 
     fn prepare(&mut self) -> Result<(), String> {
-        self.handle
-            .state::<Shell>()
-            .update(self.handle, App::prepare_update)
+        let shell = self.handle.state::<Shell>();
+        // The installer ends the program: a shortcut may still be on its way to the desktop.
+        shell.handoffs.wait(HANDOFF_WAIT);
+        shell.update(self.handle, App::prepare_update)
     }
 
     fn install(&mut self, bytes: &[u8]) -> Result<(), String> {

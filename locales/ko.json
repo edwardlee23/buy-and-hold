@@ -333,6 +333,7 @@
     "game_action.no_folder": "이 게임의 설치 폴더를 찾을 수 없습니다",
     "game_action.shortcut_created": "바탕 화면 바로 가기를 만들었습니다: {path}",
     "game_action.no_desktop": "바탕 화면 폴더를 찾을 수 없습니다",
+    "game_action.desktop_in_steam": "바탕 화면이 Steam 폴더 안에 있습니다. 앱은 그곳에 아무것도 쓰지 않습니다",
     "steam_files.kept_previous": "{error}(이전 데이터를 계속 사용합니다)",
     "steam_files.appinfo_skipped": {
         "other": "Steam의 appinfo 데이터(appcache\\appinfo.vdf 또는 appcache\\appinfo 안의 파일)에서 게임 {count}개의 내용을 해석할 수 없어 건너뛰었습니다. 이 게임에는 태그, 최근 업데이트, 기능, 언어 정보가 없습니다"

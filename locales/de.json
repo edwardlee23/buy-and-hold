@@ -344,6 +344,7 @@
     "game_action.no_folder": "Der Installationsordner dieses Spiels wurde nicht gefunden",
     "game_action.shortcut_created": "Desktopverknüpfung erstellt: {path}",
     "game_action.no_desktop": "Der Desktop-Ordner wurde nicht gefunden",
+    "game_action.desktop_in_steam": "Der Desktop liegt im Steam-Ordner; dorthin schreibt die App nichts",
     "steam_files.kept_previous": "{error} (es gelten weiter die bisherigen Daten)",
     "steam_files.appinfo_skipped": {
         "one": "Der Eintrag von {count} Spiel in den appinfo-Daten von Steam (appcache\\appinfo.vdf oder die Dateien in appcache\\appinfo) war nicht verständlich und wurde übersprungen; für dieses Spiel fehlen Tags, letztes Update, Funktionen und Sprachen",

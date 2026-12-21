@@ -3,6 +3,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use windows_sys::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+};
+
 use super::App;
 use super::columns::{COLUMNS, default_key, header_click};
 use super::game_actions::GameAction;
@@ -467,8 +471,36 @@ const EXECUTE: Execute = windows_sys::Win32::UI::Shell::ShellExecuteW;
 #[cfg(test)]
 const EXECUTE: Execute = tests::fake_execute;
 
+/// COM for the current thread while this lives: ShellExecuteW can hand the work to a shell extension
+/// that needs it.
+struct Com {
+    /// false when the thread already has COM of another kind; it is used as it is.
+    ours: bool,
+}
+
+impl Com {
+    const KIND: u32 = (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32;
+
+    fn start() -> Self {
+        // SAFETY: the reserved pointer must be null.
+        let result = unsafe { CoInitializeEx(std::ptr::null(), Self::KIND) };
+        Self { ours: result >= 0 }
+    }
+}
+
+impl Drop for Com {
+    fn drop(&mut self) {
+        if self.ours {
+            // SAFETY: matches the successful CoInitializeEx of start; Com stays on its thread, as
+            // it is only a local variable of explore.
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
 fn explore(path: &[u16]) -> std::io::Result<()> {
     const SW_SHOWNORMAL: i32 = 1;
+    let _com = Com::start();
     let verb: Vec<u16> = "explore\0".encode_utf16().collect();
     // SAFETY: both strings are NUL-terminated and outlive the call; the other pointers may be null.
     let code = unsafe {
@@ -481,12 +513,12 @@ fn explore(path: &[u16]) -> std::io::Result<()> {
             SW_SHOWNORMAL,
         )
     } as isize;
-    // More than 32 is success. The rest are ShellExecute's own codes, not Windows error codes: 0 is
-    // out of memory, 2 and 3 a file or path not found.
+    // More than 32 is success. 0 is out of memory. 2, 3, 5 and 8 are the same as Windows' error
+    // codes, which have a text in the user's language; the rest are ShellExecute's own.
     match code {
         33.. => Ok(()),
         0 => Err(std::io::ErrorKind::OutOfMemory.into()),
-        2 | 3 => Err(std::io::ErrorKind::NotFound.into()),
+        2 | 3 | 5 | 8 => Err(std::io::Error::from_raw_os_error(code as i32)),
         _ => Err(std::io::Error::other(format!(
             "ShellExecute returned {code}"
         ))),
@@ -502,6 +534,10 @@ mod tests {
     use crate::state::Source;
     use crate::steam::appinfo::AppMeta;
     use serde_json::json;
+    use windows_sys::Win32::System::Com::{
+        APTTYPE, APTTYPE_MAINSTA, APTTYPE_MTA, APTTYPE_STA, COINIT_MULTITHREADED,
+        CoGetApartmentType,
+    };
 
     /// The JSON the front end sends.
     fn send(app: &mut App, json: serde_json::Value) {
@@ -516,6 +552,39 @@ mod tests {
         /// What the stand-in for ShellExecuteW returns, and the verb and file it was given.
         static EXECUTED: std::cell::RefCell<(isize, Vec<(String, String)>)> =
             const { std::cell::RefCell::new((2, Vec::new())) };
+    }
+
+    thread_local! {
+        /// The kind of COM the stand-in for ShellExecuteW ran with.
+        static APARTMENT: std::cell::Cell<Option<APTTYPE>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// The kind of COM of this thread; None without COM.
+    fn apartment() -> Option<APTTYPE> {
+        let (mut kind, mut qualifier) = (0, 0);
+        // SAFETY: both point to variables of the right type.
+        let result = unsafe { CoGetApartmentType(&mut kind, &mut qualifier) };
+        (result >= 0).then_some(kind)
+    }
+
+    /// A single-threaded apartment for the call only; COM the thread has already is left alone.
+    #[test]
+    fn a_folder_is_opened_with_com() {
+        let single = |a| matches!(a, Some(APTTYPE_STA | APTTYPE_MAINSTA));
+        let path = std::path::Path::new("D:\\Games");
+        std::thread::spawn(move || {
+            let _ = open_folder(path);
+            assert!(single(APARTMENT.get()), "{:?}", APARTMENT.get());
+            assert!(!single(apartment()), "ended with the call");
+            // SAFETY: the reserved pointer is null; ended below.
+            assert!(unsafe { CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED as u32) } >= 0);
+            let _ = open_folder(path);
+            assert_eq!(APARTMENT.get(), Some(APTTYPE_MTA));
+            // SAFETY: ends the COM started above.
+            unsafe { CoUninitialize() };
+        })
+        .join()
+        .unwrap();
     }
 
     /// Reads a NUL-terminated wide string.
@@ -539,6 +608,7 @@ mod tests {
     ) -> *mut std::ffi::c_void {
         // SAFETY: explore passes NUL-terminated strings.
         let call = unsafe { (read(verb), read(file)) };
+        APARTMENT.set(apartment());
         EXECUTED.with_borrow_mut(|(code, calls)| {
             calls.push(call);
             *code as *mut std::ffi::c_void
@@ -568,16 +638,20 @@ mod tests {
             let calls = EXECUTED.with_borrow(|e| e.1.clone());
             assert_eq!(calls, [("explore".into(), "D:\\Games\\a, b".into())]);
         }
-        for (code, kind, text) in [
-            (0, std::io::ErrorKind::OutOfMemory, "out of memory"),
-            (2, std::io::ErrorKind::NotFound, "entity not found"),
-            (3, std::io::ErrorKind::NotFound, "entity not found"),
-            (5, std::io::ErrorKind::Other, "ShellExecute returned 5"),
-            (32, std::io::ErrorKind::Other, "ShellExecute returned 32"),
+        for (code, kind, windows) in [
+            (0, std::io::ErrorKind::OutOfMemory, None),
+            (2, std::io::ErrorKind::NotFound, Some(2)),
+            (3, std::io::ErrorKind::NotFound, Some(3)),
+            (5, std::io::ErrorKind::PermissionDenied, Some(5)),
+            (8, std::io::ErrorKind::OutOfMemory, Some(8)),
+            (31, std::io::ErrorKind::Other, None),
         ] {
             EXECUTED.with_borrow_mut(|e| *e = (code, Vec::new()));
             let e = open_folder(path).unwrap_err();
-            assert_eq!((e.kind(), e.to_string().as_str()), (kind, text), "{code}");
+            assert_eq!((e.kind(), e.raw_os_error()), (kind, windows), "{code}");
+            if kind == std::io::ErrorKind::Other {
+                assert_eq!(e.to_string(), "ShellExecute returned 31");
+            }
         }
     }
 

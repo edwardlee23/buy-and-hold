@@ -333,6 +333,7 @@
     "game_action.no_folder": "找不到這款遊戲的安裝資料夾",
     "game_action.shortcut_created": "已建立桌面捷徑：{path}",
     "game_action.no_desktop": "找不到桌面資料夾",
+    "game_action.desktop_in_steam": "桌面在 Steam 資料夾裡，程式不會在那裡寫入任何檔案",
     "steam_files.kept_previous": "{error}（沿用上次的資料）",
     "steam_files.appinfo_skipped": {
         "other": "Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）有 {count} 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料"
