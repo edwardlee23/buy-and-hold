@@ -369,13 +369,15 @@ pub fn parse_appdetails(appid: u32, json: &str) -> Result<Option<AppDetails>, Fe
     }))
 }
 
-/// A review total of 0 or missing returns `Ok(None)`.
+/// A review total of 0 or missing returns `Ok(None)`, and so does a `response` without
+/// `query_summary`: Steam answers `{"response":{}}` for an app it has no review data for (a tool,
+/// a delisted or unknown app). Only a reply without `response` is an error.
 pub fn parse_reviews(json: &str) -> Result<Option<Review>, FetchError> {
     let v = parse_json(json)?;
-    let q = v
-        .get("response")
-        .and_then(|r| r.get("query_summary"))
-        .ok_or_else(|| missing("query_summary"))?;
+    let response = v.get("response").ok_or_else(|| missing("response"))?;
+    let Some(q) = response.get("query_summary") else {
+        return Ok(None);
+    };
     let num = |key: &str| {
         q.get(key)
             .and_then(Value::as_u64)
@@ -789,9 +791,16 @@ mod tests {
     }
 
     #[test]
-    fn reviews_without_query_summary_is_err() {
+    fn reviews_without_query_summary_is_none() {
+        // Steam's answer for an app it has no review data for.
+        assert_eq!(parse_reviews(r#"{"response":{}}"#).unwrap(), None);
+    }
+
+    #[test]
+    fn reviews_without_response_is_err() {
+        assert!(matches!(parse_reviews("{}"), Err(FetchError::Parse(_))));
         assert!(matches!(
-            parse_reviews(r#"{"response":{}}"#),
+            parse_reviews(r#"{"result":{"query_summary":{"total_reviews":5}}}"#),
             Err(FetchError::Parse(_))
         ));
     }
