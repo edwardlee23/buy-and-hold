@@ -1,7 +1,7 @@
 //! How many players have each achievement of a game, from the Web API without a key: one request,
 //! for the game whose achievement list is shown.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::report::{ErrorKind, FetchKind};
 use super::{Event, Worker, now_secs};
@@ -10,20 +10,23 @@ use crate::fetch::FetchError;
 use crate::fetch::http::{self, host_of};
 use crate::fetch::parse::parse_achievement_rates;
 
-impl Worker {
-    /// Asks for this game next, before other work. Not when it is the one that just failed, or the
-    /// host cannot be asked now: then it takes its turn after the rest, which would otherwise
-    /// never get one while only this request fails.
-    pub(super) fn want_rates(&mut self, appid: u32) {
-        let same = self.rates.replace(appid) == Some(appid);
-        self.rates_last = (same && self.rates_last) || !self.rates_ready();
-    }
+/// How long a request that got no answer (network error, rate limit) comes after all other work;
+/// then it goes first again, so a long list of other requests does not hold it up for good.
+const RATES_RETRY: Duration = Duration::from_secs(5 * 60);
 
+impl Worker {
     /// The user updates this game: whether its rates are asked for again. Only when they were
     /// asked for before, and not in place of the game whose list is shown and still waits.
     pub(super) fn rates_to_update(&self, appid: u32) -> bool {
         let stored = self.cache.get(appid, Source::AchievementRates, now_secs());
         self.rates.is_none() && stored.is_ok_and(|s| s != Cached::Missing)
+    }
+
+    /// Its turn is before other work. Not for RATES_RETRY after a failure, whatever game is opened
+    /// meanwhile: while only this request fails, the others would otherwise never get their turn.
+    pub(super) fn rates_first(&self) -> bool {
+        self.rates_first_from
+            .is_none_or(|from| self.http.now() >= from)
     }
 
     /// There is a game to ask for, and the host can be reached (as achievements_waiting).
@@ -50,11 +53,17 @@ impl Worker {
             Ok(Cached::Fresh(_) | Cached::FailedRecently) => return,
             Ok(Cached::Stale(old)) => parse_achievement_rates(&old).is_ok_and(|r| !r.is_empty()),
             Ok(Cached::Missing) => false,
-            Err(e) => return self.report_cache_read(&e),
+            Err(e) => {
+                if self.new_rates_failure(ErrorKind::CacheRead) {
+                    self.report_cache_read(&e);
+                }
+                return;
+            }
         };
         let url = http::achievement_rates_url(appid);
         let fetched = self.http.get_any_status(&url);
         self.note_response(&url, &fetched);
+        self.rates_first_from = None;
         let refused = matches!(fetched, Ok((403, _)));
         let stored = match fetched.and_then(|(status, body)| read_reply(status, body)) {
             // The game had rates: they are kept, as this may be for a while only.
@@ -69,12 +78,12 @@ impl Worker {
             }
             Err(FetchError::RateLimited) => {
                 self.rates = Some(appid);
-                self.rates_last = true;
+                self.rates_first_from = Some(self.http.now() + RATES_RETRY);
                 return;
             }
             Err(e @ FetchError::Network(_)) => {
                 self.rates = Some(appid);
-                self.rates_last = true;
+                self.rates_first_from = Some(self.http.now() + RATES_RETRY);
                 // Not recorded in net_failed: that would put this game back in the store data queue.
                 self.down_hosts.insert(host_of(&url));
                 self.net_tried = Instant::now();
@@ -117,8 +126,6 @@ fn read_reply(status: u16, body: String) -> Result<String, FetchError> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::super::Job;
     use super::super::test_rig::{Rig, put};
     use super::*;
@@ -278,6 +285,36 @@ mod tests {
         assert_eq!(r.net.calls_to(API), 4, "when it is looked at again");
     }
 
+    /// While it keeps failing it goes before other work once in RATES_RETRY, whatever is opened;
+    /// once the host answers, at once again.
+    #[test]
+    fn failing_rates_go_first_once_in_five_minutes() {
+        for bad in [reply(429, ""), Reply::Network] {
+            let mut r = Rig::new();
+            r.net.route(API, bad.clone());
+            assert!(r.w.rates_first());
+            ask(&mut r, 1);
+            for (calls, shown) in [(1, 1), (2, 2), (3, 3)] {
+                assert_eq!(r.net.calls_to(API), calls);
+                r.clock.advance(Duration::from_secs(60));
+                r.w.probe_network();
+                r.w.handle(Job::AchievementRates(shown));
+                assert!(r.w.rates_ready() && !r.w.rates_first(), "{shown}");
+                r.clock.advance(Duration::from_secs(239));
+                assert!(!r.w.rates_first(), "{shown}");
+                r.clock.advance(Duration::from_secs(1));
+                assert!(r.w.rates_first(), "{shown}");
+                work(&mut r);
+            }
+            r.clock.advance(Duration::from_secs(60));
+            r.w.probe_network();
+            r.net.route(API, reply(200, RATES));
+            assert!(!r.w.rates_first());
+            work(&mut r);
+            assert!(r.w.rates_first());
+        }
+    }
+
     /// An outage is said once, not again for the next games; the next outage is said again.
     #[test]
     fn a_run_of_failures_is_reported_once() {
@@ -316,9 +353,12 @@ mod tests {
             assert_eq!(Rig::errors_containing(&evs, why), said);
         }
         r.w.cache.fail_reads_for_test();
-        ask(&mut r, 12);
-        let why = "Could not read the cache";
-        assert_eq!(Rig::errors_containing(&r.events(), why), 1);
+        for (appid, said) in [(12, 1), (13, 0)] {
+            r.w.last_error.clear();
+            ask(&mut r, appid);
+            let why = "Could not read the cache";
+            assert_eq!(Rig::errors_containing(&r.events(), why), said);
+        }
         assert_eq!(r.net.calls_to(API), 2, "not asked without a cache");
     }
 

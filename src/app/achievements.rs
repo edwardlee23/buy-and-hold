@@ -8,9 +8,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use super::App;
-use super::data::now_secs;
 use super::format::{format_date, format_rate};
-use crate::cache::{Cached, Source as CacheSource, Stored};
+use crate::cache::{Source as CacheSource, Stored};
 use crate::fetch::parse::{
     achievements_with_texts, parse_achievement_rates, parse_player_achievements,
 };
@@ -158,15 +157,11 @@ impl App {
             .ok()?
     }
 
-    /// The panel shows the achievements of this game: asks the worker for their rates when the
-    /// cache has none, or old ones, and the last request did not fail lately.
+    /// The panel shows the achievements of this game: tells the worker, which asks for their rates
+    /// when the cache has none, or old ones, and the last request did not fail lately.
     pub fn request_achievement_rates(&mut self, appid: u32) {
-        let Some(cache) = &self.cache else {
-            return;
-        };
-        let state = cache.get(appid, CacheSource::AchievementRates, now_secs());
         // That the worker is gone was said when a job could not be sent.
-        if matches!(state, Ok(Cached::Missing | Cached::Stale(_))) && !self.worker_gone {
+        if !self.worker_gone {
             self.send(Job::AchievementRates(appid));
         }
     }
@@ -278,6 +273,7 @@ mod tests {
     use std::sync::mpsc::Receiver;
 
     use super::super::action::Action;
+    use super::super::data::now_secs;
     use super::super::test_app::{FakeKeyStore, app};
     use super::AchievementOrder::{LockedFirst, RarestFirst};
     use super::*;
@@ -449,8 +445,10 @@ mod tests {
             .collect()
     }
 
+    /// Whatever the cache holds: the worker skips what it need not ask for, and has to know which
+    /// list is shown now, so an earlier game does not stay in its place.
     #[test]
-    fn rates_are_asked_when_missing_or_a_day_old() {
+    fn the_worker_is_told_of_every_list_opened() {
         let (mut app, jobs) = app_with_five();
         let asked = |app: &mut App| {
             app.request_achievement_rates(10);
@@ -458,15 +456,11 @@ mod tests {
         };
         assert_eq!(asked(&mut app), [10]);
         put_rates(&app, &[], now_secs());
-        assert!(asked(&mut app).is_empty(), "no data is an answer");
+        assert_eq!(asked(&mut app), [10], "fresh");
         let src = CacheSource::AchievementRates;
-        app.cache.as_ref().unwrap().age_for_test(src, 86_400);
-        assert_eq!(asked(&mut app), [10]);
         let cache = app.cache.as_ref().unwrap();
         cache.put_failed(10, src, now_secs()).unwrap();
-        assert!(asked(&mut app).is_empty(), "failed lately");
-        app.cache.as_ref().unwrap().fail_reads_for_test();
-        assert!(asked(&mut app).is_empty(), "the cache cannot be read");
+        assert_eq!(asked(&mut app), [10], "failed lately");
     }
 
     /// A worker that has ended is said once, not at every game opened.

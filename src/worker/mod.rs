@@ -112,7 +112,7 @@ pub enum Job {
     /// Ones still valid in the cache are not fetched again, and their turn comes after everything else.
     Players(Vec<u32>),
     /// The game whose achievement list is shown: how many players have each of its achievements is
-    /// asked, before everything else, as the user looks at it; again after a failure, it comes after
+    /// asked, before everything else, as the user looks at it; for a while after a failure, after
     /// everything else. It takes the place of the last one.
     AchievementRates(u32),
     /// Appids whose achievements are asked through the API; the whole set replaces the last one; empty means stop asking.
@@ -308,8 +308,8 @@ struct Worker {
     achievements: AchievementQueue,
     /// The game whose achievement rates are still to be asked (the latest Job::AchievementRates).
     rates: Option<u32>,
-    /// It is asked after all other work (see want_rates).
-    rates_last: bool,
+    /// Rates are asked after all other work until then: the last request got no answer.
+    rates_first_from: Option<Instant>,
     /// The kind of failure last reported since rates could be kept.
     rates_reported: Option<report::ErrorKind>,
     /// Games whose number of players now is still to be asked (the latest Job::Players).
@@ -358,7 +358,7 @@ impl Worker {
             price_region: Region::Tw,
             achievements: AchievementQueue::default(),
             rates: None,
-            rates_last: false,
+            rates_first_from: None,
             rates_reported: None,
             players: VecDeque::new(),
             players_failed: 0,
@@ -391,7 +391,7 @@ impl Worker {
                 continue;
             }
             // One request that the user waits for in the details panel.
-            if !self.rates_last && self.rates_ready() {
+            if self.rates_first() && self.rates_ready() {
                 self.next_rates();
                 continue;
             }
@@ -430,7 +430,7 @@ impl Worker {
                 self.next_players();
                 continue;
             }
-            // Again after a failure: the others had their turn since the host came back.
+            // Lately without an answer: the others had their turn since the host came back.
             if self.rates_ready() {
                 self.next_rates();
                 continue;
@@ -499,7 +499,7 @@ impl Worker {
                 self.thumb_forced.insert(appid);
                 self.down_hosts.clear();
                 if rates {
-                    self.want_rates(appid);
+                    self.rates = Some(appid);
                 }
                 self.retry_players();
                 // The user waits for this one: its count is told as soon as it is there.
@@ -546,7 +546,7 @@ impl Worker {
                 self.send_progress();
             }
             Job::Players(ids) => self.players = ids.into(),
-            Job::AchievementRates(appid) => self.want_rates(appid),
+            Job::AchievementRates(appid) => self.rates = Some(appid),
             Job::Achievements {
                 key,
                 accountid,
@@ -812,10 +812,6 @@ mod tests {
                     .route("GetNumberOfCurrentPlayers", Reply::ok(SEVEN_PLAY));
                 r.net
                     .route("GetGlobalAchievementPercentages", reply.clone());
-                r.w.http = Http::with_transport(
-                    Box::new(r.net.clone()),
-                    Box::new(FastClock(Instant::now())),
-                );
                 let net = r.net.clone();
                 r.w.handle(Job::AchievementRates(10));
                 r.w.next_rates();
@@ -824,6 +820,8 @@ mod tests {
                 }
                 r.w.handle(ask_achievements(&[620]));
                 r.w.handle(Job::Players(vec![620]));
+                // The pause ends; the probe comes from the main loop.
+                r.clock.advance(Duration::from_secs(60));
                 // Not Job::Refresh: it would take the host as reachable again.
                 let prices = Job::Prices(Lang::ZhTw, Region::Tw, vec![620]);
                 let evs = run_until(r.w, r.rx, prices, |e| *e == Event::Players(vec![620]));
@@ -843,29 +841,34 @@ mod tests {
         }
     }
 
-    /// Another game opened while the host answers is asked first again; the same one is not.
+    /// After a failure the rates do not wait for the end of a long list of other requests: they go
+    /// first again after RATES_RETRY, also when the same or another game is opened meanwhile.
     #[test]
-    fn run_asks_first_for_another_game_after_a_failure() {
-        for (appid, first) in [(11, true), (10, false)] {
-            let mut r = Rig::new();
-            r.serve_all_ok();
-            r.net
-                .route("GetGlobalAchievementPercentages", Reply::Network);
-            r.w.http =
-                Http::with_transport(Box::new(r.net.clone()), Box::new(FastClock(Instant::now())));
-            r.w.handle(Job::AchievementRates(10));
-            r.w.next_rates();
-            r.w.probe_network();
-            r.net
-                .route("GetGlobalAchievementPercentages", Reply::ok(NO_RATES));
-            let net = r.net.clone();
-            r.w.handle(Job::Refresh(Lang::ZhTw, vec![620]));
-            let told = Event::AchievementRates(appid);
-            run_until(r.w, r.rx, Job::AchievementRates(appid), move |e| *e == told);
-            let calls = net.calls.borrow();
-            let asked_first = calls[1] == http::achievement_rates_url(appid);
-            assert_eq!(asked_first, first, "{calls:?}");
-            assert_eq!(net.calls_to("GetGlobalAchievementPercentages"), 2);
+    fn run_asks_for_rates_again_during_long_work() {
+        for reply in [Reply::status(429), Reply::Network] {
+            for shown in [10, 11] {
+                let mut r = Rig::new();
+                let rates = "GetGlobalAchievementPercentages";
+                r.net
+                    .route("GetNumberOfCurrentPlayers", Reply::ok(SEVEN_PLAY));
+                r.net.route(rates, reply.clone());
+                r.w.handle(Job::AchievementRates(10));
+                r.w.next_rates();
+                r.net.route(rates, Reply::ok(NO_RATES));
+                r.w.handle(Job::AchievementRates(shown));
+                // The host is back.
+                r.clock.advance(Duration::from_secs(60));
+                r.w.probe_network();
+                let net = r.net.clone();
+                let told = Event::AchievementRates(shown);
+                let players = Job::Players((1..=1_000).collect());
+                run_until(r.w, r.rx, players, move |e| *e == told);
+                let calls = net.calls.borrow();
+                let again = calls.iter().rposition(|u| u.contains(rates)).unwrap();
+                assert_eq!(calls[again], http::achievement_rates_url(shown));
+                // One request a second for the 4 minutes left.
+                assert!((230..=250).contains(&again), "after {again} requests");
+            }
         }
     }
 
