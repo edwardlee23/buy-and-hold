@@ -11,6 +11,21 @@ use crate::fetch::http::{self, host_of};
 use crate::fetch::parse::parse_achievement_rates;
 
 impl Worker {
+    /// Asks for this game next, before other work. Not when it is the one that just failed, or the
+    /// host cannot be asked now: then it takes its turn after the rest, which would otherwise
+    /// never get one while only this request fails.
+    pub(super) fn want_rates(&mut self, appid: u32) {
+        let same = self.rates.replace(appid) == Some(appid);
+        self.rates_last = (same && self.rates_last) || !self.rates_ready();
+    }
+
+    /// The user updates this game: whether its rates are asked for again. Only when they were
+    /// asked for before, and not in place of the game whose list is shown and still waits.
+    pub(super) fn rates_to_update(&self, appid: u32) -> bool {
+        let stored = self.cache.get(appid, Source::AchievementRates, now_secs());
+        self.rates.is_none() && stored.is_ok_and(|s| s != Cached::Missing)
+    }
+
     /// There is a game to ask for, and the host can be reached (as achievements_waiting).
     pub(super) fn rates_waiting(&self) -> bool {
         self.rates.is_some()
@@ -31,15 +46,19 @@ impl Worker {
             return;
         };
         let src = Source::AchievementRates;
-        match self.cache.get(appid, src, now_secs()) {
+        let known = match self.cache.get(appid, src, now_secs()) {
             Ok(Cached::Fresh(_) | Cached::FailedRecently) => return,
-            Ok(Cached::Stale(_) | Cached::Missing) => {}
+            Ok(Cached::Stale(old)) => parse_achievement_rates(&old).is_ok_and(|r| !r.is_empty()),
+            Ok(Cached::Missing) => false,
             Err(e) => return self.report_cache_read(&e),
-        }
+        };
         let url = http::achievement_rates_url(appid);
         let fetched = self.http.get_any_status(&url);
         self.note_response(&url, &fetched);
+        let refused = matches!(fetched, Ok((403, _)));
         let stored = match fetched.and_then(|(status, body)| read_reply(status, body)) {
+            // The game had rates: they are kept, as this may be for a while only.
+            Ok(_) if refused && known => self.cache.put_failed(appid, src, now_secs()),
             Ok(body) => {
                 let stored = self.cache.put_ok(appid, src, &body, now_secs());
                 if stored.is_ok() {
@@ -50,10 +69,12 @@ impl Worker {
             }
             Err(FetchError::RateLimited) => {
                 self.rates = Some(appid);
+                self.rates_last = true;
                 return;
             }
             Err(e @ FetchError::Network(_)) => {
                 self.rates = Some(appid);
+                self.rates_last = true;
                 // Not recorded in net_failed: that would put this game back in the store data queue.
                 self.down_hosts.insert(host_of(&url));
                 self.net_tried = Instant::now();
@@ -102,11 +123,13 @@ mod tests {
     use super::super::test_rig::{Rig, put};
     use super::*;
     use crate::fetch::http::testing::Reply;
+    use crate::i18n::Lang;
 
     const API: &str = "GetGlobalAchievementPercentagesForApp";
     const RATES: &str =
         r#"{"achievementpercentages":{"achievements":[{"name":"A","percent":"4.9"}]}}"#;
     const DAY: i64 = 86_400;
+    const HOUR: i64 = 3_600;
 
     fn reply(status: u16, body: &str) -> Reply {
         Reply::Status(status, body.as_bytes().to_vec())
@@ -169,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_keeps_the_old_rates_and_waits_a_day() {
+    fn a_failure_keeps_the_old_rates_and_waits_an_hour() {
         for (status, body, why) in [
             (500, "", "500"),
             (500, "{}", "500"),
@@ -192,10 +215,67 @@ mod tests {
             assert_eq!(kept.as_deref(), Some(RATES));
             ask(&mut r, 10);
             assert_eq!(r.net.calls_to(API), 1);
-            r.w.cache.age_for_test(Source::AchievementRates, DAY);
+            r.w.cache.age_for_test(Source::AchievementRates, HOUR);
             ask(&mut r, 10);
             assert_eq!(r.net.calls_to(API), 2);
         }
+    }
+
+    /// Steam's 403 for a game without public achievements does not take away rates that are known;
+    /// its empty list does.
+    #[test]
+    fn a_refusal_keeps_known_rates_and_waits_an_hour() {
+        const NONE: &str = r#"{"achievementpercentages":{"achievements":[]}}"#;
+        for (old, status, body, kept) in [
+            (RATES, 403, "{}", true),
+            (RATES, 200, NONE, false),
+            (NONE, 403, "{}", false),
+        ] {
+            let mut r = Rig::new();
+            put(&r.w.cache, 10, Source::AchievementRates, old, 0);
+            r.net.route(API, reply(status, body));
+            ask(&mut r, 10);
+            let stored = r.w.cache.body(10, Source::AchievementRates).unwrap();
+            if !kept {
+                assert_eq!(r.events(), [Event::AchievementRates(10)]);
+                assert_eq!(stored.as_deref(), Some(body));
+                continue;
+            }
+            assert_eq!(r.events(), [], "nothing new, and no error");
+            assert_eq!(stored.as_deref(), Some(old));
+            ask(&mut r, 10);
+            assert_eq!(r.net.calls_to(API), 1);
+            r.w.cache.age_for_test(Source::AchievementRates, HOUR);
+            ask(&mut r, 10);
+            assert_eq!(r.net.calls_to(API), 2);
+        }
+    }
+
+    /// "Update" asks again for the rates of a game that has been looked at, not of any other, and
+    /// does not take the place of the game whose list is shown and still waits.
+    #[test]
+    fn update_asks_again_but_not_before_the_game_shown() {
+        let mut r = Rig::new();
+        r.net.route(API, reply(200, RATES));
+        let force = |r: &mut Rig, appid| {
+            r.w.handle(Job::ForceOne(Lang::ZhTw, appid));
+            r.w.rates
+        };
+        assert_eq!(force(&mut r, 20), None, "never looked at");
+        ask(&mut r, 20);
+        assert_eq!(force(&mut r, 20), Some(20));
+        work(&mut r);
+        assert_eq!(r.net.calls_to(API), 2, "asked although it had not expired");
+        r.w.cache
+            .put_failed(30, Source::AchievementRates, now_secs())
+            .unwrap();
+        assert_eq!(force(&mut r, 30), Some(30), "failed lately");
+        r.w.handle(Job::AchievementRates(10));
+        assert_eq!(force(&mut r, 20), Some(10));
+        work(&mut r);
+        assert_eq!(r.net.calls_to(API), 3);
+        ask(&mut r, 20);
+        assert_eq!(r.net.calls_to(API), 4, "when it is looked at again");
     }
 
     /// An outage is said once, not again for the next games; the next outage is said again.

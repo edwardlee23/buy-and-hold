@@ -161,25 +161,14 @@ impl App {
     /// The panel shows the achievements of this game: asks the worker for their rates when the
     /// cache has none, or old ones, and the last request did not fail lately.
     pub fn request_achievement_rates(&mut self, appid: u32) {
-        let state = self.achievement_rates_state(appid);
+        let Some(cache) = &self.cache else {
+            return;
+        };
+        let state = cache.get(appid, CacheSource::AchievementRates, now_secs());
         // That the worker is gone was said when a job could not be sent.
-        if matches!(state, Some(Cached::Missing | Cached::Stale(_))) && !self.worker_gone {
+        if matches!(state, Ok(Cached::Missing | Cached::Stale(_))) && !self.worker_gone {
             self.send(Job::AchievementRates(appid));
         }
-    }
-
-    /// Whether the rates of this game were asked for before, so "update" asks for them again.
-    pub(super) fn achievement_rates_asked(&self, appid: u32) -> bool {
-        let state = self.achievement_rates_state(appid);
-        state.is_some_and(|s| s != Cached::Missing)
-    }
-
-    /// None when the cache cannot be read.
-    fn achievement_rates_state(&self, appid: u32) -> Option<Cached> {
-        let cache = self.cache.as_ref()?;
-        cache
-            .get(appid, CacheSource::AchievementRates, now_secs())
-            .ok()
     }
 
     /// The API replies for this game and the current account in the cache, in every language, the current language first; not used without a key.
@@ -478,29 +467,6 @@ mod tests {
         assert!(asked(&mut app).is_empty(), "failed lately");
         app.cache.as_ref().unwrap().fail_reads_for_test();
         assert!(asked(&mut app).is_empty(), "the cache cannot be read");
-    }
-
-    /// "Update" asks for the rates of a game that has been looked at, not of any other.
-    #[test]
-    fn force_update_asks_for_rates_that_were_asked_before() {
-        let (mut app, jobs) = app_with_five();
-        app.act(Action::Force { id: 10 });
-        assert!(rates_asked(&jobs).is_empty());
-        let cache = app.cache.as_ref().unwrap();
-        let src = CacheSource::AchievementRates;
-        cache.put_failed(10, src, now_secs()).unwrap();
-        app.act(Action::Force { id: 10 });
-        assert_eq!(rates_asked(&jobs), [10]);
-        put_rates(&app, &[], now_secs());
-        app.act(Action::Force { id: 10 });
-        let sent: Vec<Job> = jobs.try_iter().collect();
-        assert!(
-            matches!(
-                sent[..],
-                [Job::ForceOne(_, 10), Job::AchievementRates(10), ..]
-            ),
-            "asked once the cache entry is marked as old"
-        );
     }
 
     /// A worker that has ended is said once, not at every game opened.

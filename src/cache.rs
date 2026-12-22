@@ -114,9 +114,13 @@ impl Source {
         }
     }
 
-    /// How long a failure record holds, in seconds: 1 day, but no longer than the data would.
+    /// How long a failure record holds, in seconds: 1 day, but no longer than the data would. How
+    /// many players have each achievement 1 hour: it is asked for one game at a time, when shown.
     fn failure_secs(self) -> i64 {
-        FAILURE_TTL_SECS.min(self.ttl_secs())
+        match self {
+            Source::AchievementRates => 3_600,
+            _ => FAILURE_TTL_SECS.min(self.ttl_secs()),
+        }
     }
 
     /// The stable text value stored in the database.
@@ -167,7 +171,7 @@ fn thumb_source(picture: Picture) -> Option<Cow<'static, str>> {
     }
 }
 
-/// How long a failure record holds, in seconds (1 day); less for data that itself holds less.
+/// How long a failure record holds, in seconds (1 day); less for some data (see Source::failure_secs).
 pub const FAILURE_TTL_SECS: i64 = 86_400;
 /// Cache lifetime of friends' game libraries in seconds (1 day).
 pub const FRIEND_TTL_SECS: i64 = 86_400;
@@ -991,7 +995,7 @@ mod tests {
             (Source::Players, 3_600),
             (Source::Price(Region::Tw), 6 * 3_600),
             (Source::Wishlist, DAY),
-            (Source::AchievementRates, DAY),
+            (Source::AchievementRates, 3_600),
             (Source::StoreItems(Lang::En), DAY),
             (Source::AppDetails(Lang::En), DAY),
         ] {

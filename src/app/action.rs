@@ -361,11 +361,7 @@ impl App {
             Action::Force { id } => {
                 self.thumbs.retry(id);
                 self.touch(true);
-                let rates = self.achievement_rates_asked(id);
                 self.send(Job::ForceOne(i18n::lang(), id));
-                if rates {
-                    self.send(Job::AchievementRates(id));
-                }
                 if self.wanted_achievements().contains(&id) {
                     self.request_achievements(true);
                 }

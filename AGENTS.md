@@ -146,7 +146,7 @@ src/worker/source.rs       URLs, cache checks and reply validation of each sourc
 src/worker/batch.rs        Per-game processing: store data, ratings and prices (GetItems batches)
 src/worker/friends.rs      Friends' game libraries
 src/worker/achievements.rs Fills in achievements with the Web API (played games without a local stats file)
-src/worker/rates.rs        How many players have each achievement of the game shown in the details panel, before everything else
+src/worker/rates.rs        How many players have each achievement of the game shown in the details panel: asked before everything else, retried after it
 src/worker/players.rs      Number of players in each game now, with the lowest priority
 src/worker/lists.rs        Owned games, tag names, wishlist
 src/worker/thumbs.rs       Thumbnail downloads
