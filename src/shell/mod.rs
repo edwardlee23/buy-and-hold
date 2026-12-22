@@ -102,8 +102,10 @@ fn push(handle: &AppHandle, wake: &Receiver<()>) {
     let shell = handle.state::<Shell>();
     update::auto_check(handle);
     loop {
+        let shown = window_shown(handle);
         let (changes, wait) = {
             let mut app = shell.lock();
+            app.set_window_shown(shown);
             app.tick();
             (app.take_changes(), app.save_wait())
         };
@@ -115,6 +117,23 @@ fn push(handle: &AppHandle, wake: &Receiver<()>) {
         if woken == Err(RecvTimeoutError::Disconnected) {
             return;
         }
+    }
+}
+
+/// Whether the window can be seen; when that cannot be told, it can. The main thread answers, and
+/// it may be waiting for the App: never call this with the App locked.
+fn window_shown(handle: &AppHandle) -> bool {
+    handle.get_webview_window("main").is_none_or(|window| {
+        !window.is_minimized().unwrap_or(false) && window.is_visible().unwrap_or(true)
+    })
+}
+
+/// A window that is back gets what waited for it at once.
+fn wake_on_return(window: &Window, event: &WindowEvent) {
+    if let WindowEvent::Focused(true) = event
+        && let Some(shell) = window.try_state::<Shell>()
+    {
+        let _ = shell.wake.try_send(());
     }
 }
 
@@ -202,6 +221,7 @@ pub fn run() {
             commands::flushed,
         ])
         .on_window_event(close_after_flush)
+        .on_window_event(wake_on_return)
         .setup(move |tauri_app| {
             // The data files are opened only here: two copies open at once would overwrite each
             // other's settings and notes.

@@ -51,7 +51,7 @@ pub fn format_recent(min: u32, earlier: bool) -> String {
 }
 
 /// With a mark between thousands.
-fn group_thousands(n: u32) -> String {
+pub(super) fn group_thousands(n: u32) -> String {
     let (mark, _) = number_marks();
     let digits = n.to_string();
     let mut out = String::new();
@@ -211,7 +211,7 @@ pub struct Pending {
     pub players: bool,
 }
 
-fn or_status(value: Option<String>, pending: bool) -> String {
+pub(super) fn or_status(value: Option<String>, pending: bool) -> String {
     value.unwrap_or_else(|| {
         if pending {
             PENDING.to_string()

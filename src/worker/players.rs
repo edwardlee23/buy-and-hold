@@ -91,23 +91,39 @@ impl Worker {
                 // Not recorded in net_failed: that would put this game back in the store data queue.
                 self.down_hosts.insert(host_of(&url));
                 self.net_tried = Instant::now();
-                self.report(ErrorKind::Network, &e.to_string());
+                if self.new_failure(ErrorKind::Network) {
+                    self.report(ErrorKind::Network, &e.to_string());
+                }
                 return false;
             }
             Err(e) => {
-                self.report_fetch(FetchKind::Players, e);
+                if self.new_failure(ErrorKind::Fetch(FetchKind::Players)) {
+                    self.report_fetch(FetchKind::Players, e);
+                }
                 self.players_failed += 1;
-                self.net_tried = Instant::now();
                 self.cache.put_failed(appid, src, now_secs())
             }
         };
         if let Err(e) = stored {
-            self.report_cache_write(&e);
+            if self.new_failure(ErrorKind::CacheWrite) {
+                self.report_cache_write(&e);
+            }
             // What cannot be kept would be asked for again and again: only a probe tries it.
             self.players_failed = FAILURES_IN_A_ROW;
+        } else if self.players_failed == 0 {
+            self.players_reported = None;
+        }
+        if self.players_failed >= FAILURES_IN_A_ROW {
+            // Only now: the probe of another host does not wait for a single failure here.
             self.net_tried = Instant::now();
         }
         true
+    }
+
+    /// Whether this kind of failure is not the one last reported since a count could be kept: an
+    /// outage is said once, not again at every probe.
+    fn new_failure(&mut self, kind: ErrorKind) -> bool {
+        self.players_reported.replace(kind) != Some(kind)
     }
 }
 
@@ -276,6 +292,65 @@ mod tests {
         assert!(!r.w.needs_probe());
         // Failures apart from each other do not stop it.
         assert_eq!(r.w.players_failed, 0);
+    }
+
+    /// An outage is said once, not again at every probe; the next one is said again.
+    #[test]
+    fn a_run_of_failures_is_reported_once() {
+        for (bad, why) in [
+            (reply(503, ""), "Could not fetch the player counts"),
+            (Reply::Network, "Network error"),
+            (reply(200, SEVEN), "Could not write to the cache"),
+        ] {
+            let mut r = Rig::new();
+            let writes_fail = why.contains("cache");
+            if writes_fail {
+                r.w.cache.fail_writes_for_test();
+            }
+            let ids: Vec<u32> = (1..=9).collect();
+            r.net.route(API, bad.clone());
+            ask(&mut r, &ids);
+            let probe = |r: &mut Rig| {
+                // The 30 seconds between two reports of a kind are over.
+                r.w.last_error.clear();
+                r.w.probe_network();
+                drain(r);
+                Rig::errors_containing(&r.events(), why)
+            };
+            assert_eq!(Rig::errors_containing(&r.events(), why), 1);
+            assert_eq!(probe(&mut r), 0);
+            assert_eq!(probe(&mut r), 0);
+            if writes_fail {
+                continue;
+            }
+            // Another problem is said too.
+            r.net.route(API, reply(200, "<html>"));
+            r.w.last_error.clear();
+            r.w.probe_network();
+            drain(&mut r);
+            let other = "Could not understand the reply";
+            let news = Rig::errors_containing(&r.events(), other);
+            assert_eq!(news, usize::from(why == "Network error"), "the kind counts");
+            r.net.route(API, reply(200, SEVEN));
+            assert_eq!(probe(&mut r), 0);
+            assert!(!r.w.needs_probe());
+            r.net.route(API, bad);
+            r.w.last_error.clear();
+            ask(&mut r, &[21]);
+            assert_eq!(Rig::errors_containing(&r.events(), why), 1);
+        }
+    }
+
+    /// The probe of another host waits from net_tried: a single failure here does not put it off.
+    #[test]
+    fn only_a_run_of_failures_puts_the_probe_off() {
+        let mut r = Rig::new();
+        r.net.route(API, reply(500, ""));
+        let before = r.w.net_tried;
+        ask(&mut r, &[1, 2]);
+        assert_eq!(r.w.net_tried, before);
+        ask(&mut r, &[3]);
+        assert!(r.w.net_tried > before);
     }
 
     #[test]

@@ -194,6 +194,12 @@ pub struct App {
     players_asked: bool,
     /// When it was last looked up which games are due for it.
     players_checked: i64,
+    /// What is shown changed since then.
+    players_changed: bool,
+    /// The window can be seen (see set_window_shown).
+    window_shown: bool,
+    /// A job could not be sent: the worker has ended.
+    worker_gone: bool,
     /// Games the user asked new data for whose number of players has not come yet, the latest first.
     players_forced: Vec<u32>,
     /// The day of the last tick; "last 30 days" moves with the date, so a new day rebuilds the list.
@@ -341,6 +347,9 @@ impl App {
             restored_choice: None,
             players_asked: false,
             players_checked: 0,
+            players_changed: false,
+            window_shown: true,
+            worker_gone: false,
             players_forced: Vec::new(),
             today: data::local_day(data::now_secs()),
             changes: None,
@@ -717,6 +726,7 @@ impl App {
         if let Some(jobs) = &self.jobs
             && jobs.send(job).is_err()
         {
+            self.worker_gone = true;
             self.push_error(t!("fetch.stopped"));
         }
     }
@@ -967,7 +977,7 @@ impl App {
         }
         self.request_wishlist();
         self.request_achievements(true);
-        self.request_players();
+        self.players_change();
         // The tag list of the current language did not arrive, or the English list did not and old tag filters (in views too) are not converted yet: ask again.
         let s = &self.settings;
         let unconverted = std::iter::once(&s.filter)

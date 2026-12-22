@@ -89,8 +89,8 @@ impl App {
             fields.push(Field {
                 id: column.id,
                 label: column_label(column.id),
-                value: if column.field == Some(SortField::Players) && self.players_not_asked(r) {
-                    t!("value.not_fetched")
+                value: if column.field == Some(SortField::Players) {
+                    self.players_text(r)
                 } else if text.is_empty() {
                     t!("value.no_data")
                 } else {

@@ -609,7 +609,7 @@ impl App {
     }
 
     /// Rebuilds the whole list; with refresh true, asks the worker to fill in these appids.
-    /// The number of players is asked for either way, where it is due.
+    /// The number of players is asked for either way, where it is due (see players_change).
     pub(super) fn rebuild_all(&mut self, refresh: bool) {
         let ids = self.visible_appids();
         self.loading = ids.is_none();
@@ -635,7 +635,7 @@ impl App {
         if refresh && !ids.is_empty() {
             self.send(Job::Refresh(lang(), ids));
         }
-        self.request_players();
+        self.players_change();
     }
 
     /// Rebuilds only the updated rows, then sorts once (handle_events already merged one frame's events into one batch).

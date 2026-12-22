@@ -424,9 +424,7 @@ mod tests {
             assert!(app.pending[&id].price, "{id}");
         }
         assert_eq!(cell(&app, 7).0, "…");
-        let sent: Vec<Job> = (jobs.try_iter())
-            .filter(|j| !matches!(j, Job::Players(_)))
-            .collect();
+        let sent: Vec<Job> = jobs.try_iter().collect();
         assert!(matches!(&sent[..], [Job::Prices(_, Region::Us, ids)] if ids.len() == 2));
 
         // The price in the United States arrives: in dollars, and no mark from Taiwan's records.
@@ -552,8 +550,8 @@ mod tests {
             "updated after the list is emptied too"
         );
         assert!(
-            jobs.try_iter().all(|j| matches!(j, Job::Players(_))),
-            "the shown games did not change, so only their number of players is asked for"
+            jobs.try_iter().next().is_none(),
+            "the shown games did not change, so no job is sent"
         );
     }
 

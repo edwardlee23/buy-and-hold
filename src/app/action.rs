@@ -227,7 +227,7 @@ impl App {
                 self.mark_dirty();
                 // The rows too: whether a number of players is on its way depends on it.
                 self.touch(true);
-                self.request_players();
+                self.players_change();
             }
             Action::Language { choice } => {
                 self.settings.language = choice;
@@ -256,7 +256,7 @@ impl App {
                     .filter_map(|(c, width)| Some((c.id.to_string(), width?)))
                     .collect();
                 self.mark_dirty();
-                self.request_players();
+                self.players_change();
             }
             Action::Filter { filter } => {
                 let limit_set = filter.contains_key("price_max");
@@ -403,13 +403,13 @@ impl App {
     fn filter_changed(&mut self) {
         self.mark_dirty();
         self.touch(true);
-        self.request_players();
+        self.players_change();
     }
 
     fn sort_changed(&mut self) {
         self.mark_dirty();
         self.resort();
-        self.request_players();
+        self.players_change();
     }
 
     fn score_changed(&mut self) {
@@ -914,6 +914,7 @@ mod tests {
     fn layout_is_saved_and_keeps_rows() {
         let (mut app, jobs, _ev) = app();
         app.rebuild_all(false);
+        app.tick();
         app.take_changes();
         jobs.try_iter().count();
         let before = shown(&app);
@@ -926,6 +927,7 @@ mod tests {
         assert_eq!(back.layout, Layout::Cards);
         assert!(app.settings_dirty.is_some());
         assert_eq!(shown(&app), before);
+        app.tick();
         let sent: Vec<Job> = jobs.try_iter().collect();
         assert!(
             matches!(&sent[..], [Job::Players(ids)] if ids.is_empty()),
@@ -1123,14 +1125,11 @@ mod tests {
             let sent: Vec<Job> = jobs.try_iter().collect();
             let l = i18n::lang();
             if choice == "system" {
-                assert!(
-                    sent.iter().all(|j| matches!(j, Job::Players(_))),
-                    "the language is the same as before"
-                );
+                assert!(sent.is_empty(), "the language is the same as before");
             } else {
                 assert!(matches!(
                     &sent[..],
-                    [Job::Prices(a, _, _), Job::Refresh(b, ids), Job::Players(_), Job::TagNames(c), Job::Achievements { lang: d, .. }]
+                    [Job::Prices(a, _, _), Job::Refresh(b, ids), Job::TagNames(c), Job::Achievements { lang: d, .. }]
                         if [a, b, c, d] == [&l; 4] && ids == &[1, 2]
                 ));
             }

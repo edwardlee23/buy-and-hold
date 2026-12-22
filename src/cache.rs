@@ -302,6 +302,7 @@ impl Cache {
 
     /// Those of these games whose data from a source is to be fetched now, with the fetch time of
     /// what is stored: first the ones with nothing stored, in the order given, then the oldest.
+    /// Those whose last request failed come after all others, so they do not hold them up.
     pub fn due(
         &self,
         src: Source,
@@ -322,12 +323,15 @@ impl Cache {
         for row in rows {
             let (appid, record) = row?;
             let fetched_at = record.1.map(i64::abs);
+            let failed = record.2.is_some();
             if matches!(record.state(src, now), Cached::Missing | Cached::Stale(_)) {
-                due.push((appid, fetched_at));
+                due.push((failed, fetched_at, appid));
             }
         }
-        due.sort_by_key(|&(_, fetched_at)| fetched_at);
-        Ok(due)
+        due.sort_by_key(|&(failed, fetched_at, _)| (failed, fetched_at));
+        Ok((due.into_iter())
+            .map(|(_, fetched_at, appid)| (appid, fetched_at))
+            .collect())
     }
 
     /// Makes everything of a source this much older, as if the time had gone by.
@@ -1005,19 +1009,23 @@ mod tests {
         c.put_failed(7, src, now - 3_600).unwrap();
         c.put_ok(8, Source::Wishlist, "another source", now)
             .unwrap();
+        // An old count, and a request that failed since.
+        c.put_ok(11, src, SEVEN_PLAY, now - 20_000).unwrap();
+        c.put_failed(11, src, now - 4_000).unwrap();
         // Asked for again by the user.
         c.put_ok(9, src, SEVEN_PLAY, now - 20).unwrap();
         c.expire_app(9).unwrap();
-        let all = [9, 8, 1, 2, 3, 4, 5, 6, 7];
+        let all = [11, 9, 8, 1, 2, 3, 4, 5, 6, 7];
         assert_eq!(
             c.due(src, &all, now).unwrap(),
             [
                 (8, None),
-                (7, None),
                 (3, Some(now - 9_000)),
                 (4, Some(now - 5_000)),
                 (1, Some(now - 3_600)),
                 (9, Some(now - 20)),
+                (7, None),
+                (11, Some(now - 20_000)),
             ]
         );
         assert_eq!(c.due(src, &[2, 1], now).unwrap(), [(1, Some(now - 3_600))]);

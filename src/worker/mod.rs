@@ -303,6 +303,8 @@ struct Worker {
     players: VecDeque<u32>,
     /// Requests for it that failed one after another; at a few of them it stops until the next probe.
     players_failed: u32,
+    /// The kind of failure last reported since a count could be kept.
+    players_reported: Option<report::ErrorKind>,
     /// Games asked for since the last Event::Players, and when that was (by the clock of http).
     players_done: Vec<u32>,
     players_told: Option<Instant>,
@@ -344,6 +346,7 @@ impl Worker {
             achievements: AchievementQueue::default(),
             players: VecDeque::new(),
             players_failed: 0,
+            players_reported: None,
             players_done: Vec::new(),
             players_told: None,
             key_version,
