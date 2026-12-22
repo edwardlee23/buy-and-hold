@@ -6,8 +6,8 @@ use crate::cache::{Cache, Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http;
 use crate::fetch::parse::{
-    parse_appdetails, parse_owned_games, parse_player_achievements, parse_players, parse_reviews,
-    parse_store_item, parse_tag_list, parse_wishlist,
+    parse_achievement_rates, parse_appdetails, parse_owned_games, parse_player_achievements,
+    parse_players, parse_reviews, parse_store_item, parse_tag_list, parse_wishlist,
 };
 use crate::i18n::Lang;
 use crate::steam::appinfo::LANGUAGES;
@@ -41,6 +41,7 @@ pub(super) fn source_kind(src: Source) -> FetchKind {
         Source::Players => FetchKind::Players,
         Source::Wishlist => FetchKind::Wishlist,
         Source::Achievements(..) | Source::AchievementsPrivate(_) => FetchKind::Achievements,
+        Source::AchievementRates => FetchKind::AchievementRates,
         // Never queued per game; the same request as a friend's library.
         Source::Owned(_) => FetchKind::FriendLibrary,
     }
@@ -54,6 +55,7 @@ pub(super) fn source_url(src: Source, appid: u32) -> String {
         Source::TagList(lang) => http::tag_list_url(lang),
         Source::Price(region) => http::price_items_url(&[appid], region),
         Source::Players => http::players_url(appid),
+        Source::AchievementRates => http::achievement_rates_url(appid),
         // The wishlist's appid column is the accountid.
         Source::Wishlist => http::wishlist_url(http::STEAMID64_BASE + u64::from(appid)),
         // No key here; achievements.rs sends the real request.
@@ -203,7 +205,8 @@ pub(super) fn validate(src: Source, appid: u32, body: &str) -> Result<bool, Fetc
         Source::TagList(_) => parse_tag_list(body).map(|_| true),
         Source::Players => parse_players(body).map(|n| n.is_some()),
         Source::Wishlist => parse_wishlist(body).map(|_| true),
-        // An empty list means "no achievements", not "not found".
+        // An empty list means "no achievements", or none with a rate, not "not found".
+        Source::AchievementRates => parse_achievement_rates(body).map(|_| true),
         Source::Achievements(..) | Source::AchievementsPrivate(_) => {
             parse_player_achievements(body).map(|_| true)
         }

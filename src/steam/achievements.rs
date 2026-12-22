@@ -42,6 +42,8 @@ pub struct AchievementLoad {
 /// The content of one achievement and this account's unlock state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Achievement {
+    /// Steam's own name for it, the same in every language; empty when there is none.
+    pub api_name: String,
     pub name: String,
     /// An empty string when there is no description.
     pub desc: String,
@@ -275,10 +277,10 @@ fn achievement_list(schema: &Node, user: &Node, lang: Lang) -> Vec<Achievement> 
             };
             let display = |field: &[u8]| ach.child(b"display")?.child(field);
             let text = |field: &[u8]| display(field)?.localized(lang);
+            let api_name = ach.child(b"name").and_then(Node::text).unwrap_or_default();
             out.push(Achievement {
-                name: text(b"name")
-                    .or_else(|| ach.child(b"name")?.text())
-                    .unwrap_or_default(),
+                name: text(b"name").unwrap_or_else(|| api_name.clone()),
+                api_name,
                 desc: text(b"desc").unwrap_or_default(),
                 // Both types occur.
                 hidden: matches!(display(b"hidden"), Some(Node::Int(1) | Node::Str(b"1"))),
@@ -756,7 +758,8 @@ pub(crate) mod tests {
             &parse_root(&user).unwrap(),
             Lang::ZhTw,
         );
-        let ach = |name: &str, desc: &str, hidden, unlocked, time| Achievement {
+        let ach = |api_name: &str, name: &str, desc: &str, hidden, unlocked, time| Achievement {
+            api_name: api_name.into(),
             name: name.into(),
             desc: desc.into(),
             hidden,
@@ -767,13 +770,16 @@ pub(crate) mod tests {
         assert_eq!(
             list[..4],
             [
-                ach("第一步", "開始遊戲", false, false, None), // cjk-ok: Steam sample in tchinese
-                ach("Second", "Go on", true, true, None),
-                ach("ACH_C", "", true, true, Some(1_700_000_000)),
-                ach("100", "", false, false, None),
+                ach("ACH_A", "第一步", "開始遊戲", false, false, None), // cjk-ok: Steam sample in tchinese
+                ach("ACH_B", "Second", "Go on", true, true, None),
+                ach("ACH_C", "ACH_C", "", true, true, Some(1_700_000_000)),
+                ach("100", "100", "", false, false, None),
             ]
         );
-        assert_eq!(list[34], ach("131", "", false, true, Some(1_710_000_000)));
+        assert_eq!(
+            list[34],
+            ach("131", "131", "", false, true, Some(1_710_000_000))
+        );
         let done = completion(
             &parse_schema(&schema).unwrap(),
             &parse_user_stats(&user).unwrap(),

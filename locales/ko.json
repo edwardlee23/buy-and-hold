@@ -294,6 +294,7 @@
     "fetch.source.players": "현재 플레이어 수",
     "fetch.source.wishlist": "찜 목록",
     "fetch.source.achievements": "도전 과제",
+    "fetch.source.achievement_rates": "도전 과제 달성률",
     "fetch.source.friend_library": "친구의 라이브러리",
     "fetch.batch_no_data": {
         "other": "이번 묶음에서 게임 {count}개의 데이터를 받지 못했습니다. 1일 동안 다시 시도하지 않습니다"
@@ -360,6 +361,7 @@
     "achievements.unlocked_on": "{date} 달성",
     "achievements.unlocked": "달성함, 날짜 기록 없음",
     "achievements.locked": "미달성",
+    "achievements.rate": "플레이어의 {percent}% 달성",
     "achievements.not_here": "이 컴퓨터에는 이 게임의 도전 과제 데이터가 없습니다(여기서 플레이하거나 API 키를 설정해 가져오면 표시됩니다)",
     "achievements.none": "이 게임에는 도전 과제가 없습니다",
     "achievements.private_profile": "Steam에서 프로필이 비공개라고 응답하여 도전 과제를 가져올 수 없습니다. Steam 공개 설정에서 “게임 세부 정보”를 공개로 바꾸세요",
@@ -616,6 +618,10 @@
     "achievements.title": "도전 과제",
     "achievements.loading": "불러오는 중…",
     "achievements.hidden": "숨겨진 도전 과제",
+    "achievements.rare": "희귀",
+    "achievements.order": "도전 과제 정렬 순서",
+    "achievements.locked_first": "미달성 먼저",
+    "achievements.rarest_first": "희귀한 것 먼저",
     "table.date": "날짜",
     "table.playtime": "플레이 시간",
     "table.price": "가격",

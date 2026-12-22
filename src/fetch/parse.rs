@@ -453,39 +453,39 @@ pub fn parse_players(json: &str) -> Result<Option<u32>, FetchError> {
     }
 }
 
+/// Reply of GetGlobalAchievementPercentagesForApp: how many of all players have each achievement,
+/// in percent, by its API name. The percentage is a string now and was a number before; both are
+/// read. Empty when Steam has none: it answers with an empty list, or with `{}`.
+pub fn parse_achievement_rates(json: &str) -> Result<HashMap<String, f64>, FetchError> {
+    let v = parse_json(json)?;
+    if v.as_object().is_some_and(serde_json::Map::is_empty) {
+        return Ok(HashMap::new());
+    }
+    let list = v
+        .get("achievementpercentages")
+        .and_then(|p| p.get("achievements"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| missing("achievementpercentages"))?;
+    Ok(list.iter().filter_map(achievement_rate).collect())
+}
+
+/// One achievement of that reply; None when it has no usable percentage.
+fn achievement_rate(v: &Value) -> Option<(String, f64)> {
+    let name = v.get("name")?.as_str()?.trim();
+    let percent = v.get("percent")?;
+    let percent: f64 = match percent.as_str() {
+        Some(text) => text.trim().parse().ok()?,
+        None => percent.as_f64()?,
+    };
+    (0.0..=100.0)
+        .contains(&percent)
+        .then(|| (name.to_owned(), percent))
+}
+
 /// Reply of GetPlayerAchievements. A game without achievements is empty; None when Steam says the profile is not public.
 /// The official docs do not describe the error content: "not public" was seen on a real account, "no achievements" is a community report.
 /// Any reply not recognized is Err, counted as a failed fetch, and the old data is kept.
 pub fn parse_player_achievements(json: &str) -> Result<Option<Vec<Achievement>>, FetchError> {
-    let list = named_achievements(json)?;
-    Ok(list.map(|l| l.into_iter().map(|(_, a)| a).collect()))
-}
-
-/// The achievements of one reply, with the texts of the replies in other languages: each has the
-/// first name and description that `texts` has for it, and its own when there is none. None when
-/// `state` has no list.
-pub fn achievements_with_texts(state: &str, texts: &[&str]) -> Option<Vec<Achievement>> {
-    let mut list = named_achievements(state).ok()??;
-    let texts: Vec<HashMap<String, Achievement>> = texts
-        .iter()
-        .filter_map(|json| Some(named_achievements(json).ok()??.into_iter().collect()))
-        .collect();
-    for (id, a) in &mut list {
-        // Without a name in the reply, the name is the id.
-        let text = texts
-            .iter()
-            .find_map(|t| t.get(id).filter(|t| t.name != *id));
-        if let Some(t) = text {
-            a.name.clone_from(&t.name);
-            a.desc.clone_from(&t.desc);
-            a.hidden = t.hidden;
-        }
-    }
-    Some(list.into_iter().map(|(_, a)| a).collect())
-}
-
-/// As parse_player_achievements, each with Steam's id for it, which is the same in all languages.
-fn named_achievements(json: &str) -> Result<Option<Vec<(String, Achievement)>>, FetchError> {
     let v = parse_json(json)?;
     let stats = v
         .get("playerstats")
@@ -505,8 +505,34 @@ fn named_achievements(json: &str) -> Result<Option<Vec<(String, Achievement)>>, 
     }
 }
 
-/// One achievement of GetPlayerAchievements and its apiname.
-fn player_achievement(v: &Value) -> (String, Achievement) {
+/// The achievements of one reply, with the texts of the replies in other languages: each has the
+/// first name and description that `texts` has for it, and its own when there is none. None when
+/// `state` has no list.
+pub fn achievements_with_texts(state: &str, texts: &[&str]) -> Option<Vec<Achievement>> {
+    let mut list = parse_player_achievements(state).ok()??;
+    let texts: Vec<HashMap<String, Achievement>> = texts
+        .iter()
+        .filter_map(|json| {
+            let list = parse_player_achievements(json).ok()??;
+            Some(list.into_iter().map(|a| (a.api_name.clone(), a)).collect())
+        })
+        .collect();
+    for a in &mut list {
+        // Without a name in the reply, the name is the id.
+        let text = texts
+            .iter()
+            .find_map(|t| t.get(&a.api_name).filter(|t| t.name != t.api_name));
+        if let Some(t) = text {
+            a.name.clone_from(&t.name);
+            a.desc.clone_from(&t.desc);
+            a.hidden = t.hidden;
+        }
+    }
+    Some(list)
+}
+
+/// One achievement of GetPlayerAchievements.
+fn player_achievement(v: &Value) -> Achievement {
     let text = |key: &str| {
         v.get(key)
             .and_then(Value::as_str)
@@ -515,9 +541,10 @@ fn player_achievement(v: &Value) -> (String, Achievement) {
     };
     let unlocked = v.get("achieved").and_then(Value::as_u64) == Some(1);
     let desc = text("description").unwrap_or_default();
-    let id = text("apiname").unwrap_or_default().to_owned();
-    let achievement = Achievement {
-        name: text("name").unwrap_or(&id).to_owned(),
+    let api_name = text("apiname").unwrap_or_default();
+    Achievement {
+        api_name: api_name.to_owned(),
+        name: text("name").unwrap_or(api_name).to_owned(),
         desc: desc.to_owned(),
         // The reply does not say which are hidden; Steam usually gives no description for hidden achievements, and hiding too many beats spoilers.
         hidden: desc.is_empty(),
@@ -526,8 +553,7 @@ fn player_achievement(v: &Value) -> (String, Achievement) {
             .get("unlocktime")
             .and_then(Value::as_i64)
             .filter(|&t| unlocked && t > 0),
-    };
-    (id, achievement)
+    }
 }
 
 const MONTHS: [&str; 12] = [
@@ -896,6 +922,42 @@ mod tests {
     }
 
     #[test]
+    fn achievement_rates_are_numbers_or_strings() {
+        let rates = |json| parse_achievement_rates(json).unwrap();
+        let reply = r#"{"achievementpercentages":{"achievements":[
+            {"name":"A","percent":"62.4"},
+            {"name":" B ","percent":4.900000095367432},
+            {"name":"C","percent":0},
+            {"name":"D","percent":" 100.0 "},
+            {"name":"E","percent":"100.1"},
+            {"name":"F","percent":-1},
+            {"name":"G","percent":"NaN"},
+            {"name":"H","percent":""},
+            {"name":"I","percent":null},
+            {"name":"J"},
+            {"percent":"5.0"}]}}"#;
+        let want = [
+            ("A", 62.4),
+            ("B", 4.900_000_095_367_432),
+            ("C", 0.0),
+            ("D", 100.0),
+        ];
+        assert_eq!(
+            rates(reply),
+            want.map(|(name, rate)| (name.to_owned(), rate)).into()
+        );
+        for none in ["{}", r#"{"achievementpercentages":{"achievements":[]}}"#] {
+            assert_eq!(rates(none), HashMap::new(), "{none}");
+        }
+        for json in ["<html>", "[]", "null", r#"{"achievementpercentages":{}}"#] {
+            assert!(
+                matches!(parse_achievement_rates(json), Err(FetchError::Parse(_))),
+                "{json}"
+            );
+        }
+    }
+
+    #[test]
     fn player_achievements_list() {
         let list = parse_player_achievements(
             r#"{"playerstats":{"steamID":"1","gameName":"X","success":true,"achievements":[
@@ -905,7 +967,8 @@ mod tests {
         )
         .unwrap()
         .unwrap();
-        let ach = |name: &str, desc: &str, hidden, unlocked, time| Achievement {
+        let ach = |api_name: &str, name: &str, desc: &str, hidden, unlocked, time| Achievement {
+            api_name: api_name.into(),
             name: name.into(),
             desc: desc.into(),
             hidden,
@@ -916,14 +979,15 @@ mod tests {
             list,
             [
                 ach(
+                    "A",
                     "First step",
                     "Start the game",
                     false,
                     true,
                     Some(1_700_000_000)
                 ),
-                ach("Secret", "", true, false, None),
-                ach("C", "", true, true, None),
+                ach("B", "Secret", "", true, false, None),
+                ach("C", "C", "", true, true, None),
             ]
         );
     }

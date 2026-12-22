@@ -8,6 +8,7 @@ mod friends;
 mod lists;
 mod players;
 mod queue;
+mod rates;
 mod report;
 mod row;
 mod source;
@@ -110,6 +111,10 @@ pub enum Job {
     /// Appids whose number of players now is asked, in this order; the whole set replaces the last one; empty means stop asking.
     /// Ones still valid in the cache are not fetched again, and their turn comes after everything else.
     Players(Vec<u32>),
+    /// The game whose achievement list is shown: how many players have each of its achievements is
+    /// asked, before everything else, as the user looks at it; for a while after a failure, after
+    /// everything else. It takes the place of the last one.
+    AchievementRates(u32),
     /// Appids whose achievements are asked through the API; the whole set replaces the last one; empty means stop asking.
     /// Ones cached within 7 days are not fetched again, and their turn comes only after all store data is processed.
     Achievements {
@@ -145,6 +150,8 @@ pub enum Event {
     /// The number of players now of these games was asked for: it is in the cache, or it failed.
     /// They come some at a time, so a table sorted by it does not move with every single one.
     Players(Vec<u32>),
+    /// How many players have each achievement of a game was fetched and is in the cache.
+    AchievementRates(u32),
     ThumbReady(u32, PathBuf),
     /// A thumbnail download failed (not retried within 1 day, recorded in the cache) or a write failed (not retried in this run).
     ThumbFailed(u32),
@@ -299,6 +306,12 @@ struct Worker {
     /// The store region of the last Job::Prices: prices are asked for, and stored, in it.
     price_region: Region,
     achievements: AchievementQueue,
+    /// The game whose achievement rates are still to be asked (the latest Job::AchievementRates).
+    rates: Option<u32>,
+    /// Rates are asked after all other work until then: the last request got no answer.
+    rates_first_from: Option<Instant>,
+    /// The kind of failure last reported since rates could be kept.
+    rates_reported: Option<report::ErrorKind>,
     /// Games whose number of players now is still to be asked (the latest Job::Players).
     players: VecDeque<u32>,
     /// Requests for it that failed one after another; at a few of them it stops until the next probe.
@@ -344,6 +357,9 @@ impl Worker {
             price_ids: HashSet::new(),
             price_region: Region::Tw,
             achievements: AchievementQueue::default(),
+            rates: None,
+            rates_first_from: None,
+            rates_reported: None,
             players: VecDeque::new(),
             players_failed: 0,
             players_reported: None,
@@ -372,6 +388,11 @@ impl Worker {
             }
             if std::mem::take(&mut self.tag_names_wanted) {
                 self.send_tag_names();
+                continue;
+            }
+            // One request that the user waits for in the details panel.
+            if self.rates_first() && self.rates_ready() {
+                self.next_rates();
                 continue;
             }
             // Friend game libraries first (usually only a few friends); while the API host is paused, other work comes first.
@@ -409,10 +430,16 @@ impl Worker {
                 self.next_players();
                 continue;
             }
+            // Lately without an answer: the others had their turn since the host came back.
+            if self.rates_ready() {
+                self.next_rates();
+                continue;
+            }
             // Wait for a host pause to end, for the next probe, or for nothing; new Jobs are still received meanwhile.
             let wait = if self.queue.all_deferred()
                 || !self.friends.is_empty()
                 || self.achievements_waiting()
+                || self.rates_waiting()
                 || self.players_waiting()
             {
                 Some(IDLE_WAIT)
@@ -464,12 +491,16 @@ impl Worker {
             }
             Job::ForceOne(lang, appid) => {
                 self.use_lang(lang);
+                let rates = self.rates_to_update(appid);
                 if let Err(e) = self.cache.expire_app(appid) {
                     self.send(Event::Error(t!("cache.not_expired", error = e)));
                 }
                 self.thumb_failed.remove(&appid);
                 self.thumb_forced.insert(appid);
                 self.down_hosts.clear();
+                if rates {
+                    self.rates = Some(appid);
+                }
                 self.retry_players();
                 // The user waits for this one: its count is told as soon as it is there.
                 self.players_told = None;
@@ -515,6 +546,7 @@ impl Worker {
                 self.send_progress();
             }
             Job::Players(ids) => self.players = ids.into(),
+            Job::AchievementRates(appid) => self.rates = Some(appid),
             Job::Achievements {
                 key,
                 accountid,
@@ -746,6 +778,112 @@ mod tests {
         let players = last("GetNumberOfCurrentPlayers");
         assert!(last("GetItems") < players, "{calls:?}");
         assert!(last("GetPlayerAchievements") < players, "{calls:?}");
+    }
+
+    const NO_RATES: &str = r#"{"achievementpercentages":{"achievements":[]}}"#;
+
+    /// The user looks at the achievement list: its rates do not wait for the library's store data.
+    #[test]
+    fn run_asks_for_achievement_rates_first() {
+        let mut r = Rig::new();
+        r.serve_all_ok();
+        r.net
+            .route("GetGlobalAchievementPercentages", Reply::ok(NO_RATES));
+        let net = r.net.clone();
+        r.w.handle(Job::Refresh(Lang::ZhTw, vec![620]));
+        run_until(r.w, r.rx, Job::AchievementRates(10), |e| {
+            *e == Event::AppUpdated(620)
+        });
+        let calls = net.calls.borrow();
+        assert_eq!(calls[0], http::achievement_rates_url(10), "{calls:?}");
+        assert!(calls.len() > 1);
+    }
+
+    /// When only the rates keep failing, the rest of the host's work still gets its turn: the
+    /// retry comes after it, also for a game opened while the host is paused or unreachable.
+    #[test]
+    fn run_does_not_let_failing_rates_hold_up_the_rest() {
+        for reply in [Reply::status(429), Reply::Network] {
+            for opened_meanwhile in [None, Some(10), Some(11)] {
+                let mut r = Rig::new();
+                r.serve_all_ok();
+                r.net.route("GetPlayerAchievements", Reply::ok(ONE_DONE));
+                r.net
+                    .route("GetNumberOfCurrentPlayers", Reply::ok(SEVEN_PLAY));
+                r.net
+                    .route("GetGlobalAchievementPercentages", reply.clone());
+                let net = r.net.clone();
+                r.w.handle(Job::AchievementRates(10));
+                r.w.next_rates();
+                if let Some(appid) = opened_meanwhile {
+                    r.w.handle(Job::AchievementRates(appid));
+                }
+                r.w.handle(ask_achievements(&[620]));
+                r.w.handle(Job::Players(vec![620]));
+                // The pause ends; the probe comes from the main loop.
+                r.clock.advance(Duration::from_secs(60));
+                // Not Job::Refresh: it would take the host as reachable again.
+                let prices = Job::Prices(Lang::ZhTw, Region::Tw, vec![620]);
+                let evs = run_until(r.w, r.rx, prices, |e| *e == Event::Players(vec![620]));
+                assert_eq!(evs.last(), Some(&Event::Players(vec![620])), "{evs:?}");
+                let calls = net.calls.borrow();
+                let rates = "GetGlobalAchievementPercentages";
+                let again = calls.iter().skip(1).position(|u| u.contains(rates));
+                let before = &calls[1..again.map_or(calls.len(), |i| i + 1)];
+                for part in [
+                    "GetItems",
+                    "GetPlayerAchievements",
+                    "GetNumberOfCurrentPlayers",
+                ] {
+                    assert!(before.iter().any(|u| u.contains(part)), "{part}: {calls:?}");
+                }
+            }
+        }
+    }
+
+    /// After a failure the rates do not wait for the end of a long list of other requests: they go
+    /// first again after RATES_RETRY, also when the same or another game is opened meanwhile.
+    #[test]
+    fn run_asks_for_rates_again_during_long_work() {
+        for reply in [Reply::status(429), Reply::Network] {
+            for shown in [10, 11] {
+                let mut r = Rig::new();
+                let rates = "GetGlobalAchievementPercentages";
+                r.net
+                    .route("GetNumberOfCurrentPlayers", Reply::ok(SEVEN_PLAY));
+                r.net.route(rates, reply.clone());
+                r.w.handle(Job::AchievementRates(10));
+                r.w.next_rates();
+                r.net.route(rates, Reply::ok(NO_RATES));
+                r.w.handle(Job::AchievementRates(shown));
+                // The host is back.
+                r.clock.advance(Duration::from_secs(60));
+                r.w.probe_network();
+                let net = r.net.clone();
+                let told = Event::AchievementRates(shown);
+                let players = Job::Players((1..=1_000).collect());
+                run_until(r.w, r.rx, players, move |e| *e == told);
+                let calls = net.calls.borrow();
+                let again = calls.iter().rposition(|u| u.contains(rates)).unwrap();
+                assert_eq!(calls[again], http::achievement_rates_url(shown));
+                // One request a second for the 4 minutes left.
+                assert!((230..=250).contains(&again), "after {again} requests");
+            }
+        }
+    }
+
+    /// With nothing else to do, the main loop goes on by itself once a pause ends or the network is back.
+    #[test]
+    fn run_resumes_achievement_rates_after_rate_limit_or_network_error() {
+        for reply in [Reply::status(429), Reply::Network] {
+            let mut r = Rig::new();
+            r.net
+                .route("GetGlobalAchievementPercentages", Reply::ok(NO_RATES));
+            first_reply(&mut r, reply);
+            let told = Event::AchievementRates(1);
+            let evs = run_until(r.w, r.rx, Job::AchievementRates(1), move |e| *e == told);
+            assert_eq!(evs.last(), Some(&Event::AchievementRates(1)), "{evs:?}");
+        }
     }
 
     /// With nothing else to do, the main loop goes on by itself once a pause ends or the network is back.

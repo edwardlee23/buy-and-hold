@@ -38,7 +38,46 @@ test("lists names, descriptions and status; a hidden achievement shows on a clic
     await user.click(screen.getByRole("gridcell", { name: "Game 2" }));
     await screen.findByRole("complementary", { name: "詳細資料：Game 2" }); // cjk-ok: zh-TW wording
     await waitFor(() => expect(isOpen(screen.getByText("隱藏的成就"))).toBe(false)); // cjk-ok: zh-TW wording
-    expect(backend.args("get_achievements").at(-1)).toEqual({ id: 2 });
+    expect(backend.args("get_achievements").at(-1)).toEqual({ id: 2, order: "locked_first" });
+});
+
+const RATES = ["62.4% of players", "3.0% of players", "4.9% of players"];
+const rated = () =>
+    sampleAchievements().map((a, i) => ({ ...a, rate: RATES[i] ?? null, rare: i === 2 }));
+
+test("the rates join the list in place when they arrive, with a text mark on the rare ones", async () => {
+    let list = sampleAchievements();
+    const { backend, user, panel } = await openPanel(() => list);
+    const texts = () => panel.getAllByRole("listitem").map((i) => i.textContent);
+    await user.click(await panel.findByText("隱藏的成就")); // cjk-ok: zh-TW wording
+    const before = panel.getAllByRole("listitem");
+    expect(panel.queryByRole("combobox", { name: "成就的排列順序" })).toBeNull(); // cjk-ok: zh-TW wording
+
+    list = rated();
+    backend.replies.get_details = () => ({ ...sampleDetails(1), achievement_rates_at: 7 });
+    await act(() => backend.changed(true));
+    await panel.findByText(/62\.4%/);
+    expect(texts()).toEqual([
+        "Achievement 0Description 0未解鎖 · 62.4% of players", // cjk-ok: zh-TW wording
+        "隱藏的成就Achievement 2Description 2未解鎖 · 3.0% of players", // cjk-ok: zh-TW wording
+        "Achievement 1 稀有Description 12026-10-01 解鎖 · 4.9% of players", // cjk-ok: zh-TW wording
+    ]);
+    expect(panel.getAllByRole("listitem")).toEqual(before);
+    expect(isOpen(panel.getByText("隱藏的成就"))).toBe(true); // cjk-ok: zh-TW wording
+});
+
+test("the order is chosen with the keyboard, asked of the back end and kept for the next game", async () => {
+    const { backend, user, panel } = await openPanel(rated);
+    const name = "成就的排列順序"; // cjk-ok: zh-TW wording
+    const choice = await panel.findByRole("combobox", { name });
+    await user.selectOptions(choice, "最稀有在前"); // cjk-ok: zh-TW wording
+    const asked = () => backend.args("get_achievements").at(-1);
+    await waitFor(() => expect(asked()).toEqual({ id: 1, order: "rarest_first" }));
+    expect(panel.getByRole("combobox", { name })).toBe(choice);
+    await user.click(screen.getByRole("gridcell", { name: "Game 2" }));
+    await waitFor(() => expect(asked()).toEqual({ id: 2, order: "rarest_first" }));
+    await user.click(panel.getByText("成就", { selector: "h3" })); // cjk-ok: zh-TW wording
+    await waitFor(() => expect(screen.queryByRole("combobox", { name })).toBeNull());
 });
 
 test("updates to other games do not read again; a change in this game's completion does, and shown hidden achievements stay shown", async () => {

@@ -294,6 +294,7 @@
     "fetch.source.players": "プレイ中の人数",
     "fetch.source.wishlist": "ウィッシュリスト",
     "fetch.source.achievements": "実績",
+    "fetch.source.achievement_rates": "実績の達成率",
     "fetch.source.friend_library": "フレンドのライブラリ",
     "fetch.batch_no_data": {
         "other": "今回取得したうち {count} 本のデータがありませんでした。1 日間は再試行しません"
@@ -360,6 +361,7 @@
     "achievements.unlocked_on": "{date} にアンロック",
     "achievements.unlocked": "アンロック済み（日付の記録なし）",
     "achievements.locked": "未アンロック",
+    "achievements.rate": "プレイヤーの {percent}% が達成",
     "achievements.not_here": "このコンピューターにはこのゲームの実績データがありません（ここでプレイするか、API キーを設定して取得すると表示されます）",
     "achievements.none": "このゲームには実績がありません",
     "achievements.private_profile": "Steam からプロフィールが非公開という応答があり、実績を取得できません。Steam の公開設定で「ゲームの詳細」を公開にしてください",
@@ -616,6 +618,10 @@
     "achievements.title": "実績",
     "achievements.loading": "読み込み中…",
     "achievements.hidden": "隠し実績",
+    "achievements.rare": "レア",
+    "achievements.order": "実績の並び順",
+    "achievements.locked_first": "未アンロックを先に",
+    "achievements.rarest_first": "レアなものを先に",
     "table.date": "日付",
     "table.playtime": "プレイ時間",
     "table.price": "価格",

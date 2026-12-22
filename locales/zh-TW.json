@@ -294,6 +294,7 @@
     "fetch.source.players": "線上人數",
     "fetch.source.wishlist": "願望清單",
     "fetch.source.achievements": "成就",
+    "fetch.source.achievement_rates": "成就稀有度",
     "fetch.source.friend_library": "好友遊戲庫",
     "fetch.batch_no_data": {
         "other": "這一批有 {count} 款沒有拿到資料，1 天內不重試"
@@ -360,6 +361,7 @@
     "achievements.unlocked_on": "{date} 解鎖",
     "achievements.unlocked": "已解鎖，沒有日期紀錄",
     "achievements.locked": "未解鎖",
+    "achievements.rate": "{percent}% 的玩家解鎖",
     "achievements.not_here": "這台電腦沒有這一款的成就資料（在這台電腦玩過，或設定 API key 查到後才會有）",
     "achievements.none": "這款遊戲沒有成就",
     "achievements.private_profile": "Steam 回應個人檔案不公開，查不到成就；可把 Steam 隱私設定的「遊戲詳細資料」改成公開",
@@ -614,6 +616,10 @@
     "achievements.title": "成就",
     "achievements.loading": "讀取中…",
     "achievements.hidden": "隱藏的成就",
+    "achievements.rare": "稀有",
+    "achievements.order": "成就的排列順序",
+    "achievements.locked_first": "未解鎖在前",
+    "achievements.rarest_first": "最稀有在前",
     "table.date": "日期",
     "table.playtime": "時數",
     "table.price": "售價",
