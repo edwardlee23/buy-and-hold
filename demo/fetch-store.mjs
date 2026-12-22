@@ -7,6 +7,8 @@
 // - IStoreBrowseService/GetItems: the review summary, Steam's user tags and the Steam Deck
 //   compatibility;
 // - ISteamUserStats/GetNumberOfCurrentPlayers: the players in each game at that moment;
+// - IPlayerService/GetGameAchievements, only for a game whose achievements the demo player has
+//   (its "unlocked"): their names, descriptions and how many of all players have each;
 // - IStoreService/GetTagList: the tags' names in English and Traditional Chinese.
 // The last update has no such source (the app reads it from Steam's local files), so the demo has
 // none. The requests keep to the app's throttle: one per 1.5 seconds per host, and a 60 second
@@ -190,6 +192,33 @@ export async function players(get, appid) {
     }
 }
 
+/** The address of a game's achievements in a Steam language (english, tchinese). */
+export function achievementsUrl(appid, language) {
+    return `${API}/IPlayerService/GetGameAchievements/v1/?appid=${appid}&language=${language}`;
+}
+
+/**
+ * The achievements in two GetGameAchievements replies, in both languages: the percentage is a
+ * string, as in the source the app itself uses.
+ */
+export function achievements(en, zh) {
+    const text = (a, key) => (a?.[key] ?? "").trim();
+    const chinese = new Map((zh?.response?.achievements ?? []).map((a) => [a.internal_name, a]));
+    return (en?.response?.achievements ?? []).map((a) => {
+        const both = (key) => ({
+            en: text(a, key),
+            "zh-TW": text(chinese.get(a.internal_name), key) || text(a, key),
+        });
+        return {
+            id: a.internal_name,
+            name: both("localized_name"),
+            desc: both("localized_desc"),
+            hidden: a.hidden === true,
+            rate: a.player_percent_unlocked,
+        };
+    });
+}
+
 /** The GetTagList address of the tag names in a Steam language (english, tchinese). */
 export function tagListUrl(language) {
     return `${API}/IStoreService/GetTagList/v1/?language=${language}`;
@@ -275,6 +304,11 @@ async function main() {
         const tw = await details(entry.appid, "tchinese", "tw");
         const inGame = await players(get, entry.appid);
         entry.store = facts(english, tw, found.get(entry.appid), inGame);
+        if (entry.unlocked) {
+            const inEnglish = await get(achievementsUrl(entry.appid, "english"));
+            const inChinese = await get(achievementsUrl(entry.appid, "tchinese"));
+            entry.store.achievements = achievements(inEnglish, inChinese);
+        }
         console.log(`${entry.appid} ${english.name}`);
     }
     library.tags = tagList(entries.map((e) => e.store), en, zh);

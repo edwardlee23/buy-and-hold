@@ -200,6 +200,8 @@ export type Details = {
      * changes.
      */
     achievement_lang: string | null;
+    /** When the achievements' rates were fetched; read the list again when it changes. */
+    achievement_rates_at: number | null;
     /** The value and weight of each score factor, one per line. */
     score: string;
     history: GameHistory;
@@ -212,6 +214,9 @@ export type Details = {
     version: number;
 };
 
+/** The order of the achievement list (AchievementOrder in src/app/achievements.rs). */
+export type AchievementOrder = "locked_first" | "rarest_first";
+
 /** One achievement in the details panel; already in display order. */
 export type Achievement = {
     id: number;
@@ -220,6 +225,10 @@ export type Achievement = {
     /** Hidden and not unlocked: the contents are not shown yet. */
     secret: boolean;
     status: string;
+    /** How many of all players have it; null when that is not known. */
+    rate: string | null;
+    /** The player has it and few others do. */
+    rare: boolean;
 };
 
 /** One bar of the chart. */

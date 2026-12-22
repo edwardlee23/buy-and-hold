@@ -239,6 +239,7 @@ export function sampleDetails(id: number): Details {
             { id: "languages", label: "語言", value: "無資料" }, // cjk-ok: zh-TW sample state
         ],
         achievement_lang: null,
+        achievement_rates_at: null,
         score: "好評（信賴修正）：90 分 × 權重 4\n沒玩過：0 分 × 權重 2", // cjk-ok: zh-TW sample state
         history: { play: null, price: null },
         note: {
@@ -285,6 +286,8 @@ export function sampleAchievements(): Achievement[] {
         desc: `Description ${id}`,
         secret: false,
         status: "未解鎖", // cjk-ok: zh-TW sample state
+        rate: null,
+        rare: false,
         ...patch,
     });
     return [item(0, {}), item(2, { secret: true }), item(1, { status: "2026-10-01 解鎖" })]; // cjk-ok: zh-TW sample state

@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use buy_and_hold::app::achievements::AchievementItem;
+use buy_and_hold::app::achievements::{AchievementItem, AchievementOrder};
 use buy_and_hold::app::action::{Acted, Action};
 use buy_and_hold::app::details::Details;
 use buy_and_hold::app::game_actions::GameActionItem;
@@ -101,12 +101,20 @@ pub fn get_game_actions(shell: State<Shell>, id: u32) -> Vec<Vec<GameActionItem>
     shell.lock().game_actions(id)
 }
 
-/// When there is no list to show, the error is the reason for the user.
+/// When there is no list to show, the error is the reason for the user. With a list, how many
+/// players have each achievement is fetched too, when it is not known yet; the list is then read
+/// again (see Details::achievement_rates_at).
 #[tauri::command(async)]
-pub fn get_achievements(shell: State<Shell>, id: u32) -> Result<Vec<AchievementItem>, String> {
+pub fn get_achievements(
+    shell: State<Shell>,
+    id: u32,
+    order: AchievementOrder,
+) -> Result<Vec<AchievementItem>, String> {
     // A locked file is retried after a wait, so the App lock is released before reading.
     let source = shell.lock().achievement_source(id)?;
-    source.read()
+    let list = source.read(order)?;
+    shell.lock().request_achievement_rates(id);
+    Ok(list)
 }
 
 #[tauri::command(async)]

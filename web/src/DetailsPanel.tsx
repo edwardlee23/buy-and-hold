@@ -165,6 +165,7 @@ export function DetailsPanel({
                 id={details.id}
                 completion={details.fields.find((f) => f.id === "achievements")?.value}
                 namesIn={details.achievement_lang}
+                ratesAt={details.achievement_rates_at}
             />
         </aside>
     );

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+    achievements,
+    achievementsUrl,
     facts,
     GAP_MS,
     isoDate,
@@ -93,6 +95,21 @@ test("the number of players now needs no key, and may be missing", async () => {
     assert.equal(facts(en, tw, item, 7).players, 7);
     assert.equal(facts(en, tw, item, 0).players, 0);
     assert.equal("players" in facts(en, tw, item, null), false);
+});
+
+test("achievements have both languages and the share of players, without a key", () => {
+    const url = new URL(achievementsUrl(620, "tchinese"));
+    assert.equal(url.origin + url.pathname, "https://api.steampowered.com/IPlayerService/GetGameAchievements/v1/");
+    assert.equal(url.searchParams.has("key"), false);
+    const reply = (...list) => ({ response: { achievements: list } });
+    const a = { internal_name: "A", localized_name: " One ", localized_desc: "First", player_percent_unlocked: "4.9" };
+    const b = { internal_name: "B", localized_name: "Two", hidden: true, player_percent_unlocked: "50.0" };
+    const tw = { internal_name: "A", localized_name: "Eins", localized_desc: "\nErste" };
+    assert.deepEqual(achievements(reply(a, b), reply(tw)), [
+        { id: "A", name: { en: "One", "zh-TW": "Eins" }, desc: { en: "First", "zh-TW": "Erste" }, hidden: false, rate: "4.9" },
+        { id: "B", name: { en: "Two", "zh-TW": "Two" }, desc: { en: "", "zh-TW": "" }, hidden: true, rate: "50.0" },
+    ]);
+    assert.deepEqual(achievements({ response: {} }, null), []);
 });
 
 test("partial controller support comes from its field or from category 18", () => {

@@ -5,17 +5,33 @@ use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::App;
-use super::format::format_date;
-use crate::cache::{Source as CacheSource, Stored};
-use crate::fetch::parse::{achievements_with_texts, parse_player_achievements};
+use super::data::now_secs;
+use super::format::{format_date, format_rate};
+use crate::cache::{Cached, Source as CacheSource, Stored};
+use crate::fetch::parse::{
+    achievements_with_texts, parse_achievement_rates, parse_player_achievements,
+};
 use crate::i18n::{Lang, lang};
 use crate::steam::SteamError;
 use crate::steam::achievements::{Achievement, Achievements, load_achievement_list};
 use crate::t;
 use crate::worker::{Job, newest_play};
+
+/// An achievement is rare when fewer players than this have it, in percent of all players.
+const RARE_BELOW_PERCENT: f64 = 5.0;
+
+/// The order of the list that the user chose in the panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AchievementOrder {
+    /// Locked first, then unlocked from newest to oldest.
+    LockedFirst,
+    /// The lowest rate first; the ones without a rate last.
+    RarestFirst,
+}
 
 /// Matches Achievement in web/src/types.ts.
 #[derive(Debug, PartialEq, Serialize)]
@@ -27,10 +43,14 @@ pub struct AchievementItem {
     /// Hidden and locked: the front end hides the content at first, to avoid spoilers.
     secret: bool,
     status: String,
+    /// How many of all players have it; None when Steam has no rate for it.
+    rate: Option<String>,
+    /// The player has it and few others do.
+    rare: bool,
 }
 
 impl AchievementItem {
-    fn new(id: usize, a: Achievement) -> Self {
+    fn new(id: usize, a: Achievement, rate: Option<f64>) -> Self {
         Self {
             id,
             name: a.name,
@@ -41,6 +61,8 @@ impl AchievementItem {
                 None if a.unlocked => t!("achievements.unlocked"),
                 None => t!("achievements.locked"),
             },
+            rate: rate.map(format_rate),
+            rare: a.unlocked && rate.is_some_and(|r| r < RARE_BELOW_PERCENT),
         }
     }
 }
@@ -54,11 +76,13 @@ pub struct AchievementSource {
     lang: Lang,
     /// The list the API returned, from the cache; used only when there is no local list.
     api: Option<Vec<Achievement>>,
+    /// How many of all players have each achievement, in percent, by its API name; from the cache.
+    rates: HashMap<String, f64>,
 }
 
 impl AchievementSource {
-    /// Locked first, then unlocked from newest to oldest; returns the reason when there is no list to show.
-    pub fn read(&self) -> Result<Vec<AchievementItem>, String> {
+    /// Returns the reason when there is no list to show.
+    pub fn read(&self, order: AchievementOrder) -> Result<Vec<AchievementItem>, String> {
         let local = load_achievement_list(&self.root, self.account_id, self.appid, self.lang);
         let list = match local {
             Ok(list) if !list.is_empty() => list,
@@ -75,11 +99,21 @@ impl AchievementSource {
         if list.is_empty() {
             return Err(t!("achievements.none"));
         }
-        let mut list: Vec<_> = list.into_iter().enumerate().collect();
-        list.sort_by_key(|(_, a)| (a.unlocked, Reverse(a.time)));
+        let mut list: Vec<_> = (list.into_iter().enumerate())
+            .map(|(id, a)| {
+                let rate = self.rates.get(&a.api_name).copied();
+                (id, a, rate)
+            })
+            .collect();
+        list.sort_by_key(|(_, a, _)| (a.unlocked, Reverse(a.time)));
+        if order == AchievementOrder::RarestFirst {
+            // Equal rates stay in the order above.
+            let last = |rate: Option<f64>| rate.unwrap_or(f64::INFINITY);
+            list.sort_by(|(.., a), (.., b)| last(*a).total_cmp(&last(*b)));
+        }
         Ok(list
             .into_iter()
-            .map(|(id, a)| AchievementItem::new(id, a))
+            .map(|(id, a, rate)| AchievementItem::new(id, a, rate))
             .collect())
     }
 }
@@ -104,7 +138,48 @@ impl App {
             appid,
             lang: lang(),
             api: merged(&self.api_replies(appid)),
+            rates: self.achievement_rates(appid),
         })
+    }
+
+    /// The rates in the cache, whatever their age: they change slowly. Empty when there are none.
+    fn achievement_rates(&self, appid: u32) -> HashMap<String, f64> {
+        let cached = (self.cache.as_ref())
+            .and_then(|c| c.body(appid, CacheSource::AchievementRates).ok()?)
+            .and_then(|body| parse_achievement_rates(&body).ok());
+        cached.unwrap_or_default()
+    }
+
+    /// When the rates in the cache were fetched (Unix seconds); it changes when new ones arrive.
+    pub(super) fn achievement_rates_at(&self, appid: u32) -> Option<i64> {
+        let cache = self.cache.as_ref()?;
+        cache
+            .fetched_at(appid, CacheSource::AchievementRates)
+            .ok()?
+    }
+
+    /// The panel shows the achievements of this game: asks the worker for their rates when the
+    /// cache has none, or old ones, and the last request did not fail lately.
+    pub fn request_achievement_rates(&mut self, appid: u32) {
+        let state = self.achievement_rates_state(appid);
+        // That the worker is gone was said when a job could not be sent.
+        if matches!(state, Some(Cached::Missing | Cached::Stale(_))) && !self.worker_gone {
+            self.send(Job::AchievementRates(appid));
+        }
+    }
+
+    /// Whether the rates of this game were asked for before, so "update" asks for them again.
+    pub(super) fn achievement_rates_asked(&self, appid: u32) -> bool {
+        let state = self.achievement_rates_state(appid);
+        state.is_some_and(|s| s != Cached::Missing)
+    }
+
+    /// None when the cache cannot be read.
+    fn achievement_rates_state(&self, appid: u32) -> Option<Cached> {
+        let cache = self.cache.as_ref()?;
+        cache
+            .get(appid, CacheSource::AchievementRates, now_secs())
+            .ok()
     }
 
     /// The API replies for this game and the current account in the cache, in every language, the current language first; not used without a key.
@@ -215,6 +290,7 @@ mod tests {
 
     use super::super::action::Action;
     use super::super::test_app::{FakeKeyStore, app};
+    use super::AchievementOrder::{LockedFirst, RarestFirst};
     use super::*;
     use crate::fetch::parse::OwnedGame;
     use crate::i18n::{Lang, with_lang};
@@ -231,7 +307,8 @@ mod tests {
             root.write("UserGameStats_1_10.bin", &list_user());
             let (mut app, _jobs, _ev) = app();
             app.thumb_dirs.steam_root = Some(root.0.clone());
-            let list = app.achievement_source(10).unwrap().read().unwrap();
+            let list = app.achievement_source(10).unwrap();
+            let list = list.read(LockedFirst).unwrap();
             assert_eq!(list.len(), 35);
             assert_eq!(
                 list[0],
@@ -241,6 +318,8 @@ mod tests {
                     desc: "開始遊戲".into(), // cjk-ok: zh-TW sample achievement
                     secret: false,
                     status: "未解鎖".into(), // cjk-ok: zh-TW wording
+                    rate: None,
+                    rare: false,
                 }
             );
             assert!(list[..32].iter().all(|a| a.status == "未解鎖")); // cjk-ok: zh-TW wording
@@ -271,10 +350,189 @@ mod tests {
             appid: 10,
             lang: Lang::En,
             api: None,
+            rates: HashMap::new(),
         };
-        let list = source.read().unwrap();
+        let list = source.read(LockedFirst).unwrap();
         let secret: Vec<_> = list.iter().filter(|a| a.secret).map(|a| a.id).collect();
         assert_eq!(secret, [1, 2]);
+    }
+
+    /// Achievements a to e; c to e are unlocked, e last.
+    const FIVE: &str = r#"{"playerstats":{"success":true,"achievements":[
+        {"apiname":"a","achieved":0,"description":"d"},
+        {"apiname":"b","achieved":0},
+        {"apiname":"c","achieved":1,"unlocktime":1},
+        {"apiname":"d","achieved":1,"unlocktime":2},
+        {"apiname":"e","achieved":1,"unlocktime":3}]}}"#;
+
+    /// An app whose cache has FIVE for game 10.
+    fn app_with_five() -> (App, Receiver<Job>) {
+        let (mut app, jobs, _ev) = app();
+        app.thumb_dirs.steam_root = Some(std::env::temp_dir().join("scs-no-steam-here"));
+        store(&app, Lang::En, FIVE, 1);
+        (app, jobs)
+    }
+
+    fn put_rates(app: &App, rates: &[(&str, &str)], at: i64) {
+        let list: Vec<_> = (rates.iter())
+            .map(|(name, percent)| serde_json::json!({"name": name, "percent": percent}))
+            .collect();
+        let body = serde_json::json!({"achievementpercentages": {"achievements": list}});
+        let cache = app.cache.as_ref().unwrap();
+        let src = CacheSource::AchievementRates;
+        cache.put_ok(10, src, &body.to_string(), at).unwrap();
+    }
+
+    fn read(app: &App, order: AchievementOrder) -> Vec<AchievementItem> {
+        app.achievement_source(10).unwrap().read(order).unwrap()
+    }
+
+    /// The rate shows on every achievement, and the mark only on those the player has.
+    #[test]
+    fn unlocked_below_five_percent_is_rare() {
+        let (app, _jobs) = app_with_five();
+        let rates = [("a", "1.0"), ("c", "5.0"), ("d", "4.9"), ("e", "62.4")];
+        put_rates(&app, &rates, 1);
+        let shown: Vec<_> = read(&app, LockedFirst)
+            .into_iter()
+            .map(|i| (i.name, i.rate, i.rare, i.secret))
+            .collect();
+        let want = |name: &str, rate: Option<&str>, rare, secret| {
+            let rate = rate.map(|r| format!("{r}% of players"));
+            (name.to_owned(), rate, rare, secret)
+        };
+        assert_eq!(
+            shown,
+            [
+                want("a", Some("1.0"), false, false),
+                want("b", None, false, true),
+                want("e", Some("62.4"), false, false),
+                want("d", Some("4.9"), true, false),
+                want("c", Some("5.0"), false, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn rarest_first_has_missing_rates_last() {
+        let (app, _jobs) = app_with_five();
+        let names = |order| -> String { read(&app, order).into_iter().map(|i| i.name).collect() };
+        assert_eq!(names(RarestFirst), "abedc", "no rates: as before");
+        // Equal rates keep the usual order.
+        let rates = [("b", "10.0"), ("c", "9.9"), ("d", "0.0"), ("e", "10.0")];
+        put_rates(&app, &rates, 1);
+        assert_eq!(names(RarestFirst), "dcbea");
+        assert_eq!(names(LockedFirst), "abedc");
+    }
+
+    /// The local files have the API names too, not only the texts.
+    #[test]
+    fn the_local_list_has_rates() {
+        let root = TempRoot::new("app-rates");
+        root.write("UserGameStatsSchema_10.bin", &list_schema());
+        root.write("UserGameStats_1_10.bin", &list_user());
+        let (mut app, _jobs, _ev) = app();
+        app.thumb_dirs.steam_root = Some(root.0.clone());
+        put_rates(&app, &[("ACH_B", "2.5"), ("131", "50.0")], 1);
+        let first: Vec<_> = read(&app, RarestFirst)
+            .into_iter()
+            .take(3)
+            .map(|i| (i.name, i.rate, i.rare))
+            .collect();
+        let want =
+            |name: &str, rate: Option<&str>, rare| (name.to_owned(), rate.map(str::to_owned), rare);
+        assert_eq!(
+            first,
+            [
+                want("Second", Some("2.5% of players"), true),
+                want("131", Some("50.0% of players"), false),
+                want("First", None, false),
+            ]
+        );
+    }
+
+    fn rates_asked(jobs: &Receiver<Job>) -> Vec<u32> {
+        jobs.try_iter()
+            .filter_map(|j| match j {
+                Job::AchievementRates(appid) => Some(appid),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn rates_are_asked_when_missing_or_a_day_old() {
+        let (mut app, jobs) = app_with_five();
+        let asked = |app: &mut App| {
+            app.request_achievement_rates(10);
+            rates_asked(&jobs)
+        };
+        assert_eq!(asked(&mut app), [10]);
+        put_rates(&app, &[], now_secs());
+        assert!(asked(&mut app).is_empty(), "no data is an answer");
+        let src = CacheSource::AchievementRates;
+        app.cache.as_ref().unwrap().age_for_test(src, 86_400);
+        assert_eq!(asked(&mut app), [10]);
+        let cache = app.cache.as_ref().unwrap();
+        cache.put_failed(10, src, now_secs()).unwrap();
+        assert!(asked(&mut app).is_empty(), "failed lately");
+        app.cache.as_ref().unwrap().fail_reads_for_test();
+        assert!(asked(&mut app).is_empty(), "the cache cannot be read");
+    }
+
+    /// "Update" asks for the rates of a game that has been looked at, not of any other.
+    #[test]
+    fn force_update_asks_for_rates_that_were_asked_before() {
+        let (mut app, jobs) = app_with_five();
+        app.act(Action::Force { id: 10 });
+        assert!(rates_asked(&jobs).is_empty());
+        let cache = app.cache.as_ref().unwrap();
+        let src = CacheSource::AchievementRates;
+        cache.put_failed(10, src, now_secs()).unwrap();
+        app.act(Action::Force { id: 10 });
+        assert_eq!(rates_asked(&jobs), [10]);
+        put_rates(&app, &[], now_secs());
+        app.act(Action::Force { id: 10 });
+        let sent: Vec<Job> = jobs.try_iter().collect();
+        assert!(
+            matches!(
+                sent[..],
+                [Job::ForceOne(_, 10), Job::AchievementRates(10), ..]
+            ),
+            "asked once the cache entry is marked as old"
+        );
+    }
+
+    /// A worker that has ended is said once, not at every game opened.
+    #[test]
+    fn a_gone_worker_is_not_asked_again() {
+        let (mut app, jobs) = app_with_five();
+        drop(jobs);
+        app.request_achievement_rates(10);
+        assert_eq!(app.errors.lines().len(), 1);
+        app.errors.dismiss(&app.errors.lines()[0].clone());
+        app.request_achievement_rates(10);
+        assert_eq!(app.errors.lines().len(), 0);
+    }
+
+    /// New rates change what the details say, so the panel reads the list again.
+    #[test]
+    fn new_rates_are_told_to_the_panel() {
+        let (mut app, _jobs, ev) = app();
+        app.rebuild_all(false);
+        let at = |app: &App| {
+            let details = serde_json::to_value(app.details(1).unwrap()).unwrap();
+            details["achievement_rates_at"].clone()
+        };
+        assert_eq!(at(&app), serde_json::Value::Null);
+        let cache = app.cache.as_ref().unwrap();
+        let src = CacheSource::AchievementRates;
+        cache.put_ok(1, src, "{}", 7).unwrap();
+        app.take_changes();
+        ev.send(Event::AchievementRates(1)).unwrap();
+        app.handle_events();
+        assert_eq!(app.take_changes(), Some(true));
+        assert_eq!(at(&app), 7);
     }
 
     const API_LIST: &str = r#"{"playerstats":{"success":true,"achievements":[
@@ -294,7 +552,7 @@ mod tests {
                     .put_ok(10, src, body, 1)
                     .unwrap();
             };
-            let read = |app: &App| app.achievement_source(10).unwrap().read();
+            let read = |app: &App| app.achievement_source(10).unwrap().read(LockedFirst);
             put(&app, 2, API_LIST);
             assert!(read(&app).is_err(), "data of another account is not used");
             put(&app, 1, API_LIST);
@@ -486,7 +744,7 @@ mod tests {
             app.settings.account_id = None;
             assert_eq!(reason(&app).as_deref(), Some("沒有選帳號")); // cjk-ok: zh-TW wording
 
-            let read = || source.read().unwrap_err();
+            let read = || source.read(LockedFirst).unwrap_err();
             assert!(read().contains("這台電腦沒有"), "{}", read()); // cjk-ok: zh-TW wording
             root.write("UserGameStatsSchema_10.bin", b"garbage");
             root.write("UserGameStats_1_10.bin", &list_user());
@@ -509,13 +767,14 @@ mod tests {
         let root = TempRoot::new("app-texts");
         let status = |unlocked, time| {
             let achievement = Achievement {
+                api_name: String::new(),
                 name: String::new(),
                 desc: String::new(),
                 hidden: false,
                 unlocked,
                 time,
             };
-            AchievementItem::new(0, achievement).status
+            AchievementItem::new(0, achievement, None).status
         };
         let time = 1_700_000_000;
         for (lang, want) in [
@@ -548,7 +807,7 @@ mod tests {
             with_lang(lang, || {
                 let (mut app, _jobs, _ev) = app();
                 app.thumb_dirs.steam_root = Some(root.0.clone());
-                let read = |app: &App| app.achievement_source(10)?.read();
+                let read = |app: &App| app.achievement_source(10)?.read(LockedFirst);
                 let not_here = read(&app).unwrap_err();
                 let none = r#"{"playerstats":{"success":true,"achievements":[]}}"#;
                 let src = CacheSource::Achievements(1, Lang::ZhTw);
@@ -596,7 +855,8 @@ mod tests {
         store(&app, Lang::Ko, &one("먼 곳", 0), 1); // cjk-ok: a name in the stored language
         let shown = |app: &App, lang| {
             with_lang(lang, || {
-                let list = app.achievement_source(10).unwrap().read().unwrap();
+                let list = app.achievement_source(10).unwrap();
+                let list = list.read(LockedFirst).unwrap();
                 (list[0].name.clone(), app.api_list_lang(10))
             })
         };

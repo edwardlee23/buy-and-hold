@@ -123,6 +123,15 @@ pub fn format_achievements(a: &Achievements) -> String {
     )
 }
 
+/// How many of all players have an achievement, from its percentage: `4.9% of players`.
+pub(super) fn format_rate(percent: f64) -> String {
+    let (_, point) = number_marks();
+    t!(
+        "achievements.rate",
+        percent = format!("{percent:.1}").replace('.', &point.to_string())
+    )
+}
+
 /// A price without a discount, in the currency of region; 0 is free.
 pub fn format_cents(region: Region, cents: u64) -> String {
     match cents {
@@ -580,6 +589,23 @@ mod tests {
     }
 
     #[test]
+    fn rates_have_one_decimal() {
+        let shown = [0.0, 4.900_000_095, 62.0, 100.0].map(format_rate);
+        assert_eq!(
+            shown,
+            [
+                "0.0% of players",
+                "4.9% of players",
+                "62.0% of players",
+                "100.0% of players"
+            ]
+        );
+        with_lang(Lang::ZhTw, || {
+            assert_eq!(format_rate(4.9), "4.9% 的玩家解鎖"); // cjk-ok: zh-TW wording
+        });
+    }
+
+    #[test]
     fn price_marks_and_hint() {
         with_lang(Lang::ZhTw, || {
             let t = |at_low, dropped| PriceTrend {
@@ -748,6 +774,7 @@ mod tests {
         with_lang(Lang::De, || {
             assert_eq!(format_playtime(750), "12,5 Std.");
             assert_eq!(group_thousands(1_234_567), "1.234.567");
+            assert_eq!(format_rate(4.9), "4,9 % der Spieler");
         });
         // A price is written by its store region alone, whatever the language.
         for lang in Lang::ALL {

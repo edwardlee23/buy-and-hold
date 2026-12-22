@@ -118,6 +118,14 @@ pub fn players_url(appid: u32) -> String {
     )
 }
 
+/// ISteamUserStats/GetGlobalAchievementPercentagesForApp: how many of all players have each
+/// achievement of one game, needs no key.
+pub fn achievement_rates_url(appid: u32) -> String {
+    format!(
+        "https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid={appid}"
+    )
+}
+
 /// Difference between a SteamID64 and a 32-bit accountid (individual accounts).
 pub const STEAMID64_BASE: u64 = 76_561_197_960_265_728;
 
@@ -824,6 +832,10 @@ mod tests {
         assert_eq!(
             players_url(10),
             "https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=10"
+        );
+        assert_eq!(
+            achievement_rates_url(10),
+            "https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=10"
         );
         assert_eq!(
             owned_games_url("K", 7656),

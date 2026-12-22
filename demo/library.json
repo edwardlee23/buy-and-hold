@@ -2931,6 +2931,18 @@
    "hours": 38,
    "lastPlayed": 12,
    "installed": true,
+   "unlocked": {
+    "Achievement_GOSCC_1": 12,
+    "Achievement_GOSCC_3": 31,
+    "Achievement_GOSCC_4": 40,
+    "Achievement_GOSCC_7": 24,
+    "Achievement_GOSCC_8": 27,
+    "Achievement_GOSCC_9": 29,
+    "Achievement_GOSCC_12": 36,
+    "Achievement_GOSCC_16": 15,
+    "Achievement_GOSCC_2": 12,
+    "Achievement_GOSCC_19": 22
+   },
    "store": {
     "name": {
      "en": "It Takes Two",
@@ -3007,7 +3019,269 @@
       "final": 21900,
       "discount": 80
      }
-    }
+    },
+    "achievements": [
+     {
+      "id": "Achievement_GOSCC_1",
+      "name": {
+       "en": "It Took Two",
+       "zh-TW": "雙人行"
+      },
+      "desc": {
+       "en": "You did it! CO-LLA-BO-RATION!",
+       "zh-TW": "你成功了！合作無間！"
+      },
+      "hidden": false,
+      "rate": "30.3"
+     },
+     {
+      "id": "Achievement_GOSCC_2",
+      "name": {
+       "en": "Minigame Megalomania",
+       "zh-TW": "小遊戲大亨"
+      },
+      "desc": {
+       "en": "All minigames found!",
+       "zh-TW": "找到所有小遊戲！"
+      },
+      "hidden": false,
+      "rate": "3.0"
+     },
+     {
+      "id": "Achievement_GOSCC_3",
+      "name": {
+       "en": "Fried Friendship",
+       "zh-TW": "焦燒友情"
+      },
+      "desc": {
+       "en": "It takes two to… torture.",
+       "zh-TW": "兩人合作……實施酷刑。"
+      },
+      "hidden": false,
+      "rate": "47.9"
+     },
+     {
+      "id": "Achievement_GOSCC_4",
+      "name": {
+       "en": "Struck A Pose",
+       "zh-TW": "擺個姿勢"
+      },
+      "desc": {
+       "en": "Self-inflicted paparazzi.",
+       "zh-TW": "自己當一回狗仔。"
+      },
+      "hidden": false,
+      "rate": "48.6"
+     },
+     {
+      "id": "Achievement_GOSCC_5",
+      "name": {
+       "en": "Plastic Prison Breakers",
+       "zh-TW": "逃出塑膠監獄"
+      },
+      "desc": {
+       "en": "They had no way out.",
+       "zh-TW": "他們無路可逃。"
+      },
+      "hidden": true,
+      "rate": "10.7"
+     },
+     {
+      "id": "Achievement_GOSCC_6",
+      "name": {
+       "en": "Faraway Frequencies",
+       "zh-TW": "遠方頻率"
+      },
+      "desc": {
+       "en": "The truth was out there all along!",
+       "zh-TW": "真相一直存在！"
+      },
+      "hidden": false,
+      "rate": "4.2"
+     },
+     {
+      "id": "Achievement_GOSCC_7",
+      "name": {
+       "en": "Look At Him Go",
+       "zh-TW": "飛天科迪"
+      },
+      "desc": {
+       "en": "Shoot for the stars, literally.",
+       "zh-TW": "飛向宇宙，浩瀚無垠。"
+      },
+      "hidden": false,
+      "rate": "42.9"
+     },
+     {
+      "id": "Achievement_GOSCC_8",
+      "name": {
+       "en": "Break the Bank",
+       "zh-TW": "大賺一筆"
+      },
+      "desc": {
+       "en": "Guess it was time to cash out.",
+       "zh-TW": "該去領錢了。"
+      },
+      "hidden": false,
+      "rate": "25.7"
+     },
+     {
+      "id": "Achievement_GOSCC_9",
+      "name": {
+       "en": "A Daring Devil",
+       "zh-TW": "大膽演出"
+      },
+      "desc": {
+       "en": "Put on a show and die trying.",
+       "zh-TW": "為了表演，鞠躬盡瘁。"
+      },
+      "hidden": false,
+      "rate": "29.9"
+     },
+     {
+      "id": "Achievement_GOSCC_10",
+      "name": {
+       "en": "Snackosaurus",
+       "zh-TW": "恐龍小吃"
+      },
+      "desc": {
+       "en": "Now look who's extinct!",
+       "zh-TW": "我沒絕種！你才絕種，你全家都絕種！"
+      },
+      "hidden": false,
+      "rate": "5.5"
+     },
+     {
+      "id": "Achievement_GOSCC_11",
+      "name": {
+       "en": "Realize Your Art",
+       "zh-TW": "藝術天賦"
+      },
+      "desc": {
+       "en": "Isn't it pretty? That's going on the fridge.",
+       "zh-TW": "是不是很漂亮？把它貼在冰箱上。"
+      },
+      "hidden": false,
+      "rate": "10.4"
+     },
+     {
+      "id": "Achievement_GOSCC_12",
+      "name": {
+       "en": "On Rails Experience",
+       "zh-TW": "鐵道之旅"
+      },
+      "desc": {
+       "en": "Choo Choo!",
+       "zh-TW": "嘟嘟！"
+      },
+      "hidden": false,
+      "rate": "32.0"
+     },
+     {
+      "id": "Achievement_GOSCC_13",
+      "name": {
+       "en": "Platforming Prodigy",
+       "zh-TW": "平台神童"
+      },
+      "desc": {
+       "en": "Helltower? More like hello-from-up-here-tower!",
+       "zh-TW": "地獄塔？我倒覺得是一覽無遺的天空塔呢！"
+      },
+      "hidden": false,
+      "rate": "7.5"
+     },
+     {
+      "id": "Achievement_GOSCC_14",
+      "name": {
+       "en": "Force Triangulated",
+       "zh-TW": "三角之力"
+      },
+      "desc": {
+       "en": "Breathe some wind into your ocarina, my skyward princess!",
+       "zh-TW": "隨風吹奏你的時之笛吧，我的天空公主！"
+      },
+      "hidden": true,
+      "rate": "7.9"
+     },
+     {
+      "id": "Achievement_GOSCC_15",
+      "name": {
+       "en": "Lost And Found",
+       "zh-TW": "失物招領"
+      },
+      "desc": {
+       "en": "Again? Keep track of your kids!",
+       "zh-TW": "又來了？別把孩子們弄丟！"
+      },
+      "hidden": false,
+      "rate": "8.5"
+     },
+     {
+      "id": "Achievement_GOSCC_16",
+      "name": {
+       "en": "Mood Swing",
+       "zh-TW": "情緒波動"
+      },
+      "desc": {
+       "en": "Took things a bit too far, didn't you?",
+       "zh-TW": "有點過頭了，不是嗎？"
+      },
+      "hidden": false,
+      "rate": "6.3"
+     },
+     {
+      "id": "Achievement_GOSCC_17",
+      "name": {
+       "en": "Something Fishy",
+       "zh-TW": "魚來了"
+      },
+      "desc": {
+       "en": "Don't feed the animals! Or do, they're adorable.",
+       "zh-TW": "請勿拍打餵食！算了，牠們好可愛啊。"
+      },
+      "hidden": false,
+      "rate": "7.0"
+     },
+     {
+      "id": "Achievement_GOSCC_18",
+      "name": {
+       "en": "Terror Of The Seven Seas",
+       "zh-TW": "七海之懼"
+      },
+      "desc": {
+       "en": "Scurvy! Ye look smashing, captain!",
+       "zh-TW": "唉呀！你真帥啊，船長！"
+      },
+      "hidden": false,
+      "rate": "9.8"
+     },
+     {
+      "id": "Achievement_GOSCC_19",
+      "name": {
+       "en": "Bug Sized Relaxation",
+       "zh-TW": "迷你假期"
+      },
+      "desc": {
+       "en": "Release that tension at the root level.",
+       "zh-TW": "徹底放鬆一下。"
+      },
+      "hidden": false,
+      "rate": "15.9"
+     },
+     {
+      "id": "Achievement_GOSCC_20",
+      "name": {
+       "en": "Meditation Maestro",
+       "zh-TW": "冥想大師"
+      },
+      "desc": {
+       "en": "You reached a higher state of mind. Or at least some peace and quiet.",
+       "zh-TW": "你超脫了塵囂，只為一絲平靜。"
+      },
+      "hidden": false,
+      "rate": "9.7"
+     }
+    ]
    }
   },
   {

@@ -110,9 +110,23 @@ struct Store {
     /// Players in the game when the facts were fetched; none when Steam has no count.
     #[serde(default)]
     players: Option<u32>,
+    /// Only for a game whose achievements the demo player has.
+    #[serde(default)]
+    achievements: Vec<AchievementDef>,
     /// Prices by store region code (`US`, `TW`).
     #[serde(default)]
     price: HashMap<String, Price>,
+}
+
+#[derive(Clone, Deserialize)]
+struct AchievementDef {
+    /// Steam's own name for it.
+    id: String,
+    name: Text,
+    desc: Text,
+    hidden: bool,
+    /// How many of all players have it, in percent, as Steam writes it.
+    rate: String,
 }
 
 #[derive(Clone, Deserialize)]
@@ -136,6 +150,9 @@ struct Game {
     last_played: Option<i64>,
     installed: bool,
     note: Option<NoteDef>,
+    /// The achievements the player has, and how many days ago each was unlocked.
+    #[serde(default)]
+    unlocked: HashMap<String, i64>,
 }
 
 #[derive(Deserialize)]
@@ -642,6 +659,24 @@ fn store_item(id: u32, store: &Store, lang: Lang) -> String {
     item.to_string()
 }
 
+/// A GetPlayerAchievements reply for the demo player; as Steam's, it has no description for a
+/// hidden achievement.
+fn player_achievements(g: &Game, lang: Lang, now: i64) -> String {
+    let list: Vec<_> = (g.store.achievements.iter())
+        .map(|a| {
+            let days = g.unlocked.get(&a.id);
+            json!({
+                "apiname": a.id,
+                "achieved": i32::from(days.is_some()),
+                "unlocktime": days.map_or(0, |d| now - d * DAY),
+                "name": a.name.get(lang),
+                "description": if a.hidden { "" } else { a.desc.get(lang) },
+            })
+        })
+        .collect();
+    json!({"playerstats": {"success": true, "achievements": list}}).to_string()
+}
+
 /// The languages the demo has texts in.
 const LANGS: [Lang; 2] = [Lang::En, Lang::ZhTw];
 
@@ -686,6 +721,17 @@ fn write_data(
             Source::Players,
             &json!({"response": response}).to_string(),
         )?;
+    }
+    for g in (lib.games.iter()).filter(|g| !g.store.achievements.is_empty()) {
+        for l in LANGS {
+            let src = Source::Achievements(ACCOUNT_ID, l);
+            put(g.appid, src, &player_achievements(g, l, now))?;
+        }
+        let rates: Vec<_> = (g.store.achievements.iter())
+            .map(|a| json!({"name": a.id, "percent": a.rate}))
+            .collect();
+        let body = json!({"achievementpercentages": {"achievements": rates}});
+        put(g.appid, Source::AchievementRates, &body.to_string())?;
     }
     let owned = |ids: &mut dyn Iterator<Item = &Game>| {
         let games: Vec<_> = ids
@@ -990,6 +1036,7 @@ mod tests {
 
     /// Games of the demo, by their real appids.
     const STARDEW_VALLEY: u32 = 413_150;
+    const IT_TAKES_TWO: u32 = 1_426_210;
     const ELDEN_RING: u32 = 1_245_620;
     const PORTAL_2: u32 = 620;
     const RIMWORLD: u32 = 294_100;
@@ -1515,6 +1562,34 @@ mod tests {
             let body = cache.body(id, Source::Players).unwrap().unwrap();
             assert_eq!(parse_players(&body).unwrap(), store.players, "{id}");
         }
+    }
+
+    /// One game has its achievements: some unlocked, a rare and a hidden one among them.
+    #[test]
+    fn a_game_has_achievements_with_their_rates() {
+        use crate::app::achievements::AchievementOrder::RarestFirst;
+        for (lang, first) in [
+            (Lang::En, "Minigame Megalomania"),
+            (Lang::ZhTw, "小遊戲大亨"), // cjk-ok: zh-TW demo data
+        ] {
+            let dir = TempDir::new(&format!("achievements-{}", lang.code()));
+            let env = build(&dir.0, lang, NOW, None).unwrap();
+            let app = App::load_blocking(env).unwrap();
+            let source = app.achievement_source(IT_TAKES_TWO).unwrap();
+            let list = serde_json::to_value(source.read(RarestFirst).unwrap()).unwrap();
+            let list = list.as_array().unwrap();
+            let count = |key: &str| list.iter().filter(|a| a[key] == true).count();
+            assert_eq!(list.len(), 20);
+            assert_eq!(list[0]["name"], first);
+            assert_eq!((count("rare"), count("secret")), (1, 2));
+            assert!(list.iter().all(|a| a["rate"].is_string()));
+        }
+        // Every achievement the player has is one of the game's.
+        let lib = library();
+        let g = game(&lib, IT_TAKES_TWO);
+        let ids: HashSet<_> = g.store.achievements.iter().map(|a| &a.id).collect();
+        assert_eq!(g.unlocked.len(), 10);
+        assert!(g.unlocked.keys().all(|id| ids.contains(id)));
     }
 
     /// The other languages show the English texts.

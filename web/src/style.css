@@ -513,10 +513,27 @@ button[aria-pressed="true"] {
     display: inline;
 }
 
+.achievement-list {
+    position: relative;
+}
+
+.achievement-list > select {
+    position: absolute;
+    top: -4px;
+    right: 0;
+    font-size: 12px;
+}
+
 .achievements {
     margin: 0;
     padding: 0;
     list-style: none;
+}
+
+/* When the rates arrive, the list is put in this order: the panel stays where it is instead of
+   following the achievement at its top to that one's new place. */
+.achievements.rarest_first {
+    overflow-anchor: none;
 }
 
 /* Some games have hundreds of achievements: those off screen are neither laid out nor painted. */

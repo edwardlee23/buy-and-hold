@@ -8,6 +8,7 @@ mod friends;
 mod lists;
 mod players;
 mod queue;
+mod rates;
 mod report;
 mod row;
 mod source;
@@ -110,6 +111,9 @@ pub enum Job {
     /// Appids whose number of players now is asked, in this order; the whole set replaces the last one; empty means stop asking.
     /// Ones still valid in the cache are not fetched again, and their turn comes after everything else.
     Players(Vec<u32>),
+    /// The game whose achievement list is shown: how many players have each of its achievements is
+    /// asked, before everything else, as the user looks at it. It takes the place of the last one.
+    AchievementRates(u32),
     /// Appids whose achievements are asked through the API; the whole set replaces the last one; empty means stop asking.
     /// Ones cached within 7 days are not fetched again, and their turn comes only after all store data is processed.
     Achievements {
@@ -145,6 +149,8 @@ pub enum Event {
     /// The number of players now of these games was asked for: it is in the cache, or it failed.
     /// They come some at a time, so a table sorted by it does not move with every single one.
     Players(Vec<u32>),
+    /// How many players have each achievement of a game was fetched and is in the cache.
+    AchievementRates(u32),
     ThumbReady(u32, PathBuf),
     /// A thumbnail download failed (not retried within 1 day, recorded in the cache) or a write failed (not retried in this run).
     ThumbFailed(u32),
@@ -299,6 +305,10 @@ struct Worker {
     /// The store region of the last Job::Prices: prices are asked for, and stored, in it.
     price_region: Region,
     achievements: AchievementQueue,
+    /// The game whose achievement rates are still to be asked (the latest Job::AchievementRates).
+    rates: Option<u32>,
+    /// The kind of failure last reported since rates could be kept.
+    rates_reported: Option<report::ErrorKind>,
     /// Games whose number of players now is still to be asked (the latest Job::Players).
     players: VecDeque<u32>,
     /// Requests for it that failed one after another; at a few of them it stops until the next probe.
@@ -344,6 +354,8 @@ impl Worker {
             price_ids: HashSet::new(),
             price_region: Region::Tw,
             achievements: AchievementQueue::default(),
+            rates: None,
+            rates_reported: None,
             players: VecDeque::new(),
             players_failed: 0,
             players_reported: None,
@@ -372,6 +384,11 @@ impl Worker {
             }
             if std::mem::take(&mut self.tag_names_wanted) {
                 self.send_tag_names();
+                continue;
+            }
+            // One request that the user waits for in the details panel.
+            if self.rates_ready() {
+                self.next_rates();
                 continue;
             }
             // Friend game libraries first (usually only a few friends); while the API host is paused, other work comes first.
@@ -413,6 +430,7 @@ impl Worker {
             let wait = if self.queue.all_deferred()
                 || !self.friends.is_empty()
                 || self.achievements_waiting()
+                || self.rates_waiting()
                 || self.players_waiting()
             {
                 Some(IDLE_WAIT)
@@ -515,6 +533,7 @@ impl Worker {
                 self.send_progress();
             }
             Job::Players(ids) => self.players = ids.into(),
+            Job::AchievementRates(appid) => self.rates = Some(appid),
             Job::Achievements {
                 key,
                 accountid,
@@ -746,6 +765,39 @@ mod tests {
         let players = last("GetNumberOfCurrentPlayers");
         assert!(last("GetItems") < players, "{calls:?}");
         assert!(last("GetPlayerAchievements") < players, "{calls:?}");
+    }
+
+    const NO_RATES: &str = r#"{"achievementpercentages":{"achievements":[]}}"#;
+
+    /// The user looks at the achievement list: its rates do not wait for the library's store data.
+    #[test]
+    fn run_asks_for_achievement_rates_first() {
+        let mut r = Rig::new();
+        r.serve_all_ok();
+        r.net
+            .route("GetGlobalAchievementPercentages", Reply::ok(NO_RATES));
+        let net = r.net.clone();
+        r.w.handle(Job::Refresh(Lang::ZhTw, vec![620]));
+        run_until(r.w, r.rx, Job::AchievementRates(10), |e| {
+            *e == Event::AppUpdated(620)
+        });
+        let calls = net.calls.borrow();
+        assert_eq!(calls[0], http::achievement_rates_url(10), "{calls:?}");
+        assert!(calls.len() > 1);
+    }
+
+    /// With nothing else to do, the main loop goes on by itself once a pause ends or the network is back.
+    #[test]
+    fn run_resumes_achievement_rates_after_rate_limit_or_network_error() {
+        for reply in [Reply::status(429), Reply::Network] {
+            let mut r = Rig::new();
+            r.net
+                .route("GetGlobalAchievementPercentages", Reply::ok(NO_RATES));
+            first_reply(&mut r, reply);
+            let told = Event::AchievementRates(1);
+            let evs = run_until(r.w, r.rx, Job::AchievementRates(1), move |e| *e == told);
+            assert_eq!(evs.last(), Some(&Event::AchievementRates(1)), "{evs:?}");
+        }
     }
 
     /// With nothing else to do, the main loop goes on by itself once a pause ends or the network is back.

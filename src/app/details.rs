@@ -37,6 +37,9 @@ pub struct Details {
     /// The language of the achievement names that came from the API; the list is read again when
     /// it changes.
     achievement_lang: Option<Lang>,
+    /// When the achievements' rates were fetched (Unix seconds); the list is read again when it
+    /// changes.
+    achievement_rates_at: Option<i64>,
     /// The value and weight of each score factor, one per line.
     score: String,
     pub(super) history: GameHistory,
@@ -133,6 +136,7 @@ impl App {
             tags: r.tags.iter().map(Item::of).collect(),
             fields,
             achievement_lang: self.api_list_lang(appid),
+            achievement_rates_at: self.achievement_rates_at(appid),
             score: self.explain(appid),
             history: self.game_history(appid),
             note,

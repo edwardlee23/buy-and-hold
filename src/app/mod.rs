@@ -868,6 +868,8 @@ impl App {
                     self.players_told(&ids);
                     updated.extend(ids);
                 }
+                // The details have the time of the rates, and are read again with the rows.
+                Event::AchievementRates(_) => self.touch(true),
                 Event::ThumbReady(appid, _) => {
                     self.thumbs.ready(appid);
                     self.touch(true);

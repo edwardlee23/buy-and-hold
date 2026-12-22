@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
     Achievement,
+    AchievementOrder,
     Acted,
     Action,
     Details,
@@ -76,6 +77,7 @@ export const getGameActions = (id: number) =>
     invoke<GameActionItem[][]>("get_game_actions", { id });
 
 /** Rejects with the reason when there is no list to show. */
-export const getAchievements = (id: number) => invoke<Achievement[]>("get_achievements", { id });
+export const getAchievements = (id: number, order: AchievementOrder) =>
+    invoke<Achievement[]>("get_achievements", { id, order });
 
 export const getStats = (period: Period) => invoke<Stats>("get_stats", { period });

@@ -78,6 +78,9 @@ pub enum Source {
     Wishlist,
     /// One account's (32-bit accountid) GetPlayerAchievements reply.
     Achievements(u32, Lang),
+    /// One game's GetGlobalAchievementPercentagesForApp reply, the same for every language and
+    /// account; also when Steam has no rates for it.
+    AchievementRates,
     /// Games where one account's achievement request answered "not public"; only failure records. Kept apart from failures for other reasons,
     /// so only these can be cleared once the user makes the profile public.
     AchievementsPrivate(u32),
@@ -88,7 +91,7 @@ pub enum Source {
 
 impl Source {
     /// Cache lifetime in seconds: appdetails and the tag list 30 days, GetItems, reviews and achievements 7 days (GetItems includes reviews),
-    /// the wishlist 1 day, prices 6 hours (they change fast), the number of players now 1 hour (see lifetime).
+    /// the wishlist and how many players have each achievement 1 day, prices 6 hours (they change fast), the number of players now 1 hour (see lifetime).
     pub fn ttl_secs(self) -> i64 {
         match self {
             Source::AppDetails(_) | Source::TagList(_) => 30 * 86_400,
@@ -96,7 +99,7 @@ impl Source {
             | Source::Reviews(_)
             | Source::Achievements(..)
             | Source::AchievementsPrivate(_) => 7 * 86_400,
-            Source::Wishlist | Source::Owned(_) => 86_400,
+            Source::Wishlist | Source::Owned(_) | Source::AchievementRates => 86_400,
             Source::Price(_) => 6 * 3_600,
             Source::Players => 3_600,
         }
@@ -132,6 +135,7 @@ impl Source {
             Source::Achievements(accountid, lang) => {
                 with_language(format!("achievements_{accountid}"), lang)
             }
+            Source::AchievementRates => "achievement_rates".into(),
             Source::AchievementsPrivate(accountid) => {
                 format!("achievements_private_{accountid}").into()
             }
@@ -987,6 +991,7 @@ mod tests {
             (Source::Players, 3_600),
             (Source::Price(Region::Tw), 6 * 3_600),
             (Source::Wishlist, DAY),
+            (Source::AchievementRates, DAY),
             (Source::StoreItems(Lang::En), DAY),
             (Source::AppDetails(Lang::En), DAY),
         ] {
@@ -1354,6 +1359,7 @@ mod tests {
             [Lang::Ja, Lang::De, Lang::Ko].map(|l| keys(l)[0].clone()),
             ["store_items:ja", "store_items:de", "store_items:ko"]
         );
+        assert_eq!(Source::AchievementRates.as_str(), "achievement_rates");
     }
 
     /// A file of the previous version, which knew no languages.
