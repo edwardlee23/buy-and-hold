@@ -190,8 +190,12 @@ pub struct App {
     pending_restore: Option<Backup>,
     /// The collection selected in the restored settings; kept while it is unknown whether it can be used, and explained once the collections are read.
     restored_choice: Option<CollectionChoice>,
-    /// The games whose number of players was last asked for, and when (see players.rs).
-    players_asked: (Vec<u32>, i64),
+    /// Whether the worker was last given games to ask the number of players for (see players.rs).
+    players_asked: bool,
+    /// When it was last looked up which games are due for it.
+    players_checked: i64,
+    /// Games the user asked new data for whose number of players has not come yet, the latest first.
+    players_forced: Vec<u32>,
     /// The day of the last tick; "last 30 days" moves with the date, so a new day rebuilds the list.
     today: NaiveDate,
     /// Changes since the last take_changes: None for none, Some(true) when the table rows changed too.
@@ -335,7 +339,9 @@ impl App {
             notes_closed_for_update: false,
             pending_restore: None,
             restored_choice: None,
-            players_asked: Default::default(),
+            players_asked: false,
+            players_checked: 0,
+            players_forced: Vec::new(),
             today: data::local_day(data::now_secs()),
             changes: None,
             version: 0,
@@ -394,6 +400,7 @@ impl App {
         self.handle_new_day();
         self.handle_loader();
         self.handle_events();
+        self.renew_players();
         if let Some(msg) = self.restored_choice_problem() {
             self.push_error(msg);
         }
@@ -847,6 +854,10 @@ impl App {
                 Event::AppUpdated(appid) => {
                     updated.insert(appid);
                 }
+                Event::Players(ids) => {
+                    self.players_told(&ids);
+                    updated.extend(ids);
+                }
                 Event::ThumbReady(appid, _) => {
                     self.thumbs.ready(appid);
                     self.touch(true);
@@ -956,7 +967,7 @@ impl App {
         }
         self.request_wishlist();
         self.request_achievements(true);
-        self.refresh_players();
+        self.request_players();
         // The tag list of the current language did not arrive, or the English list did not and old tag filters (in views too) are not converted yet: ask again.
         let s = &self.settings;
         let unconverted = std::iter::once(&s.filter)

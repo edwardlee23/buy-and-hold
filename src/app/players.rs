@@ -1,17 +1,23 @@
 //! The number of players in each game now: which games to ask it for, and what the rows show.
 
+use std::collections::HashSet;
+
 use super::App;
 use super::data::now_secs;
 use super::format::Pending;
 use crate::cache::{Cache, Cached, Source as CacheSource};
 use crate::fetch::parse::parse_players;
-use crate::model::{Filter, SortField, filter_rows};
+use crate::model::{Filter, GameRow, SortField, filter_rows};
 use crate::settings::Layout;
+use crate::t;
 use crate::worker::Job;
 
 /// A count older than this (1 day) does not say who is playing now: it counts as no data. A
 /// younger one shows until the next one comes, also when it is due for a new request.
 const COUNT_MAX_AGE_SECS: i64 = 86_400;
+
+/// While the window is open, the games are looked through for old counts this often, in seconds.
+const CHECK_SECS: i64 = 60;
 
 /// The column's id in columns::COLUMNS.
 const COLUMN: &str = "players";
@@ -39,74 +45,116 @@ impl App {
             || s.sort.iter().any(|k| k.field == SortField::Players)
     }
 
-    /// What is still on its way for a row; a count is not when nothing asks for it.
+    /// What is still on its way for a row; a count is not when nothing asks for it, and is when
+    /// the user asked for new data of the game.
     pub(super) fn pending_for(&self, appid: u32) -> Pending {
         let mut pending = self.pending.get(&appid).copied().unwrap_or_default();
-        pending.players &= self.players_wanted();
+        let forced = self.players_forced.contains(&appid);
+        pending.players = forced || (pending.players && self.players_wanted());
         pending
     }
 
-    /// The games to ask the count for: those in the list, in its order. The threshold on the
-    /// count itself is left out, as it hides every game without a count.
-    fn players_ids(&self) -> Vec<u32> {
-        if !self.players_wanted() {
-            return Vec::new();
-        }
+    /// There is no count because nothing has asked for one, not because Steam has none.
+    pub(super) fn players_not_asked(&self, row: &GameRow) -> bool {
+        let due = self.pending.get(&row.appid).is_some_and(|p| p.players);
+        row.players.is_none() && due && !self.pending_for(row.appid).players
+    }
+
+    /// The games in the list, in its order. The threshold on the count itself is left out, as it
+    /// hides every game without a count.
+    fn players_rows(&self) -> Vec<&GameRow> {
         let filter = Filter {
             min_players: None,
             ..self.settings.filter.clone()
         };
         filter_rows(&self.rows, &filter, &self.filter_context())
-            .into_iter()
-            .map(|r| r.appid)
-            .collect()
     }
 
-    /// Asks the worker for the counts of the games shown, after everything else it has to do; it
-    /// skips the ones it asked for within the hour. The same games as last time are not sent
-    /// again within the hour, so the worker goes on where it is.
+    /// Asks the worker for the counts that are due by now, after everything else it has to do:
+    /// first those the user asked for, then the missing ones, then the oldest. The new set takes
+    /// the place of what is left of the last one, so nothing piles up.
     pub(super) fn request_players(&mut self) {
-        let ids = self.players_ids();
-        let (last, at) = &self.players_asked;
-        let recent = (0..CacheSource::Players.ttl_secs()).contains(&(now_secs() - at));
-        if ids == *last && (recent || ids.is_empty()) {
+        if self.jobs.is_none() {
             return;
         }
-        self.send_players(ids);
+        let now = now_secs();
+        self.players_checked = now;
+        let due = match &self.cache {
+            Some(cache) if self.players_wanted() => {
+                let ids: Vec<u32> = self.players_rows().iter().map(|r| r.appid).collect();
+                // The worker reports a cache that cannot be read.
+                (cache.due(CacheSource::Players, &ids, now)).unwrap_or_default()
+            }
+            _ => Vec::new(),
+        };
+        self.drop_old_counts(&due, now);
+        let mut ids = self.players_forced.clone();
+        let rest = due.into_iter().map(|(id, _)| id);
+        ids.extend(rest.filter(|id| !self.players_forced.contains(id)));
+        // Nothing to ask is said once, to stop.
+        if !ids.is_empty() || self.players_asked {
+            self.players_asked = !ids.is_empty();
+            self.send(Job::Players(ids));
+        }
     }
 
-    /// The user asked for new data: the counts that are over an hour old are asked for again.
-    pub(super) fn refresh_players(&mut self) {
-        let ids = self.players_ids();
-        self.send_players(ids);
+    /// In a window that stays open a shown count may get too old before a new one comes.
+    fn drop_old_counts(&mut self, due: &[(u32, Option<i64>)], now: i64) {
+        let recent = |at: i64| (0..COUNT_MAX_AGE_SECS).contains(&(now - at));
+        let old: HashSet<u32> = (due.iter())
+            .filter(|(_, at)| at.is_some_and(|at| !recent(at)))
+            .map(|(id, _)| *id)
+            .collect();
+        let shown = |r: &GameRow| r.players.is_some() && old.contains(&r.appid);
+        if self.rows.iter().any(shown) {
+            self.update_rows(&old);
+        }
+    }
+
+    /// Now and then, so an open window gets new counts by itself.
+    pub(super) fn renew_players(&mut self) {
+        if !(0..CHECK_SECS).contains(&(now_secs() - self.players_checked)) {
+            self.request_players();
+        }
     }
 
     /// The user asked for new data of one game: its count comes first, also when no other is
     /// wanted, as the details panel shows it.
     pub(super) fn force_players(&mut self, appid: u32) {
-        let mut ids = self.players_ids();
-        ids.retain(|id| *id != appid);
-        ids.insert(0, appid);
-        self.send_players(ids);
+        if self.jobs.is_some() {
+            self.players_forced.retain(|id| *id != appid);
+            self.players_forced.insert(0, appid);
+        }
+        self.request_players();
     }
 
-    fn send_players(&mut self, ids: Vec<u32>) {
-        self.players_asked = (ids.clone(), now_secs());
-        self.send(Job::Players(ids));
+    /// The worker asked for these.
+    pub(super) fn players_told(&mut self, ids: &[u32]) {
+        self.players_forced.retain(|id| !ids.contains(id));
+    }
+
+    /// Why the minimum of the filter hides every game: none has a count that is recent enough.
+    pub(crate) fn players_note(&self) -> Option<String> {
+        self.settings.filter.min_players?;
+        let rows = self.players_rows();
+        let none = !rows.is_empty() && rows.iter().all(|r| r.players.is_none());
+        none.then(|| t!("cli.no_player_counts"))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc::Receiver;
+    use std::sync::mpsc::{Receiver, Sender};
 
     use serde_json::json;
 
-    use super::super::test_app::{add_collection, app, col};
+    use super::super::test_app::{app, col};
     use super::*;
+    use crate::cache::CacheLocation;
+    use crate::fetch::http::testing::Reply;
     use crate::model::SortKey;
-    use crate::settings::CollectionChoice;
     use crate::worker::Event;
+    use crate::worker::test_rig::Rig;
 
     const HOUR: i64 = 3_600;
 
@@ -168,20 +216,23 @@ mod tests {
             (None, true),
             "too old to say now"
         );
-        // Failed: the count stays for its day, and then nothing is on its way.
-        cache.put_failed(1, src, now + HOUR).unwrap();
-        assert_eq!(at(1, 2 * HOUR), (Some(7), false));
-        assert_eq!(at(1, COUNT_MAX_AGE_SECS), (None, false));
+        // Failed: the count stays for its day, and for an hour nothing is on its way.
+        let day = COUNT_MAX_AGE_SECS;
+        cache.put_failed(1, src, now + day - HOUR + 1).unwrap();
+        assert_eq!(at(1, day - 1), (Some(7), false));
+        assert_eq!(at(1, day), (None, false));
+        assert_eq!(at(1, day + 1), (None, true));
         cache
             .put_ok(2, src, r#"{"response":{"result":42}}"#, now)
             .unwrap();
-        assert_eq!(at(2, 2 * HOUR), (None, false), "Steam has no count");
+        assert_eq!(at(2, day - 1), (None, false), "Steam has no count");
+        assert_eq!(at(2, day), (None, true));
         cache.put_failed(3, src, now).unwrap();
         assert_eq!(at(3, 0), (None, false));
     }
 
     #[test]
-    fn the_games_shown_are_asked_for_in_their_order() {
+    fn the_games_shown_without_a_recent_count_are_asked_for() {
         let (mut app, jobs, ev) = app();
         app.settings.sort = vec![SortKey {
             field: SortField::Name,
@@ -204,42 +255,203 @@ mod tests {
             &mut app,
             json!({"type": "header", "field": "Players", "shift": false}),
         );
-        assert_eq!(asked(&jobs), [[2, 1]], "in the new order");
+        assert_eq!(asked(&jobs), [[1], [1]], "2 is not due");
     }
 
-    /// Only a new set, an hour gone by or the user makes a new job.
+    /// An App and a worker with one cache between them.
+    fn app_and_worker() -> (App, Receiver<Job>, Sender<Event>, Rig) {
+        let location = CacheLocation::new_shared_memory();
+        let (mut app, jobs, ev) = app();
+        app.cache = Some(location.open().unwrap());
+        let rig = Rig::with_cache(location.open().unwrap());
+        rig.net.route(API, Reply::ok(&count(7)));
+        (app, jobs, ev, rig)
+    }
+
+    const API: &str = "GetNumberOfCurrentPlayers";
+
+    /// So much time goes by in the cache and for the App.
+    fn pass(app: &mut App, secs: i64) {
+        let cache = app.cache.as_ref().unwrap();
+        cache.age_for_test(CacheSource::Players, secs);
+        app.players_checked -= secs;
+    }
+
+    /// The worker does what the App sent, and the App hears of it.
+    fn work(app: &mut App, jobs: &Receiver<Job>, ev: &Sender<Event>, rig: &mut Rig) {
+        rig.work_players(jobs.try_iter().filter(|j| matches!(j, Job::Players(_))));
+        for e in rig.events() {
+            ev.send(e).unwrap();
+        }
+        app.handle_events();
+    }
+
+    /// An hour counts from when a count came, not from when it was asked for or last looked at.
     #[test]
-    fn the_same_games_are_sent_again_only_after_an_hour_or_on_request() {
+    fn a_count_is_renewed_an_hour_after_it_came() {
+        let (mut app, jobs, ev, mut rig) = app_and_worker();
+        app.rebuild_all(true);
+        // The worker has other things to do for half an hour.
+        pass(&mut app, HOUR / 2);
+        work(&mut app, &jobs, &ev, &mut rig);
+        assert_eq!(rig.net.calls_to(API), 2);
+        assert_eq!(cell(&app, 1), "7");
+        let sort = json!({"type": "header", "field": "Name", "shift": false});
+        pass(&mut app, HOUR / 2);
+        send(&mut app, sort.clone());
+        send(&mut app, json!({"type": "refresh"}));
+        work(&mut app, &jobs, &ev, &mut rig);
+        assert_eq!(rig.net.calls_to(API), 2, "half an hour old");
+        pass(&mut app, HOUR / 2 + 60);
+        send(&mut app, sort);
+        work(&mut app, &jobs, &ev, &mut rig);
+        assert_eq!(rig.net.calls_to(API), 4);
+        // Without anyone doing anything.
+        pass(&mut app, HOUR);
+        app.tick();
+        work(&mut app, &jobs, &ev, &mut rig);
+        assert_eq!(rig.net.calls_to(API), 6);
+        app.tick();
+        assert!(asked(&jobs).is_empty());
+    }
+
+    /// The first games of a long list get old before its end is reached: the end comes first.
+    #[test]
+    fn what_was_not_reached_comes_before_what_is_old_again() {
+        let (mut app, jobs, _ev) = app();
+        app.collections = crate::state::Source::Ready(vec![col("uc-a", &[1, 2, 3], false)]);
+        put(&app, 1, &count(7), now_secs() - HOUR);
+        put(&app, 2, &count(7), now_secs() - HOUR - 60);
+        app.rebuild_all(false);
+        assert_eq!(asked(&jobs), [[3, 2, 1]]);
+    }
+
+    /// An open window looks for old counts once a minute, and only when something shows them.
+    #[test]
+    fn an_open_window_looks_once_a_minute() {
         let (mut app, jobs, _ev) = app();
         app.rebuild_all(true);
         assert_eq!(asked(&jobs), [[1, 2]]);
-        app.rebuild_all(true);
+        app.tick();
+        app.players_checked -= CHECK_SECS - 5;
+        app.tick();
         assert!(asked(&jobs).is_empty());
-        app.players_asked.1 -= HOUR - 10;
-        app.rebuild_all(false);
-        assert!(asked(&jobs).is_empty());
-        app.players_asked.1 -= 10;
-        app.rebuild_all(false);
+        app.players_checked -= 5;
+        app.tick();
         assert_eq!(asked(&jobs), [[1, 2]]);
+        app.tick();
+        assert!(asked(&jobs).is_empty());
         // The clock was set back.
-        app.players_asked.1 += 100;
+        app.players_checked += 100;
+        app.tick();
+        assert_eq!(asked(&jobs), [[1, 2]]);
+        send(&mut app, json!({"type": "layout", "layout": "Cards"}));
+        assert_eq!(asked(&jobs), [[0_u32; 0]]);
+        app.players_checked -= CHECK_SECS;
+        app.tick();
+        assert!(asked(&jobs).is_empty());
+    }
+
+    /// While no new count can be had, one that gets a day old goes from the open window.
+    #[test]
+    fn a_shown_count_goes_after_a_day() {
+        let (mut app, _jobs, _ev) = app();
+        put(&app, 1, &count(7), now_secs() - 5 * HOUR);
         app.rebuild_all(false);
-        assert_eq!(asked(&jobs), [[1, 2]]);
-        send(&mut app, json!({"type": "refresh"}));
-        assert_eq!(asked(&jobs), [[1, 2]]);
+        app.take_changes();
+        pass(&mut app, CHECK_SECS);
+        app.tick();
+        assert_eq!(cell(&app, 1), "7");
+        assert_eq!(app.take_changes(), None);
+        pass(&mut app, 19 * HOUR);
+        app.tick();
+        assert_eq!(cell(&app, 1), "…");
+        assert_eq!(app.take_changes(), Some(true));
+        pass(&mut app, CHECK_SECS);
+        app.tick();
+        assert_eq!(app.take_changes(), None, "once");
+    }
+
+    /// "Update" on a game: its count is on its way until the reply, whatever else is chosen.
+    #[test]
+    fn an_update_asks_for_the_count_until_it_comes() {
+        let (mut app, jobs, ev, mut rig) = app_and_worker();
+        send(&mut app, json!({"type": "layout", "layout": "Cards"}));
+        put(&app, 2, &count(3), now_secs());
+        app.rebuild_all(false);
+        assert_eq!(detail(&app, 1), "Not fetched");
+        assert!(asked(&jobs).is_empty());
+        send(&mut app, json!({"type": "force", "id": 1}));
+        assert_eq!(asked(&jobs), [[1]]);
+        assert_eq!(detail(&app, 1), "…");
+        send(&mut app, json!({"type": "add_sort", "field": "Release"}));
+        send(
+            &mut app,
+            json!({"type": "filter", "filter": {"name_query": "App"}}),
+        );
+        assert_eq!(asked(&jobs), [[1], [1]], "not cancelled");
+        // Its store data came, not its count.
+        ev.send(Event::AppUpdated(1)).unwrap();
+        app.handle_events();
+        assert_eq!(detail(&app, 1), "…");
         send(&mut app, json!({"type": "force", "id": 2}));
-        assert_eq!(asked(&jobs), [[2, 1]], "that game first, once");
-        add_collection(&mut app, col("uc-b", &[3], false));
-        app.settings.collection = CollectionChoice::One("uc-b".into());
+        send(&mut app, json!({"type": "force", "id": 1}));
+        assert_eq!(
+            asked(&jobs),
+            [[2, 1], [1, 2]],
+            "the latest first, each once"
+        );
+        app.request_players();
+        work(&mut app, &jobs, &ev, &mut rig);
+        assert_eq!(detail(&app, 1), "7");
+        app.request_players();
+        assert_eq!(asked(&jobs), [[0_u32; 0]], "done");
+        // Of two, the one that is not there yet is still asked for.
+        send(&mut app, json!({"type": "force", "id": 1}));
+        send(&mut app, json!({"type": "force", "id": 2}));
+        asked(&jobs);
+        ev.send(Event::Players(vec![2])).unwrap();
+        app.handle_events();
+        app.request_players();
+        assert_eq!(asked(&jobs), [[1]]);
+        ev.send(Event::Players(vec![1])).unwrap();
+        app.handle_events();
+        // In the table it comes before the others, and only once.
+        send(&mut app, json!({"type": "layout", "layout": "Table"}));
+        pass(&mut app, HOUR);
+        send(&mut app, json!({"type": "force", "id": 2}));
+        assert_eq!(asked(&jobs).last(), Some(&vec![2, 1]));
+    }
+
+    /// Without a worker nothing is asked, and nothing is on its way.
+    #[test]
+    fn without_a_worker_no_count_is_waited_for() {
+        let (mut app, _jobs, _ev) = app();
+        app.jobs = None;
         app.rebuild_all(false);
-        assert_eq!(asked(&jobs), [[3]]);
-        app.settings.collection = CollectionChoice::One("uc-gone".into());
-        app.collections = crate::state::Source::Ready(Vec::new());
-        for _ in 0..2 {
-            app.players_asked.1 -= 2 * HOUR;
-            app.rebuild_all(false);
-        }
-        assert_eq!(asked(&jobs), [[0_u32; 0]], "nothing to ask is said once");
+        app.force_players(1);
+        assert_eq!(detail(&app, 1), "No data");
+        assert_eq!(cell(&app, 1), "No data");
+    }
+
+    #[test]
+    fn a_minimum_that_hides_every_game_for_want_of_counts_is_said() {
+        let (mut app, _jobs, _ev) = app();
+        app.rebuild_all(false);
+        assert_eq!(app.players_note(), None);
+        app.settings.filter.min_players = Some(5);
+        let note = app.players_note().unwrap();
+        assert!(
+            note.starts_with("The filter has a minimum number of players"),
+            "{note}"
+        );
+        put(&app, 1, &count(3), now_secs());
+        app.rebuild_all(false);
+        assert_eq!(app.players_note(), None, "a count, but too low");
+        app.settings.filter.name_query = "App 2".into();
+        assert!(app.players_note().is_some());
+        app.settings.filter.name_query = "nothing".into();
+        assert_eq!(app.players_note(), None, "hidden by something else");
     }
 
     /// A threshold hides the games without a count: were they left out, no count would ever come.
@@ -253,8 +465,7 @@ mod tests {
             json!({"type": "filter", "filter": {"min_players": 5}}),
         );
         assert!(app.visible().is_empty());
-        assert_eq!(app.players_ids(), [1, 2]);
-        assert!(asked(&jobs).is_empty(), "already being asked for");
+        assert_eq!(asked(&jobs), [[1, 2]]);
         send(
             &mut app,
             json!({"type": "filter", "filter": {"name_query": "App 2"}}),
@@ -265,7 +476,7 @@ mod tests {
             &mut app,
             json!({"type": "filter", "filter": {"name_query": ""}}),
         );
-        assert_eq!(asked(&jobs), [[1, 2]]);
+        assert_eq!(asked(&jobs), [vec![2], vec![1, 2]]);
     }
 
     /// Nothing is asked for while nothing shows it, and then nothing counts as on its way.
@@ -279,9 +490,7 @@ mod tests {
         send(&mut app, json!({"type": "layout", "layout": "Cards"}));
         assert_eq!(asked(&jobs), [[0_u32; 0]], "stops");
         assert_eq!(app.take_changes(), Some(true), "the pending mark is gone");
-        assert_eq!(detail(&app, 1), "No data");
-        send(&mut app, json!({"type": "force", "id": 1}));
-        assert_eq!(asked(&jobs), [[1]], "its details show the count");
+        assert_eq!(detail(&app, 1), "Not fetched");
         send(&mut app, json!({"type": "add_sort", "field": "Players"}));
         assert_eq!(asked(&jobs), [[1, 2]]);
         send(&mut app, json!({"type": "remove_sort", "field": "Players"}));

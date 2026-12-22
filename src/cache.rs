@@ -6,6 +6,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use crate::fetch::parse::parse_players;
 use crate::i18n::Lang;
 use crate::region::Region;
 use crate::t;
@@ -87,7 +88,7 @@ pub enum Source {
 
 impl Source {
     /// Cache lifetime in seconds: appdetails and the tag list 30 days, GetItems, reviews and achievements 7 days (GetItems includes reviews),
-    /// the wishlist 1 day, prices 6 hours (they change fast), the number of players now 1 hour.
+    /// the wishlist 1 day, prices 6 hours (they change fast), the number of players now 1 hour (see lifetime).
     pub fn ttl_secs(self) -> i64 {
         match self {
             Source::AppDetails(_) | Source::TagList(_) => 30 * 86_400,
@@ -99,6 +100,20 @@ impl Source {
             Source::Price(_) => 6 * 3_600,
             Source::Players => 3_600,
         }
+    }
+
+    /// How long this content holds, in seconds. As ttl_secs, but the answer that Steam has no
+    /// number of players for a game holds 1 day: that seldom changes.
+    fn lifetime(self, body: &str) -> i64 {
+        match self {
+            Source::Players if matches!(parse_players(body), Ok(None)) => 86_400,
+            _ => self.ttl_secs(),
+        }
+    }
+
+    /// How long a failure record holds, in seconds: 1 day, but no longer than the data would.
+    fn failure_secs(self) -> i64 {
+        FAILURE_TTL_SECS.min(self.ttl_secs())
     }
 
     /// The stable text value stored in the database.
@@ -148,7 +163,7 @@ fn thumb_source(picture: Picture) -> Option<Cow<'static, str>> {
     }
 }
 
-/// How long a failure record holds, in seconds (1 day).
+/// How long a failure record holds, in seconds (1 day); less for data that itself holds less.
 pub const FAILURE_TTL_SECS: i64 = 86_400;
 /// Cache lifetime of friends' game libraries in seconds (1 day).
 pub const FRIEND_TTL_SECS: i64 = 86_400;
@@ -166,6 +181,25 @@ pub enum Cached {
     Stale(String),
     FailedRecently,
     Missing,
+}
+
+/// The columns body, fetched_at and failed_at of a row in entries.
+struct Record(Option<String>, Option<i64>, Option<i64>);
+
+impl Record {
+    /// Order of checks: recent failure, then fresh, then stale, then no data.
+    fn state(self, src: Source, now: i64) -> Cached {
+        let Record(body, fetched_at, failed_at) = self;
+        if failed_at.is_some_and(|t| within(t, now, src.failure_secs())) {
+            return Cached::FailedRecently;
+        }
+        match (body, fetched_at) {
+            // A negative fetch time: expire_app marked it as needing a refetch.
+            (Some(b), Some(t)) if t >= 0 && within(t, now, src.lifetime(&b)) => Cached::Fresh(b),
+            (Some(b), _) => Cached::Stale(b),
+            _ => Cached::Missing,
+        }
+    }
 }
 
 /// What is stored of a source in one language.
@@ -255,26 +289,57 @@ impl Cache {
 
     /// Order of checks: recent failure, then fresh, then stale, then no data.
     pub fn get(&self, appid: u32, src: Source, now: i64) -> rusqlite::Result<Cached> {
-        let row: Option<(Option<String>, Option<i64>, Option<i64>)> = self
+        let row = self
             .conn
             .query_row(
                 "SELECT body, fetched_at, failed_at FROM entries WHERE appid = ?1 AND source = ?2",
                 (appid, src.as_str()),
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok(Record(r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        let Some((body, fetched_at, failed_at)) = row else {
-            return Ok(Cached::Missing);
-        };
-        if failed_at.is_some_and(|t| within(t, now, FAILURE_TTL_SECS)) {
-            return Ok(Cached::FailedRecently);
+        Ok(row.map_or(Cached::Missing, |record| record.state(src, now)))
+    }
+
+    /// Those of these games whose data from a source is to be fetched now, with the fetch time of
+    /// what is stored: first the ones with nothing stored, in the order given, then the oldest.
+    pub fn due(
+        &self,
+        src: Source,
+        appids: &[u32],
+        now: i64,
+    ) -> rusqlite::Result<Vec<(u32, Option<i64>)>> {
+        let list = serde_json::json!(appids).to_string();
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT game.value, body, fetched_at, failed_at
+             FROM json_each(?1) AS game
+             LEFT JOIN entries ON appid = game.value AND source = ?2
+             ORDER BY game.key",
+        )?;
+        let rows = stmt.query_map((list, src.as_str()), |r| {
+            Ok((r.get(0)?, Record(r.get(1)?, r.get(2)?, r.get(3)?)))
+        })?;
+        let mut due = Vec::new();
+        for row in rows {
+            let (appid, record) = row?;
+            let fetched_at = record.1.map(i64::abs);
+            if matches!(record.state(src, now), Cached::Missing | Cached::Stale(_)) {
+                due.push((appid, fetched_at));
+            }
         }
-        Ok(match (body, fetched_at) {
-            // A negative fetch time: expire_app marked it as needing a refetch.
-            (Some(b), Some(t)) if t >= 0 && within(t, now, src.ttl_secs()) => Cached::Fresh(b),
-            (Some(b), _) => Cached::Stale(b),
-            _ => Cached::Missing,
-        })
+        due.sort_by_key(|&(_, fetched_at)| fetched_at);
+        Ok(due)
+    }
+
+    /// Makes everything of a source this much older, as if the time had gone by.
+    #[cfg(test)]
+    pub fn age_for_test(&self, src: Source, secs: i64) {
+        self.conn
+            .execute(
+                "UPDATE entries SET fetched_at = fetched_at - ?2, failed_at = failed_at - ?2
+                 WHERE source = ?1",
+                (src.as_str(), secs),
+            )
+            .unwrap();
     }
 
     /// Reads only the stored content, ignoring failure records and age (for display; whether to refetch is still decided by get).
@@ -898,6 +963,65 @@ mod tests {
         assert_eq!(recent(10, 1_000 + DAY), None);
         c.put_failed(12, Source::Players, 1_000).unwrap();
         assert_eq!(recent(12, 1_000), None, "only a failure record");
+    }
+
+    const SEVEN_PLAY: &str = r#"{"response":{"player_count":7,"result":1}}"#;
+    const NO_COUNT: &str = r#"{"response":{"result":42}}"#;
+
+    /// Steam has no count: that holds a day. A failure holds as long as the data, a day at most.
+    #[test]
+    fn no_count_holds_a_day_and_a_failure_no_longer_than_the_data() {
+        let c = Cache::open_in_memory().unwrap();
+        c.put_ok(10, Source::Players, NO_COUNT, 1_000).unwrap();
+        let at = |id, src, t| c.get(id, src, 1_000 + t).unwrap();
+        assert_eq!(
+            at(10, Source::Players, DAY - 1),
+            Cached::Fresh(NO_COUNT.into())
+        );
+        assert_eq!(at(10, Source::Players, DAY), Cached::Stale(NO_COUNT.into()));
+        for (src, holds) in [
+            (Source::Players, 3_600),
+            (Source::Price(Region::Tw), 6 * 3_600),
+            (Source::Wishlist, DAY),
+            (Source::StoreItems(Lang::En), DAY),
+            (Source::AppDetails(Lang::En), DAY),
+        ] {
+            c.put_failed(20, src, 1_000).unwrap();
+            assert_eq!(at(20, src, holds - 1), Cached::FailedRecently, "{src:?}");
+            assert_eq!(at(20, src, holds), Cached::Missing, "{src:?}");
+        }
+    }
+
+    #[test]
+    fn due_lists_what_is_missing_then_the_oldest() {
+        let c = Cache::open_in_memory().unwrap();
+        let src = Source::Players;
+        let now = 10 * DAY;
+        for (id, age) in [(1, 3_600), (2, 3_599), (3, 9_000), (4, 5_000)] {
+            c.put_ok(id, src, SEVEN_PLAY, now - age).unwrap();
+        }
+        c.put_ok(5, src, NO_COUNT, now - 9_999).unwrap();
+        c.put_failed(6, src, now - 10).unwrap();
+        c.put_failed(7, src, now - 3_600).unwrap();
+        c.put_ok(8, Source::Wishlist, "another source", now)
+            .unwrap();
+        // Asked for again by the user.
+        c.put_ok(9, src, SEVEN_PLAY, now - 20).unwrap();
+        c.expire_app(9).unwrap();
+        let all = [9, 8, 1, 2, 3, 4, 5, 6, 7];
+        assert_eq!(
+            c.due(src, &all, now).unwrap(),
+            [
+                (8, None),
+                (7, None),
+                (3, Some(now - 9_000)),
+                (4, Some(now - 5_000)),
+                (1, Some(now - 3_600)),
+                (9, Some(now - 20)),
+            ]
+        );
+        assert_eq!(c.due(src, &[2, 1], now).unwrap(), [(1, Some(now - 3_600))]);
+        assert_eq!(c.due(src, &[], now).unwrap(), []);
     }
 
     /// The fetch time is the update time on screen, and what price records are compared against.

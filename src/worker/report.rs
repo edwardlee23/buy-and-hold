@@ -154,6 +154,7 @@ impl Worker {
         self.net_tried = Instant::now();
         // Achievements and player counts waiting to be asked are not in net_failed, and are retried here too.
         self.down_hosts.clear();
+        self.retry_players();
         let after = self.net_failed.keys().filter(|&&id| id > self.last_probe);
         if let Some(&id) = after.min().or_else(|| self.net_failed.keys().min()) {
             self.last_probe = id;

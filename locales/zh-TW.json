@@ -1,6 +1,7 @@
 {
     "list.separator": "、",
     "value.no_data": "無資料",
+    "value.not_fetched": "尚未抓取",
     "playtime.never": "沒玩過",
     "playtime.hours": "{hours} 小時",
     "recent.none": "沒玩",
@@ -717,6 +718,7 @@
     "cli.owned.no_key": "這份清單要從擁有的遊戲清單算出來，需要 API key，請先在主程式設定",
     "cli.owned.not_saved": "主程式還沒保存這個帳號的擁有遊戲清單。請在設定好 API key 的情況下開主程式一次，再試一次",
     "cli.wishlist_not_saved": "主程式還沒保存這個帳號的願望清單。請開主程式一次，再試一次",
+    "cli.no_player_counts": "篩選條件有最低線上人數，但主程式一天內沒有抓過這些遊戲的人數，所以沒有遊戲符合。請開主程式一次，再試一次，或使用 --no-filter",
     "cli.game_not_found": "不知道 AppID 為 {appid} 的遊戲",
     "cli.write_failed": "無法寫出結果：{error}"
 }

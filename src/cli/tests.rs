@@ -628,9 +628,9 @@ fn csv_quotes_and_defuses_formulas() {
     let lines: Vec<&str> = run.out.split("\r\n").collect();
     assert_eq!(
         lines[0],
-        "appid,name,score,tags,rating_percent,review_count,players,updated_at,release_date,\
-         released_at,playtime_minutes,recent_minutes,last_played_at,achievements_unlocked,achievements_total,\
-         status,my_rating,note,price_cents,original_price_cents,discount_percent,region"
+        "appid,name,score,tags,rating_percent,review_count,updated_at,release_date,released_at,\
+         playtime_minutes,recent_minutes,last_played_at,achievements_unlocked,achievements_total,\
+         status,my_rating,note,price_cents,original_price_cents,discount_percent,region,players"
     );
     assert!(
         lines[1].starts_with(&format!("40,{WIDE_NAME},")),
@@ -676,6 +676,24 @@ fn table_columns_line_up_with_wide_characters() {
     }
 }
 
+/// A saved minimum hides everything once no count is recent: the list stays empty, and says why.
+#[test]
+fn a_minimum_without_recent_counts_is_explained() {
+    let pc = Pc::new("min-players");
+    pc.settings(|s| s.filter.min_players = Some(5));
+    let note = "no count for these games within a day";
+    let run = pc.bnh(&["list", "--json"]);
+    assert_eq!(run.ids(), [20]);
+    assert!(!run.err.contains(note), "{}", run.err);
+    pc.cache().age_for_test(Source::Players, 86_400);
+    let run = pc.bnh(&["list", "--json"]);
+    assert_eq!((run.code, run.ids()), (0, vec![]));
+    assert!(run.err.contains(note), "{}", run.err);
+    let run = pc.bnh(&["list", "--json", "--no-filter"]);
+    assert_eq!(run.ids().len(), 4);
+    assert!(!run.err.contains(note), "{}", run.err);
+}
+
 /// The counts the app fetched: in every format, sortable, and a table column only when there are some.
 #[test]
 fn players_are_listed_when_the_app_has_fetched_some() {
@@ -695,7 +713,11 @@ fn players_are_listed_when_the_app_has_fetched_some() {
     assert_eq!(run.json()["games"][0]["players"], 4321);
     let run = pc.bnh(&["list", "--csv", "--no-filter", "--sort", "players"]);
     assert!(run.out.contains("20,Beta,"), "{}", run.out);
-    assert!(run.out.contains(",70,200,4321,"), "{}", run.out);
+    let line = run.out.lines().find(|l| l.starts_with("20,")).unwrap();
+    assert!(
+        line.ends_with(",4321"),
+        "last, so no other field moves: {line}"
+    );
     let run = pc.bnh(&["list", "--wishlist", "--no-filter"]);
     assert!(run.out.contains("Wished"), "{}", run.out);
     assert!(!run.out.contains("Players now"), "{}", run.out);

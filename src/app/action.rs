@@ -1123,11 +1123,14 @@ mod tests {
             let sent: Vec<Job> = jobs.try_iter().collect();
             let l = i18n::lang();
             if choice == "system" {
-                assert!(sent.is_empty(), "the language is the same as before");
+                assert!(
+                    sent.iter().all(|j| matches!(j, Job::Players(_))),
+                    "the language is the same as before"
+                );
             } else {
                 assert!(matches!(
                     &sent[..],
-                    [Job::Prices(a, _, _), Job::Refresh(b, ids), Job::TagNames(c), Job::Achievements { lang: d, .. }]
+                    [Job::Prices(a, _, _), Job::Refresh(b, ids), Job::Players(_), Job::TagNames(c), Job::Achievements { lang: d, .. }]
                         if [a, b, c, d] == [&l; 4] && ids == &[1, 2]
                 ));
             }

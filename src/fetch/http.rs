@@ -396,6 +396,11 @@ impl Http {
         result
     }
 
+    /// The time by the clock that the throttle goes by.
+    pub fn now(&self) -> Instant {
+        self.throttle.clock.now()
+    }
+
     /// Whether the URL's host is paused for rate limiting; a caller can skip it first instead of blocking in wait_turn.
     pub fn is_paused(&self, url: &str) -> bool {
         self.throttle.is_paused(&host_of(url))

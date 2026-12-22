@@ -1,6 +1,7 @@
 {
     "list.separator": ", ",
     "value.no_data": "Keine Daten",
+    "value.not_fetched": "Nicht abgerufen",
     "playtime.never": "Nie gespielt",
     "playtime.hours": "{hours} Std.",
     "recent.none": "Nicht gespielt",
@@ -748,6 +749,7 @@
     "cli.owned.no_key": "Diese Liste wird aus der Liste der eigenen Spiele ermittelt, und dafür braucht es einen API-Schlüssel. Lege zuerst einen in der App fest",
     "cli.owned.not_saved": "Die App hat für diesen Account noch keine Liste der eigenen Spiele gespeichert. Öffne die App mit einem API-Schlüssel und versuche es dann noch einmal",
     "cli.wishlist_not_saved": "Die App hat die Wunschliste dieses Accounts noch nicht gespeichert. Öffne die App und versuche es dann noch einmal",
+    "cli.no_player_counts": "Der Filter verlangt eine Mindestzahl aktueller Spieler, aber die App hat für diese Spiele seit einem Tag keine Zahl abgerufen, daher passt kein Spiel. Öffne die App und versuche es dann noch einmal, oder verwende --no-filter",
     "cli.game_not_found": "Über ein Spiel mit der AppID {appid} ist nichts bekannt",
     "cli.write_failed": "Die Ausgabe konnte nicht geschrieben werden: {error}"
 }

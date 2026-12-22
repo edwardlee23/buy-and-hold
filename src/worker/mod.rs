@@ -12,7 +12,7 @@ mod report;
 mod row;
 mod source;
 #[cfg(test)]
-mod test_rig;
+pub(crate) mod test_rig;
 mod thumbs;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -108,7 +108,7 @@ pub enum Job {
     /// was asked for in, also when another region comes in the meantime.
     Prices(Lang, Region, Vec<u32>),
     /// Appids whose number of players now is asked, in this order; the whole set replaces the last one; empty means stop asking.
-    /// Ones cached within 1 hour are not fetched again, and their turn comes after everything else.
+    /// Ones still valid in the cache are not fetched again, and their turn comes after everything else.
     Players(Vec<u32>),
     /// Appids whose achievements are asked through the API; the whole set replaces the last one; empty means stop asking.
     /// Ones cached within 7 days are not fetched again, and their turn comes only after all store data is processed.
@@ -142,6 +142,9 @@ pub enum Event {
     },
     /// On receiving it the UI rebuilds that row from the cache.
     AppUpdated(u32),
+    /// The number of players now of these games was asked for: it is in the cache, or it failed.
+    /// They come some at a time, so a table sorted by it does not move with every single one.
+    Players(Vec<u32>),
     ThumbReady(u32, PathBuf),
     /// A thumbnail download failed (not retried within 1 day, recorded in the cache) or a write failed (not retried in this run).
     ThumbFailed(u32),
@@ -298,6 +301,11 @@ struct Worker {
     achievements: AchievementQueue,
     /// Games whose number of players now is still to be asked (the latest Job::Players).
     players: VecDeque<u32>,
+    /// Requests for it that failed one after another; at a few of them it stops until the next probe.
+    players_failed: u32,
+    /// Games asked for since the last Event::Players, and when that was (by the clock of http).
+    players_done: Vec<u32>,
+    players_told: Option<Instant>,
     key_version: KeyVersion,
 }
 
@@ -335,6 +343,9 @@ impl Worker {
             price_region: Region::Tw,
             achievements: AchievementQueue::default(),
             players: VecDeque::new(),
+            players_failed: 0,
+            players_done: Vec::new(),
+            players_told: None,
             key_version,
         }
     }
@@ -437,11 +448,14 @@ impl Worker {
     }
 
     fn handle(&mut self, job: Job) {
+        // The job may put other work first: the counts there are do not wait for it.
+        self.tell_players();
         match job {
             Job::Refresh(lang, ids) => {
                 self.use_lang(lang);
                 self.net_failed.clear();
                 self.down_hosts.clear();
+                self.retry_players();
                 self.queue.merge(&ids);
                 self.send_progress();
             }
@@ -453,6 +467,9 @@ impl Worker {
                 self.thumb_failed.remove(&appid);
                 self.thumb_forced.insert(appid);
                 self.down_hosts.clear();
+                self.retry_players();
+                // The user waits for this one: its count is told as soon as it is there.
+                self.players_told = None;
                 self.blocked.remove(&appid);
                 self.queue.force_front(appid);
                 self.send_progress();
@@ -718,11 +735,8 @@ mod tests {
         let net = r.net.clone();
         r.w.handle(Job::Players(vec![620]));
         r.w.handle(ask_achievements(&[620, 621]));
-        // The first update of the row is the store data, the second one the players.
-        let mut updates = 0;
-        run_until(r.w, r.rx, Job::Refresh(Lang::ZhTw, vec![620]), move |e| {
-            updates += usize::from(*e == Event::AppUpdated(620));
-            updates == 2
+        run_until(r.w, r.rx, Job::Refresh(Lang::ZhTw, vec![620]), |e| {
+            *e == Event::Players(vec![620])
         });
         let calls = net.calls.borrow();
         let last = |part: &str| calls.iter().rposition(|u| u.contains(part)).unwrap();
@@ -740,10 +754,34 @@ mod tests {
                 .route("GetNumberOfCurrentPlayers", Reply::ok(SEVEN_PLAY));
             first_reply(&mut r, reply);
             let evs = run_until(r.w, r.rx, Job::Players(vec![1]), |e| {
-                *e == Event::AppUpdated(1)
+                *e == Event::Players(vec![1])
             });
-            assert_eq!(evs.last(), Some(&Event::AppUpdated(1)), "{evs:?}");
+            assert_eq!(evs.last(), Some(&Event::Players(vec![1])), "{evs:?}");
         }
+    }
+
+    /// Replies that fail in a row stop it, and the probe goes on with the rest by itself.
+    #[test]
+    fn run_resumes_players_after_failures_in_a_row() {
+        let mut r = Rig::new();
+        r.net
+            .route("GetNumberOfCurrentPlayers", Reply::ok(SEVEN_PLAY));
+        first_reply(&mut r, Reply::status(503));
+        r.w.players_failed = 2;
+        let evs = run_until(
+            r.w,
+            r.rx,
+            Job::Players(vec![1, 2, 3]),
+            |e| matches!(e, Event::Players(ids) if ids.contains(&3)),
+        );
+        let told: Vec<u32> = (evs.iter())
+            .filter_map(|e| match e {
+                Event::Players(ids) => Some(ids.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        assert_eq!(told, [1, 2, 3], "{evs:?}");
     }
 
     /// When the image host is unreachable once, thumbnails need not wait for all achievements to be asked.

@@ -424,7 +424,9 @@ mod tests {
             assert!(app.pending[&id].price, "{id}");
         }
         assert_eq!(cell(&app, 7).0, "…");
-        let sent: Vec<Job> = jobs.try_iter().collect();
+        let sent: Vec<Job> = (jobs.try_iter())
+            .filter(|j| !matches!(j, Job::Players(_)))
+            .collect();
         assert!(matches!(&sent[..], [Job::Prices(_, Region::Us, ids)] if ids.len() == 2));
 
         // The price in the United States arrives: in dollars, and no mark from Taiwan's records.

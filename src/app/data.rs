@@ -609,7 +609,7 @@ impl App {
     }
 
     /// Rebuilds the whole list; with refresh true, asks the worker to fill in these appids.
-    /// The number of players is asked for either way: it is due again after an hour.
+    /// The number of players is asked for either way, where it is due.
     pub(super) fn rebuild_all(&mut self, refresh: bool) {
         let ids = self.visible_appids();
         self.loading = ids.is_none();

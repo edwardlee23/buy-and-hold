@@ -596,7 +596,8 @@ fn list(
     if let Some(why) = app.choice_problem() {
         return Err(Failure::Run(why));
     }
-    warn(err, app.problems().into_iter().chain(app.filter_note()));
+    let notes = app.filter_note().into_iter().chain(app.players_note());
+    warn(err, app.problems().into_iter().chain(notes));
     let mut rows = app.shown_rows();
     rows.truncate(o.limit.unwrap_or(usize::MAX));
     if o.json {
@@ -673,7 +674,6 @@ struct Game<'a> {
     tags: Vec<&'a str>,
     rating_percent: Option<u32>,
     review_count: Option<u32>,
-    players: Option<u32>,
     updated_at: Option<i64>,
     release_date: Option<&'a str>,
     released_at: Option<i64>,
@@ -689,6 +689,7 @@ struct Game<'a> {
     original_price_cents: Option<u64>,
     discount_percent: Option<u8>,
     region: Option<&'static str>,
+    players: Option<u32>,
 }
 
 impl<'a> Game<'a> {
@@ -701,7 +702,6 @@ impl<'a> Game<'a> {
             tags: r.tags.iter().map(|t| t.name.as_str()).collect(),
             rating_percent: r.rating_percent(),
             review_count: r.review.as_ref().map(|v| v.total),
-            players: r.players,
             updated_at: r.last_update,
             release_date: r.release_date.as_deref(),
             released_at: r.release_ts,
@@ -717,10 +717,12 @@ impl<'a> Game<'a> {
             original_price_cents: r.price.map(|p| p.original_cents),
             discount_percent: r.price.map(|p| p.discount_pct),
             region: r.price.map(|p| p.region.code()),
+            players: r.players,
         }
     }
 
-    /// The same fields as in JSON, in the same order; tags joined with ";".
+    /// The same fields as in JSON, in the same order; tags joined with ";". A new field goes last,
+    /// for scripts that read the CSV by position.
     fn cells(&self) -> Vec<Cell> {
         vec![
             Cell::number(self.appid),
@@ -729,7 +731,6 @@ impl<'a> Game<'a> {
             Cell::text(self.tags.join(";")),
             Cell::opt(self.rating_percent),
             Cell::opt(self.review_count),
-            Cell::opt(self.players),
             Cell::opt(self.updated_at),
             Cell::opt_text(self.release_date),
             Cell::opt(self.released_at),
@@ -745,6 +746,7 @@ impl<'a> Game<'a> {
             Cell::opt(self.original_price_cents),
             Cell::opt(self.discount_percent),
             Cell::opt_text(self.region),
+            Cell::opt(self.players),
         ]
     }
 }
@@ -757,7 +759,6 @@ const GAME_FIELDS: [&str; 22] = [
     "tags",
     "rating_percent",
     "review_count",
-    "players",
     "updated_at",
     "release_date",
     "released_at",
@@ -773,6 +774,7 @@ const GAME_FIELDS: [&str; 22] = [
     "original_price_cents",
     "discount_percent",
     "region",
+    "players",
 ];
 
 fn write_json(out: &mut dyn Write, value: &impl Serialize) -> Result<(), Failure> {
