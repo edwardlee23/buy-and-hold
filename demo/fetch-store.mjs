@@ -6,6 +6,7 @@
 //   address and the US and Taiwan prices;
 // - IStoreBrowseService/GetItems: the review summary, Steam's user tags and the Steam Deck
 //   compatibility;
+// - ISteamUserStats/GetNumberOfCurrentPlayers: the players in each game at that moment;
 // - IStoreService/GetTagList: the tags' names in English and Traditional Chinese.
 // The last update has no such source (the app reads it from Steam's local files), so the demo has
 // none. The requests keep to the app's throttle: one per 1.5 seconds per host, and a 60 second
@@ -109,8 +110,9 @@ const PARTIAL_CONTROLLER = 18;
  * The facts of one game from its English (US store) and Traditional Chinese (Taiwan store)
  * appdetails and its GetItems entry (see items). tw may be null when the Taiwan store does not
  * sell it, and item when GetItems has nothing on it. An unreleased game has no release date.
+ * inGame is the number of players now, null when Steam has no count.
  */
-export function facts(en, tw, item) {
+export function facts(en, tw, item, inGame = null) {
     const prices = {};
     if (price(en.price_overview)) prices.US = price(en.price_overview);
     if (price(tw?.price_overview)) prices.TW = price(tw.price_overview);
@@ -135,6 +137,7 @@ export function facts(en, tw, item) {
             positive: reviews.percent_positive,
             score: reviews.review_score,
         }),
+        ...(inGame !== null && { players: inGame }),
         header: en.header_image,
         price: prices,
     };
@@ -166,6 +169,25 @@ export function items(reply) {
         });
     }
     return out;
+}
+
+/** The address of the number of players in a game now. */
+export function playersUrl(appid) {
+    return `${API}/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=${appid}`;
+}
+
+/**
+ * The number of players in a game now, asked with get (see throttled); null when Steam has no
+ * count: it answers HTTP 404, or a result other than 1.
+ */
+export async function players(get, appid) {
+    try {
+        const response = (await get(playersUrl(appid))).response;
+        return response?.result === 1 ? response.player_count : null;
+    } catch (e) {
+        if (e.status === 404) return null;
+        throw e;
+    }
 }
 
 /** The GetTagList address of the tag names in a Steam language (english, tchinese). */
@@ -223,7 +245,9 @@ export function throttled({
             });
             const body = r.ok ? await r.json().catch(() => null) : undefined;
             if (r.ok && !refused(r.status, body)) return body;
-            if (!refused(r.status, body)) throw new Error(`${url}: HTTP ${r.status}`);
+            if (!refused(r.status, body)) {
+                throw Object.assign(new Error(`${url}: HTTP ${r.status}`), { status: r.status });
+            }
             if (attempt + 1 === TRIES) break;
             console.log(`${url}: refused (HTTP ${r.status}); waiting 60 s`);
             await sleep(PAUSE_MS);
@@ -249,7 +273,8 @@ async function main() {
         const english = await details(entry.appid, "english", "us");
         if (!english) throw new Error(`${entry.appid}: the store has no such game`);
         const tw = await details(entry.appid, "tchinese", "tw");
-        entry.store = facts(english, tw, found.get(entry.appid));
+        const inGame = await players(get, entry.appid);
+        entry.store = facts(english, tw, found.get(entry.appid), inGame);
         console.log(`${entry.appid} ${english.name}`);
     }
     library.tags = tagList(entries.map((e) => e.store), en, zh);

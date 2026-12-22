@@ -398,7 +398,7 @@ mod tests {
             let rows = serde_json::to_value(app.table()).unwrap();
             let r = rows.as_array().unwrap().iter().find(|r| r["id"] == id);
             let r = r.unwrap().clone();
-            (r["c"][12].as_str().unwrap().to_string(), r["s"].clone())
+            (r["c"][13].as_str().unwrap().to_string(), r["s"].clone())
         };
         put(&app, Region::Tw, 7, 26_800, 1_700_000_000);
         put(&app, Region::Tw, 8, 10_000, 1_700_000_000);

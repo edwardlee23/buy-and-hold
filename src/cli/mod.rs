@@ -596,7 +596,8 @@ fn list(
     if let Some(why) = app.choice_problem() {
         return Err(Failure::Run(why));
     }
-    warn(err, app.problems().into_iter().chain(app.filter_note()));
+    let notes = app.filter_note().into_iter().chain(app.players_note());
+    warn(err, app.problems().into_iter().chain(notes));
     let mut rows = app.shown_rows();
     rows.truncate(o.limit.unwrap_or(usize::MAX));
     if o.json {
@@ -618,18 +619,13 @@ fn list(
 }
 
 /// The columns of the table, by their ids in the app; price and discount only for a list with
-/// prices.
+/// prices, players only when the app has fetched some within a day.
 fn game_table(rows: &[&GameRow]) -> Vec<String> {
-    let mut ids = vec![
-        "name",
-        "score",
-        "tags",
-        "rating",
-        "released",
-        "playtime",
-        "last_played",
-        "status",
-    ];
+    let mut ids = vec!["name", "score", "tags", "rating"];
+    if rows.iter().any(|r| r.players.is_some()) {
+        ids.push("players");
+    }
+    ids.extend(["released", "playtime", "last_played", "status"]);
     if rows.iter().any(|r| r.price_wanted) {
         ids.extend(["price", "discount"]);
     }
@@ -657,7 +653,7 @@ fn game_table(rows: &[&GameRow]) -> Vec<String> {
     let mut right = vec![true];
     right.extend(
         ids.iter()
-            .map(|id| matches!(*id, "score" | "playtime" | "price" | "discount")),
+            .map(|id| matches!(*id, "score" | "players" | "playtime" | "price" | "discount")),
     );
     table(&header, &cells, &right)
 }
@@ -693,6 +689,7 @@ struct Game<'a> {
     original_price_cents: Option<u64>,
     discount_percent: Option<u8>,
     region: Option<&'static str>,
+    players: Option<u32>,
 }
 
 impl<'a> Game<'a> {
@@ -720,10 +717,12 @@ impl<'a> Game<'a> {
             original_price_cents: r.price.map(|p| p.original_cents),
             discount_percent: r.price.map(|p| p.discount_pct),
             region: r.price.map(|p| p.region.code()),
+            players: r.players,
         }
     }
 
-    /// The same fields as in JSON, in the same order; tags joined with ";".
+    /// The same fields as in JSON, in the same order; tags joined with ";". A new field goes last,
+    /// for scripts that read the CSV by position.
     fn cells(&self) -> Vec<Cell> {
         vec![
             Cell::number(self.appid),
@@ -747,12 +746,13 @@ impl<'a> Game<'a> {
             Cell::opt(self.original_price_cents),
             Cell::opt(self.discount_percent),
             Cell::opt_text(self.region),
+            Cell::opt(self.players),
         ]
     }
 }
 
 /// The CSV header: the field names of Game, in its order (a test holds them together).
-const GAME_FIELDS: [&str; 21] = [
+const GAME_FIELDS: [&str; 22] = [
     "appid",
     "name",
     "score",
@@ -774,6 +774,7 @@ const GAME_FIELDS: [&str; 21] = [
     "original_price_cents",
     "discount_percent",
     "region",
+    "players",
 ];
 
 fn write_json(out: &mut dyn Write, value: &impl Serialize) -> Result<(), Failure> {

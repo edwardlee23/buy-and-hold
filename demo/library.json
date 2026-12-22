@@ -1421,6 +1421,7 @@
     "reviews": 911569,
     "positive": 98,
     "score": 9,
+    "players": 53907,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/413150/header.jpg?t=1786554168",
     "price": {
      "US": {
@@ -1525,6 +1526,7 @@
     "reviews": 278665,
     "positive": 86,
     "score": 8,
+    "players": 23297,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/289070/45313f1ddb68c91c639ae4c9c6938e7dcf214b82/header.jpg?t=1797456354",
     "price": {
      "US": {
@@ -1602,6 +1604,7 @@
     "reviews": 514036,
     "positive": 96,
     "score": 9,
+    "players": 11693,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/367520/3c3489495136b26b34f8a9543c7f5645b99d388c/header.jpg?t=1776125684",
     "price": {
      "US": {
@@ -1699,6 +1702,7 @@
     "reviews": 843923,
     "positive": 93,
     "score": 8,
+    "players": 22627,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/header.jpg?t=1790290043",
     "price": {
      "US": {
@@ -1789,6 +1793,7 @@
     "reviews": 504246,
     "positive": 93,
     "score": 8,
+    "players": 11818,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/892970/df65cafab20dae97a243c7cc988e8bf959e4b906/header.jpg?t=1791544831",
     "price": {
      "US": {
@@ -1905,6 +1910,7 @@
     "reviews": 394119,
     "positive": 98,
     "score": 9,
+    "players": 1548,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/faffc0f560786e2f05104a8d2fac837c6969bf13/header.jpg?t=1790187113",
     "price": {
      "US": {
@@ -1984,6 +1990,7 @@
     "reviews": 135783,
     "positive": 97,
     "score": 9,
+    "players": 1347,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/504230/header.jpg?t=1714089525",
     "price": {
      "US": {
@@ -2088,6 +2095,7 @@
     "reviews": 772078,
     "positive": 96,
     "score": 9,
+    "players": 23177,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1086940/48a2fcbda8565bb45025e98fd8ebde8a7203f6a0/header.jpg?t=1797422384",
     "price": {
      "US": {
@@ -2187,6 +2195,7 @@
     "reviews": 35676,
     "positive": 93,
     "score": 8,
+    "players": 119,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1135690/header.jpg?t=1789426289",
     "price": {
      "US": {
@@ -2270,6 +2279,7 @@
     "reviews": 19264,
     "positive": 93,
     "score": 8,
+    "players": 146,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/590380/header.jpg?t=1755610784",
     "price": {
      "US": {
@@ -2363,6 +2373,7 @@
     "reviews": 308067,
     "positive": 97,
     "score": 9,
+    "players": 6635,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/548430/9de0aefcb4b03e71147d8b0b8c0085944fa4a27c/header_alt_assets_29.jpg?t=1797509141",
     "price": {
      "US": {
@@ -2444,6 +2455,7 @@
     "reviews": 120211,
     "positive": 92,
     "score": 8,
+    "players": 1142,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/632470/816ea59d6d8ac525f79a07c3a7afa94eddb3437c/header.jpg?t=1780913406",
     "price": {
      "US": {
@@ -2546,6 +2558,7 @@
     "reviews": 213602,
     "positive": 97,
     "score": 9,
+    "players": 21510,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/294100/76e0613b8197327299d5dbabb0a7fd7828a689a2/header.jpg?t=1782756789",
     "price": {
      "US": {
@@ -2638,6 +2651,7 @@
     "reviews": 194331,
     "positive": 97,
     "score": 9,
+    "players": 6830,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/646570/header.jpg?t=1774015376",
     "price": {
      "US": {
@@ -2733,6 +2747,7 @@
     "reviews": 383793,
     "positive": 94,
     "score": 8,
+    "players": 30019,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/322330/8f41bb4a25f7f77460894b82356e61e66541cf5b/header_alt_assets_48.jpg?t=1797535746",
     "price": {
      "US": {
@@ -2830,6 +2845,7 @@
     "reviews": 92610,
     "positive": 95,
     "score": 9,
+    "players": 763,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/753640/079ae4a7ff4b5875adc5c63c4c0b84e5a3e6966b/header.jpg?t=1785424341",
     "price": {
      "US": {
@@ -2894,6 +2910,7 @@
     "reviews": 316287,
     "positive": 96,
     "score": 9,
+    "players": 1090,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/391540/header.jpg?t=1757349115",
     "price": {
      "US": {
@@ -2977,6 +2994,7 @@
     "reviews": 224671,
     "positive": 95,
     "score": 9,
+    "players": 13498,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1426210/header.jpg?t=1796999535",
     "price": {
      "US": {
@@ -3068,6 +3086,7 @@
     "reviews": 51866,
     "positive": 47,
     "score": 5,
+    "players": 1177,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1272080/084d685595c32bd752e0a49d217d47a1c788ef7d/header_alt_assets_9.jpg?t=1797524403",
     "price": {
      "US": {
@@ -3173,6 +3192,7 @@
     "reviews": 774121,
     "positive": 97,
     "score": 9,
+    "players": 19131,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/227300/9a81dc3126c56637297b654f9dcac057cfd79b77/header.jpg?t=1797325380",
     "price": {
      "US": {
@@ -3274,6 +3294,7 @@
     "reviews": 859800,
     "positive": 96,
     "score": 9,
+    "players": 13558,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/292030/4b5b1ba5061b8a992cc69ac58b4245434edb4296/header.jpg?t=1797005586",
     "price": {
      "US": {
@@ -3369,6 +3390,7 @@
     "reviews": 63191,
     "positive": 90,
     "score": 8,
+    "players": 6585,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/728880/9305414f49b2f7aee7f7198dc507d6b66383fdd6/header.jpg?t=1797606594",
     "price": {
      "US": {
@@ -3451,6 +3473,7 @@
     "reviews": 66124,
     "positive": 58,
     "score": 5,
+    "players": 7350,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/949230/header.jpg?t=1796220173",
     "price": {
      "US": {
@@ -3537,6 +3560,7 @@
     "reviews": 264996,
     "positive": 89,
     "score": 8,
+    "players": 6548,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1551360/header.jpg?t=1788546569",
     "price": {
      "US": {
@@ -3611,6 +3635,7 @@
     "reviews": 137439,
     "positive": 96,
     "score": 9,
+    "players": 2759,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1092790/header.jpg?t=1777572925",
     "price": {
      "US": {
@@ -3700,6 +3725,7 @@
     "reviews": 254857,
     "positive": 98,
     "score": 9,
+    "players": 3021,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1794680/2ca07b690dde645771125ed9d9206c4c5fde4dd4/header.jpg?t=1797451797",
     "price": {
      "US": {
@@ -3778,6 +3804,7 @@
     "reviews": 289325,
     "positive": 97,
     "score": 9,
+    "players": 3366,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1145360/header.jpg?t=1758127023",
     "price": {
      "US": {
@@ -3859,6 +3886,7 @@
     "reviews": 894500,
     "positive": 92,
     "score": 8,
+    "players": 34020,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1174180/header.jpg?t=1759502961",
     "price": {
      "US": {
@@ -3932,6 +3960,7 @@
     "reviews": 19644,
     "positive": 99,
     "score": 9,
+    "players": 34,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1055540/header.jpg?t=1797389488",
     "price": {
      "US": {
@@ -4028,6 +4057,7 @@
     "reviews": 345643,
     "positive": 97,
     "score": 9,
+    "players": 2711,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/264710/header.jpg?t=1797241335",
     "price": {
      "US": {
@@ -4109,6 +4139,7 @@
     "reviews": 146625,
     "positive": 96,
     "score": 9,
+    "players": 6424,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1868140/81bdb3bce15d27ca1b4554a642d91096e89be229/header.jpg?t=1791478061",
     "price": {
      "US": {
@@ -4215,6 +4246,7 @@
     "reviews": 194969,
     "positive": 97,
     "score": 9,
+    "players": 9597,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/427520/ab9a2df0a77caebde20dc45adc021de8cdcf7cc5/header.jpg?t=1792752343",
     "price": {
      "US": {
@@ -4307,6 +4339,7 @@
     "reviews": 1255429,
     "positive": 97,
     "score": 9,
+    "players": 25196,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/105600/header.jpg?t=1792530636",
     "price": {
      "US": {
@@ -4389,6 +4422,7 @@
     "reviews": 158232,
     "positive": 97,
     "score": 9,
+    "players": 2425,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/588650/header.jpg?t=1796953849",
     "price": {
      "US": {
@@ -4485,6 +4519,7 @@
     "reviews": 920463,
     "positive": 87,
     "score": 8,
+    "players": 34848,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1091500/e9047d8ec47ae3d94bb8b464fb0fc9e9972b4ac7/header.jpg?t=1794474878",
     "price": {
      "US": {
@@ -4589,6 +4624,7 @@
     "reviews": 325054,
     "positive": 84,
     "score": 8,
+    "players": 4836,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/275850/84d0df065c36eb8ded7bdf0d8fccd19d43b6c005/header.jpg?t=1795617043",
     "price": {
      "US": {
@@ -4671,6 +4707,7 @@
     "reviews": 116083,
     "positive": 58,
     "score": 5,
+    "players": 2092,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1716740/header.jpg?t=1786648030",
     "price": {
      "US": {
@@ -4749,6 +4786,7 @@
     "reviews": 264897,
     "positive": 95,
     "score": 9,
+    "players": 4436,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/814380/header.jpg?t=1762888662",
     "price": {
      "US": {
@@ -4824,6 +4862,7 @@
     "reviews": 80805,
     "positive": 84,
     "score": 8,
+    "players": 1709,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/268500/header.jpg?t=1797629754",
     "price": {
      "US": {
@@ -4899,6 +4938,7 @@
     "reviews": 220952,
     "positive": 92,
     "score": 8,
+    "players": 6197,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/255710/header.jpg?t=1797529722",
     "price": {
      "US": {
@@ -4984,6 +5024,7 @@
     "reviews": 411564,
     "positive": 90,
     "score": 8,
+    "players": 25422,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1030300/825cc71ed73a41c2c172be2ed8c4d970838a4720/header.jpg?t=1797001238",
     "price": {
      "US": {
@@ -5064,6 +5105,7 @@
     "reviews": 164309,
     "positive": 97,
     "score": 9,
+    "players": 5648,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2379780/7a85430784e4d613cdb0547414d8cf16ffa45747/header.jpg?t=1790693638",
     "price": {
      "US": {
@@ -5146,6 +5188,7 @@
     "reviews": 886622,
     "positive": 96,
     "score": 9,
+    "players": 10601,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2358720/header.jpg?t=1760601605",
     "price": {
      "US": {
@@ -5227,6 +5270,7 @@
     "reviews": 117469,
     "positive": 95,
     "score": 9,
+    "players": 3184,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1145350/91ac334a2c137d08968ccc0bc474a02579602100/header.jpg?t=1779901265",
     "price": {
      "US": {

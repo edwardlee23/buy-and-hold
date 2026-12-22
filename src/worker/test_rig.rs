@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 
-use super::{Event, Worker, now_secs};
+use super::{Event, Job, Worker, now_secs};
 use crate::cache::{Cache, Source};
 use crate::fetch::http::testing::{FakeClock, FakeTransport, Reply, fake_http};
 use crate::i18n::Lang;
@@ -54,9 +54,9 @@ impl Drop for TempDir {
 pub(super) static RIG_COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// A worker made of a fake network, an in-memory cache and a temporary folder.
-pub(super) struct Rig {
+pub(crate) struct Rig {
     pub(super) w: Worker,
-    pub(super) net: FakeTransport,
+    pub(crate) net: FakeTransport,
     pub(super) clock: FakeClock,
     pub(super) rx: Receiver<Event>,
     _dir: TempDir,
@@ -67,7 +67,7 @@ impl Rig {
         Self::with_cache(Cache::open_in_memory().unwrap())
     }
 
-    pub(super) fn with_cache(cache: Cache) -> Self {
+    pub(crate) fn with_cache(cache: Cache) -> Self {
         let n = RIG_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!("scs-rig-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -103,8 +103,18 @@ impl Rig {
             .route("GetAppReviews", Reply::ok(fx!("reviews_ok.json")));
     }
 
-    pub(super) fn events(&self) -> Vec<Event> {
+    pub(crate) fn events(&self) -> Vec<Event> {
         self.rx.try_iter().collect()
+    }
+
+    /// Does the jobs, then asks for the number of players as long as it can.
+    pub(crate) fn work_players(&mut self, jobs: impl IntoIterator<Item = Job>) {
+        for job in jobs {
+            self.w.handle(job);
+        }
+        while self.w.players_ready() {
+            self.w.next_players();
+        }
     }
 
     pub(super) fn errors_containing(evs: &[Event], needle: &str) -> usize {

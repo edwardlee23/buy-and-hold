@@ -77,6 +77,9 @@ pub struct GameRow {
     pub recent_min: Option<u32>,
     /// recent_min may include time from before the last 30 days (read after too long a gap).
     pub recent_earlier: bool,
+    /// Players in the game now, all over Steam (see app/players.rs); None when not fetched or
+    /// Steam has no count.
+    pub players: Option<u32>,
     /// Achievement completion from the local stats file; None without a stats file or without
     /// achievements (see steam/achievements.rs).
     pub achievements: Option<Achievements>,
@@ -125,6 +128,7 @@ impl GameRow {
             wishlist_added: None,
             recent_min: None,
             recent_earlier: false,
+            players: None,
             price_trend: None,
         }
     }
@@ -180,6 +184,8 @@ pub enum SortField {
     Tag,
     Rating,
     ReviewCount,
+    /// Players in the game now.
+    Players,
     /// Older settings stored LastNews (latest announcement); it is read as the latest update.
     #[serde(alias = "LastNews")]
     LastUpdate,
@@ -251,6 +257,7 @@ fn cmp_key(
             d,
             |x, y| x.cmp(y),
         ),
+        SortField::Players => cmp_opt(a.players, b.players, d, |x, y| x.cmp(y)),
         SortField::LastUpdate => cmp_opt(a.last_update, b.last_update, d, |x, y| x.cmp(y)),
         SortField::Release => cmp_opt(a.release_ts, b.release_ts, d, |x, y| x.cmp(y)),
         SortField::Playtime => {
@@ -362,6 +369,9 @@ pub struct Filter {
     /// Lowest number of reviews.
     #[serde(default)]
     pub min_reviews: Option<u32>,
+    /// Lowest number of players now; games without a count do not match.
+    #[serde(default)]
+    pub min_players: Option<u32>,
     /// Release year from and to (inclusive).
     #[serde(default)]
     pub year_from: Option<i32>,
@@ -478,6 +488,7 @@ mod tests {
             wishlist_added: None,
             recent_min: None,
             recent_earlier: false,
+            players: None,
             price_trend: None,
             score: None,
         }
@@ -640,6 +651,7 @@ mod tests {
             SortField::Tag => [2, 4, 3, 5],
             SortField::Rating => [2, 4, 5, 3],
             SortField::ReviewCount => [2, 5, 3, 4],
+            SortField::Players => [5, 2, 4, 3],
             SortField::LastUpdate => [2, 5, 4, 3],
             SortField::Release => [3, 2, 4, 5],
             SortField::Playtime => [3, 2, 5, 4],
@@ -679,6 +691,7 @@ mod tests {
             }
             SortField::Rating => review.percent = 60 + n,
             SortField::ReviewCount => review.total = 100 + n,
+            SortField::Players => r.players = Some(n),
             SortField::LastUpdate => r.last_update = time(1_000),
             SortField::Release => r.release_ts = time(2_000),
             SortField::LastPlayed => r.last_played = time(3_000),

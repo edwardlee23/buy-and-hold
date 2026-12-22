@@ -6,7 +6,7 @@ use crate::cache::{Cache, Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http;
 use crate::fetch::parse::{
-    parse_appdetails, parse_owned_games, parse_player_achievements, parse_reviews,
+    parse_appdetails, parse_owned_games, parse_player_achievements, parse_players, parse_reviews,
     parse_store_item, parse_tag_list, parse_wishlist,
 };
 use crate::i18n::Lang;
@@ -38,6 +38,7 @@ pub(super) fn source_kind(src: Source) -> FetchKind {
         Source::Reviews(_) => FetchKind::Reviews,
         Source::TagList(_) => FetchKind::TagList,
         Source::Price(_) => FetchKind::Price,
+        Source::Players => FetchKind::Players,
         Source::Wishlist => FetchKind::Wishlist,
         Source::Achievements(..) | Source::AchievementsPrivate(_) => FetchKind::Achievements,
         // Never queued per game; the same request as a friend's library.
@@ -52,6 +53,7 @@ pub(super) fn source_url(src: Source, appid: u32) -> String {
         Source::Reviews(lang) => http::reviews_url(appid, lang),
         Source::TagList(lang) => http::tag_list_url(lang),
         Source::Price(region) => http::price_items_url(&[appid], region),
+        Source::Players => http::players_url(appid),
         // The wishlist's appid column is the accountid.
         Source::Wishlist => http::wishlist_url(http::STEAMID64_BASE + u64::from(appid)),
         // No key here; achievements.rs sends the real request.
@@ -199,6 +201,7 @@ pub(super) fn validate(src: Source, appid: u32, body: &str) -> Result<bool, Fetc
         Source::AppDetails(_) => parse_appdetails(appid, body).map(|d| d.is_some()),
         Source::Reviews(_) => parse_reviews(body).map(|_| true),
         Source::TagList(_) => parse_tag_list(body).map(|_| true),
+        Source::Players => parse_players(body).map(|n| n.is_some()),
         Source::Wishlist => parse_wishlist(body).map(|_| true),
         // An empty list means "no achievements", not "not found".
         Source::Achievements(..) | Source::AchievementsPrivate(_) => {

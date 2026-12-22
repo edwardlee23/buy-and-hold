@@ -198,8 +198,8 @@ pub struct Ui<'a> {
 #[derive(Serialize)]
 pub struct Row<'a> {
     id: u32,
-    /// The text of the 14 columns other than the thumbnail.
-    c: [String; 14],
+    /// The text of the 15 columns other than the thumbnail.
+    c: [String; 15],
     /// Thumbnail version; goes up by one after a new download.
     t: u32,
     /// The thumbnail download failed.
@@ -406,7 +406,7 @@ impl App {
             .into_iter()
             .map(|r| Row {
                 id: r.appid,
-                c: cell_texts(r, self.pending.get(&r.appid).copied().unwrap_or_default()),
+                c: cell_texts(r, self.pending_for(r.appid)),
                 t: self.thumbs.version(r.appid),
                 x: self.no_thumb_coming(r.appid),
                 m: r.note.text.trim(),
@@ -495,6 +495,7 @@ mod tests {
                     ("score", "分數"),         // cjk-ok: zh-TW wording
                     ("tags", "標籤"),          // cjk-ok: zh-TW wording
                     ("rating", "評價"),        // cjk-ok: zh-TW wording
+                    ("players", "線上人數"),   // cjk-ok: zh-TW wording
                     ("updated", "最近更新"),   // cjk-ok: zh-TW wording
                     ("released", "發行日"),    // cjk-ok: zh-TW wording
                     ("playtime", "時數"),      // cjk-ok: zh-TW wording
@@ -721,7 +722,7 @@ mod tests {
                 &ui["progress"],
                 &ui["count"],
                 &rows[0]["c"][3],
-                &rows[0]["c"][6],
+                &rows[0]["c"][7],
             ]
             .map(|text| text.as_str().unwrap().to_string())
         };

@@ -111,6 +111,13 @@ pub fn achievements_url(key: &str, accountid: u32, appid: u32, lang: Lang) -> St
     )
 }
 
+/// ISteamUserStats/GetNumberOfCurrentPlayers: how many are in one game now, needs no key.
+pub fn players_url(appid: u32) -> String {
+    format!(
+        "https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid={appid}"
+    )
+}
+
 /// Difference between a SteamID64 and a 32-bit accountid (individual accounts).
 pub const STEAMID64_BASE: u64 = 76_561_197_960_265_728;
 
@@ -387,6 +394,11 @@ impl Http {
             self.throttle.penalize(host);
         }
         result
+    }
+
+    /// The time by the clock that the throttle goes by.
+    pub fn now(&self) -> Instant {
+        self.throttle.clock.now()
     }
 
     /// Whether the URL's host is paused for rate limiting; a caller can skip it first instead of blocking in wait_turn.
@@ -808,6 +820,10 @@ mod tests {
         assert_eq!(
             tag_list_url(Lang::ZhTw),
             "https://api.steampowered.com/IStoreService/GetTagList/v1/?language=tchinese"
+        );
+        assert_eq!(
+            players_url(10),
+            "https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=10"
         );
         assert_eq!(
             owned_games_url("K", 7656),

@@ -384,7 +384,7 @@ mod tests {
         app.act(Action::Force { id: 2 });
         let sent: Vec<Job> = jobs.try_iter().collect();
         assert!(
-            matches!(&sent[..], [Job::ForceOne(_, 2), Job::Achievements { appids, .. }] if appids == &[2])
+            matches!(&sent[..], [Job::ForceOne(_, 2), Job::Achievements { appids, .. }, Job::Players(_)] if appids == &[2])
         );
     }
 

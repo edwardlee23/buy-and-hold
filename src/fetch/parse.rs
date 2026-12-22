@@ -437,6 +437,22 @@ pub fn parse_owned_games(json: &str) -> Result<Option<Vec<OwnedGame>>, FetchErro
     ))
 }
 
+/// Reply of GetNumberOfCurrentPlayers: the number of players in the game now. None when Steam has
+/// no count, that is for any result other than 1 (42 for an app it does not know).
+pub fn parse_players(json: &str) -> Result<Option<u32>, FetchError> {
+    let v = parse_json(json)?;
+    let response = v.get("response").ok_or_else(|| missing("response"))?;
+    let result = response.get("result").and_then(Value::as_u64);
+    match result.ok_or_else(|| missing("result"))? {
+        1 => {
+            let count = response.get("player_count").and_then(Value::as_u64);
+            let count = count.ok_or_else(|| missing("player_count"))?;
+            Ok(Some(u32::try_from(count).unwrap_or(u32::MAX)))
+        }
+        _ => Ok(None),
+    }
+}
+
 /// Reply of GetPlayerAchievements. A game without achievements is empty; None when Steam says the profile is not public.
 /// The official docs do not describe the error content: "not public" was seen on a real account, "no achievements" is a community report.
 /// Any reply not recognized is Err, counted as a failed fetch, and the old data is kept.
@@ -597,6 +613,40 @@ mod tests {
         ($n:literal) => {
             include_str!(concat!("../../tests/fixtures/api/", $n))
         };
+    }
+
+    #[test]
+    fn players_need_result_1() {
+        let count = |json| parse_players(json).unwrap();
+        assert_eq!(
+            count(r#"{"response":{"player_count":53907,"result":1}}"#),
+            Some(53_907)
+        );
+        assert_eq!(
+            count(r#"{"response":{"player_count":0,"result":1}}"#),
+            Some(0)
+        );
+        assert_eq!(
+            count(r#"{"response":{"player_count":5000000000,"result":1}}"#),
+            Some(u32::MAX)
+        );
+        assert_eq!(count(r#"{"response":{"result":42}}"#), None);
+        assert_eq!(
+            count(r#"{"response":{"player_count":7,"result":2}}"#),
+            None,
+            "a count with another result is not one"
+        );
+        for json in [
+            "<html>",
+            "{}",
+            r#"{"response":{}}"#,
+            r#"{"response":{"result":1}}"#,
+        ] {
+            assert!(
+                matches!(parse_players(json), Err(FetchError::Parse(_))),
+                "{json}"
+            );
+        }
     }
 
     #[test]

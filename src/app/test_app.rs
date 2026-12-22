@@ -117,6 +117,12 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         notes_closed_for_update: false,
         pending_restore: None,
         restored_choice: None,
+        players_asked: false,
+        players_checked: 0,
+        players_changed: false,
+        window_shown: true,
+        worker_gone: false,
+        players_forced: Vec::new(),
         today: super::data::local_day(super::data::now_secs()),
         changes: None,
         version: 0,
@@ -655,6 +661,17 @@ mod perf {
             assert_eq!(filter_rows(&app.rows, &search_all, &ctx).len(), N as usize);
         });
         let tags = best(20, || app.update_tags());
+        // Which games are due for their number of players: first all of them, then none.
+        let players_missing = best(20, || app.request_players());
+        let cache = app.cache.as_ref().unwrap();
+        cache.batch_for_test(|| {
+            let count = r#"{"response":{"player_count":4321,"result":1}}"#;
+            for id in FIRST..FIRST + N {
+                let now = super::super::data::now_secs();
+                (cache.put_ok(id, CacheSource::Players, count, now)).unwrap();
+            }
+        });
+        let players_fresh = best(20, || app.request_players());
         // Select "wishlist": each row also looks up a price.
         app.settings.collection = CollectionChoice::Wishlist;
         let rebuild_wish = best(5, || app.rebuild_all(false));
@@ -697,6 +714,8 @@ mod perf {
         println!("filter_rows (name search, some match): {filter_search:?}");
         println!("filter_rows (name search, all match): {filter_search_all:?}");
         println!("update_tags: {tags:?}");
+        println!("request_players ({N} games, all due): {players_missing:?}");
+        println!("request_players ({N} games, none due): {players_fresh:?}");
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
         // Budget: the work of one frame within 8 ms, a whole rebuild within 200 ms.

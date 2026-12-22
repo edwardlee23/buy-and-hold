@@ -26,16 +26,16 @@ import { useDraft } from "./useDraft";
 /** The height of the header row, as .head in style.css. */
 const HEAD_HEIGHT = 28;
 const MIN_WIDTH = 50;
-/** Default widths of the image and the 14 text columns, in the order of ui.columns. */
-const WIDTHS = [96, 260, 60, 240, 220, 95, 120, 90, 150, 95, 120, 90, 90, 190, 70];
+/** Default widths of the image and the 15 text columns, in the order of ui.columns. */
+const WIDTHS = [96, 260, 60, 240, 220, 95, 95, 120, 90, 150, 95, 120, 90, 90, 190, 70];
 /** Estimates for a title in bold: one character, and the padding with the sort mark. */
 const WIDE_CHAR = 14;
 const NARROW_CHAR = 8;
 const TITLE_REST = 32;
 const SCORE_CELL = 1;
 const REVIEWS_CELL = 3;
-const STATUS_CELL = 10;
-const PRICE_CELL = 12;
+const STATUS_CELL = 11;
+const PRICE_CELL = 13;
 
 /** The default width of a column, with room for its title in any language. */
 export function defaultWidth(index: number, title: string) {

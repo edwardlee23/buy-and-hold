@@ -17,6 +17,7 @@ pub mod handoff;
 mod key;
 mod menus;
 mod notes;
+mod players;
 mod reader;
 mod score_options;
 mod shortcut;
@@ -189,6 +190,18 @@ pub struct App {
     pending_restore: Option<Backup>,
     /// The collection selected in the restored settings; kept while it is unknown whether it can be used, and explained once the collections are read.
     restored_choice: Option<CollectionChoice>,
+    /// Whether the worker was last given games to ask the number of players for (see players.rs).
+    players_asked: bool,
+    /// When it was last looked up which games are due for it.
+    players_checked: i64,
+    /// What is shown changed since then.
+    players_changed: bool,
+    /// The window can be seen (see set_window_shown).
+    window_shown: bool,
+    /// A job could not be sent: the worker has ended.
+    worker_gone: bool,
+    /// Games the user asked new data for whose number of players has not come yet, the latest first.
+    players_forced: Vec<u32>,
     /// The day of the last tick; "last 30 days" moves with the date, so a new day rebuilds the list.
     today: NaiveDate,
     /// Changes since the last take_changes: None for none, Some(true) when the table rows changed too.
@@ -332,6 +345,12 @@ impl App {
             notes_closed_for_update: false,
             pending_restore: None,
             restored_choice: None,
+            players_asked: false,
+            players_checked: 0,
+            players_changed: false,
+            window_shown: true,
+            worker_gone: false,
+            players_forced: Vec::new(),
             today: data::local_day(data::now_secs()),
             changes: None,
             version: 0,
@@ -390,6 +409,7 @@ impl App {
         self.handle_new_day();
         self.handle_loader();
         self.handle_events();
+        self.renew_players();
         if let Some(msg) = self.restored_choice_problem() {
             self.push_error(msg);
         }
@@ -706,6 +726,7 @@ impl App {
         if let Some(jobs) = &self.jobs
             && jobs.send(job).is_err()
         {
+            self.worker_gone = true;
             self.push_error(t!("fetch.stopped"));
         }
     }
@@ -843,6 +864,10 @@ impl App {
                 Event::AppUpdated(appid) => {
                     updated.insert(appid);
                 }
+                Event::Players(ids) => {
+                    self.players_told(&ids);
+                    updated.extend(ids);
+                }
                 Event::ThumbReady(appid, _) => {
                     self.thumbs.ready(appid);
                     self.touch(true);
@@ -952,6 +977,7 @@ impl App {
         }
         self.request_wishlist();
         self.request_achievements(true);
+        self.players_change();
         // The tag list of the current language did not arrive, or the English list did not and old tag filters (in views too) are not converted yet: ask again.
         let s = &self.settings;
         let unconverted = std::iter::once(&s.filter)

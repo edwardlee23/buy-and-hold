@@ -31,6 +31,7 @@ pub(super) enum FetchKind {
     Reviews,
     TagList,
     Price,
+    Players,
     Wishlist,
     Achievements,
     FriendLibrary,
@@ -44,6 +45,7 @@ impl FetchKind {
             Self::Reviews => t!("fetch.source.reviews"),
             Self::TagList => t!("fetch.source.tag_list"),
             Self::Price => t!("fetch.source.prices"),
+            Self::Players => t!("fetch.source.players"),
             Self::Wishlist => t!("fetch.source.wishlist"),
             Self::Achievements => t!("fetch.source.achievements"),
             Self::FriendLibrary => t!("fetch.source.friend_library"),
@@ -138,10 +140,11 @@ impl Worker {
         down
     }
 
-    /// Something is waiting for an unreachable host to recover: skipped appids, achievements not yet asked, or thumbnails of deferred games.
+    /// Something is waiting for an unreachable host to recover: skipped appids, achievements or player counts not yet asked, or thumbnails of deferred games.
     pub(super) fn needs_probe(&self) -> bool {
         !self.net_failed.is_empty()
             || (!self.achievements.is_empty() && !self.achievements_waiting())
+            || (!self.players.is_empty() && !self.players_waiting())
             || (self.blocked.values().flatten()).any(|h| self.down_hosts.contains(h))
     }
 
@@ -149,8 +152,9 @@ impl Worker {
     /// Picks by appid in turn: when one game keeps failing (such as when only its thumbnail host is unreachable), the other games still get tried.
     pub(super) fn probe_network(&mut self) {
         self.net_tried = Instant::now();
-        // Achievements waiting to be asked are not in net_failed, and are retried here too.
+        // Achievements and player counts waiting to be asked are not in net_failed, and are retried here too.
         self.down_hosts.clear();
+        self.retry_players();
         let after = self.net_failed.keys().filter(|&&id| id > self.last_probe);
         if let Some(&id) = after.min().or_else(|| self.net_failed.keys().min()) {
             self.last_probe = id;
@@ -421,6 +425,7 @@ mod tests {
             FetchKind::Reviews,
             FetchKind::TagList,
             FetchKind::Price,
+            FetchKind::Players,
             FetchKind::Wishlist,
             FetchKind::Achievements,
             FetchKind::FriendLibrary,
@@ -432,6 +437,7 @@ mod tests {
                 "Could not fetch the reviews: x",
                 "Could not fetch the list of tags: x",
                 "Could not fetch the prices: x",
+                "Could not fetch the player counts: x",
                 "Could not fetch the wishlist: x",
                 "Could not fetch the achievements: x",
                 "Could not fetch the library of a friend: x",
@@ -449,6 +455,7 @@ mod tests {
                     "抓取評論失敗：x",       // cjk-ok: zh-TW wording
                     "抓取標籤清單失敗：x",   // cjk-ok: zh-TW wording
                     "抓取價格失敗：x",       // cjk-ok: zh-TW wording
+                    "抓取線上人數失敗：x",   // cjk-ok: zh-TW wording
                     "抓取願望清單失敗：x",   // cjk-ok: zh-TW wording
                     "抓取成就失敗：x",       // cjk-ok: zh-TW wording
                     "抓取好友遊戲庫失敗：x", // cjk-ok: zh-TW wording

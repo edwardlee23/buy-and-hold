@@ -45,7 +45,7 @@ Steam Web API key 不是必要的。沒有 key 時，程式顯示你的收藏、
 
 除此之外，程式只連到 Steam：
 
-- `store.steampowered.com` 與 `api.steampowered.com`：商店資料、評價、標籤、價格與你的願望清單；有 key 時還有擁有的遊戲、成就與好友的遊戲庫。取得你自己清單的請求會帶你的 SteamID，需要 key 的請求會依 Web API 的要求帶上 key；
+- `store.steampowered.com` 與 `api.steampowered.com`：商店資料、評價、標籤、價格、各遊戲的線上人數與你的願望清單；有 key 時還有擁有的遊戲、成就與好友的遊戲庫。取得你自己清單的請求會帶你的 SteamID，需要 key 的請求會依 Web API 的要求帶上 key；
 - Steam 的圖片伺服器：電腦上 Steam 自己的快取裡沒有的封面。
 
 對每個主機每秒最多一個請求，抓到的資料存在快取裡，要等過期才會再抓。程式不會回傳任何使用統計。

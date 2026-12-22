@@ -19,6 +19,7 @@ const COLUMNS: [string, string, string | null][] = [
     ["score", "分數", "Score"], // cjk-ok: zh-TW sample state
     ["tags", "標籤", "Tag"], // cjk-ok: zh-TW sample state
     ["rating", "評價", "Rating"], // cjk-ok: zh-TW sample state
+    ["players", "線上人數", "Players"], // cjk-ok: zh-TW sample state
     ["updated", "最近更新", "LastUpdate"], // cjk-ok: zh-TW sample state
     ["released", "發行日", "Release"], // cjk-ok: zh-TW sample state
     ["playtime", "時數", "Playtime"], // cjk-ok: zh-TW sample state
@@ -97,6 +98,7 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
             languages: [],
             min_rating: null,
             min_reviews: null,
+            min_players: null,
             year_from: null,
             year_to: null,
             hours_min: null,
@@ -296,6 +298,7 @@ export function sampleRows(count: number): Row[] {
             "72",
             "動作、獨立", // cjk-ok: Steam tag sample
             "95% · 極度好評（1,234 則）", // cjk-ok: zh-TW sample state
+            "5,678",
             "2026-11-02",
             "2019-05-01",
             "12.5 小時", // cjk-ok: zh-TW sample state

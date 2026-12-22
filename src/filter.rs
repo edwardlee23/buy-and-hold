@@ -93,6 +93,7 @@ impl Filter {
             + [
                 self.min_rating.is_some(),
                 self.min_reviews.is_some(),
+                self.min_players.is_some(),
                 self.year_from.is_some(),
                 self.year_to.is_some(),
                 self.hours_min.is_some(),
@@ -268,6 +269,7 @@ pub(crate) fn extra_matches(
         && meta_ok
         && at_least(rating, f.min_rating.map(u32::from))
         && f.min_reviews.is_none_or(|m| reviews >= m)
+        && at_least(r.players, f.min_players)
         && released.is_none_or(|range| r.release_ts.is_some_and(|ts| range.contains(&ts)))
         && hours_min_ok
         && hours_max_ok
@@ -313,6 +315,7 @@ mod tests {
             wishlist_added: None,
             recent_min: None,
             recent_earlier: false,
+            players: None,
             price_trend: None,
             score: None,
         }
@@ -1164,6 +1167,31 @@ mod tests {
         );
     }
 
+    /// A game without a count never matches, not even "at least 0"; 0 players is a count.
+    #[test]
+    fn players_filter_needs_a_count() {
+        let with = |appid, players| GameRow {
+            players,
+            ..row(appid)
+        };
+        let rows = [
+            with(1, None),
+            with(2, Some(0)),
+            with(3, Some(99)),
+            with(4, Some(100)),
+        ];
+        let matching = |min_players| {
+            let f = Filter {
+                min_players,
+                ..Filter::default()
+            };
+            ids(&rows, &f, &FilterContext::default())
+        };
+        assert_eq!(matching(None), [1, 2, 3, 4]);
+        assert_eq!(matching(Some(0)), [2, 3, 4]);
+        assert_eq!(matching(Some(100)), [4]);
+    }
+
     /// Each condition of "more filters" counts as 1; clearing only clears them, and the other
     /// filters are kept as they are.
     #[test]
@@ -1179,13 +1207,14 @@ mod tests {
             ..Filter::default()
         };
         assert_eq!(base.extra_count(), 0);
-        let conditions: [fn(&mut Filter); 15] = [
+        let conditions: [fn(&mut Filter); 16] = [
             |f| f.installed_only = true,
             |f| f.hidden_statuses = vec![crate::notes::NoteStatus::Finished],
             |f| f.features = vec![12],
             |f| f.languages = vec![7],
             |f| f.min_rating = Some(80),
             |f| f.min_reviews = Some(100),
+            |f| f.min_players = Some(100),
             |f| f.year_from = Some(2019),
             |f| f.year_to = Some(2020),
             |f| f.hours_min = Some(1),

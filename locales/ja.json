@@ -1,6 +1,7 @@
 {
     "list.separator": "、",
     "value.no_data": "データなし",
+    "value.not_fetched": "未取得",
     "playtime.never": "未プレイ",
     "playtime.hours": "{hours} 時間",
     "recent.none": "プレイなし",
@@ -29,6 +30,7 @@
     "column.score": "スコア",
     "column.tags": "タグ",
     "column.rating": "レビュー",
+    "column.players": "プレイ中の人数",
     "column.updated": "最終更新",
     "column.released": "リリース日",
     "column.playtime": "プレイ時間",
@@ -45,6 +47,7 @@
     "sort.wishlist_added": "ウィッシュリスト追加日",
     "header.sort": "クリック：この列だけで並べ替え（もう一度で逆順）\nShift+クリック：次の並べ替えキーに追加",
     "header.price": "ストアの価格（{currency}）。6 時間ごとに更新します",
+    "header.players": "現在プレイしている人数（Steam の集計）。更新は最大で 1 時間に 1 回です",
     "header.price_updated": "価格の更新日：{date}",
     "header.recent": "過去 30 日のプレイ時間です。このアプリの記録から計算しています（{date} から記録）",
     "header.recent_no_records": "過去 30 日のプレイ時間です。このアプリの記録から計算します（まだ記録がありません）",
@@ -288,6 +291,7 @@
     "fetch.source.reviews": "レビュー",
     "fetch.source.tag_list": "タグの一覧",
     "fetch.source.prices": "価格",
+    "fetch.source.players": "プレイ中の人数",
     "fetch.source.wishlist": "ウィッシュリスト",
     "fetch.source.achievements": "実績",
     "fetch.source.friend_library": "フレンドのライブラリ",
@@ -550,6 +554,7 @@
     "filter.at_low_hint": "このアプリが記録した価格とだけ比べます。Steam での過去最安値ではありません",
     "filter.min_rating": "好評率の下限 {value}%",
     "filter.min_reviews": "レビュー数の下限 {value} 件",
+    "filter.min_players": "プレイ中の人数の下限 {value} 人",
     "filter.year_from": "リリース年の下限 {value} 年",
     "filter.year_to": "リリース年の上限 {value} 年",
     "filter.hours_min": "プレイ時間の下限 {value} 時間",
@@ -715,6 +720,7 @@
     "cli.owned.no_key": "この一覧は所有ゲームの一覧から求めるため、API キーが必要です。先にアプリで設定してください",
     "cli.owned.not_saved": "アプリはこのアカウントの所有ゲームの一覧をまだ保存していません。API キーを設定した状態でアプリを開いてから、もう一度試してください",
     "cli.wishlist_not_saved": "アプリはこのアカウントのウィッシュリストをまだ保存していません。アプリを開いてから、もう一度試してください",
+    "cli.no_player_counts": "フィルターにプレイ中の人数の下限がありますが、アプリは1日以内にこれらのゲームの人数を取得していないため、該当するゲームがありません。アプリを開いてからもう一度試すか、--no-filter を使ってください",
     "cli.game_not_found": "AppID {appid} のゲームについては何もわかりません",
     "cli.write_failed": "出力を書き込めませんでした：{error}"
 }

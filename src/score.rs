@@ -334,6 +334,7 @@ mod tests {
             wishlist_added: None,
             recent_min: None,
             recent_earlier: false,
+            players: None,
             price_trend: None,
             score: None,
         }

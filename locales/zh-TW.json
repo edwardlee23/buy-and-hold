@@ -1,6 +1,7 @@
 {
     "list.separator": "、",
     "value.no_data": "無資料",
+    "value.not_fetched": "尚未抓取",
     "playtime.never": "沒玩過",
     "playtime.hours": "{hours} 小時",
     "recent.none": "沒玩",
@@ -29,6 +30,7 @@
     "column.score": "分數",
     "column.tags": "標籤",
     "column.rating": "評價",
+    "column.players": "線上人數",
     "column.updated": "最近更新",
     "column.released": "發行日",
     "column.playtime": "時數",
@@ -45,6 +47,7 @@
     "sort.wishlist_added": "加入願望清單時間",
     "header.sort": "點擊：只依此欄排序（再點切換方向）\nShift+點擊：加為下一層",
     "header.price": "{currency}，商店頁的售價；每 6 小時更新",
+    "header.players": "現在正在玩的人數，由 Steam 提供；最多每小時更新一次",
     "header.price_updated": "價格更新於 {date}",
     "header.recent": "近 30 天的遊玩時數，由本程式的紀錄計算；從 {date} 開始記錄",
     "header.recent_no_records": "近 30 天的遊玩時數，由本程式的紀錄計算；還沒有紀錄",
@@ -288,6 +291,7 @@
     "fetch.source.reviews": "評論",
     "fetch.source.tag_list": "標籤清單",
     "fetch.source.prices": "價格",
+    "fetch.source.players": "線上人數",
     "fetch.source.wishlist": "願望清單",
     "fetch.source.achievements": "成就",
     "fetch.source.friend_library": "好友遊戲庫",
@@ -550,6 +554,7 @@
     "filter.at_low_hint": "只和本程式記錄到的價格比，不是 Steam 的歷史最低價",
     "filter.min_rating": "好評率至少 {value} %",
     "filter.min_reviews": "評論數至少 {value} 則",
+    "filter.min_players": "線上人數至少 {value} 人",
     "filter.year_from": "發行年份從 {value} 年",
     "filter.year_to": "發行年份到 {value} 年",
     "filter.hours_min": "遊玩時數至少 {value} 小時",
@@ -713,6 +718,7 @@
     "cli.owned.no_key": "這份清單要從擁有的遊戲清單算出來，需要 API key，請先在主程式設定",
     "cli.owned.not_saved": "主程式還沒保存這個帳號的擁有遊戲清單。請在設定好 API key 的情況下開主程式一次，再試一次",
     "cli.wishlist_not_saved": "主程式還沒保存這個帳號的願望清單。請開主程式一次，再試一次",
+    "cli.no_player_counts": "篩選條件有最低線上人數，但主程式一天內沒有抓過這些遊戲的人數，所以沒有遊戲符合。請開主程式一次，再試一次，或使用 --no-filter",
     "cli.game_not_found": "不知道 AppID 為 {appid} 的遊戲",
     "cli.write_failed": "無法寫出結果：{error}"
 }

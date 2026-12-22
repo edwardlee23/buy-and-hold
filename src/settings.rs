@@ -576,6 +576,9 @@ const OLD_COLUMN_TITLES: [(&str, &str); 15] = [
     ("折扣", "discount"),      // cjk-ok: an old Chinese column title
 ];
 
+/// Columns added since widths are saved under ids; they never had an old title.
+const NEWER_COLUMNS: [&str; 1] = ["players"];
+
 /// Converts widths saved under the old column titles to column ids. Ids stay, and win over
 /// the old title of the same column; unknown keys are dropped.
 pub fn upgrade_column_widths(old: HashMap<String, u16>) -> HashMap<String, u16> {
@@ -585,6 +588,10 @@ pub fn upgrade_column_widths(old: HashMap<String, u16>) -> HashMap<String, u16> 
             let width = old.get(id).or_else(|| old.get(title))?;
             Some((id.to_string(), *width))
         })
+        .chain(NEWER_COLUMNS.iter().filter_map(|&id| {
+            let width = old.get(id)?;
+            Some((id.to_string(), *width))
+        }))
         .collect()
 }
 
@@ -1158,8 +1165,14 @@ mod tests {
             assert_eq!(upgrade_column_widths(widths(&[(title, 123)])), want);
             assert_eq!(upgrade_column_widths(want.clone()), want);
         }
-        let ids = UPGRADES.map(|(_, id)| id);
-        assert_eq!(ids, crate::app::columns::COLUMNS.map(|c| c.id));
+        // Every column of today, the newer ones too.
+        let ids = crate::app::columns::COLUMNS.map(|c| c.id);
+        let want = widths(&ids.map(|id| (id, 123)));
+        assert_eq!(upgrade_column_widths(want.clone()), want);
+        let old: Vec<_> = (ids.into_iter())
+            .filter(|id| !NEWER_COLUMNS.contains(id))
+            .collect();
+        assert_eq!(old, UPGRADES.map(|(_, id)| id));
     }
 
     #[test]
@@ -1328,6 +1341,7 @@ mod tests {
                 wishlist_added: None,
                 recent_min: None,
                 recent_earlier: false,
+                players: None,
                 price_trend: None,
                 score: None,
             };

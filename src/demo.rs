@@ -107,6 +107,9 @@ struct Store {
     positive: Option<u8>,
     /// Steam's review score, 1 (overwhelmingly negative) to 9 (overwhelmingly positive).
     score: Option<u8>,
+    /// Players in the game when the facts were fetched; none when Steam has no count.
+    #[serde(default)]
+    players: Option<u32>,
     /// Prices by store region code (`US`, `TW`).
     #[serde(default)]
     price: HashMap<String, Price>,
@@ -669,6 +672,20 @@ fn write_data(
         for (id, store) in all {
             put(id, Source::StoreItems(l), &store_item(id, store, l))?;
         }
+    }
+    let all = (lib.games.iter().map(|g| (g.appid, &g.store)))
+        .chain(lib.wishlist.iter().map(|w| (w.appid, &w.store)));
+    for (id, store) in all {
+        // As Steam answers, with result 42 for an app it has no count for.
+        let response = match store.players {
+            Some(n) => json!({"player_count": n, "result": 1}),
+            None => json!({"result": 42}),
+        };
+        put(
+            id,
+            Source::Players,
+            &json!({"response": response}).to_string(),
+        )?;
     }
     let owned = |ids: &mut dyn Iterator<Item = &Game>| {
         let games: Vec<_> = ids
@@ -1476,6 +1493,28 @@ mod tests {
             .chain(lib.wishlist.iter().map(|w| w.appid))
             .collect();
         assert_eq!(ids.len(), lib.games.len() + lib.wishlist.len());
+    }
+
+    /// The number of players is as Steam answers it; a game without one gets Steam's "no count".
+    #[test]
+    fn games_have_their_number_of_players() {
+        use crate::fetch::parse::parse_players;
+        let dir = TempDir::new("players");
+        let env = build(&dir.0, Lang::En, NOW, None).unwrap();
+        let cache = Cache::open(&env.data_dir().join("cache.sqlite")).unwrap();
+        let lib = library();
+        assert!(
+            game(&lib, STARDEW_VALLEY)
+                .store
+                .players
+                .is_some_and(|n| n > 0)
+        );
+        let all = (lib.games.iter().map(|g| (g.appid, &g.store)))
+            .chain(lib.wishlist.iter().map(|w| (w.appid, &w.store)));
+        for (id, store) in all {
+            let body = cache.body(id, Source::Players).unwrap().unwrap();
+            assert_eq!(parse_players(&body).unwrap(), store.players, "{id}");
+        }
     }
 
     /// The other languages show the English texts.
