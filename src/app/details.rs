@@ -4,9 +4,10 @@ use serde::Serialize;
 
 use super::App;
 use super::columns::{COLUMNS, column_label};
-use super::format::{cell_texts, price_record_hint};
+use super::format::{cell_texts, format_date, or_status, price_record_hint};
 use super::game_actions::GameActionItem;
 use super::game_history::GameHistory;
+use super::news::News;
 use super::notes::NoteEdit;
 use super::snapshot::Item;
 use crate::filter::LANGUAGE_OPTIONS;
@@ -40,6 +41,7 @@ pub struct Details {
     /// When the achievements' rates were fetched (Unix seconds); the list is read again when it
     /// changes.
     achievement_rates_at: Option<i64>,
+    news: News,
     /// The value and weight of each score factor, one per line.
     score: String,
     pub(super) history: GameHistory,
@@ -76,6 +78,7 @@ impl App {
     pub fn details(&self, appid: u32) -> Option<Details> {
         let r = self.rows.iter().find(|r| r.appid == appid)?;
         let cells = cell_texts(r, self.pending_for(appid));
+        let news = self.news(appid);
         let mut fields = Vec::new();
         for (column, text) in COLUMNS.into_iter().skip(1).zip(cells) {
             match column.field {
@@ -92,12 +95,14 @@ impl App {
             fields.push(Field {
                 id: column.id,
                 label: column_label(column.id),
-                value: if column.field == Some(SortField::Players) {
-                    self.players_text(r)
-                } else if text.is_empty() {
-                    t!("value.no_data")
-                } else {
-                    text
+                value: match column.field {
+                    Some(SortField::Players) => self.players_text(r),
+                    // The panel asks for the news whatever the table shows.
+                    Some(SortField::LastUpdate) => {
+                        or_status(r.last_update.map(format_date), news.not_here_yet())
+                    }
+                    _ if text.is_empty() => t!("value.no_data"),
+                    _ => text,
                 },
             });
         }
@@ -137,6 +142,7 @@ impl App {
             fields,
             achievement_lang: self.api_list_lang(appid),
             achievement_rates_at: self.achievement_rates_at(appid),
+            news,
             score: self.explain(appid),
             history: self.game_history(appid),
             note,

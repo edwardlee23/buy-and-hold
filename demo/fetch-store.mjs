@@ -9,9 +9,11 @@
 // - ISteamUserStats/GetNumberOfCurrentPlayers: the players in each game at that moment;
 // - IPlayerService/GetGameAchievements, only for a game whose achievements the demo player has
 //   (its "unlocked"): their names, descriptions and how many of all players have each;
+// - ISteamNews/GetNewsForApp: the titles, dates and addresses of the developer's latest news, never
+//   the articles; the newest one's date is the demo's last update, as Steam's own date is only in
+//   Steam's local files;
 // - IStoreService/GetTagList: the tags' names in English and Traditional Chinese.
-// The last update has no such source (the app reads it from Steam's local files), so the demo has
-// none. The requests keep to the app's throttle: one per 1.5 seconds per host, and a 60 second
+// The requests keep to the app's throttle: one per 1.5 seconds per host, and a 60 second
 // pause on HTTP 429 or 403, or an empty reply; library.json is written only when all succeeded.
 //
 //   node demo/fetch-store.mjs
@@ -219,6 +221,19 @@ export function achievements(en, zh) {
     });
 }
 
+/** The address of the developer's own latest news of a game, as the app asks. */
+export function newsUrl(appid) {
+    return `${API}/ISteamNews/GetNewsForApp/v2/?appid=${appid}&count=5&maxlength=1&feeds=steam_community_announcements`;
+}
+
+/** What the demo keeps of a GetNewsForApp reply: no article text, and only https addresses. */
+export function news(reply) {
+    return (reply?.appnews?.newsitems ?? [])
+        .filter((n) => n.feedname === "steam_community_announcements" && n.url?.startsWith("https://"))
+        .map((n) => ({ title: n.title.trim(), date: n.date, feed: n.feedlabel, url: n.url }))
+        .sort((a, b) => b.date - a.date);
+}
+
 /** The GetTagList address of the tag names in a Steam language (english, tchinese). */
 export function tagListUrl(language) {
     return `${API}/IStoreService/GetTagList/v1/?language=${language}`;
@@ -309,6 +324,7 @@ async function main() {
             const inChinese = await get(achievementsUrl(entry.appid, "tchinese"));
             entry.store.achievements = achievements(inEnglish, inChinese);
         }
+        entry.store.news = news(await get(newsUrl(entry.appid)));
         console.log(`${entry.appid} ${english.name}`);
     }
     library.tags = tagList(entries.map((e) => e.store), en, zh);

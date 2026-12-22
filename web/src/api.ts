@@ -80,4 +80,7 @@ export const getGameActions = (id: number) =>
 export const getAchievements = (id: number, order: AchievementOrder) =>
     invoke<Achievement[]>("get_achievements", { id, order });
 
+/** Asks for the game's news when it is not known, or old; it comes with the details. */
+export const requestNews = (id: number) => invoke<void>("request_news", { id });
+
 export const getStats = (period: Period) => invoke<Stats>("get_stats", { period });

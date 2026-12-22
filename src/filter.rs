@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use chrono::{Datelike, Local, NaiveDate, NaiveTime, TimeZone};
+use chrono::{Datelike, Local, Months, NaiveDate, NaiveTime, TimeZone};
 
 use crate::model::{Filter, GameRow};
 use crate::region::Region;
@@ -94,6 +94,8 @@ impl Filter {
                 self.min_rating.is_some(),
                 self.min_reviews.is_some(),
                 self.min_players.is_some(),
+                self.updated_within.is_some(),
+                self.not_updated_for.is_some(),
                 self.year_from.is_some(),
                 self.year_to.is_some(),
                 self.hours_min.is_some(),
@@ -209,10 +211,42 @@ fn release_range(
     Some(start..end)
 }
 
-/// The time range of the release year condition in "more filters"; worked out once when filtering
+/// What the conditions on dates in "more filters" compare with; worked out once when filtering
 /// starts, and passed to extra_matches for each row.
-pub(crate) fn release_bounds(f: &Filter) -> Option<Range<i64>> {
-    release_range(f.year_from, f.year_to, release_year)
+pub(crate) struct Bounds {
+    /// The time range of the release years.
+    released: Option<Range<i64>>,
+    /// The day the months of updated_within go back to: an update on it is that many months old.
+    updated_after: Option<NaiveDate>,
+    /// The same for not_updated_for.
+    updated_until: Option<NaiveDate>,
+}
+
+impl Bounds {
+    pub(crate) fn of(f: &Filter, today: NaiveDate) -> Self {
+        // A day that the shorter month does not have becomes its last one.
+        let months_ago = |n: u32| {
+            let day = today.checked_sub_months(Months::new(n));
+            day.unwrap_or(NaiveDate::MIN)
+        };
+        Self {
+            released: release_range(f.year_from, f.year_to, release_year),
+            updated_after: f.updated_within.map(months_ago),
+            updated_until: f.not_updated_for.map(months_ago),
+        }
+    }
+
+    /// The two conditions on the last update. For the same number of months every game with a date
+    /// matches exactly one of them; one without a date matches neither.
+    fn update_matches(&self, last_update: Option<i64>) -> bool {
+        if self.updated_after.is_none() && self.updated_until.is_none() {
+            return true;
+        }
+        let day = last_update
+            .and_then(|ts| Local.timestamp_opt(ts, 0).single())
+            .map(|time| time.date_naive());
+        self.updated_after.is_none_or(|limit| day > Some(limit)) && at_most(day, self.updated_until)
+    }
 }
 
 /// A threshold that is set: a value without data does not match.
@@ -224,14 +258,8 @@ fn at_most<T: PartialOrd>(value: Option<T>, max: Option<T>) -> bool {
     max.is_none_or(|m| value.is_some_and(|v| v <= m))
 }
 
-/// Whether all conditions of "more filters" match. released is the release time range worked out by
-/// release_bounds.
-pub(crate) fn extra_matches(
-    r: &GameRow,
-    f: &Filter,
-    ctx: &FilterContext,
-    released: Option<&Range<i64>>,
-) -> bool {
+/// Whether all conditions of "more filters" match.
+pub(crate) fn extra_matches(r: &GameRow, f: &Filter, ctx: &FilterContext, bounds: &Bounds) -> bool {
     let facts = GameFacts {
         appid: r.appid,
         name: &r.name,
@@ -270,7 +298,9 @@ pub(crate) fn extra_matches(
         && at_least(rating, f.min_rating.map(u32::from))
         && f.min_reviews.is_none_or(|m| reviews >= m)
         && at_least(r.players, f.min_players)
-        && released.is_none_or(|range| r.release_ts.is_some_and(|ts| range.contains(&ts)))
+        && bounds.update_matches(r.last_update)
+        && (bounds.released.as_ref())
+            .is_none_or(|range| r.release_ts.is_some_and(|ts| range.contains(&ts)))
         && hours_min_ok
         && hours_max_ok
         && at_least(achieved, achievements_min.map(u32::from))
@@ -1192,6 +1222,89 @@ mod tests {
         assert_eq!(matching(Some(100)), [4]);
     }
 
+    /// The local days on which the update conditions change over, with the first and last second of
+    /// each; a game without a date matches neither.
+    #[test]
+    fn update_conditions_split_the_games_at_the_day_n_months_ago() {
+        let date = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        let at = |day: NaiveDate, h, m, s| {
+            let time = day.and_hms_opt(h, m, s).unwrap();
+            Some(Local.from_local_datetime(&time).unwrap().timestamp())
+        };
+        for (today, months, limit) in [
+            (date(2026, 12, 22), 1, date(2026, 11, 22)),
+            (date(2026, 12, 22), 12, date(2025, 12, 22)),
+            (date(2026, 1, 15), 3, date(2025, 10, 15)),
+            // The shorter month has no such day.
+            (date(2026, 3, 31), 1, date(2026, 2, 28)),
+            (date(2028, 3, 30), 1, date(2028, 2, 29)),
+            (date(2026, 12, 22), 0, date(2026, 12, 22)),
+        ] {
+            let bounds = |within, not_for| {
+                let f = Filter {
+                    updated_within: within,
+                    not_updated_for: not_for,
+                    ..Filter::default()
+                };
+                Bounds::of(&f, today)
+            };
+            let within = bounds(Some(months), None);
+            let not_for = bounds(None, Some(months));
+            let next = limit.succ_opt().unwrap();
+            for (time, recent) in [
+                (at(limit.pred_opt().unwrap(), 12, 0, 0), false),
+                (at(limit, 0, 0, 0), false),
+                (at(limit, 23, 59, 59), false),
+                (at(next, 0, 0, 0), true),
+                (at(today.succ_opt().unwrap(), 12, 0, 0), true),
+            ] {
+                assert_eq!(within.update_matches(time), recent, "{today} {time:?}");
+                assert_eq!(not_for.update_matches(time), !recent, "{today} {time:?}");
+            }
+            for none in [None, Some(i64::MAX)] {
+                assert!(!within.update_matches(none) && !not_for.update_matches(none));
+                assert!(bounds(None, None).update_matches(none), "no condition");
+            }
+        }
+        // Longer ago than there are dates.
+        let f = Filter {
+            updated_within: Some(u32::MAX),
+            ..Filter::default()
+        };
+        let all = Bounds::of(&f, date(2026, 12, 22));
+        assert!(all.update_matches(Some(0)) && !all.update_matches(None));
+    }
+
+    /// The conditions count from today, and both together are a range.
+    #[test]
+    fn update_conditions_filter_the_rows() {
+        let days_ago = |days: i64| Some(Local::now().timestamp() - days * 86_400);
+        let rows = [
+            (1, days_ago(5)),
+            (2, days_ago(100)),
+            (3, days_ago(800)),
+            (4, None),
+        ]
+        .map(|(appid, last_update)| GameRow {
+            last_update,
+            ..row(appid)
+        });
+        let matching = |updated_within, not_updated_for| {
+            let f = Filter {
+                updated_within,
+                not_updated_for,
+                ..Filter::default()
+            };
+            ids(&rows, &f, &FilterContext::default())
+        };
+        assert_eq!(matching(None, None), [1, 2, 3, 4]);
+        assert_eq!(matching(Some(1), None), [1]);
+        assert_eq!(matching(Some(12), None), [1, 2]);
+        assert_eq!(matching(None, Some(1)), [2, 3]);
+        assert_eq!(matching(None, Some(12)), [3]);
+        assert_eq!(matching(Some(12), Some(1)), [2]);
+    }
+
     /// Each condition of "more filters" counts as 1; clearing only clears them, and the other
     /// filters are kept as they are.
     #[test]
@@ -1207,7 +1320,7 @@ mod tests {
             ..Filter::default()
         };
         assert_eq!(base.extra_count(), 0);
-        let conditions: [fn(&mut Filter); 16] = [
+        let conditions: [fn(&mut Filter); 18] = [
             |f| f.installed_only = true,
             |f| f.hidden_statuses = vec![crate::notes::NoteStatus::Finished],
             |f| f.features = vec![12],
@@ -1215,6 +1328,8 @@ mod tests {
             |f| f.min_rating = Some(80),
             |f| f.min_reviews = Some(100),
             |f| f.min_players = Some(100),
+            |f| f.updated_within = Some(3),
+            |f| f.not_updated_for = Some(12),
             |f| f.year_from = Some(2019),
             |f| f.year_to = Some(2020),
             |f| f.hours_min = Some(1),

@@ -118,6 +118,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         pending_restore: None,
         restored_choice: None,
         players_asked: false,
+        updates_asked: false,
         players_checked: 0,
         players_changed: false,
         window_shown: true,

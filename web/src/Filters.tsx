@@ -158,6 +158,8 @@ function MoreFilters({ ui, run }: Props) {
             {number("min_rating", t("filter.min_rating", { value: SLOT }), 80, 0, 100)}
             {number("min_reviews", t("filter.min_reviews", { value: SLOT }), 100, 0, 10_000_000)}
             {number("min_players", t("filter.min_players", { value: SLOT }), 100, 0, 10_000_000)}
+            {number("updated_within", t("filter.updated_within", { value: SLOT }), 6, 1, 600)}
+            {number("not_updated_for", t("filter.not_updated_for", { value: SLOT }), 12, 1, 600)}
             {number(
                 "year_from",
                 t("filter.year_from", { value: SLOT }),

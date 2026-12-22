@@ -205,6 +205,7 @@ pub fn run() {
             commands::get_details,
             commands::get_game_actions,
             commands::get_achievements,
+            commands::request_news,
             commands::set_key,
             commands::delete_key,
             commands::notes_path,

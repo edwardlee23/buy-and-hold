@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::filter::{FilterContext, extra_matches, release_bounds};
+use crate::filter::{Bounds, FilterContext, extra_matches};
 use crate::history::PriceTrend;
 pub use crate::notes::{Note, NoteStatus};
 use crate::region::Region;
@@ -64,7 +64,8 @@ pub struct GameRow {
     /// Store tags, by weight descending (appinfo has at most 20; the table only shows the first 5).
     pub tags: Vec<Tag>,
     pub review: Option<Review>,
-    /// When the public branch was last published (timeupdated of appinfo).
+    /// When the public branch was last published (timeupdated of appinfo); for a game without one,
+    /// when its developer last announced something (see app/news.rs).
     pub last_update: Option<i64>,
     /// Text for display: the original string of appdetails, or the custom release text of GetItems
     /// (such as a planned quarter); when None, the date of release_ts is shown.
@@ -372,6 +373,12 @@ pub struct Filter {
     /// Lowest number of players now; games without a count do not match.
     #[serde(default)]
     pub min_players: Option<u32>,
+    /// Last updated within this many months, or not for this many or more; both in calendar months
+    /// back from today. Games without a last update match neither.
+    #[serde(default)]
+    pub updated_within: Option<u32>,
+    #[serde(default)]
+    pub not_updated_for: Option<u32>,
     /// Release year from and to (inclusive).
     #[serde(default)]
     pub year_from: Option<i32>,
@@ -449,13 +456,13 @@ fn tags_match(r: &GameRow, f: &Filter) -> bool {
 /// Filters; `kind == None` (data not fetched yet) counts as a game.
 pub fn filter_rows<'a>(rows: &'a [GameRow], f: &Filter, ctx: &FilterContext) -> Vec<&'a GameRow> {
     let query = f.name_query.trim().to_lowercase();
-    let released = release_bounds(f);
+    let bounds = Bounds::of(f, chrono::Local::now().date_naive());
     rows.iter()
         .filter(|r| query.is_empty() || r.name.to_lowercase().contains(&query))
         .filter(|r| !f.unplayed_only || r.playtime_min == 0)
         .filter(|r| f.show_non_games || r.kind.as_deref().is_none_or(|k| k == "game"))
         .filter(|r| tags_match(r, f))
-        .filter(|r| extra_matches(r, f, ctx, released.as_ref()))
+        .filter(|r| extra_matches(r, f, ctx, &bounds))
         .collect()
 }
 

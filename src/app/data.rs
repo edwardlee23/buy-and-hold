@@ -8,6 +8,7 @@ use chrono::NaiveDate;
 use super::App;
 use super::format::Pending;
 use super::menus::effective_choice;
+use super::news::announced;
 use super::players::players_of;
 use crate::cache::{Cache, Cached, Source as CacheSource};
 use crate::fetch::parse::OwnedGame;
@@ -58,8 +59,9 @@ fn pending_of(cache: &Cache, appid: u32, lang: Lang, now: i64) -> Pending {
         tags: false,
         // Only wishlist rows need a price; build_row decides.
         price: false,
-        // build_row_data looks it up.
+        // build_row_data looks them up.
         players: false,
+        updated: false,
     }
 }
 
@@ -95,7 +97,8 @@ fn unique_tags(rows: &[GameRow]) -> Vec<Tag> {
 }
 
 /// Last update: when appinfo's public branch was last released; None when appinfo was not read or lacks the game.
-fn app_updated(meta: Option<&AppMetaMap>, appid: u32) -> Option<i64> {
+/// Then the game's news may have one (see news.rs).
+pub(super) fn app_updated(meta: Option<&AppMetaMap>, appid: u32) -> Option<i64> {
     meta?.get(&appid)?.updated
 }
 
@@ -567,6 +570,12 @@ impl App {
                 pending.tags = tags.is_empty() && pending.details;
                 let (players, players_pending) = players_of(c, appid, now);
                 pending.players = players_pending;
+                let (last_update, awaited) = match last_update {
+                    Some(at) => (Some(at), false),
+                    None => announced(c, appid, now),
+                };
+                // Only asked for when it is known that appinfo has none.
+                pending.updated = awaited && !self.without_update(&[appid]).is_empty();
                 (
                     GameRow {
                         last_update,
@@ -1431,6 +1440,7 @@ mod tests {
         tags: false,
         price: false,
         players: true,
+        updated: false,
     };
 
     #[test]

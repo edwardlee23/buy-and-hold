@@ -482,6 +482,115 @@ fn achievement_rate(v: &Value) -> Option<(String, f64)> {
         .then(|| (name.to_owned(), percent))
 }
 
+/// The feed with the announcements of a game's own developer; all others are what others wrote.
+pub const OWN_FEED: &str = "steam_community_announcements";
+
+/// The last second of the year 9999: a later date is not one.
+const MAX_NEWS_DATE: i64 = 253_402_300_799;
+
+/// One item of GetNewsForApp. Its texts are plain text, and the address is as Steam gave it: check
+/// it before it is used (http::web_page_url).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewsItem {
+    pub id: String,
+    pub title: String,
+    /// Unix seconds.
+    pub date: i64,
+    /// The feed's name for people.
+    pub feed: String,
+    /// From the game's own developer (OWN_FEED).
+    pub own: bool,
+    pub url: String,
+}
+
+/// Reply of GetNewsForApp, the newest first. Empty when there is none: Steam answers with an empty
+/// list, or with `{}` for an app it does not know. Items without an id, a title or a date are
+/// left out.
+pub fn parse_news(json: &str) -> Result<Vec<NewsItem>, FetchError> {
+    let v = parse_json(json)?;
+    if v.as_object().is_some_and(serde_json::Map::is_empty) {
+        return Ok(Vec::new());
+    }
+    let list = v
+        .get("appnews")
+        .and_then(|n| n.get("newsitems"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| missing("newsitems"))?;
+    let mut items: Vec<NewsItem> = list.iter().filter_map(news_item).collect();
+    items.sort_by_key(|i| std::cmp::Reverse(i.date));
+    Ok(items)
+}
+
+fn news_item(v: &Value) -> Option<NewsItem> {
+    let text = |key: &str| {
+        let text = plain_text(v.get(key)?.as_str()?);
+        (!text.is_empty()).then_some(text)
+    };
+    let date = v.get("date")?.as_i64()?;
+    if !(1..=MAX_NEWS_DATE).contains(&date) {
+        return None;
+    }
+    let feedname = text("feedname").unwrap_or_default();
+    Some(NewsItem {
+        id: text("gid")?,
+        title: text("title")?,
+        date,
+        own: feedname == OWN_FEED,
+        feed: text("feedlabel").unwrap_or(feedname),
+        url: v.get("url")?.as_str()?.to_owned(),
+    })
+}
+
+/// When the game's own developer last announced something; other feeds do not count.
+pub fn last_announcement(items: &[NewsItem]) -> Option<i64> {
+    items.iter().filter(|i| i.own).map(|i| i.date).max()
+}
+
+/// Text that may have HTML character references in it, as plain text on one line. Tags are not
+/// looked for: they are shown as they are, never as HTML.
+fn plain_text(s: &str) -> String {
+    let mut parts = s.split('&');
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let decoded = part
+            .split_once(';')
+            .and_then(|(name, rest)| Some((character(name)?, rest)));
+        match decoded {
+            Some((c, rest)) => {
+                out.push(c);
+                out.push_str(rest);
+            }
+            None => {
+                out.push('&');
+                out.push_str(part);
+            }
+        }
+    }
+    let words = out.split(|c: char| c.is_whitespace() || c.is_control());
+    let words: Vec<&str> = words.filter(|w| !w.is_empty()).collect();
+    words.join(" ")
+}
+
+/// The character of an HTML reference, without its `&` and `;`.
+fn character(name: &str) -> Option<char> {
+    match name {
+        "amp" => Some('&'),
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        "nbsp" => Some(' '),
+        _ => {
+            let number = name.strip_prefix('#')?;
+            let code = match number.strip_prefix(['x', 'X']) {
+                Some(hex) => u32::from_str_radix(hex, 16),
+                None => number.parse(),
+            };
+            char::from_u32(code.ok()?)
+        }
+    }
+}
+
 /// Reply of GetPlayerAchievements. A game without achievements is empty; None when Steam says the profile is not public.
 /// The official docs do not describe the error content: "not public" was seen on a real account, "no achievements" is a community report.
 /// Any reply not recognized is Err, counted as a failed fetch, and the old data is kept.
@@ -919,6 +1028,93 @@ mod tests {
         );
         assert_eq!(g[1].name, "");
         assert_eq!(g[1].last_played, None);
+    }
+
+    #[test]
+    fn news_is_the_newest_first_and_only_the_developers_counts_as_an_update() {
+        let reply = r#"{"appnews":{"appid":10,"count":9,"newsitems":[
+            {"gid":"1","title":"Patch 1","url":"https://news.example/1","feedlabel":"Community Announcements","feedname":"steam_community_announcements","date":100,"contents":"x"},
+            {"gid":"2","title":"A review","url":"http://news.example/2","feedlabel":"Some Magazine","feedname":"magazine","date":300},
+            {"gid":"3","title":"Patch 2","url":"https://news.example/3","feedname":"steam_community_announcements","date":200},
+            {"gid":"4","title":"No date","url":"https://news.example/4","feedname":"steam_community_announcements"},
+            {"gid":"5","title":"Date 0","url":"https://news.example/5","feedname":"steam_community_announcements","date":0},
+            {"gid":"6","title":"Too late","url":"https://news.example/6","feedname":"steam_community_announcements","date":253402300800},
+            {"gid":"7","title":" &nbsp; ","url":"https://news.example/7","date":400},
+            {"gid":7,"title":"Id is no text","url":"https://news.example/8","date":400},
+            {"gid":"9","title":"No address","date":400}]}}"#;
+        let item = |id: &str, title: &str, date, feed: &str, own, url: &str| NewsItem {
+            id: id.into(),
+            title: title.into(),
+            date,
+            feed: feed.into(),
+            own,
+            url: url.into(),
+        };
+        let news = parse_news(reply).unwrap();
+        assert_eq!(
+            news,
+            [
+                item(
+                    "2",
+                    "A review",
+                    300,
+                    "Some Magazine",
+                    false,
+                    "http://news.example/2"
+                ),
+                item(
+                    "3",
+                    "Patch 2",
+                    200,
+                    OWN_FEED,
+                    true,
+                    "https://news.example/3"
+                ),
+                item(
+                    "1",
+                    "Patch 1",
+                    100,
+                    "Community Announcements",
+                    true,
+                    "https://news.example/1"
+                ),
+            ]
+        );
+        assert_eq!(last_announcement(&news), Some(200), "not the magazine's");
+        assert_eq!(last_announcement(&news[..1]), None);
+        let last =
+            r#"{"appnews":{"newsitems":[{"gid":"1","title":"T","url":"","date":253402300799}]}}"#;
+        assert_eq!(parse_news(last).unwrap()[0].date, MAX_NEWS_DATE);
+        for none in ["{}", r#"{"appnews":{"appid":10,"newsitems":[],"count":0}}"#] {
+            assert_eq!(parse_news(none), Ok(vec![]), "{none}");
+        }
+        for json in ["<html>", "[]", "null", r#"{"appnews":{"appid":10}}"#] {
+            assert!(
+                matches!(parse_news(json), Err(FetchError::Parse(_))),
+                "{json}"
+            );
+        }
+    }
+
+    #[test]
+    fn news_titles_become_plain_text() {
+        for (title, text) in [
+            ("Update 1.2", "Update 1.2"),
+            (
+                "Tom &amp; Ann&#39;s &quot;Day&quot; &lt;3",
+                "Tom & Ann's \"Day\" <3",
+            ),
+            ("&#x41;&#X42;&#67;&apos;&gt;", "ABC'>"),
+            ("&amp;lt;b&amp;gt;", "&lt;b&gt;"),
+            ("<b>Bold</b>", "<b>Bold</b>"),
+            ("R&D; Q&A & more", "R&D; Q&A & more"),
+            ("&#xD800; &#x110000; &#; &;", "&#xD800; &#x110000; &#; &;"),
+            (" a\r\n\tb&#7;&nbsp;c\u{85}d ", "a b c d"),
+            ("&", "&"),
+            ("", ""),
+        ] {
+            assert_eq!(plain_text(title), text, "{title}");
+        }
     }
 
     #[test]

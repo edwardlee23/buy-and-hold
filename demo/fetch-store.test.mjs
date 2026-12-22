@@ -9,6 +9,8 @@ import {
     items,
     itemsUrl,
     languages,
+    news,
+    newsUrl,
     PAUSE_MS,
     players,
     playersUrl,
@@ -110,6 +112,35 @@ test("achievements have both languages and the share of players, without a key",
         { id: "B", name: { en: "Two", "zh-TW": "Two" }, desc: { en: "", "zh-TW": "" }, hidden: true, rate: "50.0" },
     ]);
     assert.deepEqual(achievements({ response: {} }, null), []);
+});
+
+test("news keeps the title, date, feed and address of the developer's own items, newest first", () => {
+    const url = new URL(newsUrl(620));
+    assert.equal(url.origin + url.pathname, "https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/");
+    assert.equal(url.searchParams.get("feeds"), "steam_community_announcements");
+    assert.equal(url.searchParams.has("key"), false);
+    const item = (patch) => ({
+        gid: "1",
+        title: " One ",
+        url: "https://news.example/1",
+        contents: "The article",
+        feedlabel: "Announcements",
+        date: 5,
+        feedname: "steam_community_announcements",
+        ...patch,
+    });
+    const newsitems = [
+        item({}),
+        item({ title: "Two", date: 9 }),
+        item({ feedname: "magazine" }),
+        item({ url: "http://news.example/1" }),
+    ];
+    const kept = { feed: "Announcements", url: "https://news.example/1" };
+    assert.deepEqual(news({ appnews: { newsitems } }), [
+        { title: "Two", date: 9, ...kept },
+        { title: "One", date: 5, ...kept },
+    ]);
+    assert.deepEqual(news({}), []);
 });
 
 test("partial controller support comes from its field or from category 18", () => {

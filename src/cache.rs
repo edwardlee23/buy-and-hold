@@ -81,6 +81,9 @@ pub enum Source {
     /// One game's GetGlobalAchievementPercentagesForApp reply, the same for every language and
     /// account; also when Steam has no rates for it.
     AchievementRates,
+    /// One game's GetNewsForApp reply (only its developer's own announcements), the same for every
+    /// language and account; also when it has none.
+    News,
     /// Games where one account's achievement request answered "not public"; only failure records. Kept apart from failures for other reasons,
     /// so only these can be cleared once the user makes the profile public.
     AchievementsPrivate(u32),
@@ -91,7 +94,7 @@ pub enum Source {
 
 impl Source {
     /// Cache lifetime in seconds: appdetails and the tag list 30 days, GetItems, reviews and achievements 7 days (GetItems includes reviews),
-    /// the wishlist and how many players have each achievement 1 day, prices 6 hours (they change fast), the number of players now 1 hour (see lifetime).
+    /// the wishlist, the news and how many players have each achievement 1 day, prices 6 hours (they change fast), the number of players now 1 hour (see lifetime).
     pub fn ttl_secs(self) -> i64 {
         match self {
             Source::AppDetails(_) | Source::TagList(_) => 30 * 86_400,
@@ -99,7 +102,7 @@ impl Source {
             | Source::Reviews(_)
             | Source::Achievements(..)
             | Source::AchievementsPrivate(_) => 7 * 86_400,
-            Source::Wishlist | Source::Owned(_) | Source::AchievementRates => 86_400,
+            Source::Wishlist | Source::Owned(_) | Source::AchievementRates | Source::News => 86_400,
             Source::Price(_) => 6 * 3_600,
             Source::Players => 3_600,
         }
@@ -114,11 +117,21 @@ impl Source {
         }
     }
 
-    /// How long a failure record holds, in seconds: 1 day, but no longer than the data would. How
-    /// many players have each achievement 1 hour: it is asked for one game at a time, when shown.
+    /// How long this content holds for the table, in seconds (see Cache::due). As lifetime, but news
+    /// 7 days: the table takes only the date of the last update from it, for many games.
+    fn table_lifetime(self, body: &str) -> i64 {
+        match self {
+            Source::News => 7 * 86_400,
+            _ => self.lifetime(body),
+        }
+    }
+
+    /// How long a failure record holds, in seconds: 1 day, but no longer than the data would. The
+    /// news and how many players have each achievement 1 hour: they are asked for one game at a
+    /// time, when shown.
     fn failure_secs(self) -> i64 {
         match self {
-            Source::AchievementRates => 3_600,
+            Source::AchievementRates | Source::News => 3_600,
             _ => FAILURE_TTL_SECS.min(self.ttl_secs()),
         }
     }
@@ -140,6 +153,8 @@ impl Source {
                 with_language(format!("achievements_{accountid}"), lang)
             }
             Source::AchievementRates => "achievement_rates".into(),
+            // Not "news": that was the source removed in 2026-12, which init deletes.
+            Source::News => "game_news".into(),
             Source::AchievementsPrivate(accountid) => {
                 format!("achievements_private_{accountid}").into()
             }
@@ -195,15 +210,16 @@ pub enum Cached {
 struct Record(Option<String>, Option<i64>, Option<i64>);
 
 impl Record {
-    /// Order of checks: recent failure, then fresh, then stale, then no data.
-    fn state(self, src: Source, now: i64) -> Cached {
+    /// Order of checks: recent failure, then fresh, then stale, then no data. The content is fresh
+    /// for as long as lifetime says.
+    fn state(self, src: Source, now: i64, lifetime: fn(Source, &str) -> i64) -> Cached {
         let Record(body, fetched_at, failed_at) = self;
         if failed_at.is_some_and(|t| within(t, now, src.failure_secs())) {
             return Cached::FailedRecently;
         }
         match (body, fetched_at) {
             // A negative fetch time: expire_app marked it as needing a refetch.
-            (Some(b), Some(t)) if t >= 0 && within(t, now, src.lifetime(&b)) => Cached::Fresh(b),
+            (Some(b), Some(t)) if t >= 0 && within(t, now, lifetime(src, &b)) => Cached::Fresh(b),
             (Some(b), _) => Cached::Stale(b),
             _ => Cached::Missing,
         }
@@ -285,8 +301,8 @@ impl Cache {
                 fetched_at INTEGER NULL,
                 failed_at INTEGER NULL
             );
-            -- Records left by the old appreviews endpoint (retired 2026-10-22), the removed news source (replaced by
-            -- appinfo since 2026-12-07) and the SteamSpy source (replaced by official tag IDs) are no longer read; delete them so they take no space.
+            -- Records left by the old appreviews endpoint (retired 2026-10-22), the first news source (replaced by
+            -- appinfo since 2026-12-07; the present one is called game_news) and the SteamSpy source (replaced by official tag IDs) are no longer read; delete them so they take no space.
             DELETE FROM entries WHERE source IN ('reviews', 'news', 'steamspy');",
         )?;
         Ok(Cache {
@@ -305,11 +321,13 @@ impl Cache {
                 |r| Ok(Record(r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        Ok(row.map_or(Cached::Missing, |record| record.state(src, now)))
+        Ok(row.map_or(Cached::Missing, |record| {
+            record.state(src, now, Source::lifetime)
+        }))
     }
 
-    /// Those of these games whose data from a source is to be fetched now, with the fetch time of
-    /// what is stored: first the ones with nothing stored, in the order given, then the oldest.
+    /// Those of these games whose data from a source is to be fetched now for the table, with the
+    /// fetch time of what is stored: first the ones with nothing stored, in the order given, then the oldest.
     /// Those whose last request failed come after all others, so they do not hold them up.
     pub fn due(
         &self,
@@ -332,7 +350,8 @@ impl Cache {
             let (appid, record) = row?;
             let fetched_at = record.1.map(i64::abs);
             let failed = record.2.is_some();
-            if matches!(record.state(src, now), Cached::Missing | Cached::Stale(_)) {
+            let state = record.state(src, now, Source::table_lifetime);
+            if matches!(state, Cached::Missing | Cached::Stale(_)) {
                 due.push((failed, fetched_at, appid));
             }
         }
@@ -884,6 +903,7 @@ mod tests {
             INSERT INTO entries (appid, source, failed_at) VALUES (61, 'reviews', 1);
             INSERT INTO entries (appid, source, body, fetched_at) VALUES (60, 'reviews_v2', 'new', 1);
             INSERT INTO entries (appid, source, body, fetched_at) VALUES (60, 'news', 'old', 1);
+            INSERT INTO entries (appid, source, body, fetched_at) VALUES (60, 'game_news', 'new', 1);
             INSERT INTO entries (appid, source, body, fetched_at) VALUES (60, 'steamspy', 'old', 1);",
         )
         .unwrap();
@@ -907,6 +927,11 @@ mod tests {
             count("news"),
             0,
             "rows of the removed news source should be deleted"
+        );
+        assert_eq!(
+            c.body(60, Source::News).unwrap().as_deref(),
+            Some("new"),
+            "the present one has another name"
         );
         assert_eq!(
             count("steamspy"),
@@ -996,6 +1021,7 @@ mod tests {
             (Source::Price(Region::Tw), 6 * 3_600),
             (Source::Wishlist, DAY),
             (Source::AchievementRates, 3_600),
+            (Source::News, 3_600),
             (Source::StoreItems(Lang::En), DAY),
             (Source::AppDetails(Lang::En), DAY),
         ] {
@@ -1039,6 +1065,19 @@ mod tests {
         );
         assert_eq!(c.due(src, &[2, 1], now).unwrap(), [(1, Some(now - 3_600))]);
         assert_eq!(c.due(src, &[], now).unwrap(), []);
+    }
+
+    /// The details show news of a day; for the date in the table a week is new enough.
+    #[test]
+    fn news_holds_a_day_and_a_week_for_the_table() {
+        let c = Cache::open_in_memory().unwrap();
+        c.put_ok(10, Source::News, "{}", 0).unwrap();
+        let get = |t| c.get(10, Source::News, t).unwrap();
+        assert_eq!(get(DAY - 1), Cached::Fresh("{}".into()));
+        assert_eq!(get(DAY), Cached::Stale("{}".into()));
+        let due = |t| c.due(Source::News, &[10], t).unwrap();
+        assert_eq!(due(7 * DAY - 1), []);
+        assert_eq!(due(7 * DAY), [(10, Some(0))]);
     }
 
     /// The fetch time is the update time on screen, and what price records are compared against.

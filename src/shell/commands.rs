@@ -117,6 +117,13 @@ pub fn get_achievements(
     Ok(list)
 }
 
+/// The details panel was opened for this game: its news is fetched when it is not known yet, or
+/// old, and comes with the details (Details::news).
+#[tauri::command(async)]
+pub fn request_news(shell: State<Shell>, id: u32) {
+    shell.lock().request_news(id);
+}
+
 #[tauri::command(async)]
 pub fn set_key(handle: AppHandle, shell: State<Shell>, key: String) -> Result<(), String> {
     shell.update(&handle, |app| app.set_key(&key))

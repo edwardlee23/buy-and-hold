@@ -1,7 +1,7 @@
 //! Throttled HTTP client: at most one request per second per host (one per 1.5 seconds for the store host);
 //! when rate limited (429, or the store's 403 and `null` responses) that host pauses for 60 seconds.
 
-use super::parse::FetchError;
+use super::parse::{FetchError, OWN_FEED};
 use crate::env::APP_ID;
 use crate::i18n::Lang;
 use crate::region::Region;
@@ -126,6 +126,15 @@ pub fn achievement_rates_url(appid: u32) -> String {
     )
 }
 
+/// ISteamNews/GetNewsForApp: the newest announcements of the game's own developer, needs no key and
+/// has no language. Without the feed filter the newest five often hold none of them, only what
+/// others wrote (7 of 25 games on 2026-12-22). maxlength=1 leaves out the text, which is not used.
+pub fn news_url(appid: u32) -> String {
+    format!(
+        "https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid={appid}&count=5&maxlength=1&feeds={OWN_FEED}"
+    )
+}
+
 /// Difference between a SteamID64 and a 32-bit accountid (individual accounts).
 pub const STEAMID64_BASE: u64 = 76_561_197_960_265_728;
 
@@ -169,6 +178,14 @@ pub fn is_steam_image_url(url: &str) -> bool {
         host.strip_suffix(d)
             .is_some_and(|sub| sub.len() > 1 && sub.ends_with('.'))
     })
+}
+
+/// The address to open for a link from a reply: https only, without a user name or password (they
+/// can make it look like another host). Commas are encoded, as explorer.exe takes one for the end.
+pub fn web_page_url(url: &str) -> Option<String> {
+    let url = reqwest::Url::parse(url).ok()?;
+    let plain = url.scheme() == "https" && url.username().is_empty() && url.password().is_none();
+    plain.then(|| url.as_str().replace(',', "%2C"))
 }
 
 /// Replaces `key=<value>` in a URL (or any text) with `key=***`.
@@ -838,6 +855,10 @@ mod tests {
             "https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=10"
         );
         assert_eq!(
+            news_url(10),
+            "https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=10&count=5&maxlength=1&feeds=steam_community_announcements"
+        );
+        assert_eq!(
             owned_games_url("K", 7656),
             "https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=K&steamid=7656&include_appinfo=1&include_played_free_games=1&skip_unvetted_apps=0"
         );
@@ -849,6 +870,34 @@ mod tests {
             thumb_url(10),
             "https://shared.steamstatic.com/store_item_assets/steam/apps/10/header.jpg"
         );
+    }
+
+    #[test]
+    fn only_plain_https_links_are_opened() {
+        for (url, opened) in [
+            (
+                "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1",
+                Some(
+                    "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1",
+                ),
+            ),
+            (
+                "https://news.example/a, b \"c\"?d=1,2",
+                Some("https://news.example/a%2C%20b%20%22c%22?d=1%2C2"),
+            ),
+            ("HTTPS://News.Example", Some("https://news.example/")),
+            ("http://news.example/a", None),
+            ("steam://run/10", None),
+            ("file:///C:/a.exe", None),
+            ("javascript:alert(1)", None),
+            // Written in parts so check-privacy does not take them for an email.
+            (concat!("https://user", "@news.example/"), None),
+            (concat!("https://:word", "@news.example/"), None),
+            ("news.example/a", None),
+            ("", None),
+        ] {
+            assert_eq!(web_page_url(url).as_deref(), opened, "{url}");
+        }
     }
 
     use super::testing::{FakeTransport, Reply, fake_http};

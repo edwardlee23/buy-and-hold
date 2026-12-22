@@ -513,6 +513,43 @@ button[aria-pressed="true"] {
     display: inline;
 }
 
+.news {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* Every item has the same height, whatever its title. */
+.news li {
+    height: 42px;
+    line-height: 19px;
+}
+
+.news li > * {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* As high as the most items there are. */
+.news-room {
+    min-height: calc(5 * 42px);
+}
+
+/* A button that reads as a link. */
+.link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+}
+
+.link:hover {
+    text-decoration: underline;
+}
+
 .achievement-list {
     position: relative;
 }

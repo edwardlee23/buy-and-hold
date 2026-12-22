@@ -5,10 +5,11 @@
 mod achievements;
 mod batch;
 mod friends;
+mod keyless;
 mod lists;
+mod panel;
 mod players;
 mod queue;
-mod rates;
 mod report;
 mod row;
 mod source;
@@ -24,7 +25,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::cache::{Cache, CacheLocation};
+use crate::cache::{Cache, CacheLocation, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http::Http;
 use crate::fetch::parse::{OwnedGame, WishlistItem};
@@ -34,6 +35,7 @@ use crate::steam::achievements::Achievements;
 use crate::t;
 use achievements::AchievementQueue;
 use batch::Outcome;
+use players::{GameList, LISTS};
 use report::ErrorKind;
 
 pub use queue::JobQueue;
@@ -115,6 +117,10 @@ pub enum Job {
     /// asked, before everything else, as the user looks at it; for a while after a failure, after
     /// everything else. It takes the place of the last one.
     AchievementRates(u32),
+    /// The game whose news is shown: asked as its AchievementRates.
+    News(u32),
+    /// Appids whose news is asked for the date of the last update; as Players, with which it takes turns.
+    NewsOf(Vec<u32>),
     /// Appids whose achievements are asked through the API; the whole set replaces the last one; empty means stop asking.
     /// Ones cached within 7 days are not fetched again, and their turn comes only after all store data is processed.
     Achievements {
@@ -150,8 +156,10 @@ pub enum Event {
     /// The number of players now of these games was asked for: it is in the cache, or it failed.
     /// They come some at a time, so a table sorted by it does not move with every single one.
     Players(Vec<u32>),
-    /// How many players have each achievement of a game was fetched and is in the cache.
+    /// How many players have each achievement of a game was asked for: it is in the cache, or it failed.
     AchievementRates(u32),
+    /// The news of these games was asked for: it is in the cache, or it failed. As Players, some at a time.
+    News(Vec<u32>),
     ThumbReady(u32, PathBuf),
     /// A thumbnail download failed (not retried within 1 day, recorded in the cache) or a write failed (not retried in this run).
     ThumbFailed(u32),
@@ -306,21 +314,16 @@ struct Worker {
     /// The store region of the last Job::Prices: prices are asked for, and stored, in it.
     price_region: Region,
     achievements: AchievementQueue,
-    /// The game whose achievement rates are still to be asked (the latest Job::AchievementRates).
-    rates: Option<u32>,
-    /// Rates are asked after all other work until then: the last request got no answer.
-    rates_first_from: Option<Instant>,
-    /// The kind of failure last reported since rates could be kept.
-    rates_reported: Option<report::ErrorKind>,
-    /// Games whose number of players now is still to be asked (the latest Job::Players).
-    players: VecDeque<u32>,
-    /// Requests for it that failed one after another; at a few of them it stops until the next probe.
-    players_failed: u32,
-    /// The kind of failure last reported since a count could be kept.
-    players_reported: Option<report::ErrorKind>,
-    /// Games asked for since the last Event::Players, and when that was (by the clock of http).
-    players_done: Vec<u32>,
-    players_told: Option<Instant>,
+    /// The game shown in the details panel, for each source still to be asked for it (see panel.rs).
+    panel: HashMap<Source, u32>,
+    /// Such a source is asked after all other work until then: the last request got no answer.
+    panel_first_from: HashMap<Source, Instant>,
+    /// The games that LISTS are still to be asked for (see players.rs).
+    lists: [GameList; LISTS.len()],
+    /// The list whose turn it is.
+    list_turn: usize,
+    /// The kind of failure last reported since a reply of the source could be kept (see keyless.rs).
+    keyless_reported: HashMap<Source, ErrorKind>,
     key_version: KeyVersion,
 }
 
@@ -357,14 +360,11 @@ impl Worker {
             price_ids: HashSet::new(),
             price_region: Region::Tw,
             achievements: AchievementQueue::default(),
-            rates: None,
-            rates_first_from: None,
-            rates_reported: None,
-            players: VecDeque::new(),
-            players_failed: 0,
-            players_reported: None,
-            players_done: Vec::new(),
-            players_told: None,
+            panel: HashMap::new(),
+            panel_first_from: HashMap::new(),
+            lists: Default::default(),
+            list_turn: 0,
+            keyless_reported: HashMap::new(),
             key_version,
         }
     }
@@ -390,9 +390,9 @@ impl Worker {
                 self.send_tag_names();
                 continue;
             }
-            // One request that the user waits for in the details panel.
-            if self.rates_first() && self.rates_ready() {
-                self.next_rates();
+            // One request each that the user waits for in the details panel.
+            if let Some(src) = self.panel_ready_first() {
+                self.next_panel(src);
                 continue;
             }
             // Friend game libraries first (usually only a few friends); while the API host is paused, other work comes first.
@@ -426,21 +426,21 @@ impl Worker {
                 self.next_achievement();
                 continue;
             }
-            if self.players_ready() {
-                self.next_players();
+            if let Some(list) = self.list_ready() {
+                self.next_in_list(list);
                 continue;
             }
             // Lately without an answer: the others had their turn since the host came back.
-            if self.rates_ready() {
-                self.next_rates();
+            if let Some(src) = self.panel_ready() {
+                self.next_panel(src);
                 continue;
             }
             // Wait for a host pause to end, for the next probe, or for nothing; new Jobs are still received meanwhile.
             let wait = if self.queue.all_deferred()
                 || !self.friends.is_empty()
                 || self.achievements_waiting()
-                || self.rates_waiting()
-                || self.players_waiting()
+                || self.panel_waiting()
+                || self.lists_waiting()
             {
                 Some(IDLE_WAIT)
             } else if self.needs_probe() {
@@ -478,32 +478,32 @@ impl Worker {
     }
 
     fn handle(&mut self, job: Job) {
-        // The job may put other work first: the counts there are do not wait for it.
-        self.tell_players();
+        // The job may put other work first: the replies there are do not wait for it.
+        self.tell_lists();
         match job {
             Job::Refresh(lang, ids) => {
                 self.use_lang(lang);
                 self.net_failed.clear();
                 self.down_hosts.clear();
-                self.retry_players();
+                self.retry_lists();
                 self.queue.merge(&ids);
                 self.send_progress();
             }
             Job::ForceOne(lang, appid) => {
                 self.use_lang(lang);
-                let rates = self.rates_to_update(appid);
+                let panel = self.panel_to_update(appid);
                 if let Err(e) = self.cache.expire_app(appid) {
                     self.send(Event::Error(t!("cache.not_expired", error = e)));
                 }
                 self.thumb_failed.remove(&appid);
                 self.thumb_forced.insert(appid);
                 self.down_hosts.clear();
-                if rates {
-                    self.rates = Some(appid);
-                }
-                self.retry_players();
+                self.panel.extend(panel.into_iter().map(|src| (src, appid)));
+                self.retry_lists();
                 // The user waits for this one: its count is told as soon as it is there.
-                self.players_told = None;
+                for list in &mut self.lists {
+                    list.told = None;
+                }
                 self.blocked.remove(&appid);
                 self.queue.force_front(appid);
                 self.send_progress();
@@ -545,8 +545,14 @@ impl Worker {
                 self.queue.merge(&ids);
                 self.send_progress();
             }
-            Job::Players(ids) => self.players = ids.into(),
-            Job::AchievementRates(appid) => self.rates = Some(appid),
+            Job::Players(ids) => self.lists[0].appids = ids.into(),
+            Job::NewsOf(ids) => self.lists[1].appids = ids.into(),
+            Job::AchievementRates(appid) => {
+                self.panel.insert(Source::AchievementRates, appid);
+            }
+            Job::News(appid) => {
+                self.panel.insert(Source::News, appid);
+            }
             Job::Achievements {
                 key,
                 accountid,
@@ -588,7 +594,6 @@ mod tests {
     use super::test_rig::{FRIEND, IMAGE, ME, Rig, TempDir, drain_queue, fx, put};
     use super::*;
     use crate::cache::Cached;
-    use crate::cache::Source;
     use crate::fetch::FetchError;
     use crate::fetch::http;
     use crate::fetch::http::testing::{FakeTransport, Reply};
@@ -814,7 +819,7 @@ mod tests {
                     .route("GetGlobalAchievementPercentages", reply.clone());
                 let net = r.net.clone();
                 r.w.handle(Job::AchievementRates(10));
-                r.w.next_rates();
+                r.w.next_panel(Source::AchievementRates);
                 if let Some(appid) = opened_meanwhile {
                     r.w.handle(Job::AchievementRates(appid));
                 }
@@ -853,7 +858,7 @@ mod tests {
                     .route("GetNumberOfCurrentPlayers", Reply::ok(SEVEN_PLAY));
                 r.net.route(rates, reply.clone());
                 r.w.handle(Job::AchievementRates(10));
-                r.w.next_rates();
+                r.w.next_panel(Source::AchievementRates);
                 r.net.route(rates, Reply::ok(NO_RATES));
                 r.w.handle(Job::AchievementRates(shown));
                 // The host is back.
@@ -908,7 +913,7 @@ mod tests {
         r.net
             .route("GetNumberOfCurrentPlayers", Reply::ok(SEVEN_PLAY));
         first_reply(&mut r, Reply::status(503));
-        r.w.players_failed = 2;
+        r.w.lists[0].failed = 2;
         let evs = run_until(
             r.w,
             r.rx,
