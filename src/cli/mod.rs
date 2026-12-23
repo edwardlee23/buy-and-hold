@@ -1,6 +1,7 @@
 //! bnh, the command-line tool: lists the games, one game, the playtime, a backup and the
 //! accounts, read from what the app keeps. It opens the data read-only, never goes online and
-//! never changes anything; the lists are chosen, sorted and filtered by the app's own code.
+//! never changes anything; the lists are chosen, sorted and filtered by the app's own code. The
+//! only file it writes is the new one that --out names.
 //!
 //! Exit codes: 0 done (also when the reader of the output stops early), 1 failed, 2 wrong usage.
 //! Messages go to the error output.
@@ -96,7 +97,7 @@ const OPTIONS: [Spec; 20] = [
     spec("min-rating", true, LIST),
     spec("limit", true, LIST),
     spec("period", true, &[Command::Stats]),
-    spec("out", true, &[Command::Export]),
+    spec("out", true, &Command::ALL),
     spec("account", true, OF_ACCOUNT),
     spec("json", false, PRINTED),
     spec("csv", false, PRINTED),
@@ -426,13 +427,38 @@ fn execute(
         let id = find_account(app.accounts(), name)?;
         app.use_account(id);
     }
-    match command {
-        Command::List => list(&mut app, o, out, err),
-        Command::Show => show(&mut app, o, out, err),
-        Command::Stats => stats(&app, o, out, err),
-        Command::Export => export(&app, o, out, err),
-        Command::Accounts => accounts(&app, o, out, err),
+    match out_path(o).filter(|_| command != Command::Export) {
+        None => dispatch(command, &mut app, o, out, err),
+        // Printed into memory first: a command that fails leaves no file.
+        Some(path) => {
+            let mut text = Vec::new();
+            dispatch(command, &mut app, o, &mut text, err)?;
+            app.write_output(&path, text).map_err(Failure::Run)?;
+            write_lines(out, &[t!("cli.written", path = path.display())])
+        }
     }
+}
+
+fn dispatch(
+    command: Command,
+    app: &mut App,
+    o: &Options,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), Failure> {
+    match command {
+        Command::List => list(app, o, out, err),
+        Command::Show => show(app, o, out, err),
+        Command::Stats => stats(app, o, out, err),
+        Command::Export => export(app, o, out, err),
+        Command::Accounts => accounts(app, o, out, err),
+    }
+}
+
+/// The file of --out as a whole path, so a message names it wherever bnh was started.
+fn out_path(o: &Options) -> Option<PathBuf> {
+    let given = o.out.clone()?;
+    Some(std::path::absolute(&given).unwrap_or(given))
 }
 
 fn help() -> String {
@@ -596,7 +622,14 @@ fn list(
     if let Some(why) = app.choice_problem() {
         return Err(Failure::Run(why));
     }
-    let notes = [app.filter_note(), app.players_note(), app.updates_note()];
+    // A list asked for is not the saved one, so what became of that does not matter.
+    let asked = o.view.is_some() || CHOICES.iter().any(|c| o.given.contains(c));
+    let notes = [
+        (!asked).then(|| app.replaced_choice_note()).flatten(),
+        app.filter_note(),
+        app.players_note(),
+        app.updates_note(),
+    ];
     let notes = notes.into_iter().flatten();
     warn(err, app.problems().into_iter().chain(notes));
     let mut rows = app.shown_rows();
@@ -1025,9 +1058,7 @@ fn stats(app: &App, o: &Options, out: &mut dyn Write, err: &mut dyn Write) -> Re
 }
 
 fn export(app: &App, o: &Options, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), Failure> {
-    let given = o.out.clone().unwrap_or_default();
-    // The message names the whole path, wherever bnh was started.
-    let path = std::path::absolute(&given).unwrap_or(given);
+    let path = out_path(o).unwrap_or_default();
     warn(err, app.problems());
     let done = app.export_backup(&path, None).map_err(Failure::Run)?;
     write_lines(out, &[done])

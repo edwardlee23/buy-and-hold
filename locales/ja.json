@@ -737,7 +737,7 @@
     "notes.file": "ファイル",
     "notes.export": "エクスポート",
     "notes.import": "インポート",
-    "cli.usage": "bnh は Steam ライブラリを Buy and Hold と同じように一覧表示します。アプリが保存したデータを読み取り専用で読み、ネットには接続しません。\n\nコマンド：\n  bnh list [オプション]       ゲームの一覧\n  bnh show <appid>            1 本のゲームのすべてのデータ、メモ、価格の記録\n  bnh stats [--period <期間>] プレイ時間。<期間> は days30、days90、year、all のいずれか\n  bnh export --out <ファイル> アプリと同じバックアップファイルを作成\n  bnh accounts                このコンピューターの Steam アカウント\n\nlist のオプション。一覧はアプリの今の表示から始まり、各オプションはそれぞれの部分だけを置き換えます：\n  --view <名前>               保存したビューから始める\n  --no-filter                 先にすべてのフィルターを解除する\n  --collection <名前または ID> コレクション\n  --library                   ライブラリ全体\n  --wishlist                  ウィッシュリスト\n  --sort <列[:asc|desc]>      列で並べ替え。繰り返すと複数段階になります。列：{columns}\n  --tag <名前>                このタグのあるゲーム。複数ならいずれかに一致するもの\n  --all-tags                  指定したすべてのタグに一致するもの\n  --unplayed                  未プレイのゲームのみ\n  --installed                 インストール済みのゲームのみ\n  --min-rating <パーセント>   好評の割合の下限\n  --limit <数>                表示する最大数\n\nその他のオプション：\n  --account <名前または ID>   別の Steam アカウント\n  --json、--csv               プログラム向けの出力。フィールド名は常に英語\n  --lang <en|zh-TW|ja|de|ko>  テキストの言語\n\nテキストの値は言語に従います。スクリプトでは --lang を指定してください。そうすればアプリの言語を変えても、--json と --csv の名前とタグは変わりません。\n\n終了コード：0 成功、1 失敗、2 使い方の誤り。",
+    "cli.usage": "bnh は Steam ライブラリを Buy and Hold と同じように一覧表示します。アプリが保存したデータを読み取り専用で読み、ネットには接続しません。\n\nコマンド：\n  bnh list [オプション]       ゲームの一覧\n  bnh show <appid>            1 本のゲームのすべてのデータ、メモ、価格の記録\n  bnh stats [--period <期間>] プレイ時間。<期間> は days30、days90、year、all のいずれか\n  bnh export --out <ファイル> アプリと同じバックアップファイルを作成\n  bnh accounts                このコンピューターの Steam アカウント\n\nlist のオプション。一覧はアプリの今の表示から始まり、各オプションはそれぞれの部分だけを置き換えます：\n  --view <名前>               保存したビューから始める\n  --no-filter                 先にすべてのフィルターを解除する\n  --collection <名前または ID> コレクション\n  --library                   ライブラリ全体\n  --wishlist                  ウィッシュリスト\n  --sort <列[:asc|desc]>      列で並べ替え。繰り返すと複数段階になります。列：{columns}\n  --tag <名前>                このタグのあるゲーム。複数ならいずれかに一致するもの\n  --all-tags                  指定したすべてのタグに一致するもの\n  --unplayed                  未プレイのゲームのみ\n  --installed                 インストール済みのゲームのみ\n  --min-rating <パーセント>   好評の割合の下限\n  --limit <数>                表示する最大数\n\nその他のオプション：\n  --account <名前または ID>   別の Steam アカウント\n  --json、--csv               プログラム向けの出力。フィールド名は常に英語\n  --out <ファイル>            出力を新しいファイルに UTF-8 で書き込む\n  --lang <en|zh-TW|ja|de|ko>  テキストの言語\n\nテキストの値は言語に従います。スクリプトでは --lang を指定してください。そうすればアプリの言語を変えても、--json と --csv の名前とタグは変わりません。\n\n終了コード：0 成功、1 失敗、2 使い方の誤り。",
     "cli.see_help": "コマンドとオプションは「bnh --help」で確認できます",
     "cli.unknown_option": "不明なオプション：{option}",
     "cli.repeated": "{option} が複数回指定されています",
@@ -759,6 +759,9 @@
     "cli.collection_ambiguous": "「{name}」という名前のコレクションが複数あります。コレクション ID を使ってください：{ids}",
     "cli.view_ambiguous": "大文字と小文字の違いだけで「{name}」という名前のビューが複数あります。正確な名前を使ってください：{views}",
     "cli.collection_gone": "選択したコレクションはもう存在しません",
+    "cli.replaced.needs_key": "アプリで選択されている一覧は所有ゲームの一覧から求めるため、API キーが必要です。代わりにすべてのコレクションを一覧にします",
+    "cli.replaced.unsupported": "アプリで選択されているコレクションには非対応の条件（{conditions}）があります。代わりにすべてのコレクションを一覧にします",
+    "cli.replaced.gone": "アプリで選択されているコレクションはこのアカウントにありません。代わりにすべてのコレクションを一覧にします",
     "cli.tags_not_found": "この名前のタグはありません：{tags}",
     "cli.owned.no_key": "この一覧は所有ゲームの一覧から求めるため、API キーが必要です。先にアプリで設定してください",
     "cli.owned.not_saved": "アプリはこのアカウントの所有ゲームの一覧をまだ保存していません。API キーを設定した状態でアプリを開いてから、もう一度試してください",
@@ -766,5 +769,6 @@
     "cli.no_player_counts": "フィルターにプレイ中の人数の下限がありますが、アプリは1日以内にこれらのゲームの人数を取得していないため、該当するゲームがありません。アプリを開いてからもう一度試すか、--no-filter を使ってください",
     "cli.no_updates": "フィルターに最終更新の条件がありますが、アプリにはこれらのゲームの更新日がないため、該当するゲームがありません。アプリを開いてからもう一度試すか、--no-filter を使ってください",
     "cli.game_not_found": "AppID {appid} のゲームについては何もわかりません",
+    "cli.written": "{path} に書き込みました",
     "cli.write_failed": "出力を書き込めませんでした：{error}"
 }

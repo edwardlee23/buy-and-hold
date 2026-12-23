@@ -117,6 +117,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         notes_closed_for_update: false,
         pending_restore: None,
         restored_choice: None,
+        replaced_choice: None,
         players_asked: false,
         updates_asked: false,
         announced: Default::default(),
