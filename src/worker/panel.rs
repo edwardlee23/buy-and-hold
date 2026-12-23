@@ -474,26 +474,40 @@ mod tests {
 
     #[test]
     fn cache_errors_are_reported() {
-        let [c, ..] = CASES;
-        let mut r = Rig::new();
-        r.net.route(c.api, reply(200, c.some));
-        r.w.cache.fail_writes_for_test();
-        for (appid, said) in [(10, 1), (11, 0)] {
-            r.w.last_error.clear();
-            c.ask(&mut r, appid);
-            let evs = r.events();
-            assert_eq!(evs.len(), said, "not told as fetched: {evs:?}");
-            let why = "Could not write to the cache";
-            assert_eq!(Rig::errors_containing(&evs, why), said);
+        for c in CASES {
+            let mut r = Rig::new();
+            r.net.route(c.api, reply(200, c.some));
+            r.w.cache.fail_writes_for_test();
+            for (appid, said) in [(10, 1), (20, 0)] {
+                r.w.last_error.clear();
+                c.ask(&mut r, appid);
+                let evs = r.events();
+                assert_eq!(evs.len(), said, "not told as fetched: {evs:?}");
+                let why = "Could not write to the cache";
+                assert_eq!(Rig::errors_containing(&evs, why), said);
+            }
+            r.w.cache.fail_reads_for_test();
+            for (appid, said) in [(1, 1), (2, 0)] {
+                r.w.last_error.clear();
+                c.ask(&mut r, appid);
+                let why = "Could not read the cache";
+                assert_eq!(Rig::errors_containing(&r.events(), why), said);
+            }
+            assert_eq!(r.net.calls_to(c.api), 2, "not asked without a cache");
         }
-        r.w.cache.fail_reads_for_test();
-        for (appid, said) in [(12, 1), (13, 0)] {
-            r.w.last_error.clear();
-            c.ask(&mut r, appid);
-            let why = "Could not read the cache";
-            assert_eq!(Rig::errors_containing(&r.events(), why), said);
+    }
+
+    /// The panel would read the list again at each event, and ask again.
+    #[test]
+    fn a_failure_that_cannot_be_noted_is_not_told() {
+        for c in CASES {
+            let mut r = Rig::new();
+            r.net.route(c.api, reply(500, ""));
+            r.w.cache.fail_writes_for_test();
+            c.ask(&mut r, 10);
+            assert!(!r.events().contains(&(c.told)(10)));
+            assert_eq!(r.net.calls_to(c.api), 1);
         }
-        assert_eq!(r.net.calls_to(c.api), 2, "not asked without a cache");
     }
 
     #[test]

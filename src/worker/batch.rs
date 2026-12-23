@@ -240,35 +240,43 @@ impl Worker {
     /// On a network error the whole batch is skipped for now, so the other games of the batch do not each send it again.
     fn fetch_batch(&mut self, src: Source, appid: u32) -> BatchStep {
         let batch = self.batch_for(src, appid);
-        match self.fetch_items(src, &batch) {
-            Ok(progressed) => BatchStep::Done { progressed },
-            Err(FetchError::RateLimited) => BatchStep::RateLimited,
-            Err(e) => {
-                self.network_failed(&source_url(src, appid), &batch, &e);
-                BatchStep::NetworkFailed
-            }
-        }
-    }
-
-    /// Asks for these games in one request and stores each, as fetch_batch says; returns whether any
-    /// record was written. Err only when there was no answer (rate limited, or a network error).
-    pub(super) fn fetch_items(&mut self, src: Source, batch: &[u32]) -> Result<bool, FetchError> {
         let url = match src {
-            Source::StoreItems(lang) => http::store_items_url(batch, lang),
-            Source::Price(region) => http::price_items_url(batch, region),
+            Source::StoreItems(lang) => http::store_items_url(&batch, lang),
+            Source::Price(region) => http::price_items_url(&batch, region),
             // Only the two above are asked for in batches.
-            _ => return Ok(false),
+            _ => return BatchStep::Done { progressed: false },
         };
-        let fetched = self.http.get_text(&url);
-        self.note_response(&url, &fetched);
-        let items = match fetched.and_then(|body| split_store_items(&body)) {
+        let items = match self.ask_items(&url) {
             Ok(items) => items,
-            Err(e @ (FetchError::RateLimited | FetchError::Network(_))) => return Err(e),
+            Err(FetchError::RateLimited) => return BatchStep::RateLimited,
+            Err(e @ FetchError::Network(_)) => {
+                self.network_failed(&url, &batch, &e);
+                return BatchStep::NetworkFailed;
+            }
             Err(e) => {
                 self.report_fetch(source_kind(src), e);
                 Vec::new()
             }
         };
+        let progressed = self.store_items(src, &batch, &items);
+        BatchStep::Done { progressed }
+    }
+
+    /// One GetItems request: the JSON of each item, by the appid asked for.
+    pub(super) fn ask_items(&mut self, url: &str) -> Result<Vec<(u32, String)>, FetchError> {
+        let fetched = self.http.get_text(url);
+        self.note_response(url, &fetched);
+        fetched.and_then(|body| split_store_items(&body))
+    }
+
+    /// Stores what a reply has for each game of the batch, as fetch_batch says; returns whether any
+    /// record was written.
+    pub(super) fn store_items(
+        &mut self,
+        src: Source,
+        batch: &[u32],
+        items: &[(u32, String)],
+    ) -> bool {
         let now = now_secs();
         let mut progressed = false;
         let mut no_data = 0;
@@ -305,7 +313,7 @@ impl Worker {
             // When the whole batch failed, the reason was just reported above, and the same source's cooldown holds this one back.
             self.report_fetch(source_kind(src), t!("fetch.batch_no_data", count = no_data));
         }
-        Ok(progressed)
+        progressed
     }
 }
 

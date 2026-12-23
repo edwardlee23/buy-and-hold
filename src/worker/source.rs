@@ -35,7 +35,7 @@ pub(super) fn source_step(cached: &Cached, host_paused: bool) -> Step {
 /// The kind that names this source in errors, and limits how often they are reported.
 pub(super) fn source_kind(src: Source) -> FetchKind {
     match src {
-        Source::StoreItems(_) | Source::AppDetails(_) => FetchKind::StoreData,
+        Source::StoreItems(_) | Source::AppDetails(_) | Source::DlcNames(_) => FetchKind::StoreData,
         Source::Reviews(_) => FetchKind::Reviews,
         Source::TagList(_) => FetchKind::TagList,
         Source::Price(_) => FetchKind::Price,
@@ -52,7 +52,8 @@ pub(super) fn source_kind(src: Source) -> FetchKind {
 
 pub(super) fn source_url(src: Source, appid: u32) -> String {
     match src {
-        Source::StoreItems(lang) => http::store_items_url(&[appid], lang),
+        // DlcNames is only a note about such requests.
+        Source::StoreItems(lang) | Source::DlcNames(lang) => http::store_items_url(&[appid], lang),
         Source::AppDetails(lang) => http::appdetails_url(appid, lang),
         Source::Reviews(lang) => http::reviews_url(appid, lang),
         Source::TagList(lang) => http::tag_list_url(lang),
@@ -204,7 +205,9 @@ pub(super) fn is_details(src: Source) -> bool {
 /// Succeeds only when it can be parsed, so what is stored in the cache is always content that can be read. Returns whether the reply has this game (false means not found).
 pub(super) fn validate(src: Source, appid: u32, body: &str) -> Result<bool, FetchError> {
     match src {
-        Source::StoreItems(_) | Source::Price(_) => parse_store_item(body).map(|s| s.is_some()),
+        Source::StoreItems(_) | Source::Price(_) | Source::DlcNames(_) => {
+            parse_store_item(body).map(|s| s.is_some())
+        }
         Source::AppDetails(_) => parse_appdetails(appid, body).map(|d| d.is_some()),
         Source::Reviews(_) => parse_reviews(body).map(|_| true),
         Source::TagList(_) => parse_tag_list(body).map(|_| true),

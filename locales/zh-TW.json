@@ -317,13 +317,16 @@
     "store.browser_not_opened": "無法在瀏覽器開啟商店頁：{error}",
     "news.not_opened": "無法在瀏覽器開啟新聞：{error}",
     "news.none": "開發者沒有發布公告",
-    "dlc.none": "這款遊戲沒有 DLC",
+    "dlc.none": "商店的清單裡沒有這款遊戲的 DLC（清單不含原聲帶）",
     "dlc.owned": "已擁有",
     "dlc.installed": "已安裝",
     "dlc.incomplete": "目前沒有商店的清單。這份來自這台電腦上的資料，可能不完整",
     "dlc.marks": "Steam 不會告訴應用程式你擁有的每個 DLC：沒有標示的也可能是你的",
     "dlc.unnamed": {
         "other": "另有 {count} 個在商店沒有資料"
+    },
+    "dlc.not_fetched": {
+        "other": "有 {count} 個 DLC 的名稱尚未抓取"
     },
     "game_action.play": "開始遊戲",
     "game_action.install": "安裝",

@@ -144,7 +144,7 @@ impl Worker {
 
     /// Whether this kind of failure is not the one last reported since a reply of this source
     /// could be kept: an outage is said once, not again for every game and at every probe.
-    fn new_failure(&mut self, src: Source, kind: ErrorKind) -> bool {
+    pub(super) fn new_failure(&mut self, src: Source, kind: ErrorKind) -> bool {
         self.keyless_reported.insert(src, kind) != Some(kind)
     }
 }

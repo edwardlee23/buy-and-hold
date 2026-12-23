@@ -130,10 +130,8 @@ pub fn request_news(shell: State<Shell>, id: u32) {
 #[tauri::command(async)]
 pub fn get_dlc(shell: State<Shell>, id: u32) -> DlcList {
     // A locked file is retried after a wait, so the App lock is released before reading.
-    let source = shell.lock().dlc_source(id);
-    let list = source.read();
-    shell.lock().request_dlc(id);
-    list
+    let source = shell.lock().open_dlc(id);
+    source.read()
 }
 
 #[tauri::command(async)]

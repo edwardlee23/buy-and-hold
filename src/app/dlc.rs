@@ -99,6 +99,12 @@ fn name_of(cache: &Cache, appid: u32) -> Option<String> {
     stored.iter().find_map(|s| named(&s.body))
 }
 
+/// The store has answered for this DLC, and the answer holds.
+fn is_answered(cache: &Cache, appid: u32) -> bool {
+    let stored = cache.get(appid, CacheSource::StoreItems(lang()), now_secs());
+    matches!(stored, Ok(Cached::Fresh(_)))
+}
+
 fn is_due(cache: &Cache, appid: u32, src: CacheSource) -> bool {
     let stored = cache.get(appid, src, now_secs());
     matches!(stored, Ok(Cached::Missing | Cached::Stale(_)))
@@ -148,7 +154,7 @@ impl App {
 
     /// The list for the details panel; read adds the install state.
     pub fn dlc_source(&self, appid: u32) -> DlcSource {
-        let list = self.dlc_list(self.known_dlc(appid));
+        let list = self.dlc_list(appid, self.known_dlc(appid));
         let owned = self.owned.value();
         let owned = (list.items.iter().map(|i| i.id))
             .filter(|id| owned.is_some_and(|o| o.contains_key(id)))
@@ -161,7 +167,18 @@ impl App {
         }
     }
 
-    fn dlc_list(&self, known: Known) -> DlcList {
+    /// Whether the name of this DLC of the game is still to be asked for. None is for a while after
+    /// a whole batch of them failed.
+    fn name_is_due(&self, game: u32) -> impl Fn(u32) -> bool {
+        let cache = self.cache.as_ref();
+        let failed = cache.is_some_and(|c| {
+            let noted = c.get(game, CacheSource::DlcNames(lang()), now_secs());
+            matches!(noted, Ok(Cached::FailedRecently))
+        });
+        move |id| !failed && cache.is_some_and(|c| is_due(c, id, CacheSource::StoreItems(lang())))
+    }
+
+    fn dlc_list(&self, appid: u32, known: Known) -> DlcList {
         let empty = |note, awaited| DlcList {
             items: Vec::new(),
             note: Some(note),
@@ -180,19 +197,20 @@ impl App {
             return empty(note, false);
         }
         let cache = self.cache.as_ref();
-        let coming = |id| {
-            self.worker_runs()
-                && cache.is_some_and(|c| is_due(c, id, CacheSource::StoreItems(lang())))
-        };
-        let total = known.ids.len();
-        let items: Vec<DlcItem> = (known.ids.into_iter())
-            .map(|id| DlcItem {
-                id,
-                name: cache.and_then(|c| name_of(c, id)),
-                marks: Vec::new(),
-            })
-            .filter(|i| i.name.is_some() || coming(i.id))
-            .collect();
+        let due = self.name_is_due(appid);
+        let mut items = Vec::new();
+        let (mut without_data, mut not_fetched) = (0, 0);
+        for id in known.ids {
+            let name = cache.and_then(|c| name_of(c, id));
+            if name.is_some() || (self.worker_runs() && due(id)) {
+                let marks = Vec::new();
+                items.push(DlcItem { id, name, marks });
+            } else if cache.is_some_and(|c| is_answered(c, id)) {
+                without_data += 1;
+            } else {
+                not_fetched += 1;
+            }
+        }
         let mut hints = Vec::new();
         if !known.complete {
             hints.push(t!("dlc.incomplete"));
@@ -200,9 +218,11 @@ impl App {
         if !items.is_empty() {
             hints.push(t!("dlc.marks"));
         }
-        let unnamed = total - items.len();
-        if unnamed > 0 {
-            hints.push(t!("dlc.unnamed", count = unnamed));
+        if without_data > 0 {
+            hints.push(t!("dlc.unnamed", count = without_data));
+        }
+        if not_fetched > 0 {
+            hints.push(t!("dlc.not_fetched", count = not_fetched));
         }
         DlcList {
             awaited: items.iter().any(|i| i.name.is_none()),
@@ -212,29 +232,37 @@ impl App {
         }
     }
 
-    /// The panel shows the DLC of this game: tells the worker, which asks for the store's list when
-    /// the cache has none, or an old one, and then for the store data of those without a fresh one.
-    pub fn request_dlc(&mut self, appid: u32) {
+    /// The panel shows the DLC of this game: its list, which is then read without the App lock. The
+    /// worker is told before that: a slow read could end after another game was opened, and must not
+    /// take the place of what that one asks for.
+    pub fn open_dlc(&mut self, appid: u32) -> DlcSource {
+        let source = self.dlc_source(appid);
+        self.request_dlc(appid);
+        source
+    }
+
+    /// Tells the worker, which asks for the store's list when the cache has none, or an old one, and
+    /// then for the store data of those without a fresh one. Also told when there are none, as they
+    /// take the place of those of the last game.
+    fn request_dlc(&mut self, appid: u32) {
         // That the worker is gone was said when a job could not be sent.
         if !self.worker_runs() {
             return;
         }
         let known = self.known_dlc(appid);
         self.send(Job::Dlc(appid));
-        if known.awaited && !known.complete {
+        let ids = if known.awaited && !known.complete {
             // The names come once it is known which there are.
-            return;
-        }
-        let src = CacheSource::StoreItems(lang());
-        let due = |id: &u32| self.cache.as_ref().is_some_and(|c| is_due(c, *id, src));
-        let ids: Vec<u32> = known.ids.into_iter().filter(due).collect();
-        if !ids.is_empty() {
-            self.send(Job::DlcNames {
-                lang: lang(),
-                game: appid,
-                ids,
-            });
-        }
+            Vec::new()
+        } else {
+            let due = self.name_is_due(appid);
+            known.ids.into_iter().filter(|&id| due(id)).collect()
+        };
+        self.send(Job::DlcNames {
+            lang: lang(),
+            game: appid,
+            ids,
+        });
     }
 }
 
@@ -298,6 +326,7 @@ mod tests {
 
     const MARKS: &str =
         "Steam does not tell apps every DLC you own: one without a mark may still be yours";
+    const NONE: &str = "The store’s list has no DLC for this game (it leaves out soundtracks)";
     const INCOMPLETE: &str = "The store’s list is not available now. This one comes from data on this computer and may be incomplete";
 
     #[test]
@@ -332,7 +361,14 @@ mod tests {
             put_list(&app, "11,12,13", now_secs());
             put_name(&app, 11, Lang::En, "A");
             // An answer without data, and one with an empty name.
-            fail(&app, 12, CacheSource::StoreItems(Lang::En));
+            let nothing = r#"{"id":12,"appid":0,"success":15,"name":""}"#;
+            put(
+                &app,
+                12,
+                CacheSource::StoreItems(Lang::En),
+                nothing,
+                now_secs(),
+            );
             put_name(&app, 13, Lang::En, "");
             let list = read(&app);
             assert_eq!(rows(&list), [(11, "A", String::new())]);
@@ -349,8 +385,49 @@ mod tests {
             assert!(!read(&app).awaited);
             app.worker_gone = false;
             app.jobs = None;
-            assert!(!read(&app).awaited);
+            let list = read(&app);
+            assert!(!list.awaited);
+            assert_eq!(list.hints, ["The name of 1 DLC has not been fetched"]);
         });
+    }
+
+    /// Nothing is known of them then, so it is not said that the store has nothing.
+    #[test]
+    fn names_that_could_not_be_fetched_are_not_awaited_or_called_missing() {
+        with_lang(Lang::En, || {
+            let (mut app, jobs, _ev) = app();
+            put_list(&app, "11,12,13", now_secs());
+            put_name(&app, 11, Lang::En, "A");
+            // An answer for this one alone that was of no use.
+            fail(&app, 12, CacheSource::StoreItems(Lang::En));
+            let list = read(&app);
+            assert_eq!(list.items.len(), 2);
+            assert_eq!(
+                list.hints,
+                [MARKS, "The name of 1 DLC has not been fetched"]
+            );
+            fail(&app, GAME, CacheSource::DlcNames(Lang::En));
+            let list = read(&app);
+            assert_eq!(rows(&list), [(11, "A", String::new())]);
+            assert!(!list.awaited);
+            assert_eq!(
+                list.hints,
+                [MARKS, "The names of 2 DLC have not been fetched"]
+            );
+            assert_eq!(jobs_of(&mut app, &jobs), (vec![GAME], vec![vec![]]));
+            app.cache.as_ref().unwrap().expire_app(GAME).unwrap();
+            let names = vec![vec![13]];
+            assert_eq!(jobs_of(&mut app, &jobs), (vec![GAME], names), "an update");
+        });
+    }
+
+    /// The read that follows may take long; another game may be open at its end.
+    #[test]
+    fn the_worker_is_told_before_the_list_is_read() {
+        let (mut app, jobs, _ev) = app();
+        let source = app.open_dlc(GAME);
+        assert!(jobs.try_iter().any(|j| matches!(j, Job::Dlc(GAME))));
+        source.read();
     }
 
     #[test]
@@ -370,7 +447,7 @@ mod tests {
             fail(&app, GAME, CacheSource::Dlc);
             assert_eq!(said(&app), ("Not fetched".into(), false));
             put_list(&app, "", now_secs());
-            assert_eq!(said(&app), ("This game has no DLC".into(), false));
+            assert_eq!(said(&app), (NONE.into(), false));
             app.cache = None;
             assert_eq!(said(&app), ("Not fetched".into(), false));
         });
@@ -459,7 +536,8 @@ mod tests {
         with_lang(Lang::En, || {
             let (mut app, jobs, _ev) = app();
             listed_locally(&mut app, &[21]);
-            assert_eq!(jobs_of(&mut app, &jobs), (vec![GAME], vec![]));
+            // None takes the place of those of the last game.
+            assert_eq!(jobs_of(&mut app, &jobs), (vec![GAME], vec![vec![]]));
             fail(&app, GAME, CacheSource::Dlc);
             assert_eq!(jobs_of(&mut app, &jobs), (vec![GAME], vec![vec![21]]));
             put_list(&app, "11,12,13", now_secs());
@@ -470,7 +548,7 @@ mod tests {
             put_list(&app, "11,12,13", 0);
             assert_eq!(jobs_of(&mut app, &jobs), (vec![GAME], names), "an old list");
             put_list(&app, "11", now_secs());
-            assert_eq!(jobs_of(&mut app, &jobs), (vec![GAME], vec![]));
+            assert_eq!(jobs_of(&mut app, &jobs), (vec![GAME], vec![vec![]]));
             app.worker_gone = true;
             assert_eq!(jobs_of(&mut app, &jobs), (vec![], vec![]));
         });

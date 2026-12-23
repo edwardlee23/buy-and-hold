@@ -471,6 +471,7 @@ fn listed_dlc(info: &Node) -> Vec<u32> {
         Some(Node::Str(s)) => String::from_utf8_lossy(s)
             .split(',')
             .filter_map(|id| id.trim().parse().ok())
+            .filter(|&id| id > 0)
             .collect(),
         _ => Vec::new(),
     }
@@ -1151,7 +1152,7 @@ pub(crate) mod tests {
                             "extended",
                             vec![
                                 Kv::Str("developer", "Nobody"),
-                                Kv::Str("listofdlc", "20, 30,,x"),
+                                Kv::Str("listofdlc", "20,0, 30,,x"),
                             ],
                         ),
                         Kv::Obj(

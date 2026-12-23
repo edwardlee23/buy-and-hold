@@ -125,7 +125,8 @@ pub enum Job {
     /// The game whose DLC list is shown: which DLC it has is asked as its AchievementRates.
     Dlc(u32),
     /// The DLC (ids) of that game that have no fresh store data: asked for in batches, in turn with
-    /// other work, the first one before it. They take the place of those of the last game.
+    /// other work, the first one before it. They take the place of those of the last game, also
+    /// when there are none.
     DlcNames {
         lang: Lang,
         game: u32,
@@ -594,7 +595,7 @@ impl Worker {
             }
             Job::DlcNames { lang, game, ids } => {
                 self.use_lang(lang);
-                self.dlc_names = Some(DlcNames { game, ids });
+                self.dlc_names = (!ids.is_empty()).then_some(DlcNames { game, ids });
             }
             Job::Achievements {
                 key,
@@ -828,13 +829,20 @@ mod tests {
         assert!(last("GetPlayerAchievements") < players, "{calls:?}");
     }
 
+    fn dlc_named(ids: std::ops::RangeInclusive<u32>) -> Reply {
+        let items: Vec<String> = ids
+            .map(|id| format!(r#"{{"id":{id},"success":1,"name":"N"}}"#))
+            .collect();
+        let items = items.join(",");
+        Reply::ok(&format!(r#"{{"response":{{"store_items":[{items}]}}}}"#))
+    }
+
     /// The names of the DLC of the opened game do not wait for the library, and hundreds of them do
     /// not hold it up: a batch, then one step of the rest.
     #[test]
     fn run_takes_turns_between_dlc_names_and_the_rest() {
         let mut r = Rig::new();
-        r.net
-            .route("GetItems", Reply::ok(r#"{"response":{"store_items":[]}}"#));
+        r.net.route("GetItems", dlc_named(1..=170));
         r.net
             .route("GetNumberOfCurrentPlayers", Reply::ok(SEVEN_PLAY));
         r.w.http =
@@ -865,8 +873,7 @@ mod tests {
     fn run_resumes_dlc_names_after_rate_limit_or_network_error() {
         for reply in [Reply::status(429), Reply::Network] {
             let mut r = Rig::new();
-            r.net
-                .route("GetItems", Reply::ok(r#"{"response":{"store_items":[]}}"#));
+            r.net.route("GetItems", dlc_named(1..=170));
             first_reply(&mut r, reply);
             let names = Job::DlcNames {
                 lang: Lang::ZhTw,

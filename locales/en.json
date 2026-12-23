@@ -328,7 +328,7 @@
     "store.browser_not_opened": "Could not open the store page in the browser: {error}",
     "news.not_opened": "Could not open the news in the browser: {error}",
     "news.none": "The developer has not announced anything",
-    "dlc.none": "This game has no DLC",
+    "dlc.none": "The store’s list has no DLC for this game (it leaves out soundtracks)",
     "dlc.owned": "Owned",
     "dlc.installed": "Installed",
     "dlc.incomplete": "The store’s list is not available now. This one comes from data on this computer and may be incomplete",
@@ -336,6 +336,10 @@
     "dlc.unnamed": {
         "one": "{count} more has no data in the store",
         "other": "{count} more have no data in the store"
+    },
+    "dlc.not_fetched": {
+        "one": "The name of {count} DLC has not been fetched",
+        "other": "The names of {count} DLC have not been fetched"
     },
     "game_action.play": "Play",
     "game_action.install": "Install",
