@@ -115,6 +115,9 @@ pub struct AppMeta {
     /// common/clienticon: the name, without .ico, of the icon Steam keeps in steam\games once it has
     /// needed it. Only a plain hash is taken, as it becomes a file name.
     pub client_icon: Option<String>,
+    /// extended/listofdlc: appids of the game's DLC. Steam lists at most 64 here, also ones that the
+    /// store does not have, and not always the new ones.
+    pub dlc: Vec<u32>,
 }
 
 impl AppMeta {
@@ -132,6 +135,7 @@ impl AppMeta {
         languages: 0,
         updated: None,
         client_icon: None,
+        dlc: Vec::new(),
     };
 }
 
@@ -259,7 +263,7 @@ impl<'a> Node<'a> {
     }
 }
 
-/// Whether to keep a block's content: only the blocks used under appinfo/common are kept, the rest are skipped without storing.
+/// Whether to keep a block's content: only the blocks used are kept, the rest are skipped without storing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Keep {
     Skip,
@@ -292,6 +296,7 @@ fn child_keep(parent: Keep, key: &[u8]) -> Keep {
         (Keep::Root, b"appinfo") => Keep::AppInfo,
         (Keep::Root | Keep::AppInfo, b"common") => Keep::Common,
         (Keep::Common, k) if COMMON_OBJECTS.contains(&k) => Keep::All,
+        (Keep::Root | Keep::AppInfo, b"extended") => Keep::All,
         (Keep::Root | Keep::AppInfo, b"depots") => Keep::Depots,
         (Keep::Depots, b"branches") => Keep::Branches,
         (Keep::Branches, b"public") => Keep::All,
@@ -460,14 +465,28 @@ fn public_updated(info: &Node) -> Option<i64> {
     .filter(|&t| t > 0)
 }
 
-/// Takes the fields used under common and the public branch update time from the root KeyValues node of one app.
+fn listed_dlc(info: &Node) -> Vec<u32> {
+    let list = info.child(b"extended").and_then(|e| e.child(b"listofdlc"));
+    match list {
+        Some(Node::Str(s)) => String::from_utf8_lossy(s)
+            .split(',')
+            .filter_map(|id| id.trim().parse().ok())
+            .filter(|&id| id > 0)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Takes the fields used under common, the DLC list and the public branch update time from the root KeyValues node of one app.
 fn extract(root: &Node) -> AppMeta {
     let info = root.child(b"appinfo").unwrap_or(root);
     let updated = public_updated(info);
+    let dlc = listed_dlc(info);
     let common = info.child(b"common").or_else(|| root.child(b"common"));
     let Some(common) = common else {
         return AppMeta {
             updated,
+            dlc,
             ..AppMeta::default()
         };
     };
@@ -518,6 +537,7 @@ fn extract(root: &Node) -> AppMeta {
         updated,
         client_icon: lower(common.child(b"clienticon"))
             .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit())),
+        dlc,
     }
 }
 
@@ -1128,7 +1148,13 @@ pub(crate) mod tests {
                                 Kv::Obj("languages", vec![Kv::Str("french", "1")]),
                             ],
                         ),
-                        Kv::Obj("extended", vec![Kv::Str("developer", "Nobody")]),
+                        Kv::Obj(
+                            "extended",
+                            vec![
+                                Kv::Str("developer", "Nobody"),
+                                Kv::Str("listofdlc", "20,0, 30,,x"),
+                            ],
+                        ),
                         Kv::Obj(
                             "depots",
                             vec![
@@ -1205,6 +1231,7 @@ pub(crate) mod tests {
                 // Only the public branch counts, not beta.
                 updated: Some(1_700_000_123),
                 client_icon: Some("00aa11bb".into()),
+                dlc: vec![20, 30],
             }
         );
         assert_eq!(
@@ -1301,6 +1328,17 @@ pub(crate) mod tests {
             parse_appinfo(&build(0x29, &bare)).unwrap().map[&6].updated,
             Some(77)
         );
+    }
+
+    #[test]
+    fn the_dlc_list_can_be_read_without_common() {
+        let extended = vec![Kv::Str("listofdlc", "8,7")];
+        let app = vec![(
+            6,
+            vec![Kv::Obj("appinfo", vec![Kv::Obj("extended", extended)])],
+        )];
+        let load = parse_appinfo(&build(0x29, &app)).unwrap();
+        assert_eq!(load.map[&6].dlc, [8, 7]);
     }
 
     #[test]

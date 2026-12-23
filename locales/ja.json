@@ -297,6 +297,7 @@
     "fetch.source.achievements": "実績",
     "fetch.source.achievement_rates": "実績の達成率",
     "fetch.source.news": "ニュース",
+    "fetch.source.dlc": "DLC の一覧",
     "fetch.source.friend_library": "フレンドのライブラリ",
     "fetch.batch_no_data": {
         "other": "今回取得したうち {count} 本のデータがありませんでした。1 日間は再試行しません"
@@ -316,6 +317,17 @@
     "store.browser_not_opened": "ブラウザーでストアページを開けませんでした：{error}",
     "news.not_opened": "ブラウザーでニュースを開けませんでした：{error}",
     "news.none": "開発元からのお知らせはありません",
+    "dlc.none": "ストアの一覧にこのゲームの DLC はありません（サウンドトラックは一覧に含まれません）",
+    "dlc.owned": "所有",
+    "dlc.installed": "インストール済み",
+    "dlc.incomplete": "ストアの一覧は今は使えません。これはこのコンピューターにあるデータによるもので、不完全な場合があります",
+    "dlc.marks": "Steam は所有する DLC をすべてアプリに知らせるわけではありません。印がない DLC も所有している場合があります",
+    "dlc.unnamed": {
+        "other": "ほかに {count} 個はストアにデータがありません"
+    },
+    "dlc.not_fetched": {
+        "other": "{count} 個の DLC の名前を取得していません"
+    },
     "game_action.play": "プレイ",
     "game_action.install": "インストール",
     "game_action.library": "Steam ライブラリで開く",

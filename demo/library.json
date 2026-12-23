@@ -1466,7 +1466,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1786573930637526"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -1474,6 +1475,15 @@
    "hours": 41.2,
    "lastPlayed": 15,
    "installed": true,
+   "dlcOwned": [
+    947510,
+    645402,
+    512032
+   ],
+   "dlcInstalled": [
+    947510,
+    645402
+   ],
    "store": {
     "name": {
      "en": "Sid Meier’s Civilization® VI",
@@ -1603,6 +1613,117 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1849827110443060"
      }
+    ],
+    "dlc": [
+     {
+      "id": 2158250,
+      "name": {
+       "en": "Sid Meier’s Civilization® VI: Leader Pass",
+       "zh-TW": "《文明帝國VI》領袖Pass"
+      }
+     },
+     {
+      "id": 1478300,
+      "name": {
+       "en": "Sid Meier's Civilization® VI: Portugal Pack"
+      }
+     },
+     {
+      "id": 1436950,
+      "name": {
+       "en": "Sid Meier's Civilization® VI: Vietnam & Kublai Khan Pack"
+      }
+     },
+     {
+      "id": 1388850,
+      "name": {
+       "en": "Sid Meier's Civilization® VI: Babylon Pack"
+      }
+     },
+     {
+      "id": 1342010,
+      "name": {
+       "en": "Sid Meier's Civilization® VI: Catherine de Medici Persona Pack"
+      }
+     },
+     {
+      "id": 1308090,
+      "name": {
+       "en": "Sid Meier's Civilization® VI: New Frontier Pass"
+      }
+     },
+     {
+      "id": 1284470,
+      "name": {
+       "en": "Sid Meier's Civilization® VI: Byzantium & Gaul Pack"
+      }
+     },
+     {
+      "id": 1281820,
+      "name": {
+       "en": "Sid Meier's Civilization® VI: Teddy Roosevelt Persona Pack"
+      }
+     },
+     {
+      "id": 1270540,
+      "name": {
+       "en": "Sid Meier's Civilization® VI: Ethiopia Pack"
+      }
+     },
+     {
+      "id": 1253990,
+      "name": {
+       "en": "Sid Meier's Civilization® VI: Maya & Gran Colombia Pack"
+      }
+     },
+     {
+      "id": 947510,
+      "name": {
+       "en": "Sid Meier's Civilization® VI: Gathering Storm"
+      }
+     },
+     {
+      "id": 645402,
+      "name": {
+       "en": "Sid Meier’s Civilization® VI: Rise and Fall"
+      }
+     },
+     {
+      "id": 645401,
+      "name": {
+       "en": "Sid Meier's Civilization® VI: Khmer and Indonesia Civilization & Scenario Pack"
+      }
+     },
+     {
+      "id": 645400,
+      "name": {
+       "en": "Sid Meier's Civilization® VI: Nubia Civilization & Scenario Pack"
+      }
+     },
+     {
+      "id": 512035,
+      "name": {
+       "en": "Sid Meier's Civilization® VI: Persia and Macedon Civilization & Scenario Pack"
+      }
+     },
+     {
+      "id": 512034,
+      "name": {
+       "en": "Sid Meier's Civilization® VI: Australia Civilization & Scenario Pack"
+      }
+     },
+     {
+      "id": 512033,
+      "name": {
+       "en": "Sid Meier's Civilization® VI: Poland Civilization & Scenario Pack"
+      }
+     },
+     {
+      "id": 512032,
+      "name": {
+       "en": "Sid Meier's Civilization® VI: Vikings Scenario Pack"
+      }
+     }
     ]
    }
   },
@@ -1713,7 +1834,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4032392655076673127"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -1729,6 +1851,12 @@
      "zh-TW": "下次試試法師流派"
     }
    },
+   "dlcOwned": [
+    2778580
+   ],
+   "dlcInstalled": [
+    2778580
+   ],
    "store": {
     "name": {
      "en": "ELDEN RING",
@@ -1842,6 +1970,28 @@
       "date": 1787931582,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1842212951303612"
+     }
+    ],
+    "dlc": [
+     {
+      "id": 3655690,
+      "name": {
+       "en": "ELDEN RING Tarnished Pack"
+      }
+     },
+     {
+      "id": 2778590,
+      "name": {
+       "en": "ELDEN RING Shadow of the Erdtree Premium Bundle",
+       "zh-TW": "艾爾登法環 黃金樹幽影 數位典藏包"
+      }
+     },
+     {
+      "id": 2778580,
+      "name": {
+       "en": "ELDEN RING Shadow of the Erdtree",
+       "zh-TW": "艾爾登法環 黃金樹幽影"
+      }
      }
     ]
    }
@@ -1966,7 +2116,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1850460852980500"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -2115,7 +2266,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1790848102598476"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -2209,7 +2361,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4026755437314204797"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -2222,6 +2375,9 @@
     "rating": 4,
     "text": null
    },
+   "dlcInstalled": [
+    2378500
+   ],
    "store": {
     "name": {
      "en": "Baldur's Gate 3",
@@ -2345,6 +2501,20 @@
       "date": 1758639980,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1811138915557937"
+     }
+    ],
+    "dlc": [
+     {
+      "id": 2956320,
+      "name": {
+       "en": "Baldur's Gate 3 Toolkit Data"
+      }
+     },
+     {
+      "id": 2378500,
+      "name": {
+       "en": "Baldur's Gate 3 - Digital Deluxe Edition DLC"
+      }
      }
     ]
    }
@@ -2478,7 +2648,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1797185861642658"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -2594,7 +2765,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4621277624709592573"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -2720,6 +2892,92 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1851095567572706"
      }
+    ],
+    "dlc": [
+     {
+      "id": 4207920,
+      "name": {
+       "en": "Deep Rock Galactic - Rocked and Loaded Pack"
+      }
+     },
+     {
+      "id": 4207910,
+      "name": {
+       "en": "Deep Rock Galactic - Relic Raider Pack"
+      }
+     },
+     {
+      "id": 3481460,
+      "name": {
+       "en": "Deep Rock Galactic - Skullcrusher Pack"
+      }
+     },
+     {
+      "id": 2934390,
+      "name": {
+       "en": "Deep Rock Galactic - Order of the Deep Pack"
+      }
+     },
+     {
+      "id": 2416900,
+      "name": {
+       "en": "Deep Rock Galactic - Decontaminator Pack"
+      }
+     },
+     {
+      "id": 2291670,
+      "name": {
+       "en": "Deep Rock Galactic - Supporter II Upgrade"
+      }
+     },
+     {
+      "id": 2165590,
+      "name": {
+       "en": "Deep Rock Galactic - Biohazard Pack"
+      }
+     },
+     {
+      "id": 1946960,
+      "name": {
+       "en": "Deep Rock Galactic - Robot Rebellion Pack"
+      }
+     },
+     {
+      "id": 1797340,
+      "name": {
+       "en": "Deep Rock Galactic - Rival Tech Pack"
+      }
+     },
+     {
+      "id": 1530640,
+      "name": {
+       "en": "Deep Rock Galactic - Dawn of the Dread Pack"
+      }
+     },
+     {
+      "id": 1430610,
+      "name": {
+       "en": "Deep Rock Galactic - Roughneck Pack"
+      }
+     },
+     {
+      "id": 1283091,
+      "name": {
+       "en": "Deep Rock Galactic - MegaCorp Pack"
+      }
+     },
+     {
+      "id": 1283090,
+      "name": {
+       "en": "Deep Rock Galactic - Dark Future Pack"
+      }
+     },
+     {
+      "id": 801860,
+      "name": {
+       "en": "Deep Rock Galactic - Supporter Upgrade"
+      }
+     }
     ]
    }
   },
@@ -2833,6 +3091,14 @@
       "date": 1774974723,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1828441623112779"
+     }
+    ],
+    "dlc": [
+     {
+      "id": 1173140,
+      "name": {
+       "en": "Disco Elysium - Soundtrack and Artbooklet"
+      }
      }
     ]
    }
@@ -2969,6 +3235,44 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1846018067941786"
      }
+    ],
+    "dlc": [
+     {
+      "id": 3022790,
+      "name": {
+       "en": "RimWorld - Odyssey"
+      }
+     },
+     {
+      "id": 2380740,
+      "name": {
+       "en": "RimWorld - Anomaly"
+      }
+     },
+     {
+      "id": 1826140,
+      "name": {
+       "en": "RimWorld - Biotech"
+      }
+     },
+     {
+      "id": 1392840,
+      "name": {
+       "en": "RimWorld - Ideology"
+      }
+     },
+     {
+      "id": 1149640,
+      "name": {
+       "en": "RimWorld - Royalty"
+      }
+     },
+     {
+      "id": 367680,
+      "name": {
+       "en": "RimWorld Name in Game Access"
+      }
+     }
     ]
    }
   },
@@ -3094,7 +3398,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1835871199308517"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -3221,6 +3526,308 @@
       "date": 1795476464,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1849827110444094"
+     }
+    ],
+    "dlc": [
+     {
+      "id": 5664010,
+      "name": {
+       "en": "Don't Starve Together: Starter Pack 2027"
+      }
+     },
+     {
+      "id": 4211520,
+      "name": {
+       "en": "Don't Starve Together: Starter Pack 2026"
+      }
+     },
+     {
+      "id": 3373370,
+      "name": {
+       "en": "Don't Starve Together: Starter Pack 2025"
+      }
+     },
+     {
+      "id": 3373360,
+      "name": {
+       "en": "Don't Starve Together: Merrymaker Survivors Chest, Part IV"
+      }
+     },
+     {
+      "id": 3155070,
+      "name": {
+       "en": "Don't Starve Together: Complete Roseate Chest"
+      }
+     },
+     {
+      "id": 2769680,
+      "name": {
+       "en": "Don't Starve Together: Merrymaker Survivors Chest, Part III"
+      }
+     },
+     {
+      "id": 2711510,
+      "name": {
+       "en": "Don't Starve Together: Starter Pack 2024"
+      }
+     },
+     {
+      "id": 2377640,
+      "name": {
+       "en": "Don't Starve Together: Blooming Verdant Chest"
+      }
+     },
+     {
+      "id": 2241030,
+      "name": {
+       "en": "Don't Starve Together: Starter Pack 2023"
+      }
+     },
+     {
+      "id": 2236180,
+      "name": {
+       "en": "Don't Starve Together: Snowfallen Survivors Chest, Part III"
+      }
+     },
+     {
+      "id": 2170671,
+      "name": {
+       "en": "Don't Starve Together: Gothic Belongings Chest, Part II"
+      }
+     },
+     {
+      "id": 2170670,
+      "name": {
+       "en": "Don't Starve Together: Fantasmical Chest, Part II"
+      }
+     },
+     {
+      "id": 2132800,
+      "name": {
+       "en": "Don't Starve Together: Moonbound Survivors Chest"
+      }
+     },
+     {
+      "id": 2058281,
+      "name": {
+       "en": "Don't Starve Together: Swashbuckler Survivors Chest"
+      }
+     },
+     {
+      "id": 2058280,
+      "name": {
+       "en": "Don't Starve Together: Inventor's Excursion Chest"
+      }
+     },
+     {
+      "id": 2007370,
+      "name": {
+       "en": "Don't Starve Together: Midsummer Cawnival Chest"
+      }
+     },
+     {
+      "id": 1899050,
+      "name": {
+       "en": "Don't Starve Together: Gothic Belongings Chest"
+      }
+     },
+     {
+      "id": 1874370,
+      "name": {
+       "en": "Don't Starve Together: Fantasmical Chest"
+      }
+     },
+     {
+      "id": 1836630,
+      "name": {
+       "en": "Don't Starve Together: Merrymaker Survivors Chest, Part II"
+      }
+     },
+     {
+      "id": 1710241,
+      "name": {
+       "en": "Don't Starve Together: Wanda Deluxe Chest"
+      }
+     },
+     {
+      "id": 1710240,
+      "name": {
+       "en": "Don't Starve Together: Starter Pack 2021"
+      }
+     },
+     {
+      "id": 1698560,
+      "name": {
+       "en": "Don't Starve Together: Fresh Verdant Chest"
+      }
+     },
+     {
+      "id": 1694780,
+      "name": {
+       "en": "Don't Starve Together: Seaside Chest"
+      }
+     },
+     {
+      "id": 1612410,
+      "name": {
+       "en": "Don't Starve Together: Cottage Cache Chest"
+      }
+     },
+     {
+      "id": 1558300,
+      "name": {
+       "en": "Don't Starve Together: Latecomers' Victorian Chest"
+      }
+     },
+     {
+      "id": 1522880,
+      "name": {
+       "en": "Don't Starve Together: Victorian Antiques Chest"
+      }
+     },
+     {
+      "id": 1485060,
+      "name": {
+       "en": "Don't Starve Together: Snowfallen Survivors Chest, Part II"
+      }
+     },
+     {
+      "id": 1447360,
+      "name": {
+       "en": "Don't Starve Together: Hallowed Nights Survivors Chest, Part III"
+      }
+     },
+     {
+      "id": 1338540,
+      "name": {
+       "en": "Don't Starve Together: Walter Deluxe Wardrobe"
+      }
+     },
+     {
+      "id": 1289760,
+      "name": {
+       "en": "Don't Starve Together: Spring Cleaning Bundle"
+      }
+     },
+     {
+      "id": 1272440,
+      "name": {
+       "en": "Don't Starve Together: Starter Pack 2020"
+      }
+     },
+     {
+      "id": 1230830,
+      "name": {
+       "en": "Don't Starve Together: Bounteous Bundle"
+      }
+     },
+     {
+      "id": 1205501,
+      "name": {
+       "en": "Don't Starve Together: Merrymaker Belongings Chest"
+      }
+     },
+     {
+      "id": 1205500,
+      "name": {
+       "en": "Don't Starve Together: Merrymaker Survivors Chest"
+      }
+     },
+     {
+      "id": 1172860,
+      "name": {
+       "en": "Don't Starve Together: Starter Pack 2019"
+      }
+     },
+     {
+      "id": 1167510,
+      "name": {
+       "en": "Don't Starve Together: Hallowed Nights Survivors Chest, Part II"
+      }
+     },
+     {
+      "id": 1167330,
+      "name": {
+       "en": "Don't Starve Together: Wurt Deluxe Chest"
+      }
+     },
+     {
+      "id": 1084430,
+      "name": {
+       "en": "Don't Starve Together: Wormwood Deluxe Chest"
+      }
+     },
+     {
+      "id": 1051700,
+      "name": {
+       "en": "Don't Starve Together: Wortox Deluxe Chest"
+      }
+     },
+     {
+      "id": 987340,
+      "name": {
+       "en": "Don't Starve Together: Snowfallen Survivors Chest"
+      }
+     },
+     {
+      "id": 981702,
+      "name": {
+       "en": "Don't Starve Together: Forge Armor Chest"
+      }
+     },
+     {
+      "id": 981701,
+      "name": {
+       "en": "Don't Starve Together: Forge Weapons Chest"
+      }
+     },
+     {
+      "id": 981700,
+      "name": {
+       "en": "Don't Starve Together: All Survivors Gladiator Chest"
+      }
+     },
+     {
+      "id": 974740,
+      "name": {
+       "en": "Don't Starve Together: All Survivors Magmatic Chest"
+      }
+     },
+     {
+      "id": 962960,
+      "name": {
+       "en": "Don't Starve Together: Hallowed Nights Belongings Chest"
+      }
+     },
+     {
+      "id": 840770,
+      "name": {
+       "en": "Don't Starve Together: Hallowed Nights Survivors Chest"
+      }
+     },
+     {
+      "id": 840760,
+      "name": {
+       "en": "Don't Starve Together: Original Survivors Victorian Chest"
+      }
+     },
+     {
+      "id": 840750,
+      "name": {
+       "en": "Don't Starve Together: Victorian Belongings Chest"
+      }
+     },
+     {
+      "id": 798750,
+      "name": {
+       "en": "Don't Starve Together: Original Verdant Chest"
+      }
+     },
+     {
+      "id": 798740,
+      "name": {
+       "en": "Don't Starve Together: Beating Heart Chest"
+      }
      }
     ]
    }
@@ -3352,6 +3959,14 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5220291886484982064"
      }
+    ],
+    "dlc": [
+     {
+      "id": 1622100,
+      "name": {
+       "en": "Outer Wilds - Echoes of the Eye"
+      }
+     }
     ]
    }
   },
@@ -3448,6 +4063,14 @@
       "date": 1446083385,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/378660375670593225"
+     }
+    ],
+    "dlc": [
+     {
+      "id": 391570,
+      "name": {
+       "en": "UNDERTALE Soundtrack"
+      }
      }
     ]
    }
@@ -3839,7 +4462,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1816307528974446"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -3963,6 +4587,113 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1851729137133161"
      }
+    ],
+    "dlc": [
+     {
+      "id": 5785310,
+      "name": {
+       "en": "PAYDAY 3: High-Tech Crimebond",
+       "zh-TW": "《PAYDAY 3》：High-Tech Crimebond"
+      }
+     },
+     {
+      "id": 5548450,
+      "name": {
+       "en": "PAYDAY 3: Tom Clancy's Ghost Recon Crimebond"
+      }
+     },
+     {
+      "id": 5367280,
+      "name": {
+       "en": "PAYDAY 3: Guns Blazin' Crimebond",
+       "zh-TW": "《PAYDAY 3》Guns Blazin' Crimebond"
+      }
+     },
+     {
+      "id": 5101770,
+      "name": {
+       "en": "PAYDAY 3: Brute Force Crimebond",
+       "zh-TW": "《PAYDAY 3》Brute Force Crimebond"
+      }
+     },
+     {
+      "id": 4640190,
+      "name": {
+       "en": "PAYDAY 3: Swedish Weapon Pack"
+      }
+     },
+     {
+      "id": 4533420,
+      "name": {
+       "en": "PAYDAY 3: First Responder Tailor Pack"
+      }
+     },
+     {
+      "id": 3450550,
+      "name": {
+       "en": "PAYDAY 3: Jacket Character Pack"
+      }
+     },
+     {
+      "id": 3214920,
+      "name": {
+       "en": "PAYDAY 3: Houston Character Pack"
+      }
+     },
+     {
+      "id": 3172010,
+      "name": {
+       "en": "PAYDAY 3: Fear & Greed Tailor Pack"
+      }
+     },
+     {
+      "id": 3171990,
+      "name": {
+       "en": "PAYDAY 3: Fear & Greed Weapon Pack"
+      }
+     },
+     {
+      "id": 3111880,
+      "name": {
+       "en": "PAYDAY 3: Houston Breakout Tailor Pack"
+      }
+     },
+     {
+      "id": 2450697,
+      "name": {
+       "en": "PAYDAY 3: Houston Breakout Weapon Pack"
+      }
+     },
+     {
+      "id": 2450695,
+      "name": {
+       "en": "PAYDAY 3: Boys in Blue Tailor Pack"
+      }
+     },
+     {
+      "id": 2450694,
+      "name": {
+       "en": "PAYDAY 3: Boys in Blue Weapon Pack"
+      }
+     },
+     {
+      "id": 2450692,
+      "name": {
+       "en": "PAYDAY 3: Syntax Error Tailor Pack"
+      }
+     },
+     {
+      "id": 2450691,
+      "name": {
+       "en": "PAYDAY 3: Syntax Error Weapon Pack"
+      }
+     },
+     {
+      "id": 2438800,
+      "name": {
+       "en": "PAYDAY 3: Trifecta Lootbag"
+      }
+     }
     ]
    }
   },
@@ -3971,6 +4702,13 @@
    "hours": 3.1,
    "lastPlayed": 30,
    "installed": true,
+   "dlcOwned": [
+    3809270
+   ],
+   "dlcInstalled": [
+    3809270,
+    3796990
+   ],
    "store": {
     "name": {
      "en": "Euro Truck Simulator 2",
@@ -4100,6 +4838,662 @@
       "date": 1796140834,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1850460853004019"
+     }
+    ],
+    "dlc": [
+     {
+      "id": 5457490,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Legacy Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 4400940,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Holland Style Tuning Pack"
+      }
+     },
+     {
+      "id": 4400930,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Soul of Anatolia"
+      }
+     },
+     {
+      "id": 4348650,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Bobcat Cargo Pack"
+      }
+     },
+     {
+      "id": 4159240,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Forest Machinery"
+      }
+     },
+     {
+      "id": 3977520,
+      "name": {
+       "en": "Euro Truck Simulator 2 - DAF XF Electric"
+      }
+     },
+     {
+      "id": 3872920,
+      "name": {
+       "en": "Euro Truck Simulator 2 - KRONE Agriculture Equipment"
+      }
+     },
+     {
+      "id": 3851260,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Isle of Ireland"
+      }
+     },
+     {
+      "id": 3809270,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Coaches"
+      }
+     },
+     {
+      "id": 3796990,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Iceland"
+      }
+     },
+     {
+      "id": 3354860,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Iveco S-Way"
+      }
+     },
+     {
+      "id": 3335300,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Greek Mythology Pack"
+      }
+     },
+     {
+      "id": 3323360,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Volvo FH Series 6"
+      }
+     },
+     {
+      "id": 3323350,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Volvo FH Series 5"
+      }
+     },
+     {
+      "id": 3035040,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Scania S BEV"
+      }
+     },
+     {
+      "id": 3034950,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Kässbohrer Trailer Pack"
+      }
+     },
+     {
+      "id": 3034940,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Kögel Trailer Pack"
+      }
+     },
+     {
+      "id": 2932420,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Renault Trucks E-Tech T"
+      }
+     },
+     {
+      "id": 2833100,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Schmitz Cargobull Trailer Pack"
+      }
+     },
+     {
+      "id": 2780810,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Nordic Horizons"
+      }
+     },
+     {
+      "id": 2780800,
+      "name": {
+       "en": "Euro Truck Simulator 2 - JCB Equipment Pack"
+      }
+     },
+     {
+      "id": 2611740,
+      "name": {
+       "en": "Euro Truck Simulator 2 - DAF XD"
+      }
+     },
+     {
+      "id": 2604420,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Greece"
+      }
+     },
+     {
+      "id": 2579670,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Modern Lines Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 2569750,
+      "name": {
+       "en": "Euro Truck Simulator 2 - TIRSAN Trailer Pack"
+      }
+     },
+     {
+      "id": 2455690,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Wielton Trailer Pack"
+      }
+     },
+     {
+      "id": 2371170,
+      "name": {
+       "en": "Euro Truck Simulator 2 - MAN TGX"
+      }
+     },
+     {
+      "id": 2193220,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Feldbinder Trailer Pack"
+      }
+     },
+     {
+      "id": 2004210,
+      "name": {
+       "en": "Euro Truck Simulator 2 - West Balkans"
+      }
+     },
+     {
+      "id": 1967650,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Street Art Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 1967640,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Renault Trucks T Tuning Pack"
+      }
+     },
+     {
+      "id": 1918370,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Ukrainian Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 1704460,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Volvo Construction Equipment"
+      }
+     },
+     {
+      "id": 1650650,
+      "name": {
+       "en": "Euro Truck Simulator 2 - DAF XG/XG+"
+      }
+     },
+     {
+      "id": 1536500,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Heart of Russia"
+      }
+     },
+     {
+      "id": 1456860,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Farm Machinery"
+      }
+     },
+     {
+      "id": 1415700,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Super Stripes Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 1299530,
+      "name": {
+       "en": "Euro Truck Simulator 2 - FH Tuning Pack"
+      }
+     },
+     {
+      "id": 1209461,
+      "name": {
+       "en": "Euro Truck Simulator 2 - HS-Schoch Tuning Pack"
+      }
+     },
+     {
+      "id": 1209460,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Iberia"
+      }
+     },
+     {
+      "id": 1159030,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Bulgarian Paint Jobs  Pack"
+      }
+     },
+     {
+      "id": 1117140,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Goodyear Tyres Pack"
+      }
+     },
+     {
+      "id": 1068290,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Pink Ribbon Charity Pack"
+      }
+     },
+     {
+      "id": 1056761,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Actros Tuning Pack"
+      }
+     },
+     {
+      "id": 1056760,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Road to the Black Sea"
+      }
+     },
+     {
+      "id": 980592,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Lithuanian Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 980591,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Latvian Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 980590,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Estonian Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 933610,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Krone Trailer Pack"
+      }
+     },
+     {
+      "id": 925650,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Space Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 925580,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Beyond the Baltic Sea"
+      }
+     },
+     {
+      "id": 909640,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Dutch Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 876980,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Portuguese Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 558245,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Special Transport"
+      }
+     },
+     {
+      "id": 558244,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Italia"
+      }
+     },
+     {
+      "id": 558243,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Valentine's Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 558242,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Australian Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 558241,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Romanian Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 558240,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Dragon Truck Design Pack"
+      }
+     },
+     {
+      "id": 540721,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Belgian Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 540720,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Finnish Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 531131,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Heavy Cargo Pack"
+      }
+     },
+     {
+      "id": 531130,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Vive la France !"
+      }
+     },
+     {
+      "id": 526950,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Lunar New Year Pack"
+      }
+     },
+     {
+      "id": 461249,
+      "name": {
+       "en": "Euro Truck Simulator 2 - XF Tuning Pack"
+      }
+     },
+     {
+      "id": 461248,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Pirate Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 461247,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Chinese Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 461246,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Swiss Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 461245,
+      "name": {
+       "en": "Euro Truck Simulator 2 - South Korean Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 461244,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Mighty Griffin Tuning Pack"
+      }
+     },
+     {
+      "id": 461243,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Austrian Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 461242,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Window Flags"
+      }
+     },
+     {
+      "id": 461241,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Spanish Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 461240,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Slovak Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 388479,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Hungarian Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 388477,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Schwarzmüller Trailer Pack"
+      }
+     },
+     {
+      "id": 388476,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Italian Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 388475,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Wheel Tuning Pack"
+      }
+     },
+     {
+      "id": 388474,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Turkish Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 388472,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Japanese Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 388471,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Michelin Fan Pack"
+      }
+     },
+     {
+      "id": 388470,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Cabin Accessories"
+      }
+     },
+     {
+      "id": 347213,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Russian Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 347212,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Viking Legends"
+      }
+     },
+     {
+      "id": 347211,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Swedish Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 347210,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Danish Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 347190,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Norwegian Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 318521,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Raven Truck Design Pack"
+      }
+     },
+     {
+      "id": 318520,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Christmas Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 318511,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Czech Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 318510,
+      "name": {
+       "en": "Euro Truck Simulator 2 - French Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 318500,
+      "name": {
+       "en": "Euro Truck Simulator 2 - German Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 304214,
+      "name": {
+       "en": "Euro Truck Simulator 2 - High Power Cargo Pack"
+      }
+     },
+     {
+      "id": 304213,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Canadian Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 304212,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Scandinavia"
+      }
+     },
+     {
+      "id": 304211,
+      "name": {
+       "en": "Euro Truck Simulator 2 - USA Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 304210,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Fantasy Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 304140,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Brazilian Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 304020,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Polish Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 301180,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Flip Paint Designs"
+      }
+     },
+     {
+      "id": 297793,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Scottish Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 297792,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Irish Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 297791,
+      "name": {
+       "en": "Euro Truck Simulator 2 - UK Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 297790,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Metallic Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 292320,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Force of Nature Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 266931,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Prehistoric Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 266930,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Ice Cold Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 258460,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Halloween Paint Jobs Pack"
+      }
+     },
+     {
+      "id": 227310,
+      "name": {
+       "en": "Euro Truck Simulator 2 - Going East!"
+      }
      }
     ]
    }
@@ -4235,6 +5629,15 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1845383656381526"
      }
+    ],
+    "dlc": [
+     {
+      "id": 5006530,
+      "name": {
+       "en": "The Witcher 3: Wild Hunt — Songs of the Past",
+       "zh-TW": "巫師3：狂獵 — 舊時曲"
+      }
+     }
     ]
    }
   },
@@ -4363,6 +5766,44 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5151601211222703671"
      }
+    ],
+    "dlc": [
+     {
+      "id": 1138400,
+      "name": {
+       "en": "Overcooked! 2 - Carnival of Chaos"
+      }
+     },
+     {
+      "id": 1067770,
+      "name": {
+       "en": "Overcooked! 2 - Season Pass"
+      }
+     },
+     {
+      "id": 1017510,
+      "name": {
+       "en": "Overcooked! 2 - Night of the Hangry Horde"
+      }
+     },
+     {
+      "id": 1013300,
+      "name": {
+       "en": "Overcooked! 2 - Campfire Cook Off"
+      }
+     },
+     {
+      "id": 909720,
+      "name": {
+       "en": "Overcooked! 2 - Surf 'n' Turf"
+      }
+     },
+     {
+      "id": 858240,
+      "name": {
+       "en": "Overcooked! 2 - Too Many Cooks Pack"
+      }
+     }
     ]
    }
   },
@@ -4477,6 +5918,188 @@
       "date": 1795703426,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1850460852985733"
+     }
+    ],
+    "dlc": [
+     {
+      "id": 4544370,
+      "name": {
+       "en": "Cities: Skylines II - Creator Pack: Map Pack"
+      }
+     },
+     {
+      "id": 4544360,
+      "name": {
+       "en": "Cities: Skylines II - City Vacations"
+      }
+     },
+     {
+      "id": 4544350,
+      "name": {
+       "en": "Cities: Skylines II - Corner Street Beats"
+      }
+     },
+     {
+      "id": 4544340,
+      "name": {
+       "en": "Cities: Skylines II - Creator Pack: Modern Suburbs"
+      }
+     },
+     {
+      "id": 4544320,
+      "name": {
+       "en": "Cities: Skylines II - Creator Pack: First Response"
+      }
+     },
+     {
+      "id": 4544310,
+      "name": {
+       "en": "Cities: Skylines II - Park Adventures"
+      }
+     },
+     {
+      "id": 3725980,
+      "name": {
+       "en": "Cities: Skylines II - Downtown Market Set"
+      }
+     },
+     {
+      "id": 3579840,
+      "name": {
+       "en": "Cities: Skylines II - Expansion Pass 2"
+      }
+     },
+     {
+      "id": 3579830,
+      "name": {
+       "en": "Cities: Skylines II - Skyrail Radio"
+      }
+     },
+     {
+      "id": 3579820,
+      "name": {
+       "en": "Cities: Skylines II - Smooth Vibes FM"
+      }
+     },
+     {
+      "id": 3579810,
+      "name": {
+       "en": "Cities: Skylines II - Cloud Lounge FM"
+      }
+     },
+     {
+      "id": 3579800,
+      "name": {
+       "en": "Cities: Skylines II - Synth & Steel Radio"
+      }
+     },
+     {
+      "id": 3579790,
+      "name": {
+       "en": "Cities: Skylines II - Creator Pack: Skyscrapers"
+      }
+     },
+     {
+      "id": 3579780,
+      "name": {
+       "en": "Cities: Skylines II - Creator Pack: Office Evolution"
+      }
+     },
+     {
+      "id": 3579770,
+      "name": {
+       "en": "Cities: Skylines II - Creator Pack: City Stations"
+      }
+     },
+     {
+      "id": 3579760,
+      "name": {
+       "en": "Cities: Skylines II - Creator Pack: Supply Chains"
+      }
+     },
+     {
+      "id": 3055080,
+      "name": {
+       "en": "Cities: Skylines II - Atmospheric Piano Channel"
+      }
+     },
+     {
+      "id": 3055040,
+      "name": {
+       "en": "Cities: Skylines II - Feelgood Funk Radio"
+      }
+     },
+     {
+      "id": 3054840,
+      "name": {
+       "en": "Cities: Skylines II - Jade Road Radio"
+      }
+     },
+     {
+      "id": 2945640,
+      "name": {
+       "en": "Cities: Skylines II - Creator Pack: Dragon Gate"
+      }
+     },
+     {
+      "id": 2945630,
+      "name": {
+       "en": "Cities: Skylines II - Creator Pack: Leisure Venues"
+      }
+     },
+     {
+      "id": 2945610,
+      "name": {
+       "en": "Cities: Skylines II - Creator Pack: Mediterranean Heritage"
+      }
+     },
+     {
+      "id": 2427746,
+      "name": {
+       "en": "Cities: Skylines II - Cold Wave Channel"
+      }
+     },
+     {
+      "id": 2427745,
+      "name": {
+       "en": "Cities: Skylines II - Soft Rock Radio"
+      }
+     },
+     {
+      "id": 2427744,
+      "name": {
+       "en": "Cities: Skylines II - Deluxe Relax Station"
+      }
+     },
+     {
+      "id": 2427743,
+      "name": {
+       "en": "Cities: Skylines II - Bridges & Ports"
+      }
+     },
+     {
+      "id": 2427742,
+      "name": {
+       "en": "Cities: Skylines II - Creator Pack: Urban Promenades"
+      }
+     },
+     {
+      "id": 2427741,
+      "name": {
+       "en": "Cities: Skylines II - Creator Pack: Modern Architecture"
+      }
+     },
+     {
+      "id": 2427731,
+      "name": {
+       "en": "Cities: Skylines II - Landmark Buildings"
+      }
+     },
+     {
+      "id": 2427730,
+      "name": {
+       "en": "Cities: Skylines II - San Francisco Set"
+      }
      }
     ]
    }
@@ -4597,6 +6220,331 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1851729137115023"
      }
+    ],
+    "dlc": [
+     {
+      "id": 3339980,
+      "name": {
+       "en": "Forza Horizon 5 Nissan Retro Rides Car Pack"
+      }
+     },
+     {
+      "id": 3051730,
+      "name": {
+       "en": "Forza Horizon 5 JDM Jewels Car Pack"
+      }
+     },
+     {
+      "id": 2997790,
+      "name": {
+       "en": "Forza Horizon 5 Universal Icons Car Pack"
+      }
+     },
+     {
+      "id": 2894270,
+      "name": {
+       "en": "Forza Horizon 5 Apex Allstars Car Pack"
+      }
+     },
+     {
+      "id": 2868420,
+      "name": {
+       "en": "Forza Horizon 5 Acceleration Car Pack"
+      }
+     },
+     {
+      "id": 2814020,
+      "name": {
+       "en": "Forza Horizon 5 European Automotive Car Pack"
+      }
+     },
+     {
+      "id": 2738880,
+      "name": {
+       "en": "Forza Horizon 5 Chinese Lucky Stars Car Pack"
+      }
+     },
+     {
+      "id": 2676380,
+      "name": {
+       "en": "Forza Horizon 5 Fast X Car Pack"
+      }
+     },
+     {
+      "id": 2638820,
+      "name": {
+       "en": "Forza Horizon 5 American Automotive Car Pack"
+      }
+     },
+     {
+      "id": 2614920,
+      "name": {
+       "en": "Forza Horizon 5 Super Speed Car Pack"
+      }
+     },
+     {
+      "id": 2507010,
+      "name": {
+       "en": "Forza Horizon 5 Italian Exotics Car Pack"
+      }
+     },
+     {
+      "id": 2440490,
+      "name": {
+       "en": "Horizon Racing Car Pack"
+      }
+     },
+     {
+      "id": 2013621,
+      "name": {
+       "en": "Forza Horizon 5 2019 Nissan 370Z Nismo"
+      }
+     },
+     {
+      "id": 2013620,
+      "name": {
+       "en": "Forza Horizon 5 2020 Lexus RC F"
+      }
+     },
+     {
+      "id": 2013600,
+      "name": {
+       "en": "Forza Horizon 5 2021 Aston Martin DBX"
+      }
+     },
+     {
+      "id": 1949477,
+      "name": {
+       "en": "Forza Horizon 5 1982 VW Pickup"
+      }
+     },
+     {
+      "id": 1949476,
+      "name": {
+       "en": "Forza Horizon 5 2018 Audi RS 5"
+      }
+     },
+     {
+      "id": 1949475,
+      "name": {
+       "en": "Forza Horizon 5 2020 Audi RS 3"
+      }
+     },
+     {
+      "id": 1949474,
+      "name": {
+       "en": "Forza Horizon 5 2020 BMW M8 Comp"
+      }
+     },
+     {
+      "id": 1949473,
+      "name": {
+       "en": "Forza Horizon 5 2008 Dodge Magnum"
+      }
+     },
+     {
+      "id": 1949472,
+      "name": {
+       "en": "Forza Horizon 5 2019 Toyota Tacoma"
+      }
+     },
+     {
+      "id": 1949471,
+      "name": {
+       "en": "Forza Horizon 5 2014 SafariZ 370Z"
+      }
+     },
+     {
+      "id": 1949470,
+      "name": {
+       "en": "Forza Horizon 5 2003 Ford Lightning"
+      }
+     },
+     {
+      "id": 1919263,
+      "name": {
+       "en": "Forza Horizon 5 2019 Porsche 911 Speedster"
+      }
+     },
+     {
+      "id": 1919262,
+      "name": {
+       "en": "Forza Horizon 5 2021 MINI JCW GP"
+      }
+     },
+     {
+      "id": 1919261,
+      "name": {
+       "en": "Forza Horizon 5 2021 McLaren 620R"
+      }
+     },
+     {
+      "id": 1919260,
+      "name": {
+       "en": "Forza Horizon 5 1966 Toronado"
+      }
+     },
+     {
+      "id": 1890183,
+      "name": {
+       "en": "Forza Horizon 5 2017 #25 Ferrari 488"
+      }
+     },
+     {
+      "id": 1890182,
+      "name": {
+       "en": "Forza Horizon 5 2006 Noble M400"
+      }
+     },
+     {
+      "id": 1890181,
+      "name": {
+       "en": "Forza Horizon 5 2020 Toyota Tundra TRD"
+      }
+     },
+     {
+      "id": 1890180,
+      "name": {
+       "en": "Forza Horizon 5 1986 Ford Mustang SVO"
+      }
+     },
+     {
+      "id": 1852790,
+      "name": {
+       "en": "Forza Horizon 5 2021 VW Golf R"
+      }
+     },
+     {
+      "id": 1846792,
+      "name": {
+       "en": "Forza Horizon 5 2005 MG SV-R"
+      }
+     },
+     {
+      "id": 1846791,
+      "name": {
+       "en": "Forza Horizon 5 1992 Mazda 323 GT-R"
+      }
+     },
+     {
+      "id": 1846790,
+      "name": {
+       "en": "Forza Horizon 5 2010 Porsche 911 SC"
+      }
+     },
+     {
+      "id": 1824143,
+      "name": {
+       "en": "Forza Horizon 5 2018 Audi TT RS"
+      }
+     },
+     {
+      "id": 1824142,
+      "name": {
+       "en": "Forza Horizon 5 2018 Ferrari FXX-K Evo"
+      }
+     },
+     {
+      "id": 1824141,
+      "name": {
+       "en": "Forza Horizon 5 1993 Jaguar XJ220S"
+      }
+     },
+     {
+      "id": 1824140,
+      "name": {
+       "en": "Forza Horizon 5 1966 Jaguar XJ13"
+      }
+     },
+     {
+      "id": 1812153,
+      "name": {
+       "en": "Forza Horizon 5 2020 Lamborghini Huracán EVO"
+      }
+     },
+     {
+      "id": 1812152,
+      "name": {
+       "en": "Forza Horizon 5 1973 Lamborghini Espada 400 GT"
+      }
+     },
+     {
+      "id": 1812151,
+      "name": {
+       "en": "Forza Horizon 5 2019 Ferrari Monza SP2"
+      }
+     },
+     {
+      "id": 1812150,
+      "name": {
+       "en": "Forza Horizon 5 2017 Ferrari J50"
+      }
+     },
+     {
+      "id": 1764062,
+      "name": {
+       "en": "Forza Horizon 5 1970 Mercury Cyclone Spoiler"
+      }
+     },
+     {
+      "id": 1764061,
+      "name": {
+       "en": "Forza Horizon 5 1967 Renault 8 Gordini"
+      }
+     },
+     {
+      "id": 1764060,
+      "name": {
+       "en": "Forza Horizon 5 2019 SUBARU STI S209"
+      }
+     },
+     {
+      "id": 1648020,
+      "name": {
+       "en": "Forza Horizon 5 Car Pass",
+       "zh-TW": "Forza Horizon 5 車輛 Pass"
+      }
+     },
+     {
+      "id": 1613285,
+      "name": {
+       "en": "Forza Horizon 5 Treasure Map",
+       "zh-TW": "Forza Horizon 5 藏寶圖"
+      }
+     },
+     {
+      "id": 1613284,
+      "name": {
+       "en": "Forza Horizon 5 Welcome Pack",
+       "zh-TW": "Forza Horizon 5 歡迎套件"
+      }
+     },
+     {
+      "id": 1613283,
+      "name": {
+       "en": "Forza Horizon 5 VIP",
+       "zh-TW": "Forza Horizon 5 VIP 會員資格"
+      }
+     },
+     {
+      "id": 1613282,
+      "name": {
+       "en": "Forza Horizon 5 Formula Drift Pack",
+       "zh-TW": "Forza Horizon 5 Formula Drift 套件"
+      }
+     },
+     {
+      "id": 1613281,
+      "name": {
+       "en": "Forza Horizon 5 Rally Adventure"
+      }
+     },
+     {
+      "id": 1613280,
+      "name": {
+       "en": "Forza Horizon 5: Hot Wheels"
+      }
+     }
     ]
    }
   },
@@ -4704,7 +6652,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1813674389009506"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -4826,6 +6775,62 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1842212951307238"
      }
+    ],
+    "dlc": [
+     {
+      "id": 5241360,
+      "name": {
+       "en": "Vampire Survivors: Final Update"
+      }
+     },
+     {
+      "id": 4781330,
+      "name": {
+       "en": "Vampire Survivors: Legacy of the Bloodmoon"
+      }
+     },
+     {
+      "id": 3929770,
+      "name": {
+       "en": "Vampire Survivors: Ante Chamber"
+      }
+     },
+     {
+      "id": 3451100,
+      "name": {
+       "en": "Vampire Survivors: Emerald Diorama"
+      }
+     },
+     {
+      "id": 3210350,
+      "name": {
+       "en": "Vampire Survivors: Ode to Castlevania"
+      }
+     },
+     {
+      "id": 2887680,
+      "name": {
+       "en": "Vampire Survivors: Operation Guns"
+      }
+     },
+     {
+      "id": 2690330,
+      "name": {
+       "en": "Vampire Survivors: Emergency Meeting"
+      }
+     },
+     {
+      "id": 2313550,
+      "name": {
+       "en": "Vampire Survivors: Tides of the Foscari"
+      }
+     },
+     {
+      "id": 2230760,
+      "name": {
+       "en": "Vampire Survivors: Legacy of the Moonspell"
+      }
+     }
     ]
    }
   },
@@ -4937,7 +6942,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1811138915360357"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -5051,7 +7057,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1823191198617154"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -5157,7 +7164,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4347669995460579770"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -5286,7 +7294,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5070528176581093676"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -5399,6 +7408,57 @@
       "date": 1795118435,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1849827110429756"
+     }
+    ],
+    "dlc": [
+     {
+      "id": 5246570,
+      "name": {
+       "en": "DAVE THE DIVER - Subnautica 2 Content Pack",
+       "zh-TW": "潛水員戴夫 - 深海迷航 2 Content Pack"
+      }
+     },
+     {
+      "id": 4394810,
+      "name": {
+       "en": "DAVE THE DIVER - In the Jungle Content Pack",
+       "zh-TW": "潛水員戴夫－叢林 Content Pack"
+      }
+     },
+     {
+      "id": 4158580,
+      "name": {
+       "en": "DAVE THE DIVER - GGST Content Pack",
+       "zh-TW": "潛水員戴夫 - GGST Content Pack"
+      }
+     },
+     {
+      "id": 3543180,
+      "name": {
+       "en": "DAVE THE DIVER - Ichiban's Holiday Content Pack",
+       "zh-TW": "潛水員戴夫：一番的休日"
+      }
+     },
+     {
+      "id": 2841140,
+      "name": {
+       "en": "DAVE THE DIVER - Godzilla Content Pack",
+       "zh-TW": "潛水員戴夫 哥吉拉 Content Pack"
+      }
+     },
+     {
+      "id": 2677020,
+      "name": {
+       "en": "DAVE THE DIVER - DREDGE Content Pack",
+       "zh-TW": "潛水員戴夫 漁帆暗湧 Content Pack"
+      }
+     },
+     {
+      "id": 2492320,
+      "name": {
+       "en": "DAVE THE DIVER Digital Extra",
+       "zh-TW": "潛水員戴夫 Digital Extra"
+      }
      }
     ]
    }
@@ -5539,6 +7599,14 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1844751498224164"
      }
+    ],
+    "dlc": [
+     {
+      "id": 645390,
+      "name": {
+       "en": "Factorio: Space Age"
+      }
+     }
     ]
    }
   },
@@ -5664,7 +7732,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1842212951308398"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -5778,6 +7847,38 @@
       "date": 1761239234,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1814309641446532"
+     }
+    ],
+    "dlc": [
+     {
+      "id": 2101430,
+      "name": {
+       "en": "Dead Cells: Return to Castlevania"
+      }
+     },
+     {
+      "id": 1580050,
+      "name": {
+       "en": "Dead Cells: The Queen and the Sea"
+      }
+     },
+     {
+      "id": 1451460,
+      "name": {
+       "en": "Dead Cells: Fatal Falls"
+      }
+     },
+     {
+      "id": 1204130,
+      "name": {
+       "en": "Dead Cells: The Bad Seed"
+      }
+     },
+     {
+      "id": 1046440,
+      "name": {
+       "en": "Dead Cells: Rise of the Giant"
+      }
      }
     ]
    }
@@ -5907,6 +8008,27 @@
       "date": 1792663614,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1847286114032016"
+     }
+    ],
+    "dlc": [
+     {
+      "id": 2138330,
+      "name": {
+       "en": "Cyberpunk 2077: Phantom Liberty",
+       "zh-TW": "《電馭叛客 2077：自由幻局》"
+      }
+     },
+     {
+      "id": 2060310,
+      "name": {
+       "en": "Cyberpunk 2077 REDmod"
+      }
+     },
+     {
+      "id": 1495710,
+      "name": {
+       "en": "Cyberpunk 2077 Bonus Content"
+      }
      }
     ]
    }
@@ -6045,6 +8167,14 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1843481262688949"
      }
+    ],
+    "dlc": [
+     {
+      "id": 3380990,
+      "name": {
+       "en": "Starborn Phoenix Ship"
+      }
+     }
     ]
    }
   },
@@ -6160,6 +8290,34 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1828894815567715"
      }
+    ],
+    "dlc": [
+     {
+      "id": 3763700,
+      "name": {
+       "en": "Starfield - Terran Armada"
+      }
+     },
+     {
+      "id": 2792440,
+      "name": {
+       "en": "Starfield - Creations",
+       "zh-TW": "Starfield：創作"
+      }
+     },
+     {
+      "id": 2721670,
+      "name": {
+       "en": "Starfield - Shattered Space"
+      }
+     },
+     {
+      "id": 2401180,
+      "name": {
+       "en": "STARFIELD DIGITAL PREMIUM EDITION UPGRADE",
+       "zh-TW": "《STARFIELD》數位高級版升級"
+      }
+     }
     ]
    }
   },
@@ -6247,7 +8405,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/2551782186276932328"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -6354,6 +8513,38 @@
       "date": 1773941527,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1827626365754801"
+     }
+    ],
+    "dlc": [
+     {
+      "id": 593380,
+      "name": {
+       "en": "XCOM 2: War of the Chosen"
+      }
+     },
+     {
+      "id": 433091,
+      "name": {
+       "en": "XCOM 2: Shen's Last Gift"
+      }
+     },
+     {
+      "id": 433090,
+      "name": {
+       "en": "XCOM 2: Alien Hunters"
+      }
+     },
+     {
+      "id": 433080,
+      "name": {
+       "en": "XCOM 2: Anarchy's Children"
+      }
+     },
+     {
+      "id": 399620,
+      "name": {
+       "en": "XCOM 2: Resistance Warrior Pack"
+      }
      }
     ]
    }
@@ -6462,6 +8653,482 @@
       "date": 1793890801,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1848664643341680"
+     }
+    ],
+    "dlc": [
+     {
+      "id": 4771390,
+      "name": {
+       "en": "Cities: Skylines - Blueprint Beats"
+      }
+     },
+     {
+      "id": 4771380,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Mansions & Manors"
+      }
+     },
+     {
+      "id": 4771370,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Holiday Getaways"
+      }
+     },
+     {
+      "id": 4031160,
+      "name": {
+       "en": "Cities: Skylines - 8 Gear Radio"
+      }
+     },
+     {
+      "id": 4031150,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Iconic Brutalism"
+      }
+     },
+     {
+      "id": 4031140,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Renewed History"
+      }
+     },
+     {
+      "id": 4031130,
+      "name": {
+       "en": "Cities: Skylines - Race Day"
+      }
+     },
+     {
+      "id": 3731530,
+      "name": {
+       "en": "Cities: Skylines - Harumi Nights FM"
+      }
+     },
+     {
+      "id": 3731510,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Map Pack 4"
+      }
+     },
+     {
+      "id": 3731500,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Shops of Shibuya"
+      }
+     },
+     {
+      "id": 2955920,
+      "name": {
+       "en": "Cities: Skylines - Harvest Harmony"
+      }
+     },
+     {
+      "id": 2955910,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Emerging Downtown"
+      }
+     },
+     {
+      "id": 2955900,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Countryside"
+      }
+     },
+     {
+      "id": 2955890,
+      "name": {
+       "en": "Cities: Skylines - Alpine Tunes Radio"
+      }
+     },
+     {
+      "id": 2955880,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Map Pack 3"
+      }
+     },
+     {
+      "id": 2955870,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Mountain Village"
+      }
+     },
+     {
+      "id": 2934300,
+      "name": {
+       "en": "Cities: Skylines - Expansion Subscription"
+      }
+     },
+     {
+      "id": 2342310,
+      "name": {
+       "en": "Cities: Skylines - Hotels & Retreats"
+      }
+     },
+     {
+      "id": 2313324,
+      "name": {
+       "en": "Cities: Skylines - Piano Tunes Radio"
+      }
+     },
+     {
+      "id": 2313323,
+      "name": {
+       "en": "Cities: Skylines - 90's Pop Radio"
+      }
+     },
+     {
+      "id": 2313322,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Industrial Evolution"
+      }
+     },
+     {
+      "id": 2313321,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Railroads of Japan"
+      }
+     },
+     {
+      "id": 2313320,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Brooklyn & Queens"
+      }
+     },
+     {
+      "id": 2225941,
+      "name": {
+       "en": "Cities: Skylines - Pop-Punk Radio"
+      }
+     },
+     {
+      "id": 2225940,
+      "name": {
+       "en": "Cities: Skylines - 80's Movies Tunes"
+      }
+     },
+     {
+      "id": 2224691,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Shopping Malls"
+      }
+     },
+     {
+      "id": 2224690,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Sports Venues"
+      }
+     },
+     {
+      "id": 2148904,
+      "name": {
+       "en": "Cities: Skylines - African Vibes"
+      }
+     },
+     {
+      "id": 2148903,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Map Pack 2"
+      }
+     },
+     {
+      "id": 2148902,
+      "name": {
+       "en": "Cities: Skylines - JADIA Radio"
+      }
+     },
+     {
+      "id": 2148901,
+      "name": {
+       "en": "Cities: Skylines - Financial Districts"
+      }
+     },
+     {
+      "id": 2148900,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Africa in Miniature"
+      }
+     },
+     {
+      "id": 2144483,
+      "name": {
+       "en": "Cities: Skylines - 80's Downtown Beat"
+      }
+     },
+     {
+      "id": 2144482,
+      "name": {
+       "en": "Cities: Skylines - K-pop Station"
+      }
+     },
+     {
+      "id": 2144481,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Skyscrapers"
+      }
+     },
+     {
+      "id": 2144480,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Heart of Korea"
+      }
+     },
+     {
+      "id": 2008400,
+      "name": {
+       "en": "Cities: Skylines - Plazas & Promenades"
+      }
+     },
+     {
+      "id": 1992293,
+      "name": {
+       "en": "Cities: Skylines - Paradise Radio"
+      }
+     },
+     {
+      "id": 1992292,
+      "name": {
+       "en": "Cities: Skylines - Shoreline Radio"
+      }
+     },
+     {
+      "id": 1992291,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Seaside Resorts"
+      }
+     },
+     {
+      "id": 1992290,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Mid-Century Modern"
+      }
+     },
+     {
+      "id": 1726384,
+      "name": {
+       "en": "Cities: Skylines - Calm The Mind Radio"
+      }
+     },
+     {
+      "id": 1726383,
+      "name": {
+       "en": "Cities: Skylines - On Air Radio"
+      }
+     },
+     {
+      "id": 1726382,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Map Pack"
+      }
+     },
+     {
+      "id": 1726381,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Vehicles of the World"
+      }
+     },
+     {
+      "id": 1726380,
+      "name": {
+       "en": "Cities: Skylines - Airports"
+      }
+     },
+     {
+      "id": 1531473,
+      "name": {
+       "en": "Cities: Skylines - Sunny Breeze Radio"
+      }
+     },
+     {
+      "id": 1531472,
+      "name": {
+       "en": "Cities: Skylines - Rail Hawk Radio"
+      }
+     },
+     {
+      "id": 1531471,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Bridges & Piers"
+      }
+     },
+     {
+      "id": 1531470,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Train Stations"
+      }
+     },
+     {
+      "id": 1196100,
+      "name": {
+       "en": "Cities: Skylines - Coast to Coast Radio"
+      }
+     },
+     {
+      "id": 1148022,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Modern Japan"
+      }
+     },
+     {
+      "id": 1148021,
+      "name": {
+       "en": "Cities: Skylines - Downtown Radio"
+      }
+     },
+     {
+      "id": 1148020,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Modern City Center"
+      }
+     },
+     {
+      "id": 1146930,
+      "name": {
+       "en": "Cities: Skylines - Sunset Harbor"
+      }
+     },
+     {
+      "id": 1065491,
+      "name": {
+       "en": "Cities: Skylines - Campus Radio"
+      }
+     },
+     {
+      "id": 1065490,
+      "name": {
+       "en": "Cities: Skylines - Deep Focus Radio"
+      }
+     },
+     {
+      "id": 1059820,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: University City"
+      }
+     },
+     {
+      "id": 944071,
+      "name": {
+       "en": "Cities: Skylines - Campus"
+      }
+     },
+     {
+      "id": 944070,
+      "name": {
+       "en": "Cities: Skylines - Synthetic Dawn Radio"
+      }
+     },
+     {
+      "id": 815380,
+      "name": {
+       "en": "Cities: Skylines - Country Road Radio"
+      }
+     },
+     {
+      "id": 715194,
+      "name": {
+       "en": "Cities: Skylines - Industries"
+      }
+     },
+     {
+      "id": 715193,
+      "name": {
+       "en": "Cities: Skylines - All That Jazz"
+      }
+     },
+     {
+      "id": 715192,
+      "name": {
+       "en": "Cities: Skylines - Carols, Candles and Candy"
+      }
+     },
+     {
+      "id": 715191,
+      "name": {
+       "en": "Cities: Skylines - Parklife"
+      }
+     },
+     {
+      "id": 715190,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: European Suburbia"
+      }
+     },
+     {
+      "id": 614582,
+      "name": {
+       "en": "Cities: Skylines - Rock City Radio"
+      }
+     },
+     {
+      "id": 614581,
+      "name": {
+       "en": "Cities: Skylines - Concerts"
+      }
+     },
+     {
+      "id": 614580,
+      "name": {
+       "en": "Cities: Skylines - Green Cities"
+      }
+     },
+     {
+      "id": 563850,
+      "name": {
+       "en": "Cities: Skylines - Pearls From the East"
+      }
+     },
+     {
+      "id": 547502,
+      "name": {
+       "en": "Cities: Skylines - Mass Transit"
+      }
+     },
+     {
+      "id": 547501,
+      "name": {
+       "en": "Cities: Skylines - Relaxation Station"
+      }
+     },
+     {
+      "id": 547500,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: High-Tech Buildings"
+      }
+     },
+     {
+      "id": 515191,
+      "name": {
+       "en": "Cities: Skylines - Natural Disasters"
+      }
+     },
+     {
+      "id": 515190,
+      "name": {
+       "en": "Cities: Skylines - Content Creator Pack: Art Deco"
+      }
+     },
+     {
+      "id": 456200,
+      "name": {
+       "en": "Cities: Skylines - Match Day"
+      }
+     },
+     {
+      "id": 420610,
+      "name": {
+       "en": "Cities: Skylines - Snowfall"
+      }
+     },
+     {
+      "id": 369150,
+      "name": {
+       "en": "Cities: Skylines - After Dark"
+      }
+     },
+     {
+      "id": 346791,
+      "name": {
+       "en": "Cities: Skylines - Deluxe Edition Upgrade Pack"
+      }
      }
     ]
    }
@@ -6581,7 +9248,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1818752592134652"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -6694,7 +9362,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1785774543532194"
      }
-    ]
+    ],
+    "dlc": []
    }
   },
   {
@@ -6808,6 +9477,15 @@
       "date": 1760601538,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1813674388930575"
+     }
+    ],
+    "dlc": [
+     {
+      "id": 2672610,
+      "name": {
+       "en": "Black Myth: Wukong Deluxe Edition Upgrade",
+       "zh-TW": "黑神話：悟空 豪華升級包"
+      }
      }
     ]
    }
@@ -6923,7 +9601,8 @@
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1839041357038855"
      }
-    ]
+    ],
+    "dlc": []
    }
   }
  ],

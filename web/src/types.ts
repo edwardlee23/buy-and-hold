@@ -206,6 +206,7 @@ export type Details = {
     /** When the achievements' rates were fetched; read the list again when it changes. */
     achievement_rates_at: number | null;
     news: News;
+    dlc: DlcState;
     /** The value and weight of each score factor, one per line. */
     score: string;
     history: GameHistory;
@@ -225,6 +226,26 @@ export type News = {
     /** Said in place of the items; null when there are some. */
     note: string | null;
     /** A reply may be on its way. */
+    awaited: boolean;
+};
+
+/** What the details say about the game's DLC list (DlcState in src/app/dlc.rs). */
+export type DlcState = {
+    /** How many are known by now. */
+    count: number;
+    /** Read the list again when it changes. */
+    changes: number;
+};
+
+/** A game's DLC in the details panel (DlcList in src/app/dlc.rs), in display order. */
+export type DlcList = {
+    /** A name is plain text, and null while it is on its way. */
+    items: { id: number; name: string | null; marks: string[] }[];
+    /** Said in place of the items; null when there are some. */
+    note: string | null;
+    /** What to know about the list. */
+    hints: string[];
+    /** The list, or some of the names, may be on their way. */
     awaited: boolean;
 };
 

@@ -4,6 +4,7 @@
 
 mod achievements;
 mod batch;
+mod dlc;
 mod friends;
 mod keyless;
 mod lists;
@@ -35,6 +36,7 @@ use crate::steam::achievements::Achievements;
 use crate::t;
 use achievements::AchievementQueue;
 use batch::Outcome;
+use dlc::DlcNames;
 use keyless::Asker;
 use players::{GameList, LISTS};
 use report::ErrorKind;
@@ -120,6 +122,16 @@ pub enum Job {
     AchievementRates(u32),
     /// The game whose news is shown: asked as its AchievementRates.
     News(u32),
+    /// The game whose DLC list is shown: which DLC it has is asked as its AchievementRates.
+    Dlc(u32),
+    /// The DLC (ids) of that game that have no fresh store data: asked for in batches, in turn with
+    /// other work, the first one before it. They take the place of those of the last game, also
+    /// when there are none.
+    DlcNames {
+        lang: Lang,
+        game: u32,
+        ids: Vec<u32>,
+    },
     /// Appids whose news is asked for the date of the last update; as Players, with which it takes turns.
     NewsOf(Vec<u32>),
     /// Appids whose achievements are asked through the API; the whole set replaces the last one; empty means stop asking.
@@ -161,6 +173,9 @@ pub enum Event {
     AchievementRates(u32),
     /// The news of these games was asked for: it is in the cache, or it failed. As Players, some at a time.
     News(Vec<u32>),
+    /// Which DLC this game has, or the names of some of them, were asked for: they are in the cache,
+    /// or it failed.
+    Dlc(u32),
     ThumbReady(u32, PathBuf),
     /// A thumbnail download failed (not retried within 1 day, recorded in the cache) or a write failed (not retried in this run).
     ThumbFailed(u32),
@@ -317,6 +332,10 @@ struct Worker {
     achievements: AchievementQueue,
     /// The game shown in the details panel, for each source still to be asked for it (see panel.rs).
     panel: HashMap<Source, u32>,
+    /// The DLC of that game whose names are still to be asked for (see dlc.rs).
+    dlc_names: Option<DlcNames>,
+    /// Other work had its turn since the last batch of them.
+    dlc_turn: bool,
     /// The games that LISTS are still to be asked for (see players.rs).
     lists: [GameList; LISTS.len()],
     /// The list whose turn it is.
@@ -362,6 +381,8 @@ impl Worker {
             price_region: Region::Tw,
             achievements: AchievementQueue::default(),
             panel: HashMap::new(),
+            dlc_names: None,
+            dlc_turn: true,
             lists: Default::default(),
             list_turn: 0,
             keyless_later: HashMap::new(),
@@ -396,6 +417,11 @@ impl Worker {
                 self.next_panel(src);
                 continue;
             }
+            if self.dlc_names_ready_first() {
+                self.next_dlc_names();
+                continue;
+            }
+            self.dlc_turn = true;
             // Friend game libraries first (usually only a few friends); while the API host is paused, other work comes first.
             if !self.friends.is_empty() && !self.friend_host_paused() {
                 self.next_friend();
@@ -436,6 +462,10 @@ impl Worker {
                 self.next_panel(src);
                 continue;
             }
+            if self.dlc_names_ready() {
+                self.next_dlc_names();
+                continue;
+            }
             if let Some(list) = self.list_ready() {
                 self.next_in_list(list);
                 continue;
@@ -445,6 +475,7 @@ impl Worker {
                 || !self.friends.is_empty()
                 || self.achievements_waiting()
                 || self.panel_waiting()
+                || self.dlc_names_waiting()
                 || self.lists_waiting()
             {
                 Some(IDLE_WAIT)
@@ -474,6 +505,7 @@ impl Worker {
         self.lang = lang;
         self.net_failed.clear();
         self.blocked.clear();
+        self.dlc_names = None;
         // Told again, from the cache: the covers of the new language are others.
         self.thumb_failed.clear();
         let dropped = std::mem::take(&mut self.queue);
@@ -557,6 +589,13 @@ impl Worker {
             }
             Job::News(appid) => {
                 self.panel.insert(Source::News, appid);
+            }
+            Job::Dlc(appid) => {
+                self.panel.insert(Source::Dlc, appid);
+            }
+            Job::DlcNames { lang, game, ids } => {
+                self.use_lang(lang);
+                self.dlc_names = (!ids.is_empty()).then_some(DlcNames { game, ids });
             }
             Job::Achievements {
                 key,
@@ -788,6 +827,62 @@ mod tests {
         let players = last("GetNumberOfCurrentPlayers");
         assert!(last("GetItems") < players, "{calls:?}");
         assert!(last("GetPlayerAchievements") < players, "{calls:?}");
+    }
+
+    fn dlc_named(ids: std::ops::RangeInclusive<u32>) -> Reply {
+        let items: Vec<String> = ids
+            .map(|id| format!(r#"{{"id":{id},"success":1,"name":"N"}}"#))
+            .collect();
+        let items = items.join(",");
+        Reply::ok(&format!(r#"{{"response":{{"store_items":[{items}]}}}}"#))
+    }
+
+    /// The names of the DLC of the opened game do not wait for the library, and hundreds of them do
+    /// not hold it up: a batch, then one step of the rest.
+    #[test]
+    fn run_takes_turns_between_dlc_names_and_the_rest() {
+        let mut r = Rig::new();
+        r.net.route("GetItems", dlc_named(1..=170));
+        r.net
+            .route("GetNumberOfCurrentPlayers", Reply::ok(SEVEN_PLAY));
+        r.w.http =
+            Http::with_transport(Box::new(r.net.clone()), Box::new(FastClock(Instant::now())));
+        let net = r.net.clone();
+        r.w.handle(Job::Players(vec![1, 2, 3, 4, 5]));
+        let names = Job::DlcNames {
+            lang: Lang::ZhTw,
+            game: 10,
+            ids: (1..=170).collect(),
+        };
+        let mut told = 0;
+        run_until(r.w, r.rx, names, move |e| {
+            told += usize::from(*e == Event::Dlc(10));
+            told == 4
+        });
+        let calls = net.calls.borrow();
+        let order: Vec<bool> = calls.iter().map(|u| u.contains("GetItems")).collect();
+        assert_eq!(
+            order[..7],
+            [true, false, true, false, true, false, true],
+            "{calls:?}"
+        );
+    }
+
+    /// With nothing else to do, the main loop goes on by itself once a pause ends or the network is back.
+    #[test]
+    fn run_resumes_dlc_names_after_rate_limit_or_network_error() {
+        for reply in [Reply::status(429), Reply::Network] {
+            let mut r = Rig::new();
+            r.net.route("GetItems", dlc_named(1..=170));
+            first_reply(&mut r, reply);
+            let names = Job::DlcNames {
+                lang: Lang::ZhTw,
+                game: 10,
+                ids: vec![1],
+            };
+            let evs = run_until(r.w, r.rx, names, |e| *e == Event::Dlc(10));
+            assert_eq!(evs.last(), Some(&Event::Dlc(10)), "{evs:?}");
+        }
     }
 
     const NO_RATES: &str = r#"{"achievementpercentages":{"achievements":[]}}"#;

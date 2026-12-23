@@ -14,7 +14,7 @@ use crate::i18n::Lang;
 use crate::t;
 
 /// Most games one GetItems request asks for.
-const STORE_BATCH: usize = 50;
+pub(super) const STORE_BATCH: usize = 50;
 /// Sources processed in order for each appid. AppDetails and Reviews are fetched only when GetItems does not find this game (fallback).
 const SOURCES: [fn(Lang) -> Source; 3] = [Source::StoreItems, Source::AppDetails, Source::Reviews];
 
@@ -246,9 +246,7 @@ impl Worker {
             // Only the two above are asked for in batches.
             _ => return BatchStep::Done { progressed: false },
         };
-        let fetched = self.http.get_text(&url);
-        self.note_response(&url, &fetched);
-        let items = match fetched.and_then(|body| split_store_items(&body)) {
+        let items = match self.ask_items(&url) {
             Ok(items) => items,
             Err(FetchError::RateLimited) => return BatchStep::RateLimited,
             Err(e @ FetchError::Network(_)) => {
@@ -260,10 +258,29 @@ impl Worker {
                 Vec::new()
             }
         };
+        let progressed = self.store_items(src, &batch, &items);
+        BatchStep::Done { progressed }
+    }
+
+    /// One GetItems request: the JSON of each item, by the appid asked for.
+    pub(super) fn ask_items(&mut self, url: &str) -> Result<Vec<(u32, String)>, FetchError> {
+        let fetched = self.http.get_text(url);
+        self.note_response(url, &fetched);
+        fetched.and_then(|body| split_store_items(&body))
+    }
+
+    /// Stores what a reply has for each game of the batch, as fetch_batch says; returns whether any
+    /// record was written.
+    pub(super) fn store_items(
+        &mut self,
+        src: Source,
+        batch: &[u32],
+        items: &[(u32, String)],
+    ) -> bool {
         let now = now_secs();
         let mut progressed = false;
         let mut no_data = 0;
-        for id in batch {
+        for &id in batch {
             let body = items
                 .iter()
                 .find(|(i, _)| *i == id)
@@ -296,7 +313,7 @@ impl Worker {
             // When the whole batch failed, the reason was just reported above, and the same source's cooldown holds this one back.
             self.report_fetch(source_kind(src), t!("fetch.batch_no_data", count = no_data));
         }
-        BatchStep::Done { progressed }
+        progressed
     }
 }
 

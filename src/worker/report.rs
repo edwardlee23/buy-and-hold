@@ -36,6 +36,7 @@ pub(super) enum FetchKind {
     Achievements,
     AchievementRates,
     News,
+    Dlc,
     FriendLibrary,
 }
 
@@ -52,6 +53,7 @@ impl FetchKind {
             Self::Achievements => t!("fetch.source.achievements"),
             Self::AchievementRates => t!("fetch.source.achievement_rates"),
             Self::News => t!("fetch.source.news"),
+            Self::Dlc => t!("fetch.source.dlc"),
             Self::FriendLibrary => t!("fetch.source.friend_library"),
         }
     }
@@ -149,6 +151,7 @@ impl Worker {
         !self.net_failed.is_empty()
             || (!self.achievements.is_empty() && !self.achievements_waiting())
             || (!self.panel.is_empty() && !self.panel_waiting())
+            || (self.dlc_names.is_some() && !self.dlc_names_waiting())
             || self.lists_need_probe()
             || (self.blocked.values().flatten()).any(|h| self.down_hosts.contains(h))
     }
@@ -435,6 +438,7 @@ mod tests {
             FetchKind::Achievements,
             FetchKind::AchievementRates,
             FetchKind::News,
+            FetchKind::Dlc,
             FetchKind::FriendLibrary,
         ];
         assert_eq!(
@@ -449,6 +453,7 @@ mod tests {
                 "Could not fetch the achievements: x",
                 "Could not fetch the achievement rarity: x",
                 "Could not fetch the news: x",
+                "Could not fetch the DLC list: x",
                 "Could not fetch the library of a friend: x",
             ]
         );
@@ -469,6 +474,7 @@ mod tests {
                     "抓取成就失敗：x",       // cjk-ok: zh-TW wording
                     "抓取成就稀有度失敗：x", // cjk-ok: zh-TW wording
                     "抓取新聞失敗：x",       // cjk-ok: zh-TW wording
+                    "抓取DLC 清單失敗：x",   // cjk-ok: zh-TW wording
                     "抓取好友遊戲庫失敗：x", // cjk-ok: zh-TW wording
                 ]
             );

@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "get_game_actions",
     "get_achievements",
     "request_news",
+    "get_dlc",
     "set_key",
     "delete_key",
     "notes_path",

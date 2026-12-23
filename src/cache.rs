@@ -84,6 +84,12 @@ pub enum Source {
     /// One game's GetNewsForApp reply (only its developer's own announcements), the same for every
     /// language and account; also when it has none.
     News,
+    /// One game's GetDLCForAppsSolr reply (the appids of its DLC), the same for every language and
+    /// account; also when it has none.
+    Dlc,
+    /// Under a game's appid: the store data of its DLC, asked for in batches of GetItems, could not
+    /// be fetched; only failure records. The store data itself is in StoreItems.
+    DlcNames(Lang),
     /// Games where one account's achievement request answered "not public"; only failure records. Kept apart from failures for other reasons,
     /// so only these can be cleared once the user makes the profile public.
     AchievementsPrivate(u32),
@@ -93,7 +99,7 @@ pub enum Source {
 }
 
 impl Source {
-    /// Cache lifetime in seconds: appdetails and the tag list 30 days, GetItems, reviews and achievements 7 days (GetItems includes reviews),
+    /// Cache lifetime in seconds: appdetails and the tag list 30 days, GetItems, reviews, achievements and DLC lists 7 days (GetItems includes reviews),
     /// the wishlist, the news and how many players have each achievement 1 day, prices 6 hours (they change fast), the number of players now 1 hour (see lifetime).
     pub fn ttl_secs(self) -> i64 {
         match self {
@@ -101,7 +107,9 @@ impl Source {
             Source::StoreItems(_)
             | Source::Reviews(_)
             | Source::Achievements(..)
-            | Source::AchievementsPrivate(_) => 7 * 86_400,
+            | Source::AchievementsPrivate(_)
+            | Source::Dlc
+            | Source::DlcNames(_) => 7 * 86_400,
             Source::Wishlist | Source::Owned(_) | Source::AchievementRates | Source::News => 86_400,
             Source::Price(_) => 6 * 3_600,
             Source::Players => 3_600,
@@ -127,11 +135,11 @@ impl Source {
     }
 
     /// How long a failure record holds, in seconds: 1 day, but no longer than the data would. The
-    /// news and how many players have each achievement 1 hour: they are asked for one game at a
-    /// time, when shown.
+    /// news, the DLC list, the names in it and how many players have each achievement 1 hour: they are asked for one
+    /// game at a time, when shown.
     fn failure_secs(self) -> i64 {
         match self {
-            Source::AchievementRates | Source::News => 3_600,
+            Source::AchievementRates | Source::News | Source::Dlc | Source::DlcNames(_) => 3_600,
             _ => FAILURE_TTL_SECS.min(self.ttl_secs()),
         }
     }
@@ -155,6 +163,8 @@ impl Source {
             Source::AchievementRates => "achievement_rates".into(),
             // Not "news": that was the source removed in 2026-12, which init deletes.
             Source::News => "game_news".into(),
+            Source::Dlc => "dlc".into(),
+            Source::DlcNames(lang) => with_language("dlc_names", lang),
             Source::AchievementsPrivate(accountid) => {
                 format!("achievements_private_{accountid}").into()
             }
@@ -1022,6 +1032,8 @@ mod tests {
             (Source::Wishlist, DAY),
             (Source::AchievementRates, 3_600),
             (Source::News, 3_600),
+            (Source::Dlc, 3_600),
+            (Source::DlcNames(Lang::En), 3_600),
             (Source::StoreItems(Lang::En), DAY),
             (Source::AppDetails(Lang::En), DAY),
         ] {
@@ -1403,6 +1415,8 @@ mod tests {
             ["store_items:ja", "store_items:de", "store_items:ko"]
         );
         assert_eq!(Source::AchievementRates.as_str(), "achievement_rates");
+        assert_eq!(Source::Dlc.as_str(), "dlc");
+        assert_eq!(Source::DlcNames(Lang::En).as_str(), "dlc_names:en");
     }
 
     /// A file of the previous version, which knew no languages.

@@ -307,6 +307,7 @@
     "fetch.source.achievements": "Errungenschaften",
     "fetch.source.achievement_rates": "Seltenheit der Errungenschaften",
     "fetch.source.news": "Neuigkeiten",
+    "fetch.source.dlc": "DLC-Liste",
     "fetch.source.friend_library": "Bibliothek eines Freundes",
     "fetch.batch_no_data": {
         "one": "für {count} Spiel dieser Gruppe kamen keine Daten; neuer Versuch erst nach einem Tag",
@@ -327,6 +328,19 @@
     "store.browser_not_opened": "Die Shopseite konnte nicht im Browser geöffnet werden: {error}",
     "news.not_opened": "Die Neuigkeit konnte nicht im Browser geöffnet werden: {error}",
     "news.none": "Der Entwickler hat nichts angekündigt",
+    "dlc.none": "Die Liste des Shops enthält keine DLCs für dieses Spiel (Soundtracks fehlen darin)",
+    "dlc.owned": "Im Besitz",
+    "dlc.installed": "Installiert",
+    "dlc.incomplete": "Die Liste des Shops ist gerade nicht verfügbar. Diese hier stammt aus Daten auf diesem Computer und ist vielleicht unvollständig",
+    "dlc.marks": "Steam teilt Apps nicht alle DLCs mit, die du besitzt: Auch ein DLC ohne Markierung kann dir gehören",
+    "dlc.unnamed": {
+        "one": "{count} weiterer hat im Shop keine Daten",
+        "other": "{count} weitere haben im Shop keine Daten"
+    },
+    "dlc.not_fetched": {
+        "one": "Der Name von {count} DLC wurde nicht abgerufen",
+        "other": "Die Namen von {count} DLCs wurden nicht abgerufen"
+    },
     "game_action.play": "Spielen",
     "game_action.install": "Installieren",
     "game_action.library": "In der Steam-Bibliothek öffnen",

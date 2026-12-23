@@ -13,7 +13,7 @@ Buy and Hold: a read-only Windows desktop app (Rust, Tauri 2, React). It reads t
 - Mutation testing: when you change the rules in `src/`, run `npm run check:mutants` before opening a pull request (it is not part of `npm run check`). It breaks each piece of code that differs from `origin/main`, one at a time; when the exit code is not 0, look at the listed places: MISSED means no test catches it, TIMEOUT usually means the broken code does not stop, and counts as caught once you have confirmed it is an endless loop. Run `git fetch` first, and `git add` new files first. Install the tool with `cargo install --locked cargo-mutants`
 - Mutation testing of a whole module: `cargo mutants -j 4 -f src/model.rs`. Add tests for what is missed; exclude a mutant in `.cargo/mutants.toml`, with the reason written down, only when the changed code behaves the same (an equivalent mutant)
 - Rust tests only: `cargo test --lib` (no front end needed; the executable embeds `web/dist`, so run `npm run build` first). The demo's tests need the feature: `cargo test --lib --features demo demo::`. The mutation tests build with the feature (`.cargo/mutants.toml`)
-- Demo mode and the README GIFs: `npm run demo` builds `target\demo\debug\buy-and-hold.exe` with the `demo` feature, in a target folder of its own so it is never mixed up with the normal build: an invented player's Steam folder, play time and notes for real Steam games, with their public store facts (`src/demo.rs`, `demo/library.json`; `node demo/fetch-store.mjs` refreshes the facts from the store's appdetails, the reviews, user tags and Steam Deck compatibility from GetItems, the players at that moment from GetNumberOfCurrentPlayers, the achievements of the one game that shows them from GetGameAchievements, the titles, dates and addresses of the developers' latest news from GetNewsForApp, which also give the last update, and the tag names from GetTagList, throttled, no key) written to a new folder in `%TEMP%` at every start (folders of runs that have ended are removed), the key in memory, no network, no single-instance check, and "Open in Steam", "Open in browser", Steam's game actions (play, install, its pages and the rest) and opening the install folder do nothing. `npm run demo:record -- --lang en --work <empty folder outside the repository>` (and `--lang zh-TW`) first downloads the games' header images from Steam's image server into `<work>\covers` (one request per second; the demo copies them as its covers through `BUY_AND_HOLD_DEMO_COVERS` and draws a cover for any game without one), then records `docs/demo.<lang>.gif` through WebView2's DevTools protocol (needs `ffmpeg`); no cover image is committed; it stops unless the page is the app's and the only account is the demo's. Look at the frames before committing. Never launch the normal build to record. The installer and the release never use the feature
+- Demo mode and the README GIFs: `npm run demo` builds `target\demo\debug\buy-and-hold.exe` with the `demo` feature, in a target folder of its own so it is never mixed up with the normal build: an invented player's Steam folder, play time and notes for real Steam games, with their public store facts (`src/demo.rs`, `demo/library.json`; `node demo/fetch-store.mjs` refreshes the facts from the store's appdetails, the reviews, user tags and Steam Deck compatibility from GetItems, the players at that moment from GetNumberOfCurrentPlayers, the achievements of the one game that shows them from GetGameAchievements, the titles, dates and addresses of the developers' latest news from GetNewsForApp, which also give the last update, the DLC of each game from GetDLCForAppsSolr and their names from GetItems, and the tag names from GetTagList, throttled, no key) written to a new folder in `%TEMP%` at every start (folders of runs that have ended are removed), the key in memory, no network, no single-instance check, and "Open in Steam", "Open in browser", Steam's game actions (play, install, its pages and the rest) and opening the install folder do nothing. `npm run demo:record -- --lang en --work <empty folder outside the repository>` (and `--lang zh-TW`) first downloads the games' header images from Steam's image server into `<work>\covers` (one request per second; the demo copies them as its covers through `BUY_AND_HOLD_DEMO_COVERS` and draws a cover for any game without one), then records `docs/demo.<lang>.gif` through WebView2's DevTools protocol (needs `ffmpeg`); no cover image is committed; it stops unless the page is the app's and the only account is the demo's. Look at the frames before committing. Never launch the normal build to record. The installer and the release never use the feature
 
 cargo is usually in `%USERPROFILE%\.cargo\bin\cargo.exe` and may not be on PATH: use the full path, and add that folder to PATH before running npm scripts.
 
@@ -104,6 +104,7 @@ web/src/useNoteDraft.ts    Note input; records per field whether it was saved
 web/src/useFileJob.ts      The backup window's busy state and result, kept when the window closes
 web/src/useTagPick.ts      A tag's state in the filter (included, excluded, not picked)
 web/src/i18n.ts            Front-end texts: t(), reads locales/, same rules as src/i18n.rs
+web/src/Dlc.tsx            A game's DLC in the details panel; reads the list again when Details.dlc says that it changed
 web/src/News.tsx           A game's latest news in the details panel; asks for it once per game opened
 web/src/SettingsDialog.tsx Settings window (language, store region, update checks)
 web/src/UpdateBar.tsx      Update bar: the version found, its notes, download progress; covers the window while installing
@@ -147,9 +148,10 @@ src/worker/source.rs       URLs, cache checks and reply validation of each sourc
 src/worker/batch.rs        Per-game processing: store data, ratings and prices (GetItems batches)
 src/worker/friends.rs      Friends' game libraries
 src/worker/achievements.rs Fills in achievements with the Web API (played games without a local stats file)
-src/worker/panel.rs        What the details panel shows of its game from sources without a key (how many players have each achievement, the news): asked before everything else
+src/worker/panel.rs        What the details panel shows of its game from sources without a key (how many players have each achievement, the news, which DLC there is): asked before everything else
+src/worker/dlc.rs          Names of the DLC of the game shown in the details panel, in GetItems batches that take turns with the other work
 src/worker/players.rs      Number of players in each game now, and the news of games without a last update, in turn and with the lowest priority
-src/worker/keyless.rs      One request to such a source, shared by panel.rs and players.rs: what the answer means, an outage reported once, and 5 minutes behind all other work after a request without an answer
+src/worker/keyless.rs      One request to such a source, shared by panel.rs and players.rs (dlc.rs shares only the waits): what the answer means, an outage reported once, and 5 minutes behind all other work after a request without an answer
 src/worker/lists.rs        Owned games, tag names, wishlist
 src/worker/thumbs.rs       Thumbnail downloads
 src/worker/report.rs       Error report throttling, key removal, and retries once the network recovers
@@ -159,8 +161,8 @@ src/steam/paths.rs         Steam paths, accounts, SteamError, read-only file rea
 src/steam/collections.rs   Collections (cloud-storage-namespace-1.json)
 src/steam/localconfig.rs   Play time and last played time (localconfig.vdf)
 src/steam/loader.rs        Thread that reads the Steam files in the background
-src/steam/appinfo.rs       App data for dynamic collection conditions: appcache\appinfo.vdf, or since format 42 the shard files appcache\appinfo\appinfo_00.vdf to appinfo_ff.vdf (binary)
-src/steam/installed.rs     Installed games (libraryfolders.vdf, appmanifest_*.acf)
+src/steam/appinfo.rs       App data for dynamic collection conditions, and a list of DLC that may be incomplete: appcache\appinfo.vdf, or since format 42 the shard files appcache\appinfo\appinfo_00.vdf to appinfo_ff.vdf (binary)
+src/steam/installed.rs     Installed games and their installed DLC (libraryfolders.vdf, appmanifest_*.acf)
 src/steam/achievements.rs  Achievement progress and one game's achievement list (UserGameStats*.bin in appcache\stats, binary)
 src/fetch/mod.rs           FetchError exports
 src/fetch/http.rs          URLs, throttled HTTP client, key removal
@@ -174,6 +176,7 @@ src/app/columns.rs         Table columns, sorting by column header
 src/app/format.rs          Text format of each table column
 src/app/views.rs           Applies view actions to App (rebuilds the list after switching, falls back when a collection is gone)
 src/app/players.rs         Which games the number of players now is asked for, and what is shown of it
+src/app/dlc.rs             A game's DLC list in the details panel: which there are, their names, and which are known to be owned or installed (never "not owned": no source tells an app that)
 src/app/news.rs            A game's news: the list in the details panel, opening an item, and the last update of a game that Steam's local data has none for
 src/app/wishlist.rs        Wishlist (fetching, menu state, appids to price, price column)
 src/app/thumbs.rs          Thumbnail reads, versions and failure records

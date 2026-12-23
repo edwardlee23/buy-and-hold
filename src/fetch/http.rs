@@ -135,6 +135,22 @@ pub fn news_url(appid: u32) -> String {
     )
 }
 
+/// IStoreBrowseService/GetDLCForAppsSolr: the appids of a game's DLC, needs no key. Not documented by
+/// Valve. It has the store's items of the type DLC, so no soundtracks, which are of another type.
+/// Without a count it gives only 20 of them (checked on 2026-12-23).
+pub fn dlc_url(appid: u32) -> String {
+    let input = format!(
+        r#"{{"context":{{"language":"english","country_code":"TW"}},"appids":[{appid}],"count":{MAX_DLC}}}"#
+    );
+    format!(
+        "https://api.steampowered.com/IStoreBrowseService/GetDLCForAppsSolr/v1/?input_json={}",
+        percent_encode(&input)
+    )
+}
+
+/// More DLC than any game has: the most seen was 897.
+const MAX_DLC: u32 = 5_000;
+
 /// Difference between a SteamID64 and a 32-bit accountid (individual accounts).
 pub const STEAMID64_BASE: u64 = 76_561_197_960_265_728;
 
@@ -857,6 +873,10 @@ mod tests {
         assert_eq!(
             news_url(10),
             "https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=10&count=5&maxlength=1&feeds=steam_community_announcements"
+        );
+        assert_eq!(
+            dlc_url(10),
+            "https://api.steampowered.com/IStoreBrowseService/GetDLCForAppsSolr/v1/?input_json=%7B%22context%22%3A%7B%22language%22%3A%22english%22%2C%22country_code%22%3A%22TW%22%7D%2C%22appids%22%3A%5B10%5D%2C%22count%22%3A5000%7D"
         );
         assert_eq!(
             owned_games_url("K", 7656),

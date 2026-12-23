@@ -1,5 +1,5 @@
 //! Asks the Web API, without a key, for one source of one game per request: the number of players,
-//! how many players have each achievement, and the news. players.rs asks for the table, panel.rs
+//! how many players have each achievement, the news, and which DLC there is. players.rs asks for the table, panel.rs
 //! for the game shown in the details panel.
 
 use std::time::{Duration, Instant};
@@ -77,13 +77,7 @@ impl Worker {
         let url = source_url(src, appid);
         let fetched = self.http.get_any_status(&url);
         self.note_response(&url, &fetched);
-        if let Err(FetchError::RateLimited | FetchError::Network(_)) = fetched {
-            let until = self.http.now() + RETRY;
-            self.keyless_later.insert((asker, src), until);
-        } else {
-            // It answers again, whoever asked.
-            self.keyless_later.retain(|(_, s), _| *s != src);
-        }
+        self.note_turn(asker, src, &fetched);
         let refused = matches!(fetched, Ok((403, _)));
         let reply = fetched.and_then(|(status, body)| read_reply(src, appid, status, body));
         let (stored, answer) = match reply {
@@ -98,12 +92,7 @@ impl Worker {
             }
             Err(FetchError::RateLimited) => return Answer::Limited,
             Err(e @ FetchError::Network(_)) => {
-                // Not recorded in net_failed: that would put this game back in the store data queue.
-                self.down_hosts.insert(host_of(&url));
-                self.net_tried = Instant::now();
-                if self.new_failure(src, ErrorKind::Network) {
-                    self.report(ErrorKind::Network, &e.to_string());
-                }
+                self.keyless_unreachable(src, &url, &e);
                 return Answer::Unreachable;
             }
             Err(e) => {
@@ -127,9 +116,35 @@ impl Worker {
         answer
     }
 
+    /// Without an answer, the asker's next request for the source comes after other work for RETRY;
+    /// any answer ends that, whoever asked.
+    pub(super) fn note_turn<T>(
+        &mut self,
+        asker: Asker,
+        src: Source,
+        fetched: &Result<T, FetchError>,
+    ) {
+        if let Err(FetchError::RateLimited | FetchError::Network(_)) = fetched {
+            let until = self.http.now() + RETRY;
+            self.keyless_later.insert((asker, src), until);
+        } else {
+            self.keyless_later.retain(|(_, s), _| *s != src);
+        }
+    }
+
+    /// Its host is left alone until a probe. Not recorded in net_failed: that would put the game in
+    /// the store data queue.
+    pub(super) fn keyless_unreachable(&mut self, src: Source, url: &str, e: &FetchError) {
+        self.down_hosts.insert(host_of(url));
+        self.net_tried = Instant::now();
+        if self.new_failure(src, ErrorKind::Network) {
+            self.report(ErrorKind::Network, &e.to_string());
+        }
+    }
+
     /// Whether this kind of failure is not the one last reported since a reply of this source
     /// could be kept: an outage is said once, not again for every game and at every probe.
-    fn new_failure(&mut self, src: Source, kind: ErrorKind) -> bool {
+    pub(super) fn new_failure(&mut self, src: Source, kind: ErrorKind) -> bool {
         self.keyless_reported.insert(src, kind) != Some(kind)
     }
 }

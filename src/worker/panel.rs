@@ -1,12 +1,13 @@
 //! What the details panel shows of one game from the Web API without a key: how many players have
-//! each achievement, and the news. One request each, for the game that is shown.
+//! each achievement, the news, and which DLC there is. One request each, for the game that is shown.
+//! The names of the DLC are asked for in dlc.rs.
 
 use super::keyless::{Answer, Asker};
 use super::{Event, Worker, now_secs};
 use crate::cache::{Cached, Source};
 
 /// What is asked for the game shown, in this order.
-const PANEL: [Source; 2] = [Source::AchievementRates, Source::News];
+const PANEL: [Source; 3] = [Source::AchievementRates, Source::News, Source::Dlc];
 
 impl Worker {
     /// The user updates this game: what is asked for again. Only what was asked for before, and
@@ -53,11 +54,12 @@ impl Worker {
         match answer {
             Answer::Known | Answer::NotKept => {}
             Answer::Kept | Answer::Refused | Answer::Failed => {
-                if src == Source::News {
-                    // Also when nothing new came: the panel says that it waits.
-                    self.send(Event::News(vec![appid]));
-                } else if answer == Answer::Kept {
-                    self.send(Event::AchievementRates(appid));
+                match src {
+                    // These two also when nothing new came: the panel says that it waits.
+                    Source::News => self.send(Event::News(vec![appid])),
+                    Source::Dlc => self.send(Event::Dlc(appid)),
+                    _ if answer == Answer::Kept => self.send(Event::AchievementRates(appid)),
+                    _ => {}
                 }
             }
             Answer::Limited | Answer::Unreachable => {
@@ -88,10 +90,14 @@ mod tests {
         /// A reply with data, and one without.
         some: &'static str,
         none: &'static str,
+        /// What Steam says of a game it has nothing for.
+        nothing: &'static str,
         failed: &'static str,
+        /// How long a reply holds.
+        holds: i64,
         job: fn(u32) -> Job,
         told: fn(u32) -> Event,
-        /// Also told when nothing new came: the panel waits for the news, not for the rates.
+        /// Also told when nothing new came: the panel waits for the news and the DLC, not for the rates.
         waits: bool,
     }
 
@@ -102,13 +108,15 @@ mod tests {
         }
     }
 
-    const CASES: [Case; 2] = [
+    const CASES: [Case; 3] = [
         Case {
             src: Source::AchievementRates,
             api: "GetGlobalAchievementPercentagesForApp",
             some: r#"{"achievementpercentages":{"achievements":[{"name":"A","percent":"4.9"}]}}"#,
             none: r#"{"achievementpercentages":{"achievements":[]}}"#,
+            nothing: "{}",
             failed: "Could not fetch the achievement rarity: ",
+            holds: DAY,
             job: Job::AchievementRates,
             told: Event::AchievementRates,
             waits: false,
@@ -118,9 +126,30 @@ mod tests {
             api: "GetNewsForApp",
             some: r#"{"appnews":{"newsitems":[{"gid":"1","title":"T","url":"","date":9}]}}"#,
             none: r#"{"appnews":{"newsitems":[]}}"#,
+            nothing: "{}",
             failed: "Could not fetch the news: ",
+            holds: DAY,
             job: Job::News,
             told: |id| Event::News(vec![id]),
+            waits: true,
+        },
+        Case {
+            src: Source::Dlc,
+            api: "GetDLCForAppsSolr",
+            some: r#"{"response":{"dlc_lists":[{"parent_appid":1,"dlc_appids":[11]},
+                {"parent_appid":2,"dlc_appids":[21]},
+                {"parent_appid":3,"dlc_appids":[31]},
+                {"parent_appid":4,"dlc_appids":[41]},
+                {"parent_appid":5,"dlc_appids":[51]},
+                {"parent_appid":10,"dlc_appids":[101]},
+                {"parent_appid":20,"dlc_appids":[201]},
+                {"parent_appid":30,"dlc_appids":[301]}]}}"#,
+            none: r#"{"response":{"dlc_lists":[{"parent_appid":10}]}}"#,
+            nothing: r#"{"response":{"dlc_lists":[{"parent_appid":10}]}}"#,
+            failed: "Could not fetch the DLC list: ",
+            holds: 7 * DAY,
+            job: Job::Dlc,
+            told: Event::Dlc,
             waits: true,
         },
     ];
@@ -147,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn asked_once_a_day_and_told_when_kept() {
+    fn asked_once_until_it_expires_and_told_when_kept() {
         for c in CASES {
             let mut r = Rig::new();
             r.net.route(c.api, reply(200, c.some));
@@ -157,7 +186,10 @@ mod tests {
             c.ask(&mut r, 10);
             assert_eq!(r.events(), []);
             assert_eq!(*r.net.calls.borrow(), [source_url(c.src, 10)]);
-            r.w.cache.age_for_test(c.src, DAY);
+            r.w.cache.age_for_test(c.src, c.holds - 60);
+            c.ask(&mut r, 10);
+            assert_eq!(r.net.calls_to(c.api), 1);
+            r.w.cache.age_for_test(c.src, 60);
             c.ask(&mut r, 10);
             assert_eq!(r.net.calls_to(c.api), 2);
         }
@@ -175,11 +207,11 @@ mod tests {
         }
     }
 
-    /// The two do not take each other's place, and one that fails does not hold up the other.
+    /// They do not take each other's place, and one that fails does not hold up the other.
     #[test]
     fn both_are_asked_for_one_game() {
         let mut r = Rig::new();
-        let [rates, news] = CASES;
+        let [rates, news, _] = CASES;
         r.net.route(rates.api, reply(429, ""));
         r.net.route(news.api, reply(200, news.some));
         r.w.handle((rates.job)(10));
@@ -198,7 +230,7 @@ mod tests {
     #[test]
     fn nothing_is_an_answer() {
         for c in CASES {
-            for (status, body) in [(403, "{}"), (200, "{}"), (200, c.none)] {
+            for (status, body) in [(403, c.nothing), (200, c.nothing), (200, c.none)] {
                 let mut r = Rig::new();
                 r.net.route(c.api, reply(status, body));
                 c.ask(&mut r, 10);
@@ -242,15 +274,30 @@ mod tests {
         }
     }
 
+    /// The endpoint is not documented: a reply of another shape does not count as "no DLC".
+    #[test]
+    fn a_dlc_reply_of_another_shape_is_a_failure() {
+        let [.., c] = CASES;
+        let other_game = r#"{"response":{"dlc_lists":[{"parent_appid":11}]}}"#;
+        for body in ["{}", r#"{"response":{}}"#, other_game] {
+            let mut r = Rig::new();
+            r.net.route(c.api, reply(200, body));
+            c.ask(&mut r, 10);
+            assert_eq!(Rig::errors_containing(&r.events(), c.failed), 1, "{body}");
+            assert_eq!(c.cached(&r, 10), Cached::FailedRecently);
+            assert_eq!(r.w.cache.body(10, c.src).unwrap(), None);
+        }
+    }
+
     /// Steam's 403 for a game it has nothing for does not take away data that is known; its empty
     /// list does.
     #[test]
     fn a_refusal_keeps_known_data_and_waits_an_hour() {
         for c in CASES {
             for (old, status, body, kept) in [
-                (c.some, 403, "{}", true),
+                (c.some, 403, c.nothing, true),
                 (c.some, 200, c.none, false),
-                (c.none, 403, "{}", false),
+                (c.none, 403, c.nothing, false),
             ] {
                 let mut r = Rig::new();
                 put(&r.w.cache, 10, c.src, old, 0);
@@ -309,7 +356,7 @@ mod tests {
     /// game's request the list; a reply to either ends both waits.
     #[test]
     fn the_panel_and_the_list_wait_for_their_own_failures() {
-        let [_, news] = CASES;
+        let [_, news, _] = CASES;
         for bad in [reply(429, ""), Reply::Network] {
             let mut r = Rig::new();
             r.net.route(news.api, bad);
@@ -377,9 +424,11 @@ mod tests {
     #[test]
     fn any_reply_makes_the_next_request_go_first_again() {
         for c in CASES {
-            for (status, body, writes_fail) in
-                [(403, "{}", false), (500, "", false), (200, c.some, true)]
-            {
+            for (status, body, writes_fail) in [
+                (403, c.nothing, false),
+                (500, "", false),
+                (200, c.some, true),
+            ] {
                 let mut r = Rig::new();
                 put(&r.w.cache, 10, c.src, c.some, 0);
                 r.net.route(c.api, reply(429, ""));
@@ -425,26 +474,40 @@ mod tests {
 
     #[test]
     fn cache_errors_are_reported() {
-        let [c, _] = CASES;
-        let mut r = Rig::new();
-        r.net.route(c.api, reply(200, c.some));
-        r.w.cache.fail_writes_for_test();
-        for (appid, said) in [(10, 1), (11, 0)] {
-            r.w.last_error.clear();
-            c.ask(&mut r, appid);
-            let evs = r.events();
-            assert_eq!(evs.len(), said, "not told as fetched: {evs:?}");
-            let why = "Could not write to the cache";
-            assert_eq!(Rig::errors_containing(&evs, why), said);
+        for c in CASES {
+            let mut r = Rig::new();
+            r.net.route(c.api, reply(200, c.some));
+            r.w.cache.fail_writes_for_test();
+            for (appid, said) in [(10, 1), (20, 0)] {
+                r.w.last_error.clear();
+                c.ask(&mut r, appid);
+                let evs = r.events();
+                assert_eq!(evs.len(), said, "not told as fetched: {evs:?}");
+                let why = "Could not write to the cache";
+                assert_eq!(Rig::errors_containing(&evs, why), said);
+            }
+            r.w.cache.fail_reads_for_test();
+            for (appid, said) in [(1, 1), (2, 0)] {
+                r.w.last_error.clear();
+                c.ask(&mut r, appid);
+                let why = "Could not read the cache";
+                assert_eq!(Rig::errors_containing(&r.events(), why), said);
+            }
+            assert_eq!(r.net.calls_to(c.api), 2, "not asked without a cache");
         }
-        r.w.cache.fail_reads_for_test();
-        for (appid, said) in [(12, 1), (13, 0)] {
-            r.w.last_error.clear();
-            c.ask(&mut r, appid);
-            let why = "Could not read the cache";
-            assert_eq!(Rig::errors_containing(&r.events(), why), said);
+    }
+
+    /// The panel would read the list again at each event, and ask again.
+    #[test]
+    fn a_failure_that_cannot_be_noted_is_not_told() {
+        for c in CASES {
+            let mut r = Rig::new();
+            r.net.route(c.api, reply(500, ""));
+            r.w.cache.fail_writes_for_test();
+            c.ask(&mut r, 10);
+            assert!(!r.events().contains(&(c.told)(10)));
+            assert_eq!(r.net.calls_to(c.api), 1);
         }
-        assert_eq!(r.net.calls_to(c.api), 2, "not asked without a cache");
     }
 
     #[test]
