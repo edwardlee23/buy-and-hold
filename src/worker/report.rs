@@ -115,9 +115,13 @@ impl Worker {
         if matches!(result, Err(FetchError::Network(_))) {
             return;
         }
-        let host = host_of(url);
-        self.down_hosts.remove(&host);
-        let stuck = self.net_failed.extract_if(|_, h| *h == host);
+        self.requeue_stuck_on(&host_of(url));
+    }
+
+    /// This host (or GetItems, see batch.rs) answers again.
+    pub(super) fn requeue_stuck_on(&mut self, host: &str) {
+        self.down_hosts.remove(host);
+        let stuck = self.net_failed.extract_if(|_, h| h == host);
         let mut ids: Vec<u32> = stuck.map(|(id, _)| id).collect();
         if ids.is_empty() {
             return;
@@ -128,12 +132,16 @@ impl Worker {
 
     /// This URL cannot be reached: requests to the same host are skipped for now, and these appids are tried again once it recovers.
     pub(super) fn network_failed(&mut self, url: &str, appids: &[u32], e: &FetchError) {
-        let host = host_of(url);
-        let stuck = appids.iter().map(|&id| (id, host.clone()));
-        self.net_failed.extend(stuck);
-        self.down_hosts.insert(host);
-        self.net_tried = Instant::now();
+        self.wait_for_probe(&host_of(url), appids);
         self.report(ErrorKind::Network, &e.to_string());
+    }
+
+    /// Nothing more is asked of this host (or GetItems, see batch.rs), and these appids wait, until a probe.
+    pub(super) fn wait_for_probe(&mut self, host: &str, appids: &[u32]) {
+        let stuck = appids.iter().map(|&id| (id, host.to_owned()));
+        self.net_failed.extend(stuck);
+        self.down_hosts.insert(host.to_owned());
+        self.net_tried = Instant::now();
     }
 
     /// When the host is known to be unreachable, records the appid and returns true: no request is sent, and it is tried again once the host recovers.

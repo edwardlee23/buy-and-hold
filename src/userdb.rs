@@ -176,7 +176,7 @@ pub(crate) fn open_read_only(path: &Path) -> rusqlite::Result<(Connection, Lefto
 /// -shm is only an index and can be deleted.
 /// SQLite usually merges the WAL into the main file and deletes it when opening fails or the
 /// connection closes; it is only left when it could not be deleted.
-fn set_aside(path: &Path, bak: &Path) -> std::io::Result<()> {
+pub(crate) fn set_aside(path: &Path, bak: &Path) -> std::io::Result<()> {
     std::fs::rename(path, bak)?;
     let wal = with_suffix(path, "-wal");
     if wal.exists() {

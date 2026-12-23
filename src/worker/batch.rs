@@ -15,6 +15,9 @@ use crate::t;
 
 /// Most games one GetItems request asks for.
 pub(super) const STORE_BATCH: usize = 50;
+/// The name of GetItems in down_hosts and net_failed after a server error: such an outage may be of GetItems
+/// alone, so it does not hold up what else its host is asked for. Network errors go under the host.
+const GET_ITEMS: &str = "GetItems";
 /// Sources processed in order for each appid. AppDetails and Reviews are fetched only when GetItems does not find this game (fallback).
 const SOURCES: [fn(Lang) -> Source; 3] = [Source::StoreItems, Source::AppDetails, Source::Reviews];
 
@@ -34,7 +37,7 @@ enum BatchStep {
     Done { progressed: bool },
     /// The host is rate limited: this game is deferred.
     RateLimited,
-    /// Network error: this batch is skipped for now and tried again once the network recovers.
+    /// Network or server error: this batch is skipped for now and tried again once Steam can be reached.
     NetworkFailed,
 }
 
@@ -236,9 +239,14 @@ impl Worker {
     }
 
     /// One GetItems request for a batch (src is StoreItems or Price); each game is stored in the cache on its own. Games missing from the reply
-    /// or that cannot be parsed record a failure (retried after 1 day); when the whole batch fails (HTTP error, reply not understood) every game records a failure.
-    /// On a network error the whole batch is skipped for now, so the other games of the batch do not each send it again.
+    /// or that cannot be parsed record a failure (retried after 1 day); when the whole batch fails (HTTP error 4xx, reply not understood) every game records a failure.
+    /// On a network error the whole batch is skipped for now, so the other games of the batch do not each send it again. So it is on a server error (5xx), which
+    /// says nothing about the games: all others are skipped too, until a probe gets an answer.
     fn fetch_batch(&mut self, src: Source, appid: u32) -> BatchStep {
+        if self.down_hosts.contains(GET_ITEMS) {
+            self.net_failed.insert(appid, GET_ITEMS.into());
+            return BatchStep::NetworkFailed;
+        }
         let batch = self.batch_for(src, appid);
         let url = match src {
             Source::StoreItems(lang) => http::store_items_url(&batch, lang),
@@ -251,6 +259,11 @@ impl Worker {
             Err(FetchError::RateLimited) => return BatchStep::RateLimited,
             Err(e @ FetchError::Network(_)) => {
                 self.network_failed(&url, &batch, &e);
+                return BatchStep::NetworkFailed;
+            }
+            Err(e @ FetchError::Http(500..)) => {
+                self.wait_for_probe(GET_ITEMS, &batch);
+                self.report_fetch(source_kind(src), e);
                 return BatchStep::NetworkFailed;
             }
             Err(e) => {
@@ -266,6 +279,12 @@ impl Worker {
     pub(super) fn ask_items(&mut self, url: &str) -> Result<Vec<(u32, String)>, FetchError> {
         let fetched = self.http.get_text(url);
         self.note_response(url, &fetched);
+        if !matches!(
+            fetched,
+            Err(FetchError::Network(_) | FetchError::RateLimited | FetchError::Http(500..))
+        ) {
+            self.requeue_stuck_on(GET_ITEMS);
+        }
         fetched.and_then(|body| split_store_items(&body))
     }
 
@@ -481,12 +500,12 @@ mod tests {
     }
 
     #[test]
-    fn force_update_server_error_keeps_old_data_and_records_failure() {
+    fn force_update_http_error_keeps_old_data_and_records_failure() {
         let mut r = Rig::new();
-        r.net.route("GetItems", Reply::status(500));
+        r.net.route("GetItems", Reply::status(403));
         let thumb = force_one_with_old_data(&mut r);
         assert_eq!(r.w.process(620), Outcome::Finished);
-        assert_eq!(Rig::errors_containing(&r.events(), "500"), 1);
+        assert_eq!(Rig::errors_containing(&r.events(), "403"), 1);
         assert_old_data_kept(&r, &thumb);
         assert_eq!(
             r.w.cache
@@ -558,6 +577,75 @@ mod tests {
         let mut asked: Vec<u32> = store_calls(&r)[1..].concat();
         asked.sort_unstable();
         assert_eq!(asked, ids, "each game fetched again once");
+    }
+
+    /// GetItems has all of these.
+    fn all_items(ids: &[u32]) -> Reply {
+        let item = |id| format!(r#"{{"id":{id},"success":1,"name":"N","type":0}}"#);
+        let items: Vec<String> = ids.iter().map(item).collect();
+        let items = items.join(",");
+        Reply::ok(&format!(r#"{{"response":{{"store_items":[{items}]}}}}"#))
+    }
+
+    /// An outage at Steam is no answer about any game: one request, no failure recorded, and all
+    /// games are fetched once a probe gets an answer, or when the user asks.
+    #[test]
+    fn server_error_batch_is_requested_once_then_recovers() {
+        let src = Source::StoreItems(Lang::ZhTw);
+        let ids: Vec<u32> = (1..=120).collect();
+        for by_user in [false, true] {
+            let mut r = Rig::new();
+            r.net.route("GetItems", Reply::status(503));
+            r.w.handle(Job::Refresh(Lang::ZhTw, ids.clone()));
+            drain_queue(&mut r);
+            assert_eq!(r.net.calls_to("GetItems"), 1);
+            assert_eq!(Rig::errors_containing(&r.events(), "503"), 1);
+            for id in [1, 120] {
+                let cached = r.w.cache.get(id, src, now_secs()).unwrap();
+                assert_eq!(cached, Cached::Missing, "{id}");
+            }
+            assert!(r.w.needs_probe());
+            r.w.probe_network();
+            drain_queue(&mut r);
+            assert_eq!(r.net.calls_to("GetItems"), 2, "one for each probe");
+            r.net.route("GetItems", all_items(&ids));
+            if by_user {
+                r.w.handle(Job::Refresh(Lang::ZhTw, ids.clone()));
+            } else {
+                r.w.probe_network();
+            }
+            drain_queue(&mut r);
+            let mut asked: Vec<u32> = store_calls(&r)[2..].concat();
+            asked.sort_unstable();
+            assert_eq!(asked, ids, "each game fetched once");
+            assert!(!r.w.needs_probe());
+        }
+    }
+
+    /// GetItems may fail alone: the rest of its host goes on, and an answer there is no sign that
+    /// GetItems is back. The prices come from it too.
+    #[test]
+    fn server_error_of_get_items_leaves_its_host_usable() {
+        const PLAYERS: &str = "GetNumberOfCurrentPlayers";
+        let mut r = Rig::new();
+        r.net.route("GetItems", Reply::status(503));
+        let one = r#"{"response":{"player_count":1,"result":1}}"#;
+        r.net.route(PLAYERS, Reply::ok(one));
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, vec![1, 2]));
+        put(
+            &r.w.cache,
+            1,
+            Source::StoreItems(Lang::ZhTw),
+            r#"{"id":1,"success":1,"name":"One","type":0}"#,
+            now_secs(),
+        );
+        drain_queue(&mut r);
+        assert_eq!(price_calls(&r), [vec![1, 2]]);
+        r.work_lists([Job::Players(vec![1])]);
+        assert_eq!(r.net.calls_to(PLAYERS), 1);
+        drain_queue(&mut r);
+        assert_eq!(r.net.calls_to("GetItems"), 1);
+        assert_eq!(r.w.net_failed.len(), 2);
     }
 
     /// Appids listed in order in a GetItems URL.
@@ -654,7 +742,7 @@ mod tests {
     fn price_failure_is_not_retried_for_a_day() {
         let mut r = Rig::new();
         r.serve_all_ok();
-        r.net.route(PRICE_URL, Reply::status(500));
+        r.net.route(PRICE_URL, Reply::status(404));
         for _ in 0..2 {
             r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, vec![400]));
             drain_queue(&mut r);
@@ -1094,7 +1182,7 @@ mod tests {
     fn store_batch_failure_marks_every_app_failed() {
         let mut r = Rig::new();
         r.serve_all_ok();
-        r.net.route("GetItems", Reply::status(500));
+        r.net.route("GetItems", Reply::status(404));
         r.w.queue.merge(&[2]);
         assert_eq!(r.w.process(1), Outcome::Finished);
         let now = now_secs();
@@ -1226,7 +1314,7 @@ mod tests {
     fn a_failure_in_one_language_hides_nothing_of_another() {
         let mut r = Rig::new();
         r.net.route("tchinese", Reply::ok(&portal(Lang::ZhTw)));
-        r.net.route("german", Reply::status(500));
+        r.net.route("german", Reply::status(404));
         for lang in [Lang::De, Lang::ZhTw, Lang::De] {
             r.w.handle(Job::Refresh(lang, vec![620]));
             drain_queue(&mut r);

@@ -268,6 +268,10 @@ pub fn classify_status(host: &str, status: u16, body: &str) -> Result<(), FetchE
 pub trait Clock {
     fn now(&self) -> Instant;
     fn sleep(&self, d: Duration);
+    /// The worker's main loop waited this long, with nothing it could ask for: lets a clock in tests
+    /// move only when the worker waits, whatever the speed of the computer.
+    #[cfg(test)]
+    fn waited(&self, _d: Duration) {}
 }
 
 pub struct SystemClock;
@@ -331,6 +335,10 @@ impl Clock for Box<dyn Clock> {
     }
     fn sleep(&self, d: Duration) {
         (**self).sleep(d);
+    }
+    #[cfg(test)]
+    fn waited(&self, d: Duration) {
+        (**self).waited(d);
     }
 }
 
@@ -435,6 +443,12 @@ impl Http {
             self.throttle.penalize(host);
         }
         result
+    }
+
+    /// Tells the clock of a wait in the main loop (see Clock::waited).
+    #[cfg(test)]
+    pub fn waited(&self, d: Duration) {
+        self.throttle.clock.waited(d);
     }
 
     /// The time by the clock that the throttle goes by.

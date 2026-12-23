@@ -2,6 +2,7 @@
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -91,7 +92,7 @@ pub enum Source {
     /// be fetched; only failure records. The store data itself is in StoreItems.
     DlcNames(Lang),
     /// Games where one account's achievement request answered "not public"; only failure records. Kept apart from failures for other reasons,
-    /// so only these can be cleared once the user makes the profile public.
+    /// so only these can be expired once the user makes the profile public.
     AchievementsPrivate(u32),
     /// One account's (32-bit accountid) last GetOwnedGames reply, under appid 0, for readers that
     /// cannot fetch it (bnh). The app fetches it again at every start all the same. Never holds the key.
@@ -252,6 +253,9 @@ pub struct Cache {
 
 impl Cache {
     /// Opens (creating it if needed) the file database; a missing parent folder is created too.
+    /// A damaged file is renamed to `<name>.bak` and replaced with a new one: kept in place, it would
+    /// have everything fetched again at every start. All of it can be fetched again, so only the
+    /// last damaged one is kept, and a full check of the content is not worth its time.
     pub fn open(path: &Path) -> Result<Cache, CacheError> {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
@@ -259,9 +263,21 @@ impl Cache {
             std::fs::create_dir_all(parent)
                 .map_err(|e| CacheError::CreateDir(parent.to_path_buf(), e))?;
         }
+        let damaged = match Self::open_file(path) {
+            Err(e) if userdb::is_corrupt(&e) => e,
+            opened => return Ok(opened?),
+        };
+        // Not renamed while another program has it open: it stays, and so does the error.
+        if userdb::set_aside(path, &userdb::with_suffix(path, ".bak")).is_err() {
+            return Err(damaged.into());
+        }
+        Ok(Self::open_file(path)?)
+    }
+
+    fn open_file(path: &Path) -> rusqlite::Result<Cache> {
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
-        Ok(Self::init(conn)?)
+        Self::init(conn)
     }
 
     /// Opens an existing cache file for reading only: no folder, file, table or -wal file is
@@ -522,13 +538,25 @@ impl Cache {
         Ok(())
     }
 
-    /// Clears all failure records of one source; the content stays.
-    pub fn clear_failures(&self, src: Source) -> rusqlite::Result<()> {
+    /// Makes all failure records of one source count as expired; the content stays. The time is made
+    /// negative instead of cleared (as in expire_app), so failures still tells which ones failed.
+    pub fn expire_failures(&self, src: Source) -> rusqlite::Result<()> {
         self.conn.execute(
-            "UPDATE entries SET failed_at = NULL WHERE source = ?1",
+            "UPDATE entries SET failed_at = -ABS(failed_at) WHERE source = ?1",
             (src.as_str(),),
         )?;
         Ok(())
+    }
+
+    /// Everything whose last request to one source failed, however long ago, with the time.
+    pub fn failures(&self, src: Source) -> rusqlite::Result<HashMap<u32, i64>> {
+        self.conn
+            .prepare(
+                "SELECT appid, ABS(failed_at) FROM entries
+                 WHERE source = ?1 AND failed_at IS NOT NULL",
+            )?
+            .query_map((src.as_str(),), |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect()
     }
 
     /// For tests: every later write fails, reads work as usual.
@@ -744,20 +772,25 @@ mod tests {
     }
 
     #[test]
-    fn clear_failures_touches_only_one_source() {
+    fn expire_failures_touches_only_one_source_and_keeps_the_time() {
         let c = Cache::open_in_memory().unwrap();
+        let now = 1_700_000_000;
         let sources = [
             Source::Achievements(1, Lang::ZhTw),
             Source::Achievements(2, Lang::ZhTw),
             Source::StoreItems(Lang::ZhTw),
         ];
         for src in sources {
-            c.put_failed(10, src, 1_000).unwrap();
+            c.put_failed(10, src, now).unwrap();
         }
-        c.clear_failures(Source::Achievements(1, Lang::ZhTw))
-            .unwrap();
+        // The second time changes nothing.
+        for _ in 0..2 {
+            c.expire_failures(sources[0]).unwrap();
+        }
+        c.put_ok(11, sources[0], "x", now).unwrap();
+        assert_eq!(c.failures(sources[0]).unwrap(), [(10, now)].into());
         assert_eq!(
-            sources.map(|src| c.get(10, src, 1_000).unwrap()),
+            sources.map(|src| c.get(10, src, now).unwrap()),
             [
                 Cached::Missing,
                 Cached::FailedRecently,
@@ -1360,6 +1393,99 @@ mod tests {
             Cached::Fresh(_)
         ));
         drop(c);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A folder of its own for a test, with cache.sqlite as its only file.
+    fn dir_with_cache(name: &str, content: &[u8]) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("bnh-cache-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("cache.sqlite");
+        std::fs::write(&path, content).unwrap();
+        (dir, path)
+    }
+
+    fn files_in(dir: &Path) -> Vec<String> {
+        let files = std::fs::read_dir(dir).unwrap();
+        let mut names: Vec<String> = files
+            .map(|f| f.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    const GARBAGE: &[u8] = b"this is not an SQLite file, only text that is long enough to be read";
+
+    /// Each damaged file takes the place of the last one set aside, so they do not pile up.
+    #[test]
+    fn a_damaged_file_is_set_aside_and_a_new_one_keeps_data() {
+        let (dir, path) = dir_with_cache("damaged", GARBAGE);
+        let src = Source::StoreItems(Lang::ZhTw);
+        for _ in 0..2 {
+            std::fs::write(&path, GARBAGE).unwrap();
+            let c = Cache::open(&path).unwrap();
+            c.put_ok(1, src, "x", 1).unwrap();
+            drop(c);
+            let c = Cache::open(&path).unwrap();
+            assert_eq!(c.get(1, src, 2).unwrap(), Cached::Fresh("x".into()));
+            drop(c);
+            assert_eq!(files_in(&dir), ["cache.sqlite", "cache.sqlite.bak"]);
+            let bak = std::fs::read(dir.join("cache.sqlite.bak")).unwrap();
+            assert_eq!(bak, GARBAGE);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_file_in_use_or_opened_for_reading_only_is_left_alone() {
+        use std::os::windows::fs::OpenOptionsExt;
+        /// FILE_SHARE_READ and FILE_SHARE_WRITE, as SQLite opens it: no renaming.
+        const SHARE_READ_WRITE: u32 = 0x3;
+        let (dir, path) = dir_with_cache("in-use", GARBAGE);
+        let user = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SHARE_READ_WRITE)
+            .open(&path)
+            .unwrap();
+        let err = Cache::open(&path).err().expect("should fail");
+        assert!(err.to_string().contains("not a database"), "{err}");
+        drop(user);
+        let c = Cache::open_read_only(&path).unwrap();
+        assert!(c.body(1, Source::Players).is_err());
+        drop(c);
+        assert_eq!(files_in(&dir), ["cache.sqlite"]);
+        assert_eq!(std::fs::read(&path).unwrap(), GARBAGE);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Nothing is wrong with a file that is locked, or that cannot be written.
+    #[test]
+    fn a_sound_file_that_cannot_be_opened_is_left_alone() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (dir, path) = dir_with_cache("sound", b"");
+        let c = Connection::open(&path).unwrap();
+        c.execute_batch("CREATE TABLE t (x)").unwrap();
+        drop(c);
+        let content = std::fs::read(&path).unwrap();
+
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        assert!(Cache::open(&path).is_err());
+        drop(lock);
+
+        let writable = std::fs::metadata(&path).unwrap().permissions();
+        let mut read_only = writable.clone();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&path, read_only).unwrap();
+        assert!(Cache::open(&path).is_err());
+        std::fs::set_permissions(&path, writable).unwrap();
+
+        assert_eq!(files_in(&dir), ["cache.sqlite"]);
+        assert_eq!(std::fs::read(&path).unwrap(), content);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
