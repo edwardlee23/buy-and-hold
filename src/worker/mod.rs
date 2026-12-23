@@ -35,6 +35,7 @@ use crate::steam::achievements::Achievements;
 use crate::t;
 use achievements::AchievementQueue;
 use batch::Outcome;
+use keyless::Asker;
 use players::{GameList, LISTS};
 use report::ErrorKind;
 
@@ -320,8 +321,8 @@ struct Worker {
     lists: [GameList; LISTS.len()],
     /// The list whose turn it is.
     list_turn: usize,
-    /// Such a source is asked after all other work until then: the last request got no answer (see keyless.rs).
-    keyless_later: HashMap<Source, Instant>,
+    /// Such a source is asked after all other work until then: the asker's last request got no answer (see keyless.rs).
+    keyless_later: HashMap<(Asker, Source), Instant>,
     /// The kind of failure last reported since a reply of the source could be kept (see keyless.rs).
     keyless_reported: HashMap<Source, ErrorKind>,
     key_version: KeyVersion,

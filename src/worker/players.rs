@@ -9,7 +9,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use super::keyless::Answer;
+use super::keyless::{Answer, Asker};
 use super::{Event, Worker};
 use crate::cache::Source;
 
@@ -56,7 +56,7 @@ impl Worker {
 
     /// The list that can ask now, the one whose turn it is first.
     pub(super) fn list_ready_first(&self) -> Option<usize> {
-        self.next_list(|i| self.has_its_turn(LISTS[i]))
+        self.next_list(|i| self.has_its_turn(Asker::List, LISTS[i]))
     }
 
     /// The same once there is no other work: also a list that got no answer lately.
@@ -83,7 +83,7 @@ impl Worker {
             return;
         };
         self.list_turn = i + 1;
-        let answer = self.ask_keyless(LISTS[i], appid);
+        let answer = self.ask_keyless(Asker::List, LISTS[i], appid);
         let list = &mut self.lists[i];
         match answer {
             Answer::Known | Answer::Refused => {}

@@ -17,6 +17,14 @@ use crate::fetch::http::{self, host_of};
 /// hold it up for good.
 const RETRY: Duration = Duration::from_secs(5 * 60);
 
+/// Who asks. Each waits only for its own failures: one of a long list in the background does not
+/// put the game that the user opens behind other work.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Asker {
+    Panel,
+    List,
+}
+
 /// How it went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Answer {
@@ -47,14 +55,14 @@ impl Worker {
         self.keyless_reachable() && !self.http.is_paused(&http::players_url(0))
     }
 
-    /// The source has its usual turn. Not for RETRY after a request without an answer, whatever
-    /// game is asked for meanwhile.
-    pub(super) fn has_its_turn(&self, src: Source) -> bool {
-        (self.keyless_later.get(&src)).is_none_or(|until| self.http.now() >= *until)
+    /// The source has its usual turn. Not for RETRY after a request of the same asker without an
+    /// answer, whatever game is asked for meanwhile.
+    pub(super) fn has_its_turn(&self, asker: Asker, src: Source) -> bool {
+        (self.keyless_later.get(&(asker, src))).is_none_or(|until| self.http.now() >= *until)
     }
 
     /// Asks for one game and stores the reply in the cache, or notes there that it failed.
-    pub(super) fn ask_keyless(&mut self, src: Source, appid: u32) -> Answer {
+    pub(super) fn ask_keyless(&mut self, asker: Asker, src: Source, appid: u32) -> Answer {
         let known = match self.cache.get(appid, src, now_secs()) {
             Ok(Cached::Fresh(_) | Cached::FailedRecently) => return Answer::Known,
             Ok(Cached::Stale(old)) => validate(src, appid, &old) == Ok(true),
@@ -70,9 +78,11 @@ impl Worker {
         let fetched = self.http.get_any_status(&url);
         self.note_response(&url, &fetched);
         if let Err(FetchError::RateLimited | FetchError::Network(_)) = fetched {
-            self.keyless_later.insert(src, self.http.now() + RETRY);
+            let until = self.http.now() + RETRY;
+            self.keyless_later.insert((asker, src), until);
         } else {
-            self.keyless_later.remove(&src);
+            // It answers again, whoever asked.
+            self.keyless_later.retain(|(_, s), _| *s != src);
         }
         let refused = matches!(fetched, Ok((403, _)));
         let reply = fetched.and_then(|(status, body)| read_reply(src, appid, status, body));

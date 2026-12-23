@@ -650,6 +650,10 @@ mod perf {
         );
         println!("dates from appinfo {dated:?}, none known {missing:?}");
         println!("dates from the news: first {first:?}, then {again:?}");
+        app.settings.filter.min_players = Some(100);
+        app.settings.filter.updated_within = Some(3);
+        let asking = best(7, || app.request_players());
+        println!("what to ask for, with both conditions: {asking:?}");
         assert!(
             again < missing * 11 / 10,
             "the replies are read again at each rebuild: {again:?}"

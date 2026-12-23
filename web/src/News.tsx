@@ -12,8 +12,9 @@ export function News({ id, news, run }: { id: number; news: GameNews; run: Run }
         <>
             <h3>{t("news.title")}</h3>
             {/* Room for a full list, which most games have, so that nothing below moves when it
-                arrives. A shorter one gives the rest back; what is read further down stays in its
-                place, as the browser scrolls along with it. */}
+                arrives. A shorter one gives the rest back: what is below moves up while the news is in
+                view, and stays in its place once the news is scrolled away, as the browser scrolls
+                along with it (also in the achievements by rarity: it follows their <details>). */}
             <div className={news.awaited ? "news-room" : undefined}>
                 {news.note !== null && <p>{news.note}</p>}
                 {news.items.length > 0 && (

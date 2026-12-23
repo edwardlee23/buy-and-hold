@@ -1,7 +1,7 @@
 //! What the details panel shows of one game from the Web API without a key: how many players have
 //! each achievement, and the news. One request each, for the game that is shown.
 
-use super::keyless::Answer;
+use super::keyless::{Answer, Asker};
 use super::{Event, Worker, now_secs};
 use crate::cache::{Cached, Source};
 
@@ -26,7 +26,8 @@ impl Worker {
 
     /// What can be asked now, before other work.
     pub(super) fn panel_ready_first(&self) -> Option<Source> {
-        let first = |src: &Source| self.panel.contains_key(src) && self.has_its_turn(*src);
+        let first =
+            |src: &Source| self.panel.contains_key(src) && self.has_its_turn(Asker::Panel, *src);
         PANEL
             .into_iter()
             .find(first)
@@ -48,7 +49,7 @@ impl Worker {
         let Some(appid) = self.panel.remove(&src) else {
             return;
         };
-        let answer = self.ask_keyless(src, appid);
+        let answer = self.ask_keyless(Asker::Panel, src, appid);
         match answer {
             Answer::Known | Answer::NotKept => {}
             Answer::Kept | Answer::Refused | Answer::Failed => {
@@ -304,6 +305,41 @@ mod tests {
         }
     }
 
+    /// A list's request without an answer does not put the opened game behind other work, nor the
+    /// game's request the list; a reply to either ends both waits.
+    #[test]
+    fn the_panel_and_the_list_wait_for_their_own_failures() {
+        let [_, news] = CASES;
+        for bad in [reply(429, ""), Reply::Network] {
+            let mut r = Rig::new();
+            r.net.route(news.api, bad);
+            r.w.handle(Job::NewsOf(vec![1]));
+            let list = r.w.list_ready_first().unwrap();
+            let again = |r: &mut Rig| {
+                r.clock.advance(Duration::from_secs(60));
+                r.w.probe_network();
+            };
+            r.w.next_in_list(list);
+            again(&mut r);
+            r.w.handle((news.job)(2));
+            assert_eq!(r.w.panel_ready_first(), Some(news.src), "its first try");
+            assert_eq!(r.w.list_ready_first(), None);
+            r.w.next_panel(news.src);
+            again(&mut r);
+            assert_eq!(r.w.panel_ready_first(), None);
+            r.clock.advance(Duration::from_secs(180));
+            assert_eq!(r.w.panel_ready_first(), None);
+            assert_eq!(
+                r.w.list_ready_first(),
+                Some(list),
+                "5 minutes after its own"
+            );
+            r.net.route(news.api, reply(200, news.none));
+            r.w.next_in_list(list);
+            assert_eq!(r.w.panel_ready_first(), Some(news.src));
+        }
+    }
+
     /// While it keeps failing it goes before other work once in RETRY, whatever is opened; once
     /// the host answers, at once again.
     #[test]
@@ -312,7 +348,7 @@ mod tests {
             for bad in [reply(429, ""), Reply::Network] {
                 let mut r = Rig::new();
                 r.net.route(c.api, bad.clone());
-                assert!(r.w.has_its_turn(c.src));
+                assert!(r.w.has_its_turn(Asker::Panel, c.src));
                 c.ask(&mut r, 1);
                 for (calls, shown) in [(1, 1), (2, 2), (3, 3)] {
                     assert_eq!(r.net.calls_to(c.api), calls);
@@ -330,9 +366,9 @@ mod tests {
                 r.clock.advance(Duration::from_secs(60));
                 r.w.probe_network();
                 r.net.route(c.api, reply(200, c.some));
-                assert!(!r.w.has_its_turn(c.src));
+                assert!(!r.w.has_its_turn(Asker::Panel, c.src));
                 work(&mut r);
-                assert!(r.w.has_its_turn(c.src));
+                assert!(r.w.has_its_turn(Asker::Panel, c.src));
             }
         }
     }

@@ -101,37 +101,45 @@ impl App {
         self.players_checked = now;
         self.players_changed = false;
         let wanted = self.players_wanted();
-        // A game that one of the two hides for certain is not asked for the other. One whose value
-        // is missing may still get it, and what is asked for itself may change.
-        let filter = &self.settings.filter;
-        let bounds = Bounds::of(filter, Local::now().date_naive());
         let rows = self.asked_rows();
-        let ids = |shown: &dyn Fn(&GameRow) -> bool| -> Vec<u32> {
-            let shown = rows.iter().filter(|r| shown(r));
-            shown.map(|r| r.appid).collect()
-        };
-        let for_players = ids(&|r| r.last_update.is_none() || bounds.update_matches(r.last_update));
-        let for_updates = ids(&|r| r.players.is_none() || r.players >= filter.min_players);
+        let shown: Vec<u32> = rows.iter().map(|r| r.appid).collect();
         let due = |src, ids: &[u32]| match &self.cache {
             // The worker reports a cache that cannot be read.
             Some(cache) => cache.due(src, ids, now).unwrap_or_default(),
             None => Vec::new(),
         };
-        let updates: Vec<u32> = if self.updates_wanted() {
-            let due = due(CacheSource::News, &self.without_update(&for_updates));
-            due.into_iter().map(|(id, _)| id).collect()
+        let counts = due(CacheSource::Players, &shown);
+        let updates = if self.updates_wanted() {
+            due(CacheSource::News, &self.without_update(&shown))
         } else {
             Vec::new()
         };
-        let mut due = due(CacheSource::Players, &for_players);
+        // A game that one of the two hides for certain is not asked for the other. A value that is
+        // missing or due may still change.
+        let filter = &self.settings.filter;
+        let bounds = Bounds::of(filter, Local::now().date_naive());
+        let hidden = |due: &[(u32, Option<i64>)], hides: &dyn Fn(&GameRow) -> bool| {
+            let due: HashSet<u32> = due.iter().map(|(id, _)| *id).collect();
+            let sure = rows.iter().filter(|r| hides(r) && !due.contains(&r.appid));
+            sure.map(|r| r.appid).collect::<HashSet<u32>>()
+        };
+        let by_count = hidden(&counts, &|r| {
+            r.players.is_some() && r.players < filter.min_players
+        });
+        let by_update = hidden(&updates, &|r| {
+            r.last_update.is_some() && !bounds.update_matches(r.last_update)
+        });
         // Also when no count is wanted: the details may show one.
-        self.drop_old_counts(&due, now);
-        if !wanted {
-            due.clear();
-        }
+        self.drop_old_counts(&counts, now);
+        let updates = updates.into_iter().map(|(id, _)| id);
+        let updates = updates.filter(|id| !by_count.contains(id)).collect();
         let mut ids = self.players_forced.clone();
-        let rest = due.into_iter().map(|(id, _)| id);
-        ids.extend(rest.filter(|id| !self.players_forced.contains(id)));
+        if wanted {
+            let rest = counts.into_iter().map(|(id, _)| id);
+            ids.extend(
+                rest.filter(|id| !self.players_forced.contains(id) && !by_update.contains(id)),
+            );
+        }
         self.send_lists(ids, updates);
     }
 
@@ -656,6 +664,43 @@ mod tests {
             filter(json!({"updated_within": null, "not_updated_for": 3})),
         );
         assert_eq!(asked(&mut app, &jobs), [[1, 2]]);
+    }
+
+    /// A value that is due itself may change: it does not keep the other from being asked for, or a
+    /// game that fails both conditions on old values would be asked for neither.
+    #[test]
+    fn old_values_do_not_hide_a_game_for_certain() {
+        let week = 7 * 24 * HOUR;
+        for (count_age, news_age, want) in [
+            (HOUR, week, [vec![1], vec![1]]),
+            (0, week, [vec![], vec![]]),
+            (HOUR, 0, [vec![], vec![]]),
+        ] {
+            let (mut app, jobs, _ev) = app();
+            app.app_meta = crate::state::Source::Unavailable(crate::state::Reason::NotFound);
+            let news = json!({"appnews": {"newsitems": [{"gid": "1", "title": "T", "url": "",
+                "feedname": "steam_community_announcements", "date": 1_700_000_000}]}});
+            // Game 2 has new values, so it is asked for nothing.
+            for (id, count_age, news_age) in [(1, count_age, news_age), (2, 0, 0)] {
+                put(&app, id, &count(5), now_secs() - count_age);
+                let cache = app.cache.as_ref().unwrap();
+                let at = now_secs() - news_age;
+                (cache.put_ok(id, CacheSource::News, &news.to_string(), at)).unwrap();
+            }
+            app.rebuild_all(false);
+            let filter = json!({"min_players": 100, "updated_within": 3});
+            send(&mut app, json!({"type": "filter", "filter": filter}));
+            app.renew_players();
+            let mut got = [vec![], vec![]];
+            for job in jobs.try_iter() {
+                match job {
+                    Job::Players(ids) => got[0] = ids,
+                    Job::NewsOf(ids) => got[1] = ids,
+                    _ => {}
+                }
+            }
+            assert_eq!(got, want, "{count_age} {news_age}");
+        }
     }
 
     /// Nothing is asked for while nothing shows it, and then nothing counts as on its way.
