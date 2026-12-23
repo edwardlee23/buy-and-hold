@@ -20,6 +20,8 @@ impl App {
         let key = input.trim().to_string();
         self.key_store.set(&key)?;
         self.key = Source::Ready(key);
+        // What was asked with the key before says nothing about this one.
+        self.key_version.fetch_add(1, Ordering::Relaxed);
         self.touch(false);
         self.friends.clear();
         self.load_api_achievements();
@@ -64,6 +66,7 @@ mod tests {
     use crate::i18n::{Lang, with_lang};
     use crate::settings::CollectionChoice;
     use crate::steam::collections::FriendLibrary;
+    use crate::worker::Event;
 
     const KEY: &str = "0123456789ABCDEF0123456789ABCDEF";
 
@@ -219,7 +222,7 @@ mod tests {
         assert_eq!(refreshed(&jobs), [vec![1, 2]]);
     }
 
-    /// Owned games queued before the key was deleted have a different version from later ones, so the worker drops them.
+    /// Owned games queued before the key was deleted have a different version from then on, so the worker drops them.
     #[test]
     fn deleting_outdates_queued_owned_requests() {
         let (mut app, jobs, _ev) = app();
@@ -237,7 +240,37 @@ mod tests {
             .collect();
         assert_eq!(versions.len(), 2);
         assert_ne!(versions[0], deleted);
-        assert_eq!(versions[1], deleted);
+        assert_eq!(versions[1], app.key_version.load(Ordering::Relaxed));
+    }
+
+    /// The answer for a mistyped key says nothing about the one that replaced it.
+    #[test]
+    fn saving_another_key_drops_the_answer_for_the_one_before() {
+        let (mut app, jobs, ev) = app();
+        FakeKeyStore::install(&mut app);
+        app.settings.collection = CollectionChoice::Library;
+        app.set_key(KEY).unwrap();
+        app.set_key(&KEY.replace('0', "1")).unwrap();
+        let versions: Vec<u64> = jobs
+            .try_iter()
+            .filter_map(|j| match j {
+                Job::OwnedGames { key_version, .. } => Some(key_version),
+                _ => None,
+            })
+            .collect();
+        let answer = |key_version, result| Event::Owned {
+            steamid64: 1,
+            key_version,
+            result,
+        };
+        let refused = Err("The API key is not valid".into());
+        ev.send(answer(versions[0], refused)).unwrap();
+        app.handle_events();
+        assert!(app.loading && app.owned.is_loading(), "still waits");
+        assert!(app.errors.lines().is_empty(), "{:?}", app.errors.lines());
+        ev.send(answer(versions[1], Ok(Vec::new()))).unwrap();
+        app.handle_events();
+        assert!(!app.loading && app.owned.value().is_some());
     }
 
     #[test]

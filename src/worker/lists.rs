@@ -260,6 +260,7 @@ mod tests {
                 r.events(),
                 [Event::Owned {
                     steamid64: ME,
+                    key_version: 0,
                     result
                 }]
             );

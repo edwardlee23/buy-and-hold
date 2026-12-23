@@ -13,7 +13,7 @@ use crate::cache::{Cache, Cached, Source as CacheSource};
 use crate::fetch::parse::OwnedGame;
 use crate::history::{PlayLog, PlaySource, Total};
 use crate::i18n::{Lang, lang};
-use crate::model::{GameRow, Tag, placeholder_name, sort_rows};
+use crate::model::{GameRow, Tag, cmp_tags, placeholder_name, sort_rows};
 use crate::score::score;
 use crate::settings::CollectionChoice;
 use crate::state::{Reason, Source};
@@ -91,7 +91,7 @@ fn unique_tags(rows: &[GameRow]) -> Vec<Tag> {
             .or_insert(t);
     }
     let mut tags: Vec<Tag> = by_id.into_values().cloned().collect();
-    tags.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    tags.sort_by(cmp_tags);
     tags
 }
 
@@ -748,6 +748,14 @@ mod tests {
             [tag(7, "冒險"), tag(19, "動作"), tag(492, "獨立")] // cjk-ok: zh-TW sample tags
         );
         assert!(unique_tags(&[]).is_empty());
+        let rows = [row(
+            1,
+            vec![tag(1, "Zombies"), tag(2, "eSports"), tag(3, "Action")],
+        )];
+        assert_eq!(
+            unique_tags(&rows),
+            [tag(3, "Action"), tag(2, "eSports"), tag(1, "Zombies")]
+        );
     }
 
     #[test]
@@ -1539,6 +1547,36 @@ mod tests {
                 );
                 assert_eq!(app.app_meta.value().map(HashMap::len), Some(1));
             });
+        }
+    }
+
+    /// When only unreadable appinfo files are left, the last data stays; without any, the data
+    /// does not count as known.
+    #[test]
+    fn unreadable_appinfo_is_not_known_data() {
+        use crate::steam::appinfo::tests::{ShardRoot, tagged_shard};
+        use crate::steam::appinfo::{AppInfoReader, appinfo_stamp};
+        for good in [true, false] {
+            let root = ShardRoot::new(&format!("app-{good}"));
+            let first = tagged_shard(1, 100, 1);
+            root.shard(1, if good { &first } else { b"garbage" }, 0);
+            root.shard(2, b"garbage", 0);
+            let (mut app, _jobs, _events) = app();
+            let mut reader = AppInfoReader::default();
+            let mut read = || {
+                let mut l = load(app.load_gen, LoadKind::Reload, Ok(app.cols().to_vec()));
+                l.app_meta = Some(reader.load(&root.0, &appinfo_stamp(&root.0), false));
+                app.apply_load(l);
+                (app.app_meta.value().map(HashMap::len), app.app_meta.error())
+            };
+            let kept = good.then_some(1);
+            assert_eq!(read().0, kept);
+            let shards = root.0.join("appcache/appinfo");
+            std::fs::remove_file(shards.join("appinfo_01.vdf")).unwrap();
+            read();
+            let (data, error) = read();
+            assert_eq!(data, kept);
+            assert!(error.is_some_and(|e| e.contains("appinfo_02.vdf")));
         }
     }
 

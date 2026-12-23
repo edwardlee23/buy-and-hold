@@ -1300,7 +1300,9 @@ mod tests {
         assert_eq!(installed, want);
         for id in &want {
             assert!(
-                crate::steam::installed::install_folder(&folders, *id).is_some(),
+                crate::steam::installed::install_folder(&folders, *id)
+                    .unwrap()
+                    .is_some(),
                 "{id} has its folder"
             );
         }

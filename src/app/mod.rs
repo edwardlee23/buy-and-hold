@@ -395,8 +395,14 @@ impl App {
         self.loading = true;
     }
 
-    /// The account list is read: keep the last account, else pick the most recently logged in, then read that account's data.
+    /// The account list is read: keep the last account, else pick the most recently logged in, then read that account's data,
+    /// unless it is the one shown already ("refresh" reads the list again, and the data by itself).
+    /// An empty list says nothing about the accounts there were, as Steam may be writing the file: it changes no choice.
     fn accounts_loaded(&mut self, accounts: Vec<Account>) {
+        if accounts.is_empty() && !self.accounts.is_empty() {
+            return;
+        }
+        let shown = self.current_account().map(|a| a.account_id);
         self.accounts = accounts;
         let remembered = self
             .settings
@@ -409,11 +415,13 @@ impl App {
                 .or(self.accounts.first())
                 .map(|a| a.account_id)
         });
-        if picked != self.settings.account_id {
+        if picked.is_some() && picked != self.settings.account_id {
             self.settings.account_id = picked;
             self.mark_dirty();
         }
-        self.load_account();
+        if shown.is_none() || picked != shown {
+            self.load_account();
+        }
     }
 
     /// Handles every event from the background and saves settings that are due.
@@ -502,7 +510,10 @@ impl App {
             LoaderEvent::Accounts(Err(e)) => {
                 // It may only be unreadable for now: the remembered account is not rewritten; "refresh" reads it again.
                 self.push_error(e.to_string());
-                self.load_account();
+                // With a list from before, it and the data shown stay.
+                if self.accounts.is_empty() {
+                    self.load_account();
+                }
             }
             LoaderEvent::Loaded(load) => self.apply_load(*load),
         }
@@ -901,14 +912,18 @@ impl App {
                     self.thumbs.failed(appid);
                     self.touch(true);
                 }
-                Event::Owned { steamid64, .. }
-                    if !accept_owned(
+                Event::Owned {
+                    steamid64,
+                    key_version,
+                    ..
+                } if key_version != self.key_version.load(Ordering::Relaxed)
+                    || !accept_owned(
                         self.current_account().map(|a| a.steamid64),
                         steamid64,
                         self.key.value().is_some(),
                     ) =>
                 {
-                    // A request sent before switching accounts, or after the key was deleted: drop it.
+                    // A request sent before switching accounts, or before the key was replaced or deleted: drop it.
                 }
                 Event::Owned {
                     result: Ok(games), ..
@@ -984,11 +999,13 @@ impl App {
     /// "Refresh": fills in only missing or expired data.
     fn refresh(&mut self) {
         // Also reread the local collections and play data; when they change, apply_load fills in new appids.
-        // Without an account (the account list was not read, say), reread the account list instead.
+        // The account list too: someone may have signed in to Steam since. Without an account (the list was not read, say),
+        // the data can only be read after it.
         if !self.local_loading() {
             if self.accounts.is_empty() {
                 self.request_accounts();
             } else if let Some(loader) = &self.loader {
+                loader.list_accounts();
                 loader.reload();
             }
         }
@@ -1042,6 +1059,7 @@ mod tests {
             ev_tx
                 .send(Event::Owned {
                     steamid64: 1,
+                    key_version: 0,
                     result: Err("x".into()),
                 })
                 .unwrap();
@@ -1067,6 +1085,7 @@ mod tests {
             &ev_tx,
             vec![Event::Owned {
                 steamid64: 1,
+                key_version: 0,
                 result: Err("HTTP error: 500".into()),
             }],
         );
@@ -1090,6 +1109,7 @@ mod tests {
         ev_tx
             .send(Event::Owned {
                 steamid64: 1,
+                key_version: 0,
                 result: Err("x".into()),
             })
             .unwrap();
@@ -1171,6 +1191,7 @@ mod tests {
             &ev_tx,
             vec![Event::Owned {
                 steamid64: 1,
+                key_version: 0,
                 result: Ok(vec![owned_game(5), owned_game(6)]),
             }],
         );
@@ -1185,6 +1206,7 @@ mod tests {
         app.owned.start_loading();
         let owned = |steamid64| Event::Owned {
             steamid64,
+            key_version: 0,
             result: Ok(vec![owned_game(5)]),
         };
         deliver(&mut app, &ev_tx, vec![owned(2)]);
@@ -1603,6 +1625,7 @@ mod tests {
             &ev_tx,
             vec![Event::Owned {
                 steamid64: 1,
+                key_version: 0,
                 result: Err("HTTP error: 500".into()),
             }],
         );
@@ -1632,6 +1655,7 @@ mod tests {
             &ev_tx,
             vec![Event::Owned {
                 steamid64: 1,
+                key_version: 0,
                 result: Ok(vec![owned_game(5)]),
             }],
         );
@@ -1654,6 +1678,7 @@ mod tests {
             &ev_tx,
             vec![Event::Owned {
                 steamid64: 1,
+                key_version: 0,
                 result: Ok(vec![owned_game(5), owned_game(6)]),
             }],
         );
@@ -1735,6 +1760,78 @@ mod tests {
         assert!(app.settings_dirty.is_none());
     }
 
+    /// Writes loginusers.vdf with these accounts, the last one the most recent, and gives each a
+    /// data folder.
+    fn sign_in(root: &std::path::Path, ids: &[u32]) {
+        let mut text = "\"users\" {".to_owned();
+        for id in ids {
+            std::fs::create_dir_all(root.join(format!("userdata/{id}"))).unwrap();
+            let steamid64 = 76561197960265728 + u64::from(*id);
+            let recent = u8::from(Some(id) == ids.last());
+            text += &format!(" \"{steamid64}\" {{ \"MostRecent\" \"{recent}\" }}");
+        }
+        std::fs::create_dir_all(root.join("config")).unwrap();
+        std::fs::write(root.join("config/loginusers.vdf"), text + " }").unwrap();
+    }
+
+    #[test]
+    fn refresh_finds_an_account_that_signed_in_since() {
+        let root =
+            TempRoot(std::env::temp_dir().join(format!("scs-ui-sign-in-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&root.0);
+        sign_in(&root.0, &[1, 2]);
+        let (mut app, jobs, _ev_tx) = app();
+        app.accounts.clear();
+        app.loader = Some(Loader::spawn(root.0.clone(), Duration::from_secs(3600), || {}).unwrap());
+        app.request_accounts();
+        wait_loader(&mut app, |a| !a.local_loading());
+        assert_eq!(app.accounts.len(), 2);
+        app.owned = Source::Ready(HashMap::new());
+        let generation = app.load_gen;
+        owned_requests(&jobs);
+
+        sign_in(&root.0, &[1, 2, 3]);
+        app.act(Action::Refresh);
+        wait_loader(&mut app, |a| a.accounts.len() == 3);
+        assert_eq!(app.settings.account_id, Some(1), "the chosen one stays");
+        assert!(app.settings_dirty.is_none());
+        assert_eq!(app.load_gen, generation, "its data is not cleared");
+        assert_eq!(owned_requests(&jobs), 1, "nor asked for twice");
+        app.act(Action::Account { id: 3 });
+        assert_eq!(app.current_account().map(|a| a.account_id), Some(3));
+    }
+
+    /// Steam may be writing the file: only a list that has accounts, without the chosen one,
+    /// chooses another.
+    #[test]
+    fn an_empty_or_unreadable_account_list_changes_nothing() {
+        use crate::steam::SteamError;
+        let account = |account_id: u32| Account {
+            steamid64: account_id.into(),
+            account_id,
+            persona_name: String::new(),
+            most_recent: account_id == 2,
+        };
+        let (mut app, _jobs, _ev_tx) = app();
+        app.accounts.clear();
+        app.apply_loader_event(LoaderEvent::Accounts(Ok(Vec::new())));
+        assert_eq!(app.settings.account_id, Some(1));
+        app.apply_loader_event(LoaderEvent::Accounts(Ok(vec![account(1), account(2)])));
+        assert_eq!(app.settings.account_id, Some(1));
+        assert!(app.settings_dirty.is_none(), "nothing to save");
+
+        // Read again after that: the accounts and the data shown stay too.
+        let generation = app.load_gen;
+        app.apply_loader_event(LoaderEvent::Accounts(Ok(Vec::new())));
+        app.apply_loader_event(LoaderEvent::Accounts(Err(SteamError::NotInstalled)));
+        assert_eq!((app.accounts.len(), app.load_gen), (2, generation));
+        assert_eq!(app.errors.lines().len(), 1, "the failure is said");
+
+        app.apply_loader_event(LoaderEvent::Accounts(Ok(vec![account(2)])));
+        assert_eq!(app.settings.account_id, Some(2), "the chosen one is gone");
+        assert_eq!(app.load_gen, generation + 1);
+    }
+
     #[test]
     fn refresh_rereads_steam_files() {
         let root =
@@ -1768,6 +1865,7 @@ mod tests {
             &ev_tx,
             vec![Event::Owned {
                 steamid64: 1,
+                key_version: 0,
                 result: Ok(vec![owned_game(1)]),
             }],
         );
@@ -2661,6 +2759,7 @@ mod tests {
             vec![
                 Event::Owned {
                     steamid64: STEAMID,
+                    key_version: 0,
                     result: Ok(games),
                 },
                 Event::Wishlist {

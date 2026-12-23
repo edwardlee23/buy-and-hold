@@ -251,6 +251,7 @@ mod regressions {
         ev_tx
             .send(Event::Owned {
                 steamid64: 1,
+                key_version: 0,
                 result: Err("HTTP error: 500".into()),
             })
             .unwrap();
