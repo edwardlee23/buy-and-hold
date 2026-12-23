@@ -64,7 +64,8 @@ impl AchievementQueue {
 
 impl Worker {
     /// Switches to a new set. An account stopped within 1 day because its profile is not public is not asked; when the user asks (retry),
-    /// this account's "not public" records are cleared and it is asked again, so it recovers at once after going public; failures for other reasons still wait 1 day.
+    /// this account's "not public" records expire and it is asked again, so it recovers at once after going public; failures for other reasons still wait 1 day.
+    /// Games denied before come last, the one asked longest ago first: some may be private on their own, and at the front they would stop every run before the others get their turn.
     pub(super) fn queue_achievements(
         &mut self,
         key: String,
@@ -74,12 +75,17 @@ impl Worker {
         retry: bool,
     ) {
         let private = Source::AchievementsPrivate(accountid);
-        if retry && let Err(e) = self.cache.clear_failures(private) {
+        if retry && let Err(e) = self.cache.expire_failures(private) {
             self.report_cache_write(&e);
         }
         match self.cache.get(ACCOUNT_DENIED, private, now_secs()) {
             Ok(Cached::FailedRecently) => appids.clear(),
             Ok(_) => {}
+            Err(e) => self.report_cache_read(&e),
+        }
+        match self.cache.failures(private) {
+            // None, never denied, sorts first; the sort keeps the order of equal ones.
+            Ok(denied) => appids.sort_by_key(|id| denied.get(id).copied()),
             Err(e) => self.report_cache_read(&e),
         }
         self.achievements.replace(key, accountid, lang, appids);
@@ -134,7 +140,8 @@ impl Worker {
                 self.achievements.denied = 0;
                 let done = Achievements::of(&list);
                 // Store first, then tell the UI: it reads the names and descriptions from the cache.
-                let stored = self.cache.put_ok(appid, src, &body, now_secs());
+                let stored = (self.cache.put_ok(appid, src, &body, now_secs()))
+                    .and_then(|()| self.cache.remove(appid, private));
                 self.send(Event::Achievements {
                     accountid,
                     appid,
@@ -487,6 +494,59 @@ mod tests {
         ask(&mut r, ME, &[1, 2, 3, 4, 5]);
         assert_eq!(r.net.calls_to(API), 5);
         assert!(r.events().contains(&found(ME, 3, 1, 2)));
+    }
+
+    /// The appids asked for since the last call, in order.
+    fn asked(r: &Rig) -> Vec<u32> {
+        let calls = std::mem::take(&mut *r.net.calls.borrow_mut());
+        let appid = |url: &String| {
+            let (_, rest) = url.split_once("appid=").unwrap();
+            rest.split('&').next().unwrap().parse().unwrap()
+        };
+        calls.iter().map(appid).collect()
+    }
+
+    /// Games that are private on their own come first in the list and stop it: the others get their
+    /// turn before them once a day has gone by, or when the user asks.
+    #[test]
+    fn games_denied_before_are_asked_last() {
+        let ids: Vec<u32> = (1..=10).collect();
+        for by_user in [false, true] {
+            let mut r = Rig::new();
+            r.net.route(API, reply(200, HALF));
+            for id in 1..=3 {
+                r.net.route(&format!("appid={id}&"), reply(403, PRIVATE));
+            }
+            ask(&mut r, ME, &ids);
+            assert_eq!(asked(&r), [1, 2, 3]);
+            if !by_user {
+                let private = Source::AchievementsPrivate(ME);
+                r.w.cache.age_for_test(private, FAILURE_TTL_SECS);
+            }
+            ask_with(&mut r, ME, &ids, by_user);
+            assert_eq!(asked(&r), [4, 5, 6, 7, 8, 9, 10, 1, 2, 3], "{by_user}");
+        }
+    }
+
+    /// Of those denied before, the one asked longest ago comes first, so each is asked again in time.
+    #[test]
+    fn denied_games_take_turns() {
+        let mut r = Rig::new();
+        r.net.route(API, reply(403, PRIVATE));
+        for want in [[1, 2, 3], [4, 5, 1], [2, 3, 1]] {
+            ask(&mut r, ME, &[1, 2, 3, 4, 5]);
+            assert_eq!(asked(&r), want);
+            let private = Source::AchievementsPrivate(ME);
+            r.w.cache.age_for_test(private, FAILURE_TTL_SECS);
+        }
+        // An answer ends it: 5 is no longer one of them.
+        r.net.route("appid=5&", reply(200, HALF));
+        ask(&mut r, ME, &[5]);
+        assert_eq!(asked(&r), [5]);
+        let old = Source::Achievements(ME, Lang::ZhTw);
+        r.w.cache.age_for_test(old, old.ttl_secs());
+        ask(&mut r, ME, &[4, 5]);
+        assert_eq!(asked(&r), [5, 4]);
     }
 
     #[test]

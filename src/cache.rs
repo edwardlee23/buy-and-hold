@@ -2,6 +2,7 @@
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -91,7 +92,7 @@ pub enum Source {
     /// be fetched; only failure records. The store data itself is in StoreItems.
     DlcNames(Lang),
     /// Games where one account's achievement request answered "not public"; only failure records. Kept apart from failures for other reasons,
-    /// so only these can be cleared once the user makes the profile public.
+    /// so only these can be expired once the user makes the profile public.
     AchievementsPrivate(u32),
     /// One account's (32-bit accountid) last GetOwnedGames reply, under appid 0, for readers that
     /// cannot fetch it (bnh). The app fetches it again at every start all the same. Never holds the key.
@@ -537,13 +538,25 @@ impl Cache {
         Ok(())
     }
 
-    /// Clears all failure records of one source; the content stays.
-    pub fn clear_failures(&self, src: Source) -> rusqlite::Result<()> {
+    /// Makes all failure records of one source count as expired; the content stays. The time is made
+    /// negative instead of cleared (as in expire_app), so failures still tells which ones failed.
+    pub fn expire_failures(&self, src: Source) -> rusqlite::Result<()> {
         self.conn.execute(
-            "UPDATE entries SET failed_at = NULL WHERE source = ?1",
+            "UPDATE entries SET failed_at = -ABS(failed_at) WHERE source = ?1",
             (src.as_str(),),
         )?;
         Ok(())
+    }
+
+    /// Everything whose last request to one source failed, however long ago, with the time.
+    pub fn failures(&self, src: Source) -> rusqlite::Result<HashMap<u32, i64>> {
+        self.conn
+            .prepare(
+                "SELECT appid, ABS(failed_at) FROM entries
+                 WHERE source = ?1 AND failed_at IS NOT NULL",
+            )?
+            .query_map((src.as_str(),), |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect()
     }
 
     /// For tests: every later write fails, reads work as usual.
@@ -759,20 +772,25 @@ mod tests {
     }
 
     #[test]
-    fn clear_failures_touches_only_one_source() {
+    fn expire_failures_touches_only_one_source_and_keeps_the_time() {
         let c = Cache::open_in_memory().unwrap();
+        let now = 1_700_000_000;
         let sources = [
             Source::Achievements(1, Lang::ZhTw),
             Source::Achievements(2, Lang::ZhTw),
             Source::StoreItems(Lang::ZhTw),
         ];
         for src in sources {
-            c.put_failed(10, src, 1_000).unwrap();
+            c.put_failed(10, src, now).unwrap();
         }
-        c.clear_failures(Source::Achievements(1, Lang::ZhTw))
-            .unwrap();
+        // The second time changes nothing.
+        for _ in 0..2 {
+            c.expire_failures(sources[0]).unwrap();
+        }
+        c.put_ok(11, sources[0], "x", now).unwrap();
+        assert_eq!(c.failures(sources[0]).unwrap(), [(10, now)].into());
         assert_eq!(
-            sources.map(|src| c.get(10, src, 1_000).unwrap()),
+            sources.map(|src| c.get(10, src, now).unwrap()),
             [
                 Cached::Missing,
                 Cached::FailedRecently,
