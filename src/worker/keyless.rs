@@ -2,7 +2,7 @@
 //! how many players have each achievement, and the news. players.rs asks for the table, panel.rs
 //! for the game shown in the details panel.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::report::ErrorKind;
 use super::source::{source_kind, source_url, validate};
@@ -11,11 +11,19 @@ use crate::cache::{Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http::{self, host_of};
 
+/// How long a source whose request got no answer (network error, rate limit) comes after all other
+/// work; then it has its usual turn again. While only its requests fail, they would otherwise keep
+/// the host they share from the others most of the time, and a long list of other requests does not
+/// hold it up for good.
+const RETRY: Duration = Duration::from_secs(5 * 60);
+
 /// How it went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Answer {
-    /// Nothing new: the cache has not expired, it failed recently, or what is known was kept.
+    /// Not asked: the cache has not expired, or it failed recently.
     Known,
+    /// Steam says that it has nothing, for a game with known data, which is kept.
+    Refused,
     /// The reply is in the cache.
     Kept,
     /// The reply is of no use: noted in the cache, which holds for an hour.
@@ -39,6 +47,12 @@ impl Worker {
         self.keyless_reachable() && !self.http.is_paused(&http::players_url(0))
     }
 
+    /// The source has its usual turn. Not for RETRY after a request without an answer, whatever
+    /// game is asked for meanwhile.
+    pub(super) fn has_its_turn(&self, src: Source) -> bool {
+        (self.keyless_later.get(&src)).is_none_or(|until| self.http.now() >= *until)
+    }
+
     /// Asks for one game and stores the reply in the cache, or notes there that it failed.
     pub(super) fn ask_keyless(&mut self, src: Source, appid: u32) -> Answer {
         let known = match self.cache.get(appid, src, now_secs()) {
@@ -55,13 +69,18 @@ impl Worker {
         let url = source_url(src, appid);
         let fetched = self.http.get_any_status(&url);
         self.note_response(&url, &fetched);
+        if let Err(FetchError::RateLimited | FetchError::Network(_)) = fetched {
+            self.keyless_later.insert(src, self.http.now() + RETRY);
+        } else {
+            self.keyless_later.remove(&src);
+        }
         let refused = matches!(fetched, Ok((403, _)));
         let reply = fetched.and_then(|(status, body)| read_reply(src, appid, status, body));
         let (stored, answer) = match reply {
             // The game had data: it is kept, as this may be for a while only.
             Ok(_) if refused && known => {
                 let noted = self.cache.put_failed(appid, src, now_secs());
-                (noted, Answer::Known)
+                (noted, Answer::Refused)
             }
             Ok(body) => {
                 let kept = self.cache.put_ok(appid, src, &body, now_secs());

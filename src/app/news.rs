@@ -1,6 +1,8 @@
 //! A game's news: its list in the details panel, opening an item, and the last update that it
 //! gives a game for which Steam's local data has none.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 
 use super::App;
@@ -11,6 +13,7 @@ use crate::cache::{Cache, Cached, Source as CacheSource};
 use crate::fetch::http::web_page_url;
 use crate::fetch::parse::{NewsItem, last_announcement, parse_news};
 use crate::model::{GameRow, SortField};
+use crate::settings::Layout;
 use crate::state::Source;
 use crate::t;
 use crate::worker::Job;
@@ -56,18 +59,33 @@ fn stored(cache: &Cache, appid: u32) -> Option<Vec<NewsItem>> {
     parse_news(&body).ok()
 }
 
-/// The last update according to the news in the cache, and whether that is still to be fetched.
-pub(super) fn announced(cache: &Cache, appid: u32, now: i64) -> (Option<i64>, bool) {
-    match stored(cache, appid) {
-        Some(items) => (last_announcement(&items), false),
-        None => {
-            let next = cache.get(appid, CacheSource::News, now);
-            (None, matches!(next, Ok(Cached::Missing)))
-        }
-    }
-}
+/// The last update that a game's news gives, None when no item counts as one. Kept for each game
+/// with news in the cache, as reading thousands of whole replies would slow every rebuild down.
+pub(super) type Announced = HashMap<u32, Option<i64>>;
 
 impl App {
+    /// The last update according to the news in the cache, and whether that is still to be fetched.
+    pub(super) fn announced(&self, cache: &Cache, appid: u32, now: i64) -> (Option<i64>, bool) {
+        if let Some(date) = self.announced.borrow().get(&appid) {
+            return (*date, false);
+        }
+        let Some(items) = stored(cache, appid) else {
+            let next = cache.get(appid, CacheSource::News, now);
+            return (None, matches!(next, Ok(Cached::Missing)));
+        };
+        let date = last_announcement(&items);
+        self.announced.borrow_mut().insert(appid, date);
+        (date, false)
+    }
+
+    /// The news of these games was asked for: what is in the cache may be new.
+    pub(super) fn news_told(&mut self, appids: &[u32]) {
+        let announced = self.announced.get_mut();
+        for id in appids {
+            announced.remove(id);
+        }
+    }
+
     /// The news for the details panel.
     pub(super) fn news(&self, appid: u32) -> News {
         let cache = self.cache.as_ref();
@@ -117,7 +135,10 @@ impl App {
     /// Whether anything on screen needs the last update.
     pub(super) fn updates_wanted(&self) -> bool {
         let f = &self.settings.filter;
+        // The cards show the score too.
+        let score = self.settings.layout == Layout::Cards || self.shows("score", SortField::Score);
         self.shows(COLUMN, SortField::LastUpdate)
+            || (score && self.settings.score.weights.update > 0)
             || f.updated_within.is_some()
             || f.not_updated_for.is_some()
     }
@@ -170,6 +191,8 @@ mod tests {
     fn put(app: &App, appid: u32, body: &str, at: i64) {
         let cache = app.cache.as_ref().unwrap();
         cache.put_ok(appid, CacheSource::News, body, at).unwrap();
+        // As if it had been there from the start.
+        app.announced.borrow_mut().remove(&appid);
     }
 
     fn send(app: &mut App, action: Value) {
@@ -261,6 +284,7 @@ mod tests {
         assert_eq!(app.take_changes(), Some(true));
         let cache = app.cache.as_ref().unwrap();
         cache.remove(2, CacheSource::News).unwrap();
+        app.announced.borrow_mut().clear();
         cache.put_failed(2, CacheSource::News, now_secs()).unwrap();
         app.rebuild_all(false);
         assert_eq!(
@@ -310,6 +334,11 @@ mod tests {
         assert!(asked(&mut app, &jobs).is_empty(), "nobody can see it");
         app.set_window_shown(true);
         assert_eq!(asked(&mut app, &jobs), [[2]]);
+        app.set_window_shown(false);
+        assert_eq!(asked(&mut app, &jobs), [[0_u32; 0]], "the worker stops");
+        assert!(asked(&mut app, &jobs).is_empty());
+        app.set_window_shown(true);
+        assert_eq!(asked(&mut app, &jobs), [[2]], "goes on");
         // Steam's data is not on this computer.
         app.app_meta = Source::Unavailable(Reason::NotFound);
         app.rebuild_all(true);
@@ -351,6 +380,68 @@ mod tests {
             .collect();
         send(&mut app, json!({"type": "column_widths", "widths": widths}));
         assert_eq!(asked(&mut app, &jobs), none);
+    }
+
+    /// The score uses it too, when that factor counts and the score is on screen.
+    #[test]
+    fn updates_are_asked_for_the_score() {
+        let (mut app, jobs, _ev) = app();
+        app.app_meta = metas();
+        app.rebuild_all(true);
+        let widths: Vec<_> = (super::super::columns::COLUMNS.iter())
+            .map(|c| matches!(c.id, COLUMN | "score").then_some(0))
+            .collect();
+        send(&mut app, json!({"type": "layout", "layout": "Cards"}));
+        assert!(asked(&mut app, &jobs).is_empty());
+        let weight = |value| json!({"type": "weight", "index": 3, "value": value});
+        assert_eq!(crate::score::FACTORS[3], crate::score::Factor::Update);
+        let none = [[0_u32; 0]];
+        send(&mut app, weight(1));
+        assert_eq!(asked(&mut app, &jobs), [[2]], "cards show it");
+        send(&mut app, weight(0));
+        assert_eq!(asked(&mut app, &jobs), none);
+        send(&mut app, weight(1));
+        asked(&mut app, &jobs);
+        send(&mut app, json!({"type": "column_widths", "widths": widths}));
+        send(&mut app, json!({"type": "layout", "layout": "Table"}));
+        assert_eq!(asked(&mut app, &jobs), none, "both columns are folded away");
+        send(&mut app, json!({"type": "add_sort", "field": "Score"}));
+        assert_eq!(asked(&mut app, &jobs), [[2]]);
+    }
+
+    /// The minimum of players hides a game with too few; one without a count may still get one.
+    #[test]
+    fn games_hidden_by_their_players_are_not_asked_for() {
+        let (mut app, jobs, _ev) = app();
+        app.app_meta = Source::Unavailable(Reason::NotFound);
+        let cache = app.cache.as_ref().unwrap();
+        let count = r#"{"response":{"player_count":5,"result":1}}"#;
+        let src = CacheSource::Players;
+        cache.put_ok(1, src, count, now_secs()).unwrap();
+        app.rebuild_all(true);
+        for (min, want) in [(5, vec![1, 2]), (6, vec![2])] {
+            let filter = json!({"min_players": min});
+            send(&mut app, json!({"type": "filter", "filter": filter}));
+            assert_eq!(asked(&mut app, &jobs), [want], "{min}");
+        }
+    }
+
+    /// Only the date is kept of a reply, so a new one has to be noticed.
+    #[test]
+    fn a_later_announcement_replaces_the_date() {
+        let (mut app, _jobs, ev) = app();
+        app.app_meta = metas();
+        for date in [1_770_000_000, 1_780_000_000] {
+            let body = reply(&[item("1", OWN, date, "")]);
+            let cache = app.cache.as_ref().unwrap();
+            (cache.put_ok(2, CacheSource::News, &body, now_secs())).unwrap();
+            ev.send(Event::News(vec![2])).unwrap();
+            app.handle_events();
+            app.rebuild_all(false);
+            assert_eq!(cell(&app, 2), format_date(date));
+            app.rebuild_all(false);
+            assert_eq!(cell(&app, 2), format_date(date));
+        }
     }
 
     #[test]

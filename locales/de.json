@@ -577,8 +577,14 @@
     "filter.min_rating": "Positive Rezensionen: mind. {value} %",
     "filter.min_reviews": "Rezensionen: mind. {value}",
     "filter.min_players": "Aktuelle Spieler: mind. {value}",
-    "filter.updated_within": "Letztes Update: in den letzten {value} Monaten",
-    "filter.not_updated_for": "Letztes Update: vor mind. {value} Monaten",
+    "filter.updated_within": {
+        "one": "Letztes Update: vor weniger als {count} Monat",
+        "other": "Letztes Update: vor weniger als {count} Monaten"
+    },
+    "filter.not_updated_for": {
+        "one": "Letztes Update: vor mind. {count} Monat",
+        "other": "Letztes Update: vor mind. {count} Monaten"
+    },
     "filter.year_from": "Erschienen ab {value}",
     "filter.year_to": "Erschienen bis {value}",
     "filter.hours_min": "Spielzeit: mind. {value} Std.",

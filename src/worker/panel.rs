@@ -1,18 +1,12 @@
 //! What the details panel shows of one game from the Web API without a key: how many players have
 //! each achievement, and the news. One request each, for the game that is shown.
 
-use std::time::Duration;
-
 use super::keyless::Answer;
 use super::{Event, Worker, now_secs};
 use crate::cache::{Cached, Source};
 
 /// What is asked for the game shown, in this order.
 const PANEL: [Source; 2] = [Source::AchievementRates, Source::News];
-
-/// How long a request that got no answer (network error, rate limit) comes after all other work;
-/// then it goes first again, so a long list of other requests does not hold it up for good.
-const RETRY: Duration = Duration::from_secs(5 * 60);
 
 impl Worker {
     /// The user updates this game: what is asked for again. Only what was asked for before, and
@@ -25,12 +19,6 @@ impl Worker {
         PANEL.into_iter().filter(again).collect()
     }
 
-    /// Its turn is before other work. Not for RETRY after a failure, whatever game is opened
-    /// meanwhile: while only this request fails, the others would otherwise never get their turn.
-    fn panel_first(&self, src: Source) -> bool {
-        (self.panel_first_from.get(&src)).is_none_or(|from| self.http.now() >= *from)
-    }
-
     /// There is something to ask for, and the host can be reached.
     pub(super) fn panel_waiting(&self) -> bool {
         !self.panel.is_empty() && self.keyless_reachable()
@@ -38,7 +26,7 @@ impl Worker {
 
     /// What can be asked now, before other work.
     pub(super) fn panel_ready_first(&self) -> Option<Source> {
-        let first = |src: &Source| self.panel.contains_key(src) && self.panel_first(*src);
+        let first = |src: &Source| self.panel.contains_key(src) && self.has_its_turn(*src);
         PANEL
             .into_iter()
             .find(first)
@@ -54,24 +42,25 @@ impl Worker {
             .filter(|_| self.keyless_ready())
     }
 
-    /// Asks for the game and tells the UI once the reply is in the cache, or it failed. Skipped
-    /// when the cache has not expired or it failed recently; the panel then shows what there is.
+    /// Asks for the game and tells the UI once the reply is in the cache. Skipped when the cache has
+    /// not expired or it failed recently; the panel then shows what there is.
     pub(super) fn next_panel(&mut self, src: Source) {
         let Some(appid) = self.panel.remove(&src) else {
             return;
         };
-        match self.ask_keyless(src, appid) {
+        let answer = self.ask_keyless(src, appid);
+        match answer {
             Answer::Known | Answer::NotKept => {}
-            Answer::Kept | Answer::Failed => {
-                self.panel_first_from.remove(&src);
-                self.send(match src {
-                    Source::News => Event::News(vec![appid]),
-                    _ => Event::AchievementRates(appid),
-                });
+            Answer::Kept | Answer::Refused | Answer::Failed => {
+                if src == Source::News {
+                    // Also when nothing new came: the panel says that it waits.
+                    self.send(Event::News(vec![appid]));
+                } else if answer == Answer::Kept {
+                    self.send(Event::AchievementRates(appid));
+                }
             }
             Answer::Limited | Answer::Unreachable => {
                 self.panel.insert(src, appid);
-                self.panel_first_from.insert(src, self.http.now() + RETRY);
             }
         }
     }
@@ -79,6 +68,8 @@ impl Worker {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::super::Job;
     use super::super::source::source_url;
     use super::super::test_rig::{Rig, put};
@@ -99,6 +90,15 @@ mod tests {
         failed: &'static str,
         job: fn(u32) -> Job,
         told: fn(u32) -> Event,
+        /// Also told when nothing new came: the panel waits for the news, not for the rates.
+        waits: bool,
+    }
+
+    impl Case {
+        /// The events when the data stays as it was.
+        fn told_no_news(&self, appid: u32) -> Vec<Event> {
+            Vec::from_iter(self.waits.then(|| (self.told)(appid)))
+        }
     }
 
     const CASES: [Case; 2] = [
@@ -110,6 +110,7 @@ mod tests {
             failed: "Could not fetch the achievement rarity: ",
             job: Job::AchievementRates,
             told: Event::AchievementRates,
+            waits: false,
         },
         Case {
             src: Source::News,
@@ -119,6 +120,7 @@ mod tests {
             failed: "Could not fetch the news: ",
             job: Job::News,
             told: |id| Event::News(vec![id]),
+            waits: true,
         },
     ];
 
@@ -221,12 +223,12 @@ mod tests {
                 r.net.route(c.api, reply(status, body));
                 c.ask(&mut r, 10);
                 let evs = r.events();
-                let [Event::Error(message), told] = &evs[..] else {
+                let [Event::Error(message), told @ ..] = &evs[..] else {
                     panic!("{status} {body}: {evs:?}");
                 };
                 assert!(message.starts_with(c.failed), "{message}");
                 assert!(message.contains(why), "{message}");
-                assert_eq!(*told, (c.told)(10), "nothing is on its way now");
+                assert_eq!(told, c.told_no_news(10), "nothing is on its way now");
                 assert_eq!(c.cached(&r, 10), Cached::FailedRecently);
                 let kept = r.w.cache.body(10, c.src).unwrap();
                 assert_eq!(kept.as_deref(), Some(c.some));
@@ -259,7 +261,7 @@ mod tests {
                     assert_eq!(stored.as_deref(), Some(body));
                     continue;
                 }
-                assert_eq!(r.events(), [], "nothing new, and no error");
+                assert_eq!(r.events(), c.told_no_news(10), "no error");
                 assert_eq!(stored.as_deref(), Some(old));
                 c.ask(&mut r, 10);
                 assert_eq!(r.net.calls_to(c.api), 1);
@@ -310,7 +312,7 @@ mod tests {
             for bad in [reply(429, ""), Reply::Network] {
                 let mut r = Rig::new();
                 r.net.route(c.api, bad.clone());
-                assert!(r.w.panel_first(c.src));
+                assert!(r.w.has_its_turn(c.src));
                 c.ask(&mut r, 1);
                 for (calls, shown) in [(1, 1), (2, 2), (3, 3)] {
                     assert_eq!(r.net.calls_to(c.api), calls);
@@ -328,9 +330,33 @@ mod tests {
                 r.clock.advance(Duration::from_secs(60));
                 r.w.probe_network();
                 r.net.route(c.api, reply(200, c.some));
-                assert!(!r.w.panel_first(c.src));
+                assert!(!r.w.has_its_turn(c.src));
                 work(&mut r);
-                assert!(r.w.panel_first(c.src));
+                assert!(r.w.has_its_turn(c.src));
+            }
+        }
+    }
+
+    /// Any reply ends the wait behind other work, also one that is of no use or cannot be kept.
+    #[test]
+    fn any_reply_makes_the_next_request_go_first_again() {
+        for c in CASES {
+            for (status, body, writes_fail) in
+                [(403, "{}", false), (500, "", false), (200, c.some, true)]
+            {
+                let mut r = Rig::new();
+                put(&r.w.cache, 10, c.src, c.some, 0);
+                r.net.route(c.api, reply(429, ""));
+                c.ask(&mut r, 10);
+                r.clock.advance(Duration::from_secs(60));
+                if writes_fail {
+                    r.w.cache.fail_writes_for_test();
+                }
+                r.net.route(c.api, reply(status, body));
+                assert_eq!(r.w.panel_ready_first(), None);
+                work(&mut r);
+                r.w.handle((c.job)(20));
+                assert_eq!(r.w.panel_ready_first(), Some(c.src), "{status} {body}");
             }
         }
     }

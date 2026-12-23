@@ -160,6 +160,29 @@ test("the number filters read as one sentence in each language", async () => {
     }
 });
 
+test("one month reads as a singular", async () => {
+    const ui = sampleUi({ lang: "en" });
+    ui.filter.updated_within = 1;
+    ui.filter.not_updated_for = 11;
+    const { backend, user } = await start(ui);
+    await user.click(screen.getByRole("button", { name: "More filters…" }));
+    const names = () =>
+        screen.getAllByRole("spinbutton").map((box) => box.getAttribute("aria-label"));
+    expect(names()).toEqual([
+        "Updated within the last (month)",
+        "Not updated for (months or more)",
+    ]);
+    backend.state.ui.filter.updated_within = 11;
+    backend.state.ui.filter.not_updated_for = 1;
+    await act(() => backend.changed(false));
+    await waitFor(() =>
+        expect(names()).toEqual([
+            "Updated within the last (months)",
+            "Not updated for (month or more)",
+        ]),
+    );
+});
+
 test("the price limit is in the currency of the store region", async () => {
     const ui = sampleUi({ lang: "en" });
     ui.filter.price_max = 20;

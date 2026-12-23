@@ -30,6 +30,7 @@ mod thumbs;
 mod views;
 mod wishlist;
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -195,6 +196,8 @@ pub struct App {
     players_asked: bool,
     /// The same for games to ask the news of, for their last update (see news.rs).
     updates_asked: bool,
+    /// The last update that each game's news gives, as far as it was looked up (see news.rs).
+    announced: RefCell<news::Announced>,
     /// When it was last looked up which games are due for it.
     players_checked: i64,
     /// What is shown changed since then.
@@ -350,6 +353,7 @@ impl App {
             restored_choice: None,
             players_asked: false,
             updates_asked: false,
+            announced: RefCell::default(),
             players_checked: 0,
             players_changed: false,
             window_shown: true,
@@ -877,6 +881,7 @@ impl App {
                 // The last update may come from it; the details are read again in any case.
                 Event::News(ids) => {
                     self.touch(true);
+                    self.news_told(&ids);
                     updated.extend(ids);
                 }
                 Event::ThumbReady(appid, _) => {

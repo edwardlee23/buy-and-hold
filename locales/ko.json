@@ -561,8 +561,12 @@
     "filter.min_rating": "긍정 비율 최소 {value}%",
     "filter.min_reviews": "평가 수 최소 {value}개",
     "filter.min_players": "현재 플레이어 수 최소 {value}명",
-    "filter.updated_within": "업데이트된 지 최대 {value}개월",
-    "filter.not_updated_for": "업데이트된 지 최소 {value}개월",
+    "filter.updated_within": {
+        "other": "업데이트된 지 최대 {count}개월"
+    },
+    "filter.not_updated_for": {
+        "other": "업데이트된 지 최소 {count}개월"
+    },
     "filter.year_from": "출시 연도 시작 {value}년",
     "filter.year_to": "출시 연도 끝 {value}년",
     "filter.hours_min": "플레이 시간 최소 {value}시간",

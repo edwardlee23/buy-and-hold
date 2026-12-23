@@ -238,7 +238,7 @@ impl Bounds {
 
     /// The two conditions on the last update. For the same number of months every game with a date
     /// matches exactly one of them; one without a date matches neither.
-    fn update_matches(&self, last_update: Option<i64>) -> bool {
+    pub(crate) fn update_matches(&self, last_update: Option<i64>) -> bool {
         if self.updated_after.is_none() && self.updated_until.is_none() {
             return true;
         }

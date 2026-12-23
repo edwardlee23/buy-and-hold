@@ -577,8 +577,14 @@
     "filter.min_rating": "Positive reviews: at least {value}%",
     "filter.min_reviews": "Reviews: at least {value}",
     "filter.min_players": "Players now: at least {value}",
-    "filter.updated_within": "Updated within the last {value} months",
-    "filter.not_updated_for": "Not updated for {value} months or more",
+    "filter.updated_within": {
+        "one": "Updated within the last {count} month",
+        "other": "Updated within the last {count} months"
+    },
+    "filter.not_updated_for": {
+        "one": "Not updated for {count} month or more",
+        "other": "Not updated for {count} months or more"
+    },
     "filter.year_from": "Released from {value}",
     "filter.year_to": "Released up to {value}",
     "filter.hours_min": "Playtime: at least {value} hours",

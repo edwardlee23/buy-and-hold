@@ -8,7 +8,6 @@ use chrono::NaiveDate;
 use super::App;
 use super::format::Pending;
 use super::menus::effective_choice;
-use super::news::announced;
 use super::players::players_of;
 use crate::cache::{Cache, Cached, Source as CacheSource};
 use crate::fetch::parse::OwnedGame;
@@ -572,7 +571,7 @@ impl App {
                 pending.players = players_pending;
                 let (last_update, awaited) = match last_update {
                     Some(at) => (Some(at), false),
-                    None => announced(c, appid, now),
+                    None => self.announced(c, appid, now),
                 };
                 // Only asked for when it is known that appinfo has none.
                 pending.updated = awaited && !self.without_update(&[appid]).is_empty();

@@ -156,7 +156,7 @@ pub enum Event {
     /// The number of players now of these games was asked for: it is in the cache, or it failed.
     /// They come some at a time, so a table sorted by it does not move with every single one.
     Players(Vec<u32>),
-    /// How many players have each achievement of a game was asked for: it is in the cache, or it failed.
+    /// How many players have each achievement of a game was fetched and is in the cache.
     AchievementRates(u32),
     /// The news of these games was asked for: it is in the cache, or it failed. As Players, some at a time.
     News(Vec<u32>),
@@ -316,12 +316,12 @@ struct Worker {
     achievements: AchievementQueue,
     /// The game shown in the details panel, for each source still to be asked for it (see panel.rs).
     panel: HashMap<Source, u32>,
-    /// Such a source is asked after all other work until then: the last request got no answer.
-    panel_first_from: HashMap<Source, Instant>,
     /// The games that LISTS are still to be asked for (see players.rs).
     lists: [GameList; LISTS.len()],
     /// The list whose turn it is.
     list_turn: usize,
+    /// Such a source is asked after all other work until then: the last request got no answer (see keyless.rs).
+    keyless_later: HashMap<Source, Instant>,
     /// The kind of failure last reported since a reply of the source could be kept (see keyless.rs).
     keyless_reported: HashMap<Source, ErrorKind>,
     key_version: KeyVersion,
@@ -361,9 +361,9 @@ impl Worker {
             price_region: Region::Tw,
             achievements: AchievementQueue::default(),
             panel: HashMap::new(),
-            panel_first_from: HashMap::new(),
             lists: Default::default(),
             list_turn: 0,
+            keyless_later: HashMap::new(),
             keyless_reported: HashMap::new(),
             key_version,
         }
@@ -426,13 +426,17 @@ impl Worker {
                 self.next_achievement();
                 continue;
             }
-            if let Some(list) = self.list_ready() {
+            if let Some(list) = self.list_ready_first() {
                 self.next_in_list(list);
                 continue;
             }
             // Lately without an answer: the others had their turn since the host came back.
             if let Some(src) = self.panel_ready() {
                 self.next_panel(src);
+                continue;
+            }
+            if let Some(list) = self.list_ready() {
+                self.next_in_list(list);
                 continue;
             }
             // Wait for a host pause to end, for the next probe, or for nothing; new Jobs are still received meanwhile.
@@ -847,7 +851,7 @@ mod tests {
     }
 
     /// After a failure the rates do not wait for the end of a long list of other requests: they go
-    /// first again after RATES_RETRY, also when the same or another game is opened meanwhile.
+    /// first again after RETRY, also when the same or another game is opened meanwhile.
     #[test]
     fn run_asks_for_rates_again_during_long_work() {
         for reply in [Reply::status(429), Reply::Network] {
@@ -903,6 +907,40 @@ mod tests {
                 *e == Event::Players(vec![1])
             });
             assert_eq!(evs.last(), Some(&Event::Players(vec![1])), "{evs:?}");
+        }
+    }
+
+    /// While one list gets no answer (rate limit, network error) the other is asked to its end,
+    /// although each such request keeps the host they share from being asked for a while.
+    #[test]
+    fn run_does_not_let_a_failing_list_hold_up_the_other() {
+        const PLAYERS: &str = "GetNumberOfCurrentPlayers";
+        const NEWS: &str = "GetNewsForApp";
+        let ids: Vec<u32> = (1..=100).collect();
+        for bad in [PLAYERS, NEWS] {
+            for reply in [Reply::status(429), Reply::Network] {
+                let mut r = Rig::new();
+                r.net.route(PLAYERS, Reply::ok(SEVEN_PLAY));
+                r.net
+                    .route(NEWS, Reply::ok(r#"{"appnews":{"newsitems":[]}}"#));
+                r.net.route(bad, reply.clone());
+                r.w.http = Http::with_transport(
+                    Box::new(r.net.clone()),
+                    Box::new(FastClock(Instant::now())),
+                );
+                let net = r.net.clone();
+                r.w.handle(Job::Players(ids.clone()));
+                let mut told = 0;
+                run_until(r.w, r.rx, Job::NewsOf(ids.clone()), move |e| {
+                    if let Event::Players(ids) | Event::News(ids) = e {
+                        told += ids.len();
+                    }
+                    told == 100
+                });
+                let good = if bad == NEWS { PLAYERS } else { NEWS };
+                assert_eq!(net.calls_to(good), 100, "{bad}");
+                assert!(net.calls_to(bad) <= 2, "{bad}");
+            }
         }
     }
 

@@ -421,6 +421,8 @@ impl App {
     fn score_changed(&mut self) {
         self.mark_dirty();
         self.rescore();
+        // One of its factors is the last update.
+        self.players_change();
     }
 }
 

@@ -3,7 +3,8 @@
 //! local data has none for.
 //!
 //! It is the last thing asked for: only once the store data, ratings, prices and achievements are
-//! done, or wait for a host. The two lists take turns.
+//! done, or wait for a host. The two lists take turns; one that got no answer lately comes after the
+//! other, as in panel.rs.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -54,9 +55,18 @@ impl Worker {
     }
 
     /// The list that can ask now, the one whose turn it is first.
+    pub(super) fn list_ready_first(&self) -> Option<usize> {
+        self.next_list(|i| self.has_its_turn(LISTS[i]))
+    }
+
+    /// The same once there is no other work: also a list that got no answer lately.
     pub(super) fn list_ready(&self) -> Option<usize> {
+        self.list_ready_first().or_else(|| self.next_list(|_| true))
+    }
+
+    fn next_list(&self, may_ask: impl Fn(usize) -> bool) -> Option<usize> {
         let turns = (0..LISTS.len()).map(|n| (self.list_turn + n) % LISTS.len());
-        let mut turns = turns.filter(|&i| self.lists[i].wants());
+        let mut turns = turns.filter(|&i| self.lists[i].wants() && may_ask(i));
         turns.next().filter(|_| self.keyless_ready())
     }
 
@@ -76,7 +86,7 @@ impl Worker {
         let answer = self.ask_keyless(LISTS[i], appid);
         let list = &mut self.lists[i];
         match answer {
-            Answer::Known => {}
+            Answer::Known | Answer::Refused => {}
             Answer::Kept => list.failed = 0,
             Answer::Failed => list.failed += 1,
             // What cannot be kept would be asked for again and again: only a probe tries it.
@@ -462,6 +472,47 @@ mod tests {
             r.work_lists([bad_job(ids.clone()), good_job(ids)]);
             assert_eq!((r.net.calls_to(bad), r.net.calls_to(good)), (3, 9));
             assert!(r.w.needs_probe() && !r.w.lists_waiting());
+        }
+    }
+
+    /// A list without an answer comes after the other for 5 minutes at a time, and takes its turns
+    /// again once a reply comes.
+    #[test]
+    fn a_list_without_an_answer_is_tried_every_five_minutes() {
+        for (bad, good, good_reply) in [(NEWS, API, SEVEN), (API, NEWS, NO_NEWS)] {
+            for no_answer in [reply(429, ""), Reply::Network] {
+                let mut r = Rig::new();
+                r.net.route(good, reply(200, good_reply));
+                r.net.route(bad, no_answer);
+                let ids: Vec<u32> = (1..=2_000).collect();
+                r.w.handle(Job::Players(ids.clone()));
+                r.w.handle(Job::NewsOf(ids));
+                let work = |r: &mut Rig, requests: usize| {
+                    let before = r.net.calls.borrow().len();
+                    for step in 0.. {
+                        if r.net.calls.borrow().len() == before + requests {
+                            break;
+                        }
+                        assert!(step < 2 * requests, "nothing is asked");
+                        if let Some(list) = r.w.list_ready() {
+                            r.w.next_in_list(list);
+                        } else {
+                            r.clock.advance(Duration::from_secs(60));
+                            r.w.probe_network();
+                        }
+                    }
+                };
+                // One request a second: after each try 60 seconds of pause and 240 of the others.
+                work(&mut r, 900);
+                let tries = r.net.calls_to(bad);
+                assert!((4..=5).contains(&tries), "{bad}: {tries}");
+                r.net
+                    .route(bad, reply(200, if bad == API { SEVEN } else { NO_NEWS }));
+                work(&mut r, 300);
+                let before = r.net.calls_to(bad);
+                work(&mut r, 100);
+                assert_eq!(r.net.calls_to(bad), before + 50, "in turn again");
+            }
         }
     }
 

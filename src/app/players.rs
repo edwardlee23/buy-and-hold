@@ -3,11 +3,14 @@
 
 use std::collections::HashSet;
 
+use chrono::Local;
+
 use super::App;
 use super::data::now_secs;
 use super::format::{Pending, group_thousands, or_status};
 use crate::cache::{Cache, Cached, Source as CacheSource};
 use crate::fetch::parse::parse_players;
+use crate::filter::Bounds;
 use crate::model::{Filter, GameRow, SortField, filter_rows};
 use crate::settings::Layout;
 use crate::t;
@@ -98,19 +101,29 @@ impl App {
         self.players_checked = now;
         self.players_changed = false;
         let wanted = self.players_wanted();
-        let shown: Vec<u32> = self.asked_rows().iter().map(|r| r.appid).collect();
+        // A game that one of the two hides for certain is not asked for the other. One whose value
+        // is missing may still get it, and what is asked for itself may change.
+        let filter = &self.settings.filter;
+        let bounds = Bounds::of(filter, Local::now().date_naive());
+        let rows = self.asked_rows();
+        let ids = |shown: &dyn Fn(&GameRow) -> bool| -> Vec<u32> {
+            let shown = rows.iter().filter(|r| shown(r));
+            shown.map(|r| r.appid).collect()
+        };
+        let for_players = ids(&|r| r.last_update.is_none() || bounds.update_matches(r.last_update));
+        let for_updates = ids(&|r| r.players.is_none() || r.players >= filter.min_players);
         let due = |src, ids: &[u32]| match &self.cache {
             // The worker reports a cache that cannot be read.
             Some(cache) => cache.due(src, ids, now).unwrap_or_default(),
             None => Vec::new(),
         };
         let updates: Vec<u32> = if self.updates_wanted() {
-            let due = due(CacheSource::News, &self.without_update(&shown));
+            let due = due(CacheSource::News, &self.without_update(&for_updates));
             due.into_iter().map(|(id, _)| id).collect()
         } else {
             Vec::new()
         };
-        let mut due = due(CacheSource::Players, &shown);
+        let mut due = due(CacheSource::Players, &for_players);
         // Also when no count is wanted: the details may show one.
         self.drop_old_counts(&due, now);
         if !wanted {
@@ -119,6 +132,11 @@ impl App {
         let mut ids = self.players_forced.clone();
         let rest = due.into_iter().map(|(id, _)| id);
         ids.extend(rest.filter(|id| !self.players_forced.contains(id)));
+        self.send_lists(ids, updates);
+    }
+
+    /// Tells the worker which games to ask for their players and for their last update.
+    fn send_lists(&mut self, ids: Vec<u32>, updates: Vec<u32>) {
         if self.worker_gone {
             // Said when a job could not be sent; not again every minute.
             return;
@@ -163,8 +181,13 @@ impl App {
     }
 
     /// Whether the window can be seen, that is not minimized or hidden; the shell says so before
-    /// each tick.
+    /// each tick. Once it cannot, the worker stops what it was still to ask for the table, but not
+    /// what the user asked for; when it is shown again, the next tick asks for the rest.
     pub fn set_window_shown(&mut self, shown: bool) {
+        if self.window_shown && !shown {
+            self.players_changed = true;
+            self.send_lists(self.players_forced.clone(), Vec::new());
+        }
         self.window_shown = shown;
     }
 
@@ -208,6 +231,7 @@ mod tests {
     use crate::cache::CacheLocation;
     use crate::fetch::http::testing::Reply;
     use crate::model::SortKey;
+    use crate::steam::appinfo::AppMeta;
     use crate::worker::Event;
     use crate::worker::test_rig::Rig;
 
@@ -413,15 +437,30 @@ mod tests {
         assert!(asked(&mut app, &jobs).is_empty());
     }
 
-    /// Nobody looks at a minimized window; once it is back, what waited is asked for at once.
+    /// Nobody looks at a minimized window: the worker stops too, but for what the user asked for.
+    /// Once it is back, what waited is asked for at once.
     #[test]
     fn a_window_that_cannot_be_seen_asks_for_nothing() {
         let (mut app, jobs, _ev) = app();
+        app.set_window_shown(false);
+        assert!(asked(&mut app, &jobs).is_empty(), "nothing to stop");
+        app.set_window_shown(true);
         app.rebuild_all(true);
         assert_eq!(asked(&mut app, &jobs), [[1, 2]]);
+        app.set_window_shown(true);
+        assert!(asked(&mut app, &jobs).is_empty(), "still shown: goes on");
         app.set_window_shown(false);
         app.players_checked -= HOUR;
-        assert!(asked(&mut app, &jobs).is_empty());
+        assert_eq!(asked(&mut app, &jobs), [[0_u32; 0]], "stops");
+        app.set_window_shown(false);
+        assert!(asked(&mut app, &jobs).is_empty(), "once");
+        app.set_window_shown(true);
+        assert_eq!(asked(&mut app, &jobs), [[1, 2]], "goes on");
+        send(&mut app, json!({"type": "force", "id": 2}));
+        asked(&mut app, &jobs);
+        app.set_window_shown(false);
+        assert_eq!(asked(&mut app, &jobs), [[2]]);
+        app.players_told(&[2]);
         app.rebuild_all(false);
         assert!(asked(&mut app, &jobs).is_empty(), "nor on a new day");
         app.set_window_shown(true);
@@ -593,6 +632,28 @@ mod tests {
         send(
             &mut app,
             json!({"type": "filter", "filter": {"name_query": ""}}),
+        );
+        assert_eq!(asked(&mut app, &jobs), [[1, 2]]);
+    }
+
+    /// A game that the filter hides for its last update is not asked for; one whose last update is
+    /// still missing is, as it may come.
+    #[test]
+    fn games_hidden_by_their_last_update_are_not_asked_for() {
+        let (mut app, jobs, _ev) = app();
+        let old = AppMeta {
+            updated: Some(1_700_000_000),
+            ..AppMeta::EMPTY
+        };
+        app.app_meta = crate::state::Source::Ready([(1, old)].into());
+        app.rebuild_all(true);
+        assert_eq!(asked(&mut app, &jobs), [[1, 2]]);
+        let filter = |f| json!({"type": "filter", "filter": f});
+        send(&mut app, filter(json!({"updated_within": 3})));
+        assert_eq!(asked(&mut app, &jobs), [[2]]);
+        send(
+            &mut app,
+            filter(json!({"updated_within": null, "not_updated_for": 3})),
         );
         assert_eq!(asked(&mut app, &jobs), [[1, 2]]);
     }

@@ -33,7 +33,7 @@ test("the news is asked for once per opened game, and has its room before it arr
     await act(() => backend.changed(true));
     expect(await panel.findByText("No address")).toBeTruthy();
     expect(panel.queryByText("Loading…")).toBeNull();
-    expect(room()).toBeTruthy();
+    expect(room(), "no blank space is left").toBeNull();
     expect(backend.args("request_news")).toEqual([{ id: 1 }]);
     await user.click(screen.getByRole("gridcell", { name: "Game 2" }));
     await waitFor(() => expect(backend.args("request_news")).toEqual([{ id: 1 }, { id: 2 }]));

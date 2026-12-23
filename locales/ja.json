@@ -561,8 +561,12 @@
     "filter.min_rating": "好評率の下限 {value}%",
     "filter.min_reviews": "レビュー数の下限 {value} 件",
     "filter.min_players": "プレイ中の人数の下限 {value} 人",
-    "filter.updated_within": "最終更新が過去 {value} か月以内",
-    "filter.not_updated_for": "更新なしの期間が {value} か月以上",
+    "filter.updated_within": {
+        "other": "最終更新が過去 {count} か月以内"
+    },
+    "filter.not_updated_for": {
+        "other": "更新なしの期間が {count} か月以上"
+    },
     "filter.year_from": "リリース年の下限 {value} 年",
     "filter.year_to": "リリース年の上限 {value} 年",
     "filter.hours_min": "プレイ時間の下限 {value} 時間",

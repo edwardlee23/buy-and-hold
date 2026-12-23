@@ -21,7 +21,7 @@ Buy and Hold reads your Steam collections and play time from the Steam folder on
 
 - sort by several columns at once (Shift+click a column header to add a level) and filter by name, tags, play state, features, languages, ratings, hours and more;
 - see your collections, dynamic ones included, the whole library and the wishlist, with its prices and discounts;
-- open a game's details: every column, its achievements and how rare they are, its latest news, its hours over the last year and the prices recorded;
+- open a game's details: every column, its achievements and how rare they are, its developer's latest announcements, its hours over the last year and the prices recorded;
 - keep your own notes per game (status, rating, remark), score the library with weights you choose, and save views;
 - follow your play time over time: the app records it every day it runs.
 
@@ -45,7 +45,7 @@ The app looks for a new version by downloading `latest.json` from this repositor
 
 Besides that, the app connects only to Steam:
 
-- `store.steampowered.com` and `api.steampowered.com` for store data, ratings, tags, prices, the number of players in each game, how many players have each achievement of a game you open, the developers' news (of a game you open, and of games whose last update is not in Steam's local data) and your wishlist and, with a key, your owned games, achievements and friends' libraries. The requests for your own lists carry your SteamID, and those that need the key carry it, as the Web API asks;
+- `store.steampowered.com` and `api.steampowered.com` for store data, ratings, tags, prices, the number of players in each game, how many players have each achievement of a game you open, the developers' announcements (of a game you open, and of games whose last update is not in Steam's local data) and your wishlist and, with a key, your owned games, achievements and friends' libraries. The requests for your own lists carry your SteamID, and those that need the key carry it, as the Web API asks;
 - Steam's image servers for covers that are not already in Steam's own cache on your computer.
 
 It sends at most one request per second to each of them, keeps what it fetched in a cache and asks again only once an entry has expired. There is no telemetry.

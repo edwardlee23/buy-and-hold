@@ -147,9 +147,9 @@ src/worker/source.rs       URLs, cache checks and reply validation of each sourc
 src/worker/batch.rs        Per-game processing: store data, ratings and prices (GetItems batches)
 src/worker/friends.rs      Friends' game libraries
 src/worker/achievements.rs Fills in achievements with the Web API (played games without a local stats file)
-src/worker/panel.rs        What the details panel shows of its game from sources without a key (how many players have each achievement, the news): asked before everything else, but after it for 5 minutes after a failure
+src/worker/panel.rs        What the details panel shows of its game from sources without a key (how many players have each achievement, the news): asked before everything else
 src/worker/players.rs      Number of players in each game now, and the news of games without a last update, in turn and with the lowest priority
-src/worker/keyless.rs      One request to such a source, shared by panel.rs and players.rs: what the answer means, and an outage reported once
+src/worker/keyless.rs      One request to such a source, shared by panel.rs and players.rs: what the answer means, an outage reported once, and 5 minutes behind all other work after a request without an answer
 src/worker/lists.rs        Owned games, tag names, wishlist
 src/worker/thumbs.rs       Thumbnail downloads
 src/worker/report.rs       Error report throttling, key removal, and retries once the network recovers
