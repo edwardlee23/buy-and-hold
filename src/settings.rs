@@ -342,6 +342,13 @@ pub fn load_settings_read_only(path: &Path) -> (Settings, Vec<String>) {
     (settings, problems)
 }
 
+/// The settings of a new install.
+fn new_install() -> Settings {
+    let mut settings = with_default_views(Settings::default());
+    settings.region = new_install_region();
+    settings
+}
+
 /// As load_settings_report; wait is the wait before each retry, which tests use to release a lock
 /// between retries. Without may_write the original is not backed up.
 fn load_report(
@@ -355,13 +362,11 @@ fn load_report(
     let bytes = match read {
         Ok(b) => b,
         Err(e) if e.kind() == ErrorKind::NotFound => {
-            let mut settings = with_default_views(Settings::default());
-            settings.region = new_install_region();
-            return (settings, Vec::new(), false, None);
+            return (new_install(), Vec::new(), false, None);
         }
         Err(e) => {
             return (
-                with_default_views(Settings::default()),
+                new_install(),
                 vec![t!("settings.unreadable", error = e)],
                 true,
                 Some(SettingsLoss::Unread(None)),
@@ -371,6 +376,10 @@ fn load_report(
     let (mut settings, problem) = parse_lenient(&bytes);
     settings.column_widths = upgrade_column_widths(settings.column_widths);
     let usable = serde_json::from_slice::<Map<String, Value>>(&bytes).is_ok();
+    if !usable {
+        // Not a file from before there were regions, which are from Taiwan.
+        settings.region = new_install_region();
+    }
     // Only added when there is no views field (older settings or a fully broken file); an empty
     // views array means the user deleted them all.
     let has_views =
@@ -687,6 +696,28 @@ mod tests {
         std::fs::write(&path, r#"{"account_id": 1, "region": "EU"}"#).unwrap();
         let s = load_settings(&path);
         assert_eq!((s.account_id, s.region), (Some(1), Region::Tw));
+    }
+
+    /// The defaults of a file that could not be used are those of a new install, not of a file
+    /// from before regions.
+    #[test]
+    fn region_after_a_damaged_or_locked_file_is_that_of_a_new_install() {
+        let dir = TempDir::new("region-damaged");
+        let path = dir.0.join("settings.json");
+        let damaged: [&[u8]; 4] = [b"", br#"{"region": "US", "views": ["#, &[0; 4], b"[1]"];
+        for bytes in damaged {
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!(
+                load_settings(&path).region,
+                new_install_region(),
+                "{bytes:?}"
+            );
+            let (s, _) = load_settings_read_only(&path);
+            assert_eq!(s.region, new_install_region(), "read only: {bytes:?}");
+        }
+        std::fs::write(&path, r#"{"region": "US"}"#).unwrap();
+        let _lock = hold_for_test(&path, 0);
+        assert_eq!(load_settings(&path).region, new_install_region(), "locked");
     }
 
     #[test]
