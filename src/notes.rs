@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use rusqlite::{Connection, Transaction};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::t;
@@ -270,7 +270,7 @@ impl NotesStore {
 
     /// Changes some fields of one or more games: the whole batch is one transaction, and if any row
     /// fails nothing changes.
-    /// Rows whose content did not change are not written. A rating is checked to be within 1–5
+    /// Rows whose content did not change are not written; the others get a later time than before. A rating is checked to be within 1–5
     /// first. Returns all notes of this account after the change.
     pub fn change(
         &mut self,
@@ -292,7 +292,8 @@ impl NotesStore {
                 },
             };
             if new != old {
-                put(&tx, accountid, appid, &new, now)?;
+                let at = edit_time(&tx, accountid, appid, now)?;
+                put(&tx, accountid, appid, &new, at)?;
             }
             if !new.is_empty() {
                 notes.insert(appid, new);
@@ -358,7 +359,11 @@ impl NotesStore {
                 rating: n.rating,
                 text: n.note.clone(),
             };
-            put(&tx, accountid, n.appid, &note, n.updated_at.unwrap_or(now))
+            let at = match n.updated_at {
+                Some(at) => Ok(at),
+                None => edit_time(&tx, accountid, n.appid, now),
+            };
+            at.and_then(|at| put(&tx, accountid, n.appid, &note, at))
                 .map_err(|e| e.to_string())?;
         }
         tx.commit().map_err(|e| e.to_string())?;
@@ -434,6 +439,16 @@ fn load(conn: &Connection, accountid: u32) -> rusqlite::Result<NoteMap> {
         ))
     })?;
     rows.collect()
+}
+
+/// The time to store for an edit made now: later than the one the note has, also when that one is
+/// from a clock that was ahead, as a restore keeps the note with the later time.
+fn edit_time(conn: &Connection, accountid: u32, appid: u32, now: i64) -> rusqlite::Result<i64> {
+    let old: Option<i64> = conn
+        .prepare_cached("SELECT updated_at FROM notes WHERE accountid = ?1 AND appid = ?2")?
+        .query_row((accountid, appid), |r| r.get(0))
+        .optional()?;
+    Ok(old.map_or(now, |old| now.max(old.saturating_add(1))))
 }
 
 /// Writes or deletes one row (the caller handles the transaction).
@@ -521,6 +536,32 @@ mod tests {
             .map(|n| (n.appid, n.updated_at))
             .collect();
         assert_eq!(times, [(1, 100), (2, 200)]);
+    }
+
+    fn set_text(text: &str) -> NoteChange {
+        NoteChange {
+            text: Some(Some(text.into())),
+            ..NoteChange::default()
+        }
+    }
+
+    /// The clock was ahead for the first edit: a restore must not bring that text back.
+    #[test]
+    fn an_edit_is_newer_than_the_note_it_changes() {
+        let mut s = NotesStore::open_in_memory().unwrap();
+        s.change(1, &[10], &set_text("old"), 2000).unwrap();
+        let backup = s.all().unwrap();
+        s.change(1, &[10], &set_text("new"), 1000).unwrap();
+        s.merge(&backup).unwrap().commit().unwrap();
+        assert_eq!(s.load(1).unwrap()[&10].text, "new");
+        assert_eq!(s.all().unwrap()[0].updated_at, 2001);
+        // With a normal clock it is the current time.
+        s.change(1, &[10], &set_text("newer"), 3000).unwrap();
+        assert_eq!(s.all().unwrap()[0].updated_at, 3000);
+        // An import without a time is an edit too.
+        let file = r#"{"version":1,"notes":[{"appid":10,"note":"file"}]}"#;
+        s.import_json(1, file, 2500).unwrap();
+        assert_eq!(s.all().unwrap()[0].updated_at, 3001);
     }
 
     #[test]
