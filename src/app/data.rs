@@ -13,7 +13,7 @@ use crate::cache::{Cache, Cached, Source as CacheSource};
 use crate::fetch::parse::OwnedGame;
 use crate::history::{PlayLog, PlaySource, Total};
 use crate::i18n::{Lang, lang};
-use crate::model::{GameRow, Tag, placeholder_name, sort_rows};
+use crate::model::{GameRow, Tag, cmp_tags, placeholder_name, sort_rows};
 use crate::score::score;
 use crate::settings::CollectionChoice;
 use crate::state::{Reason, Source};
@@ -91,7 +91,7 @@ fn unique_tags(rows: &[GameRow]) -> Vec<Tag> {
             .or_insert(t);
     }
     let mut tags: Vec<Tag> = by_id.into_values().cloned().collect();
-    tags.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    tags.sort_by(cmp_tags);
     tags
 }
 
@@ -748,6 +748,14 @@ mod tests {
             [tag(7, "冒險"), tag(19, "動作"), tag(492, "獨立")] // cjk-ok: zh-TW sample tags
         );
         assert!(unique_tags(&[]).is_empty());
+        let rows = [row(
+            1,
+            vec![tag(1, "Zombies"), tag(2, "eSports"), tag(3, "Action")],
+        )];
+        assert_eq!(
+            unique_tags(&rows),
+            [tag(3, "Action"), tag(2, "eSports"), tag(1, "Zombies")]
+        );
     }
 
     #[test]
@@ -1542,14 +1550,6 @@ mod tests {
         }
     }
 
-    /// When appinfo has a few unreadable games, the others are still used, and the count is reported.
-    #[test]
-    fn skipped_appinfo_entries_are_reported() {
-        with_lang(Lang::ZhTw, || {
-            use crate::steam::appinfo::AppMetaLoad;
-            let (mut app, _jobs, _events) = app();
-            let mut send = |skipped| {
-                let mut l = load(app.load_gen, LoadKind::Reload, Ok(app.cols().to_vec()));
     /// When only unreadable appinfo files are left, the last data stays; without any, the data
     /// does not count as known.
     #[test]
@@ -1580,6 +1580,14 @@ mod tests {
         }
     }
 
+    /// When appinfo has a few unreadable games, the others are still used, and the count is reported.
+    #[test]
+    fn skipped_appinfo_entries_are_reported() {
+        with_lang(Lang::ZhTw, || {
+            use crate::steam::appinfo::AppMetaLoad;
+            let (mut app, _jobs, _events) = app();
+            let mut send = |skipped| {
+                let mut l = load(app.load_gen, LoadKind::Reload, Ok(app.cols().to_vec()));
                 l.app_meta = Some(Ok(AppMetaLoad {
                     map: HashMap::from([(1, AppMeta::default())]),
                     skipped,
