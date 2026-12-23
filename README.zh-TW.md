@@ -58,7 +58,7 @@ Steam Web API key 不是必要的。沒有 key 時，程式顯示你的收藏、
 ```
 bnh list                                  # 主程式目前顯示的樣子
 bnh list --view Backlog --tag Indie --limit 10
-bnh list --wishlist --sort discount --csv > wishlist.csv
+bnh list --wishlist --sort discount --csv --out wishlist.csv
 bnh show 620                              # 一款遊戲：資料、註記、價格紀錄
 bnh stats --period year
 bnh export --out backup.json              # 和主程式相同的備份檔
@@ -66,6 +66,8 @@ bnh accounts
 ```
 
 `list` 的每個選項只取代主程式顯示內容裡自己那一項。`--json` 與 `--csv` 在任何語言下欄位名稱都是英文；`bnh --help` 列出所有選項。結束碼：0 成功、1 執行失敗、2 用法錯誤。
+
+加上 `--out`，bnh 會自己把輸出以 UTF-8 寫成新檔案。請用它代替 `>`：Windows PowerShell 會轉換程式送給 `>` 的內容，損壞中文、日文或韓文的名稱。
 
 文字內容（遊戲名稱、標籤）和主程式一樣隨語言而變。腳本請加上 `--lang`，例如 `bnh list --json --lang en`，這樣主程式換了語言，輸出也不會變。
 

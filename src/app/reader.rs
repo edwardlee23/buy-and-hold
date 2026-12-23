@@ -1,12 +1,15 @@
 //! What bnh reads from an App opened with `App::load_blocking`: the same lists, rows and
 //! records as the app, chosen with the same settings, so there is one implementation of the
-//! sorting, filtering and score. Nothing here writes or fetches.
+//! sorting, filtering and score. Nothing here fetches, and only `write_output` writes.
+
+use std::path::Path;
 
 use chrono::NaiveDate;
 
 use super::App;
 use super::data::{local_day, now_secs};
 use super::menus::{count_text, dynamic_entry, shown_choice};
+use super::notes::export_file;
 use super::views::Unusable;
 use crate::filter::unavailable_note;
 use crate::history::{GamePlay, Period, PlayStats, PricePoint};
@@ -203,6 +206,14 @@ impl App {
     pub(crate) fn play_stats(&self, period: Period) -> Option<(PlayStats, Option<NaiveDate>)> {
         let log = self.play_log()?;
         Some((log.stats(period, local_day(now_secs())), log.since()))
+    }
+
+    /// Writes the text a command printed to a new file, with the checks of an export: nothing is
+    /// overwritten, and nothing is written into the Steam folder.
+    pub(crate) fn write_output(&self, path: &Path, text: Vec<u8>) -> Result<(), String> {
+        export_file(path, &self.steam_roots(None), || {
+            String::from_utf8(text).map_err(|e| e.to_string())
+        })
     }
 
     /// A game's name as the list shows it.

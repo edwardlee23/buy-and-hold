@@ -735,7 +735,7 @@
     "notes.file": "檔案",
     "notes.export": "匯出",
     "notes.import": "匯入",
-    "cli.usage": "bnh 以 Buy and Hold 顯示的方式列出你的 Steam 收藏庫。它以唯讀方式讀取主程式保存的資料，從不連網。\n\n指令：\n  bnh list [選項]             列出遊戲\n  bnh show <appid>            一款遊戲的全部資料、註記與價格紀錄\n  bnh stats [--period <期間>] 遊玩時數；<期間> 為 days30、days90、year 或 all\n  bnh export --out <檔案>     產生和主程式相同的備份檔\n  bnh accounts                這台電腦上的 Steam 帳號\n\nlist 的選項。清單從主程式目前顯示的樣子開始，每個選項只取代自己那一項：\n  --view <名稱>               從已存的檢視開始\n  --no-filter                 先清掉所有篩選\n  --collection <名稱或 ID>    一個收藏\n  --library                   整個收藏庫\n  --wishlist                  願望清單\n  --sort <欄位[:asc|desc]>    依欄位排序，重複給可排多層。欄位：{columns}\n  --tag <名稱>                有這個標籤的遊戲；給多個時符合任一個即可\n  --all-tags                  要符合所有給的標籤\n  --unplayed                  只列沒玩過的遊戲\n  --installed                 只列已安裝的遊戲\n  --min-rating <百分比>       好評比例的下限\n  --limit <數量>              最多列幾款\n\n其他選項：\n  --account <名稱或 ID>       另一個 Steam 帳號\n  --json、--csv               給程式讀的輸出，欄位名稱固定用英文\n  --lang <en|zh-TW|ja|de|ko>  文字的語言\n\n文字內容會隨語言而變：在腳本中請加上 --lang，這樣 app 換了語言，--json 與 --csv 裡的名稱與標籤也不會變。\n\n結束碼：0 成功、1 執行失敗、2 用法錯誤。",
+    "cli.usage": "bnh 以 Buy and Hold 顯示的方式列出你的 Steam 收藏庫。它以唯讀方式讀取主程式保存的資料，從不連網。\n\n指令：\n  bnh list [選項]             列出遊戲\n  bnh show <appid>            一款遊戲的全部資料、註記與價格紀錄\n  bnh stats [--period <期間>] 遊玩時數；<期間> 為 days30、days90、year 或 all\n  bnh export --out <檔案>     產生和主程式相同的備份檔\n  bnh accounts                這台電腦上的 Steam 帳號\n\nlist 的選項。清單從主程式目前顯示的樣子開始，每個選項只取代自己那一項：\n  --view <名稱>               從已存的檢視開始\n  --no-filter                 先清掉所有篩選\n  --collection <名稱或 ID>    一個收藏\n  --library                   整個收藏庫\n  --wishlist                  願望清單\n  --sort <欄位[:asc|desc]>    依欄位排序，重複給可排多層。欄位：{columns}\n  --tag <名稱>                有這個標籤的遊戲；給多個時符合任一個即可\n  --all-tags                  要符合所有給的標籤\n  --unplayed                  只列沒玩過的遊戲\n  --installed                 只列已安裝的遊戲\n  --min-rating <百分比>       好評比例的下限\n  --limit <數量>              最多列幾款\n\n其他選項：\n  --account <名稱或 ID>       另一個 Steam 帳號\n  --json、--csv               給程式讀的輸出，欄位名稱固定用英文\n  --out <檔案>                把輸出寫成新檔案，編碼為 UTF-8\n  --lang <en|zh-TW|ja|de|ko>  文字的語言\n\n文字內容會隨語言而變：在腳本中請加上 --lang，這樣 app 換了語言，--json 與 --csv 裡的名稱與標籤也不會變。\n\n結束碼：0 成功、1 執行失敗、2 用法錯誤。",
     "cli.see_help": "執行「bnh --help」查看指令與選項",
     "cli.unknown_option": "不認得的選項：{option}",
     "cli.repeated": "{option} 給了不只一次",
@@ -767,5 +767,6 @@
     "cli.no_player_counts": "篩選條件有最低線上人數，但主程式一天內沒有抓過這些遊戲的人數，所以沒有遊戲符合。請開主程式一次，再試一次，或使用 --no-filter",
     "cli.no_updates": "篩選條件有最近更新的限制，但主程式沒有這些遊戲的更新日期，所以沒有遊戲符合。請開主程式一次，再試一次，或使用 --no-filter",
     "cli.game_not_found": "不知道 AppID 為 {appid} 的遊戲",
+    "cli.written": "已寫入 {path}",
     "cli.write_failed": "無法寫出結果：{error}"
 }

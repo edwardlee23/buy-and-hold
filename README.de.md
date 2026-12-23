@@ -58,7 +58,7 @@ An jeden dieser Server sendet die App höchstens eine Anfrage pro Sekunde. Was s
 ```
 bnh list                                  # so, wie die App sie gerade zeigt
 bnh list --view Backlog --tag Indie --limit 10
-bnh list --wishlist --sort discount --csv > wishlist.csv
+bnh list --wishlist --sort discount --csv --out wishlist.csv
 bnh show 620                              # ein Spiel: Daten, Notiz, Preiseinträge
 bnh stats --period year
 bnh export --out backup.json              # die gleiche Sicherungsdatei wie aus der App
@@ -66,6 +66,8 @@ bnh accounts
 ```
 
 Jede Option von `list` ersetzt nur ihren eigenen Teil dessen, was die App zeigt. `--json` und `--csv` haben in jeder Sprache englische Feldnamen; `bnh --help` listet alle Optionen auf. Der Exitcode ist 0 bei Erfolg, 1 bei einem Fehler und 2 bei falscher Verwendung.
+
+Mit `--out` schreibt bnh die Ausgabe selbst in eine neue Datei, in UTF-8. Verwende es statt `>`: Windows PowerShell wandelt um, was ein Programm an `>` ausgibt, und beschädigt dabei chinesische, japanische und koreanische Namen.
 
 Textwerte (Spielnamen, Tags) richten sich wie in der App nach der Sprache. In einem Skript solltest du `--lang` angeben, zum Beispiel `bnh list --json --lang en`, damit die Ausgabe gleich bleibt, wenn sich die Sprache der App ändert.
 

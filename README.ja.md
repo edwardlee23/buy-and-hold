@@ -58,7 +58,7 @@ Steam Web API キーは必須ではありません。キーがない場合は、
 ```
 bnh list                                  # アプリの現在の表示と同じ内容
 bnh list --view Backlog --tag Indie --limit 10
-bnh list --wishlist --sort discount --csv > wishlist.csv
+bnh list --wishlist --sort discount --csv --out wishlist.csv
 bnh show 620                              # 1 本のゲーム：データ、メモ、価格の記録
 bnh stats --period year
 bnh export --out backup.json              # アプリで作るものと同じバックアップファイル
@@ -66,6 +66,8 @@ bnh accounts
 ```
 
 `list` の各オプションは、アプリの表示内容のうち対応する部分だけを置き換えます。`--json` と `--csv` のフィールド名は、どの言語でも英語です。すべてのオプションは `bnh --help` で確認できます。終了コードは、成功が 0、失敗が 1、使い方の誤りが 2 です。
+
+`--out` を付けると、bnh が出力を新しいファイルに UTF-8 で直接書き込みます。`>` の代わりに使ってください。Windows PowerShell はプログラムが `>` に渡した内容を変換するため、中国語、日本語、韓国語の名前が壊れます。
 
 ゲーム名やタグなどの文字列は、アプリと同じように言語の設定に従います。スクリプトでは `bnh list --json --lang en` のように `--lang` を指定してください。アプリの言語を変えても出力が変わらなくなります。
 

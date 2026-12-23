@@ -978,6 +978,65 @@ fn show_gives_a_wishlist_game_the_score_of_the_list() {
     }
 }
 
+/// Windows PowerShell decodes and writes again what a program sends to `>`, so bnh writes the
+/// file itself: the same bytes as its output, with the checks of an export.
+#[test]
+fn out_writes_the_output_to_a_new_file_in_utf_8() {
+    let pc = Pc::new("out");
+    let file = pc.root.join("out.txt");
+    let name = file.to_str().unwrap();
+    for args in [
+        &["list", "--csv", "--no-filter", "--sort", "name"][..],
+        &["list", "--json"],
+        &["show", "40"],
+        &["stats"],
+        &["accounts", "--csv"],
+    ] {
+        // The score of a list changes with the clock, so only the others are compared whole.
+        let printed = pc.bnh(args);
+        let run = pc.bnh(&[args, &["--out", name]].concat());
+        assert_eq!(run.code, 0, "{args:?}: {}", run.err);
+        assert_eq!(run.out, format!("Written to {name}\n"), "{args:?}");
+        assert_eq!(run.err, printed.err, "{args:?}");
+        let bytes = std::fs::read(&file).unwrap();
+        if args[0] == "list" {
+            let wide = "\u{904a}\u{6232}\u{4e00}".as_bytes();
+            assert_eq!(wide.len(), 9);
+            assert!(bytes.windows(9).any(|w| w == wide), "{args:?}");
+            assert!(!bytes.starts_with(b"Written"), "{args:?}");
+        } else if args[0] == "accounts" {
+            assert_eq!(bytes, printed.out.as_bytes(), "{args:?}");
+        } else {
+            let first = printed.out.lines().next().unwrap();
+            assert!(bytes.starts_with(first.as_bytes()), "{args:?}");
+        }
+        std::fs::remove_file(&file).unwrap();
+    }
+    std::fs::write(&file, "mine").unwrap();
+    let again = pc.bnh(&["list", "--csv", "--out", name]);
+    assert_eq!((again.code, again.out.as_str()), (1, ""));
+    assert!(
+        again.err.contains("The file already exists"),
+        "{}",
+        again.err
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
+    let into_steam = pc.root.join("steam/list.csv");
+    let refused = pc.bnh(&["list", "--csv", "--out", into_steam.to_str().unwrap()]);
+    assert_eq!((refused.code, refused.out.as_str()), (1, ""));
+    assert!(
+        refused.err.contains("into the Steam folder"),
+        "{}",
+        refused.err
+    );
+    assert!(!into_steam.exists());
+    // A command that fails writes no file.
+    let missing = pc.root.join("missing.csv");
+    let run = pc.bnh(&["show", "91", "--out", missing.to_str().unwrap()]);
+    assert_eq!(run.code, 1);
+    assert!(!missing.exists());
+}
+
 /// Fails as a pipe does whose reader is gone, after taking some bytes.
 struct ClosedPipe(usize);
 
