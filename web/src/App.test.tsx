@@ -519,10 +519,10 @@ test("card mode: with 5,000 games only the cards near the visible range are buil
     expect(screen.queryByRole("grid")).toBeNull();
 });
 
-test("a column saved with width 0 is left out of the table", async () => {
+test("a hidden column is left out of the table", async () => {
     const ui = sampleUi();
     const hidden = ui.columns.findIndex((c) => c.id === "updated");
-    ui.columns = ui.columns.map((c) => ({ ...c, width: c.id === "updated" ? 0 : null }));
+    ui.columns = ui.columns.map((c) => ({ ...c, shown: c.id !== "updated" }));
     await start(ui);
     const titles = screen.getAllByRole("columnheader").map((h) => h.textContent ?? "");
     expect(titles).toHaveLength(ui.columns.length - 1);
@@ -568,18 +568,6 @@ test("the reviews cell is coloured by its rating class, and plain without one", 
     expect(unrated.className).toBe("");
     // Other cells never take a rating colour.
     expect(screen.getAllByRole("gridcell", { name: "2026-11-02" })[0]?.className).toBe("");
-});
-
-test("the image column stays even when saved with width 0", async () => {
-    const ui = sampleUi();
-    ui.columns = ui.columns.map((c, i) => ({ ...c, width: i === 0 ? 0 : null }));
-    await start(ui);
-    expect(screen.getAllByRole("columnheader")).toHaveLength(ui.columns.length);
-    const tracks = screen.getByRole("grid").style.getPropertyValue("--columns").split(" ");
-    expect(tracks).toHaveLength(ui.columns.length);
-    expect(tracks[0]).toBe("0px");
-    const row = screen.getAllByRole("row")[1];
-    expect(row?.querySelectorAll("[role=gridcell]")).toHaveLength(ui.columns.length);
 });
 
 test("dragging to resize a column saves the width, which stays after switching the display", async () => {
@@ -1083,8 +1071,8 @@ test("a column is wider when its title needs it; the Chinese titles fit", async 
     expect(columns).toBe(
         "96px 260px 60px 240px 220px 95px 95px 120px 90px 150px 95px 120px 90px 90px 190px 70px",
     );
-    expect(defaultWidth(11, "Errungenschaften")).toBe(160);
-    expect(defaultWidth(2, "점수")).toBe(60); // cjk-ok: ko wording
+    expect(defaultWidth("achievements", "Errungenschaften")).toBe(160);
+    expect(defaultWidth("score", "점수")).toBe(60); // cjk-ok: ko wording
 });
 
 test("saved default widths make room for longer titles; a chosen width stays", async () => {
@@ -1112,7 +1100,7 @@ test("saved default widths make room for longer titles; a chosen width stays", a
     fireEvent.pointerDown(grip, { clientX: 100 });
     fireEvent.pointerMove(grip, { clientX: 140 });
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
-    const widths = ui.columns.map((c) => ({ name: 300, achievements: 70 })[c.id] ?? null);
+    const widths = { name: 300, achievements: 70 };
     expect(backend.actions()).toEqual([{ type: "column_widths", widths }]);
     expect(columns()).toBe(
         "96px 300px 80px 240px 220px 95px 95px 120px 90px 150px 160px 70px 90px 90px 190px 70px",

@@ -1,8 +1,10 @@
+import { Columns } from "./Columns";
 import { t } from "./i18n";
 import { Popover } from "./Popover";
-import type { Action, Ui } from "./types";
+import type { Run, Ui } from "./types";
 
-export function SortBar({ ui, run }: { ui: Ui; run: (a: Action) => void }) {
+/** The sort levels, and at the end of the row the table's columns. */
+export function SortBar({ ui, run }: { ui: Ui; run: Run }) {
     return (
         <div className="bar">
             <span>{t("sort.title")}</span>
@@ -74,6 +76,11 @@ export function SortBar({ ui, run }: { ui: Ui; run: (a: Action) => void }) {
                         ))
                     }
                 </Popover>
+            )}
+            {ui.layout === "Table" && (
+                <div className="end">
+                    <Columns ui={ui} run={run} />
+                </div>
             )}
         </div>
     );
