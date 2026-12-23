@@ -302,6 +302,10 @@ struct Worker {
     lang: Lang,
     /// Job::TagNames came and is not answered yet.
     tag_names_wanted: bool,
+    /// The answer lacks a list because of a network error or a rate limit: when to ask for it again,
+    /// by the clock of http. A time of its own and not down_hosts and the probe: while only the tag
+    /// list fails, the rest of its host's work goes on.
+    tag_names_retry: Option<Instant>,
     /// Thumbnails known to have failed in this run (the UI has been told); not retried and not looked up in the cache again.
     /// Download failures are also recorded in the cache, and not retried within 1 day across runs.
     thumb_failed: HashSet<u32>,
@@ -367,6 +371,7 @@ impl Worker {
             queue: JobQueue::default(),
             lang: Lang::En,
             tag_names_wanted: false,
+            tag_names_retry: None,
             thumb_failed: HashSet::new(),
             thumb_forced: HashSet::new(),
             net_failed: HashMap::new(),
@@ -408,7 +413,7 @@ impl Worker {
                     Err(TryRecvError::Disconnected) => return,
                 }
             }
-            if std::mem::take(&mut self.tag_names_wanted) {
+            if std::mem::take(&mut self.tag_names_wanted) || self.tag_names_due() {
                 self.send_tag_names();
                 continue;
             }
@@ -472,6 +477,7 @@ impl Worker {
             }
             // Wait for a host pause to end, for the next probe, or for nothing; new Jobs are still received meanwhile.
             let wait = if self.queue.all_deferred()
+                || self.tag_names_retry.is_some()
                 || !self.friends.is_empty()
                 || self.achievements_waiting()
                 || self.panel_waiting()
@@ -882,6 +888,22 @@ mod tests {
             };
             let evs = run_until(r.w, r.rx, names, |e| *e == Event::Dlc(10));
             assert_eq!(evs.last(), Some(&Event::Dlc(10)), "{evs:?}");
+        }
+    }
+
+    /// The tag names that the first request did not get are asked for again without the user.
+    #[test]
+    fn run_asks_for_tag_names_again_after_rate_limit_or_network_error() {
+        for reply in [Reply::status(429), Reply::Network] {
+            let mut r = Rig::new();
+            let tags = r#"{"response":{"tags":[{"tagid":19,"name":"Action"}]}}"#;
+            r.net.route("GetTagList", Reply::ok(tags));
+            first_reply(&mut r, reply);
+            let named = |lang| (lang, vec![(19, "Action".to_owned())]);
+            let want = Event::TagNames(vec![named(Lang::ZhTw), named(Lang::En)]);
+            let done = want.clone();
+            let evs = run_until(r.w, r.rx, Job::TagNames(Lang::ZhTw), move |e| *e == done);
+            assert_eq!(evs.last(), Some(&want), "{evs:?}");
         }
     }
 
