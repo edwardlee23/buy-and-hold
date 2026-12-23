@@ -21,26 +21,28 @@ fn number_marks() -> (char, char) {
     }
 }
 
-/// Play time: 0 shows "never played", anything else is in hours with one decimal.
+/// Play time: 0 shows "never played", less than 0.1 hours shows minutes ("0.0 hours" would read as
+/// never played), anything else is in hours with one decimal.
 pub fn format_playtime(min: u32) -> String {
-    if min == 0 {
-        t!("playtime.never")
-    } else {
-        let t = playtime_tenths(min);
-        let (_, point) = number_marks();
-        t!(
-            "playtime.hours",
-            hours = format!("{}{point}{}", t / 10, t % 10)
-        )
+    match min {
+        0 => t!("playtime.never"),
+        1..6 => t!("recent.minutes", count = min),
+        _ => {
+            let t = playtime_tenths(min);
+            let (_, point) = number_marks();
+            t!(
+                "playtime.hours",
+                hours = format!("{}{point}{}", t / 10, t % 10)
+            )
+        }
     }
 }
 
-/// Play time over the last 30 days: 0 shows "not played", less than 0.1 hours shows minutes; when earlier is true
+/// Play time over the last 30 days: as format_playtime, but 0 shows "not played"; when earlier is true
 /// it says the hours may include earlier ones.
 pub fn format_recent(min: u32, earlier: bool) -> String {
     let time = match min {
         0 => t!("recent.none"),
-        1..6 => t!("recent.minutes", count = min),
         _ => format_playtime(min),
     };
     if earlier {
@@ -686,7 +688,16 @@ mod tests {
 
     #[test]
     fn times_in_english() {
-        for (min, want) in [(0, "Never played"), (60, "1.0 hours"), (750, "12.5 hours")] {
+        for (min, want) in [
+            (0, "Never played"),
+            (1, "1 minute"),
+            (2, "2 minutes"),
+            (3, "3 minutes"),
+            (5, "5 minutes"),
+            (6, "0.1 hours"),
+            (60, "1.0 hours"),
+            (750, "12.5 hours"),
+        ] {
             assert_eq!(format_playtime(min), want);
         }
         for (min, want) in [

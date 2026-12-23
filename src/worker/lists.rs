@@ -2,7 +2,7 @@
 
 use super::report::{ErrorKind, FetchKind, scrub_key};
 use super::source::{Step, source_kind, source_step, source_url};
-use super::{Event, ListError, Worker, now_secs};
+use super::{Event, ListError, NET_RETRY, Worker, now_secs};
 use crate::cache::{Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http;
@@ -44,10 +44,17 @@ impl Worker {
         }
     }
 
+    /// A list that could not be fetched before can be asked for again.
+    pub(super) fn tag_names_due(&self) -> bool {
+        let paused = self.http.is_paused(&http::tag_list_url(self.lang));
+        !paused && (self.tag_names_retry).is_some_and(|at| self.http.now() >= at)
+    }
+
     /// The answer to Job::TagNames: the lists of the language and of English, and what the cache
     /// has of other languages, for tags without a name in those. When a list has to be fetched
     /// first, what is at hand is sent before it.
     pub(super) fn send_tag_names(&mut self) {
+        self.tag_names_retry = None;
         let mut wanted = vec![self.lang, Lang::En];
         wanted.dedup();
         let stored = self.cache.in_langs(0, Source::TagList, self.lang);
@@ -71,7 +78,7 @@ impl Worker {
     }
 
     /// Tag name list (stored in the cache under appid 0): the cache is used when fresh; fetched when stale or missing, and the old one is used when the fetch fails (rate limit,
-    /// network error, a failure within one day).
+    /// network error, a failure within one day). After the first two it is asked for again by itself (see tag_names_retry).
     fn tag_list(&mut self, src: Source) -> Vec<(u32, String)> {
         let now = now_secs();
         let stale = |w: &Self| {
@@ -89,11 +96,16 @@ impl Worker {
             Ok(Cached::Stale(_) | Cached::Missing) => {}
             Err(e) => self.report_cache_read(&e),
         }
-        if self.http.is_paused(&url) {
+        // The other list just failed: one request is enough to know.
+        if self.http.is_paused(&url) || self.tag_names_retry.is_some() {
+            self.tag_names_retry = Some(self.http.now() + NET_RETRY);
             return stale(self);
         }
         let fetched = self.http.get_text(&url);
         self.note_response(&url, &fetched);
+        if let Err(FetchError::RateLimited | FetchError::Network(_)) = fetched {
+            self.tag_names_retry = Some(self.http.now() + NET_RETRY);
+        }
         match fetched.and_then(|b| parse_tag_list(&b).map(|t| (b, t))) {
             Ok((body, tags)) => {
                 if let Err(e) = self.cache.put_ok(0, src, &body, now) {
@@ -116,8 +128,8 @@ impl Worker {
         }
     }
 
-    /// Wishlist: the cache from within 1 day is used as it is; fetched when stale or missing. An empty or private one is not written to the cache (after going public,
-    /// "fetch again" tries again), and the old list is deleted, so it is not brought out again when the next fetch fails. When the fetch fails, old data is kept if there is any (the error goes to the error bar); only without it is the failure reported.
+    /// Wishlist: the cache from within 1 day is used as it is; fetched when stale or missing. An empty or private one replaces the old list in the cache, so that list
+    /// is not brought out again when the next fetch fails, but it is never used here: the next request fetches again, and finds a list that went public. When the fetch fails, old data is kept if there is any (the error goes to the error bar); only without it is the failure reported.
     pub(super) fn fetch_wishlist(
         &mut self,
         steamid64: u64,
@@ -200,6 +212,8 @@ impl Worker {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::super::test_rig::{ME, Rig, fx, put};
     use super::super::{Event, Job};
     use super::*;
@@ -246,9 +260,27 @@ mod tests {
                 r.events(),
                 [Event::Owned {
                     steamid64: ME,
+                    key_version: 0,
                     result
                 }]
             );
+        }
+    }
+
+    #[test]
+    fn unreadable_owned_games_keep_the_last_list() {
+        for unreadable in [
+            r#"{"response":{"game_count":3}}"#,
+            r#"{"response":{"game_count":3,"games":{}}}"#,
+            r#"{"response":{"error":"x"}}"#,
+        ] {
+            let mut r = Rig::new();
+            let good = r#"{"response":{"game_count":1,"games":[{"appid":40}]}}"#;
+            put(&r.w.cache, 0, Source::Owned(1), good, now_secs());
+            r.net.route("GetOwnedGames", Reply::ok(unreadable));
+            assert!(r.w.fetch_owned("K", 1).is_err(), "{unreadable}");
+            let kept = r.w.cache.body(0, Source::Owned(1)).unwrap();
+            assert_eq!(kept.as_deref(), Some(good), "{unreadable}");
         }
     }
 
@@ -459,6 +491,52 @@ mod tests {
                 "not fetched again within a day after a failure"
             );
         });
+    }
+
+    /// A list that a network error or a rate limit kept back is asked for again: one request at a
+    /// time, not before the wait and the pause are over, and no more once it is there.
+    #[test]
+    fn tag_lists_kept_back_are_asked_for_again() {
+        for (reply, wait) in [
+            (Reply::Network, NET_RETRY),
+            (Reply::status(429), Duration::from_secs(60)),
+        ] {
+            let mut r = Rig::new();
+            r.net.route("GetTagList", reply);
+            ask(&mut r);
+            for n in 1..=2 {
+                assert_eq!(r.net.calls_to("GetTagList"), n);
+                r.clock.advance(wait - Duration::from_millis(1));
+                assert!(!r.w.tag_names_due());
+                r.clock.advance(Duration::from_millis(1));
+                assert!(r.w.tag_names_due());
+                r.w.send_tag_names();
+            }
+            let tags = r#"{"response":{"tags":[{"tagid":19,"name":"Action"}]}}"#;
+            r.net.route("GetTagList", Reply::ok(tags));
+            r.clock.advance(wait);
+            r.events();
+            r.w.send_tag_names();
+            let named = |lang| (lang, vec![(19, "Action".to_owned())]);
+            let want = Event::TagNames(vec![named(Lang::ZhTw), named(Lang::En)]);
+            assert_eq!(r.events(), [want]);
+            r.clock.advance(wait);
+            assert!(!r.w.tag_names_due());
+        }
+    }
+
+    /// The host is paused because of another request: nothing is sent, and it is not forgotten.
+    #[test]
+    fn tag_lists_wait_for_a_pause_that_was_there_before() {
+        let mut r = Rig::new();
+        r.net.route("GetWishlist", Reply::status(429));
+        r.w.handle(Job::Wishlist { steamid64: ME });
+        ask(&mut r);
+        assert_eq!(r.net.calls_to("GetTagList"), 0);
+        r.clock.advance(NET_RETRY);
+        assert!(!r.w.tag_names_due(), "still paused");
+        r.clock.advance(Duration::from_secs(60));
+        assert!(r.w.tag_names_due());
     }
 
     /// Only the last of several languages is fetched, after what is at hand has been sent.

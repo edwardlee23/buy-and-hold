@@ -18,7 +18,7 @@ import { type DialogName, Toolbar } from "./Toolbar";
 import type { Action, NoteEdit } from "./types";
 import { UpdateBar } from "./UpdateBar";
 import { useBackend } from "./useBackend";
-import { flushDrafts, saveDrafts, track } from "./useDraft";
+import { flushDrafts, saveDrafts, sendAll, track } from "./useDraft";
 import { useFileJob } from "./useFileJob";
 
 function Waiting({ failure }: { failure: string | null }) {
@@ -65,7 +65,7 @@ export function App() {
     }, []);
     useEffect(() => {
         const unlisten = onClosing(async () => {
-            flushDrafts(true);
+            sendAll();
             await last.current;
             finishClose();
         });

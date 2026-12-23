@@ -256,7 +256,7 @@ test("a right click inside the selection can change all, with the count in the i
 
 test("when not saved, the dialog and the picked fields stay, so it can be pressed again", async () => {
     const { backend, user } = await five();
-    const saved = backend.replies.act as (args: Record<string, unknown>) => unknown;
+    const saved = backend.replies.act;
     ctrl(1);
     ctrl(2);
     await user.click(screen.getByRole("button", { name: "設定狀態與自評…" })); // cjk-ok: zh-TW wording

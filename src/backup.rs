@@ -7,13 +7,14 @@
 use std::collections::HashSet;
 use std::hash::Hash;
 
+use chrono::NaiveDate;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::history::{HistoryRows, PlayRow, PriceRow, ReadRow};
+use crate::history::{FIRST_DAY, HistoryRows, PlayRow, PriceRow, ReadRow};
 use crate::notes::{NoteRow, RATING_MAX};
-use crate::settings::{Settings, upgrade_column_widths};
+use crate::settings::Settings;
 use crate::t;
 
 const FORMAT: &str = "buy-and-hold-backup";
@@ -88,6 +89,15 @@ fn rows<T: DeserializeOwned, K: Hash + Eq>(
     Ok(out)
 }
 
+/// Nothing is recorded before FIRST_DAY, so an earlier day is surely wrong. A future one can come
+/// from a clock that was ahead.
+fn recorded_day(day: NaiveDate) -> Result<(), String> {
+    if day < FIRST_DAY {
+        return Err(t!("backup.bad_date", date = day));
+    }
+    Ok(())
+}
+
 /// A field that is in input but gone after parsing, such as a setting of a newer version; applying
 /// it directly would silently lose it.
 fn unknown_field(input: &Value, kept: &Value) -> Option<String> {
@@ -114,7 +124,7 @@ fn parse_settings(value: Value) -> Result<Settings, String> {
     match unknown_field(&value, &kept) {
         Some(name) => Err(fail(t!("backup.unknown_field", name = name))),
         None => {
-            settings.column_widths = upgrade_column_widths(settings.column_widths);
+            settings.clean_columns();
             Ok(settings)
         }
     }
@@ -183,13 +193,13 @@ impl Backup {
                     |number, e| t!("backup.bad_play_record", number = number, error = e),
                     playtime,
                     |p: &PlayRow| (p.account, p.appid, p.source, p.day),
-                    |_| Ok(()),
+                    |p| recorded_day(p.day),
                 )?,
                 reads: rows(
                     |number, e| t!("backup.bad_read_day", number = number, error = e),
                     reads,
                     |r: &ReadRow| (r.account, r.source, r.day),
-                    |_| Ok(()),
+                    |r| recorded_day(r.day),
                 )?,
                 prices: rows(
                     |number, e| t!("backup.bad_price_record", number = number, error = e),
@@ -291,6 +301,23 @@ mod tests {
         v
     }
 
+    #[test]
+    fn column_choices_are_carried_and_cleaned() {
+        let mut v = without_regions();
+        let settings = &mut v["data"]["settings"];
+        settings["column_widths"] = json!({"price": 0, "tags": 200});
+        settings["hidden_columns"] = json!(["tags", "x"]);
+        settings["column_order"] = json!(["tags", "score", "x"]);
+        let b = parse(&v).unwrap();
+        let s = &b.settings;
+        assert_eq!(s.column_widths, [("tags".to_string(), 200)].into());
+        assert_eq!(s.hidden_columns, ["tags", "price"]);
+        assert_eq!(s.column_order[1..5], ["name", "tags", "rating", "players"]);
+        let again = Backup::parse(b.to_json().unwrap().as_bytes()).unwrap();
+        assert_eq!(again.settings.hidden_columns, s.hidden_columns);
+        assert_eq!(again.settings.column_order, s.column_order);
+    }
+
     /// Column widths saved under an old column title are read under the column's id.
     #[test]
     fn old_column_titles_become_ids() {
@@ -366,7 +393,9 @@ mod tests {
                     json!(1_u64 << 32),
                     "遊玩紀錄第 1 筆", // cjk-ok: zh-TW wording
                 ),
+                ("/data/playtime/0/day", json!("2025-12-31"), "日期不對"), // cjk-ok: zh-TW wording
                 ("/data/reads/0/day", json!("yesterday"), "讀取日期第 1 筆"), // cjk-ok: zh-TW wording
+                ("/data/reads/0/day", json!("0001-01-01"), "日期不對"), // cjk-ok: zh-TW wording
                 ("/data/prices/0/at", json!(i64::MAX), "時間超出範圍"), // cjk-ok: zh-TW wording
                 (
                     "/data/prices/0/final_cents",
@@ -397,6 +426,11 @@ mod tests {
             ("/data/prices/0/final_cents", json!(0)),
             ("/data/prices/0/at", json!(0)),
             ("/data/prices/0/at", json!(MAX_TIME)),
+            ("/data/playtime/0/day", json!("2026-01-01")),
+            ("/data/reads/0/day", json!("2026-01-01")),
+            // Recorded while the clock was ahead.
+            ("/data/playtime/0/day", json!("2999-12-31")),
+            ("/data/reads/0/day", json!("2999-12-31")),
             ("/data/notes/0/rating", json!(1)),
             ("/data/notes/0/rating", json!(RATING_MAX)),
         ] {

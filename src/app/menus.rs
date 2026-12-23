@@ -3,7 +3,7 @@
 use serde::Serialize;
 
 use crate::i18n::join;
-use crate::model::{Filter, Tag};
+use crate::model::{Filter, Tag, cmp_tags};
 use crate::settings::{CollectionChoice, Settings};
 use crate::steam::collections::{Collection, Known, MissingData};
 use crate::steam::paths::Account;
@@ -111,7 +111,7 @@ pub fn tag_options(all_tags: &[Tag], selected: &[u32], names: &TagNames) -> Vec<
         .filter(|id| !all_tags.iter().any(|t| t.id == *id))
         .collect();
     tags.extend(names.tags(&missing));
-    tags.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    tags.sort_by(cmp_tags);
     tags.dedup_by_key(|t| t.id);
     tags
 }
@@ -321,6 +321,14 @@ mod tests {
         assert_eq!(got, sorted, "sorted by name");
         assert_eq!(ids.len(), 3);
         assert!(ids.contains(&21));
+    }
+
+    #[test]
+    fn tag_options_ignore_case() {
+        let named = [(1, "Zombies"), (2, "eSports"), (3, "Action")];
+        let names = TagNames::new(&[], &named.map(|(id, name)| (id, name.into())));
+        let got = tag_options(&names.tags(&[1, 2]), &[3], &names);
+        assert_eq!(got.iter().map(|t| t.id).collect::<Vec<_>>(), [3, 2, 1]);
     }
 
     fn collection(id: &str, filter: Option<serde_json::Value>) -> Collection {

@@ -14,7 +14,7 @@ const TEXT_HEIGHT = 76;
 const PRICE_HEIGHT = 22;
 const OVERSCAN = 2;
 
-/** Positions in Row.c. */
+/** Positions in Row.c, which do not follow the order of the table's columns. */
 const NAME = 0;
 const SCORE = 1;
 const RATING = 3;

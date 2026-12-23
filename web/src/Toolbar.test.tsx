@@ -32,7 +32,7 @@ test.each([
     "重新命名", // cjk-ok: zh-TW wording
 ])("%s: a refused name stays, and is cleared only on success", async (button) => {
     const { backend, user } = await start();
-    const saved = backend.replies.act as (args: Record<string, unknown>) => unknown;
+    const saved = backend.replies.act;
     await user.click(screen.getByRole("button", { name: "檢視：Backlog" })); // cjk-ok: zh-TW wording
     const input = screen.getByRole("textbox", { name: "檢視名稱" }) as HTMLInputElement; // cjk-ok: zh-TW wording
     backend.replies.act = () => ({ version: backend.version(), ok: false });

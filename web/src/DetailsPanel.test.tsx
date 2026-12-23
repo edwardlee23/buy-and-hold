@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { menuGroups, sampleDetails, sampleGameActions } from "./test/backend";
-import { start } from "./test/start";
+import { enter, start } from "./test/start";
 import type { Note } from "./types";
 
 test("clearing all of the notes", async () => {
@@ -140,7 +140,7 @@ test.each([
     ],
 ])("when %s, the typed comment stays until a later save succeeds", async (_, fail) => {
     const { backend, user } = await start();
-    const saved = backend.replies.act as (args: Record<string, unknown>) => unknown;
+    const saved = backend.replies.act;
     await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const input = (await screen.findByRole("textbox", { name: "備註" })) as HTMLTextAreaElement; // cjk-ok: zh-TW wording
     backend.replies.act = () => fail(backend.version());
@@ -177,7 +177,7 @@ test("notes dialog: when not saved, the input stays and the reason is only in th
     await user.dblClick(screen.getByRole("gridcell", { name: "Game 1" }));
     const dialog = within(await screen.findByRole("dialog"));
     const input = dialog.getByRole("textbox", { name: "備註" }) as HTMLTextAreaElement; // cjk-ok: zh-TW wording
-    await user.type(input, "Review");
+    enter(input, "Review");
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     await act(() => backend.changed(true));
     expect(await screen.findAllByRole("alert", { hidden: true })).toHaveLength(1);
@@ -228,7 +228,7 @@ test.each([
     };
     await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const panel = within(await screen.findByRole("complementary"));
-    await user.type(panel.getByRole("textbox", { name: "備註" }), "Fun"); // cjk-ok: zh-TW wording
+    enter(panel.getByRole("textbox", { name: "備註" }), "Fun"); // cjk-ok: zh-TW wording
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     await reply(patch);
     const radio = panel.getByRole("radio", { name }) as HTMLInputElement;
@@ -256,11 +256,11 @@ test("after the panel closes, focus goes back to the list", async () => {
 
 test("after a comment fails to save, a status changed elsewhere still shows and is not overwritten", async () => {
     const { backend, user } = await start();
-    const saved = backend.replies.act as (args: Record<string, unknown>) => unknown;
+    const saved = backend.replies.act;
     await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const input = (await screen.findByRole("textbox", { name: "備註" })) as HTMLTextAreaElement; // cjk-ok: zh-TW wording
     backend.replies.act = () => ({ version: backend.version(), ok: false });
-    await user.type(input, "Review");
+    enter(input, "Review");
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     backend.replies.act = saved;
 
@@ -282,7 +282,7 @@ test("after a comment fails to save, a status changed elsewhere still shows and 
     await waitFor(() => expect(playing.checked).toBe(true));
     expect(input.value).toBe("Review");
 
-    await user.type(input, " 2");
+    enter(input, " 2");
     await waitFor(() => expect(backend.actions()).toHaveLength(3));
     expect(backend.actions()[2]).toEqual({
         type: "save_note",
@@ -294,11 +294,11 @@ test("after a comment fails to save, a status changed elsewhere still shows and 
 
 test("an unsaved field is sent together with a field changed later", async () => {
     const { backend, user } = await start();
-    const saved = backend.replies.act as (args: Record<string, unknown>) => unknown;
+    const saved = backend.replies.act;
     await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const input = await screen.findByRole("textbox", { name: "備註" }); // cjk-ok: zh-TW wording
     backend.replies.act = () => ({ version: backend.version(), ok: false });
-    await user.type(input, "Review");
+    enter(input, "Review");
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     backend.replies.act = saved;
     await user.click(screen.getByRole("radio", { name: "★★" }));

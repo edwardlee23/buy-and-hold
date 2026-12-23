@@ -19,6 +19,8 @@
 //
 //   node demo/fetch-store.mjs
 //
+// Needs Node 24.2 or later: without import.meta.main it would end without doing anything.
+//
 // The player's side of the library (play time, notes, collections, friends, wishlist dates) is
 // invented and is left as it is.
 

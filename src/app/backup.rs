@@ -24,6 +24,7 @@ use super::notes::{default_path, export_file, free_path, in_steam, write_new};
 use super::views::Unusable;
 use crate::backup::Backup;
 use crate::i18n;
+use crate::notes::NotesStore;
 use crate::settings::{Settings, SettingsLoss};
 use crate::t;
 use crate::worker::Job;
@@ -71,7 +72,12 @@ impl App {
         export_file(path, &self.steam_roots(installed_steam), || {
             self.collect_backup()?.to_json()
         })?;
-        Ok(done)
+        match self.note_store.as_ref().map(NotesStore::unknown_statuses) {
+            Some(Ok(count)) if count > 0 => {
+                Ok(t!("backup.without_statuses", result = done, count = count))
+            }
+            _ => Ok(done),
+        }
     }
 
     /// Checks a backup file and keeps it for the confirmation; returns a summary of its content, one item per line.
@@ -273,7 +279,7 @@ mod tests {
     use crate::history::{History, PlaySource, Total};
     use crate::i18n::{Lang, LangChoice, with_lang};
     use crate::model::Price;
-    use crate::notes::{Note, NoteStatus, NotesStore};
+    use crate::notes::{Note, NoteStatus};
     use crate::region::Region;
     use crate::settings::{
         CollectionChoice, backup_path, hold_for_test, load_settings, load_settings_report,
@@ -973,6 +979,24 @@ mod tests {
                 pc.app.export_backup(&out, None).unwrap();
             }
         });
+    }
+
+    #[test]
+    fn a_backup_says_that_it_leaves_out_unknown_statuses() {
+        let mut pc = Pc::new("newer-status");
+        pc.note(1, 1, "kept", 100);
+        let first = pc.file("first.json");
+        let done = pc.app.export_backup(&first, None).unwrap();
+        assert_eq!(done, format!("Backed up to {}", first.display()));
+        pc.sabotage("notes.sqlite", "UPDATE notes SET status = 'someday'");
+        let second = pc.file("second.json");
+        let done = pc.app.export_backup(&second, None).unwrap();
+        let want = format!(
+            "Backed up to {}. 1 note has a status that this version does not know; the status is \
+             not in the backup",
+            second.display()
+        );
+        assert_eq!(done, want);
     }
 
     #[test]

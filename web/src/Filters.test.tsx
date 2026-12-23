@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { LANGS } from "./i18n";
 import { sampleUi } from "./test/backend";
@@ -205,6 +205,55 @@ test("the price limit is in the currency of the store region", async () => {
         await waitFor(() => expect(price().getAttribute("aria-label")).toBe(label));
         expect(whole()).toBe(text);
     }
+});
+
+test("the price limit is sent when its field is left or on Enter, and only a new valid amount", async () => {
+    const ui = sampleUi({ lang: "en" });
+    ui.settings.region = "US";
+    Object.assign(ui.filter, { price_max: 400, price_region: "TW" });
+    const { backend, user } = await start(ui);
+    const open = () => user.click(screen.getByRole("button", { name: "More filters…" }));
+    const price = () => screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Price/ });
+    const limits = () =>
+        backend.actions().map((a) => (a.type === "filter" ? a.filter.price_max : a));
+    /** Longer than the pause after which other fields send. */
+    const pause = () => act(() => new Promise((done) => setTimeout(done, 300)));
+    await open();
+    // Sending 400 again could turn NT$ 400 into $400, so these send nothing.
+    for (const text of ["", "-5", "2.5", "400"]) {
+        await user.clear(price());
+        if (text) await user.type(price(), text);
+        await user.tab();
+        await pause();
+        expect(price().value, text).toBe("400");
+        expect(limits(), text).toEqual([]);
+    }
+
+    await user.clear(price());
+    await user.type(price(), "25");
+    await pause();
+    expect(limits(), "still typing").toEqual([]);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(limits()).toEqual([25]));
+    await user.tab();
+    await pause();
+    expect(limits()).toEqual([25]);
+
+    await user.type(price(), "0");
+    await user.tab();
+    await waitFor(() => expect(limits()).toEqual([25, 250]));
+
+    // A click outside removes the field before it loses the focus.
+    await user.type(price(), "1");
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("spinbutton", { name: /^Price/ })).toBeNull();
+    await waitFor(() => expect(limits()).toEqual([25, 250, 2501]));
+    await act(() => backend.changed(false));
+    await open();
+    await user.type(price(), "2");
+    await user.keyboard("{Escape}");
+    await pause();
+    expect(limits()).toEqual([25, 250, 2501, 25012]);
 });
 
 test("the number of active filters is on the button in English", async () => {

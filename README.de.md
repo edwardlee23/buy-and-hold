@@ -22,6 +22,7 @@ Buy and Hold liest deine Steam-Kollektionen und Spielzeiten aus dem Steam-Ordner
 - nach mehreren Spalten gleichzeitig sortieren (Umschalt+Klick auf eine Spaltenüberschrift fügt eine Ebene hinzu) und nach Name, Tags, Spielstatus, Funktionen, Sprachen, Rezensionen, Spielzeit und mehr filtern;
 - deine Kollektionen, auch die dynamischen, die gesamte Bibliothek und die Wunschliste mit ihren Preisen und Rabatten ansehen;
 - die Details eines Spiels öffnen: alle Spalten, seine Errungenschaften und wie selten sie sind, die neuesten Ankündigungen des Entwicklers, seine DLCs (markiert sind die, von denen bekannt ist, dass du sie besitzt oder installiert hast), die Spielzeit der letzten 12 Monate und die erfassten Preise;
+- wählen, welche Spalten die Tabelle zeigt und in welcher Reihenfolge;
 - zu jedem Spiel eigene Notizen führen (Status, eigene Wertung, Text), die Bibliothek mit selbst gewählten Gewichtungen nach Punkten bewerten und Ansichten speichern;
 - verfolgen, wie sich deine Spielzeit entwickelt: Die App erfasst sie an jedem Tag, an dem sie läuft.
 
@@ -57,7 +58,7 @@ An jeden dieser Server sendet die App höchstens eine Anfrage pro Sekunde. Was s
 ```
 bnh list                                  # so, wie die App sie gerade zeigt
 bnh list --view Backlog --tag Indie --limit 10
-bnh list --wishlist --sort discount --csv > wishlist.csv
+bnh list --wishlist --sort discount --csv --out wishlist.csv
 bnh show 620                              # ein Spiel: Daten, Notiz, Preiseinträge
 bnh stats --period year
 bnh export --out backup.json              # die gleiche Sicherungsdatei wie aus der App
@@ -65,6 +66,8 @@ bnh accounts
 ```
 
 Jede Option von `list` ersetzt nur ihren eigenen Teil dessen, was die App zeigt. `--json` und `--csv` haben in jeder Sprache englische Feldnamen; `bnh --help` listet alle Optionen auf. Der Exitcode ist 0 bei Erfolg, 1 bei einem Fehler und 2 bei falscher Verwendung.
+
+Mit `--out` schreibt bnh die Ausgabe selbst in eine neue Datei, in UTF-8. Verwende es statt `>`: Windows PowerShell wandelt um, was ein Programm an `>` ausgibt, und beschädigt dabei chinesische, japanische und koreanische Namen.
 
 Textwerte (Spielnamen, Tags) richten sich wie in der App nach der Sprache. In einem Skript solltest du `--lang` angeben, zum Beispiel `bnh list --json --lang en`, damit die Ausgabe gleich bleibt, wenn sich die Sprache der App ändert.
 
@@ -125,7 +128,7 @@ So kehrst du zum Stand vor einer Wiederherstellung zurück:
 Nur unter Windows. Du brauchst:
 
 - Rust 1.96 oder neuer (MSVC-Toolchain)
-- Node.js 24 oder neuer
+- Node.js 24.2 oder neuer
 - WebView2 (in Windows 11 enthalten)
 
 ```

@@ -53,6 +53,13 @@
     "header.recent": "近 30 天的遊玩時數，由本程式的紀錄計算；從 {date} 開始記錄",
     "header.recent_no_records": "近 30 天的遊玩時數，由本程式的紀錄計算；還沒有紀錄",
     "header.recent_earlier": "「含更早」：隔了很久才讀取，其中可能有 30 天以前玩的",
+    "columns.title": "欄位",
+    "columns.move_up": "將「{column}」上移",
+    "columns.move_down": "將「{column}」下移",
+    "columns.always_shown": "這個欄位一律顯示",
+    "columns.reset": "重設",
+    "columns.reset_hint": "顯示所有欄位，並恢復原本的順序",
+    "columns.hide": "隱藏此欄",
     "view.title": "檢視：{name}",
     "view.title_modified": "檢視：{name}（已修改）",
     "view.title_unsaved": "檢視：（未儲存）",
@@ -161,6 +168,9 @@
     "note.status.abandoned": "放棄",
     "note.text_mark": "＊",
     "notes.not_read": "讀取註記失敗：{error}",
+    "notes.unknown_statuses": {
+        "other": "有 {count} 筆註記的狀態是這個版本不認得的（由較新的版本儲存），留在檔案裡，但不會顯示，也不會放進備份與匯出檔"
+    },
     "notes.cannot_edit": "註記沒有讀到，無法編輯",
     "notes.cannot_save": "註記沒有讀到，無法存檔",
     "notes.bad_rating": "自評不在 1–{max} 之間，沒有存檔",
@@ -178,6 +188,7 @@
     "notes.import.bad_format": "匯入檔格式不對：{error}",
     "notes.import.bad_version": "不支援的匯入檔版本：{version}",
     "notes.import.bad_rating": "appid {appid} 的自評不在 1–{max} 之間",
+    "notes.import.repeated": "匯入檔裡 appid {appid} 重複出現",
     "export.no_file_name": "請輸入檔名",
     "export.no_folder": "找不到資料夾 {path}：{error}",
     "export.into_steam": "不能匯出到 Steam 資料夾裡",
@@ -229,6 +240,9 @@
     "backup.settings_corrupt": "啟動時設定檔的內容壞掉，目前不是你的設定，所以沒有備份。原檔在 {path}；可以還原以前的備份，或關閉程式，把原檔修好後換回 settings.json，再開啟程式備份",
     "backup.done": "已備份到 {path}",
     "backup.done_partly": "已備份到 {path}。設定有部分內容讀不懂，沒有備份到",
+    "backup.without_statuses": {
+        "other": "{result}。有 {count} 筆註記的狀態是這個版本不認得的，狀態沒有備份到"
+    },
     "backup.bad_date": "日期不對：{date}",
     "restore.file_not_found": "找不到備份檔：{error}",
     "restore.from_steam": "不能從 Steam 資料夾裡還原",
@@ -300,7 +314,7 @@
     "fetch.source.dlc": "DLC 清單",
     "fetch.source.friend_library": "好友遊戲庫",
     "fetch.batch_no_data": {
-        "other": "這一批有 {count} 款沒有拿到資料，1 天內不重試"
+        "other": "這一批有 {count} 款沒有拿到資料，{hours} 小時內不重試"
     },
     "fetch.private_profile": "個人檔案的遊戲資料不是公開的，或 key 不屬於此帳號",
     "fetch.api_limited": "API 暫時限流，稍後再試",
@@ -721,7 +735,7 @@
     "notes.file": "檔案",
     "notes.export": "匯出",
     "notes.import": "匯入",
-    "cli.usage": "bnh 以 Buy and Hold 顯示的方式列出你的 Steam 收藏庫。它以唯讀方式讀取主程式保存的資料，從不連網。\n\n指令：\n  bnh list [選項]             列出遊戲\n  bnh show <appid>            一款遊戲的全部資料、註記與價格紀錄\n  bnh stats [--period <期間>] 遊玩時數；<期間> 為 days30、days90、year 或 all\n  bnh export --out <檔案>     產生和主程式相同的備份檔\n  bnh accounts                這台電腦上的 Steam 帳號\n\nlist 的選項。清單從主程式目前顯示的樣子開始，每個選項只取代自己那一項：\n  --view <名稱>               從已存的檢視開始\n  --no-filter                 先清掉所有篩選\n  --collection <名稱或 ID>    一個收藏\n  --library                   整個收藏庫\n  --wishlist                  願望清單\n  --sort <欄位[:asc|desc]>    依欄位排序，重複給可排多層。欄位：{columns}\n  --tag <名稱>                有這個標籤的遊戲；給多個時符合任一個即可\n  --all-tags                  要符合所有給的標籤\n  --unplayed                  只列沒玩過的遊戲\n  --installed                 只列已安裝的遊戲\n  --min-rating <百分比>       好評比例的下限\n  --limit <數量>              最多列幾款\n\n其他選項：\n  --account <名稱或 ID>       另一個 Steam 帳號\n  --json、--csv               給程式讀的輸出，欄位名稱固定用英文\n  --lang <en|zh-TW|ja|de|ko>  文字的語言\n\n文字內容會隨語言而變：在腳本中請加上 --lang，這樣 app 換了語言，--json 與 --csv 裡的名稱與標籤也不會變。\n\n結束碼：0 成功、1 執行失敗、2 用法錯誤。",
+    "cli.usage": "bnh 以 Buy and Hold 顯示的方式列出你的 Steam 收藏庫。它以唯讀方式讀取主程式保存的資料，從不連網。\n\n指令：\n  bnh list [選項]             列出遊戲\n  bnh show <appid>            一款遊戲的全部資料、註記與價格紀錄\n  bnh stats [--period <期間>] 遊玩時數；<期間> 為 days30、days90、year 或 all\n  bnh export --out <檔案>     產生和主程式相同的備份檔\n  bnh accounts                這台電腦上的 Steam 帳號\n\nlist 的選項。清單從主程式目前顯示的樣子開始，每個選項只取代自己那一項：\n  --view <名稱>               從已存的檢視開始\n  --no-filter                 先清掉所有篩選\n  --collection <名稱或 ID>    一個收藏\n  --library                   整個收藏庫\n  --wishlist                  願望清單\n  --sort <欄位[:asc|desc]>    依欄位排序，重複給可排多層。欄位：{columns}\n  --tag <名稱>                有這個標籤的遊戲；給多個時符合任一個即可\n  --all-tags                  要符合所有給的標籤\n  --unplayed                  只列沒玩過的遊戲\n  --installed                 只列已安裝的遊戲\n  --min-rating <百分比>       好評比例的下限\n  --limit <數量>              最多列幾款\n\n其他選項：\n  --account <名稱或 ID>       另一個 Steam 帳號\n  --json、--csv               給程式讀的輸出，欄位名稱固定用英文\n  --out <檔案>                把輸出寫成新檔案，編碼為 UTF-8\n  --lang <en|zh-TW|ja|de|ko>  文字的語言\n\n文字內容會隨語言而變：在腳本中請加上 --lang，這樣 app 換了語言，--json 與 --csv 裡的名稱與標籤也不會變。\n\n結束碼：0 成功、1 執行失敗、2 用法錯誤。",
     "cli.see_help": "執行「bnh --help」查看指令與選項",
     "cli.unknown_option": "不認得的選項：{option}",
     "cli.repeated": "{option} 給了不只一次",
@@ -743,6 +757,9 @@
     "cli.collection_ambiguous": "有幾個收藏都叫「{name}」，請改用收藏 ID：{ids}",
     "cli.view_ambiguous": "有幾個檢視的名稱只差在大小寫，都是「{name}」，請用完全相同的名稱：{views}",
     "cli.collection_gone": "選的收藏已經不存在",
+    "cli.replaced.needs_key": "主程式選的清單要從擁有的遊戲清單算出來，需要 API key；改列出所有收藏",
+    "cli.replaced.unsupported": "主程式選的收藏含不支援的條件（{conditions}）；改列出所有收藏",
+    "cli.replaced.gone": "這個帳號沒有主程式選的收藏；改列出所有收藏",
     "cli.tags_not_found": "沒有這個名稱的標籤：{tags}",
     "cli.owned.no_key": "這份清單要從擁有的遊戲清單算出來，需要 API key，請先在主程式設定",
     "cli.owned.not_saved": "主程式還沒保存這個帳號的擁有遊戲清單。請在設定好 API key 的情況下開主程式一次，再試一次",
@@ -750,5 +767,6 @@
     "cli.no_player_counts": "篩選條件有最低線上人數，但主程式一天內沒有抓過這些遊戲的人數，所以沒有遊戲符合。請開主程式一次，再試一次，或使用 --no-filter",
     "cli.no_updates": "篩選條件有最近更新的限制，但主程式沒有這些遊戲的更新日期，所以沒有遊戲符合。請開主程式一次，再試一次，或使用 --no-filter",
     "cli.game_not_found": "不知道 AppID 為 {appid} 的遊戲",
+    "cli.written": "已寫入 {path}",
     "cli.write_failed": "無法寫出結果：{error}"
 }

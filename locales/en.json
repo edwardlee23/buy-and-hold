@@ -55,6 +55,13 @@
     "header.recent": "Playtime in the last 30 days, from the records of this app; recorded since {date}",
     "header.recent_no_records": "Playtime in the last 30 days, from the records of this app; no records yet",
     "header.recent_earlier": "“incl. earlier”: there was a long gap between readings, so some of it may be from more than 30 days ago",
+    "columns.title": "Columns",
+    "columns.move_up": "Move {column} up",
+    "columns.move_down": "Move {column} down",
+    "columns.always_shown": "This column is always shown",
+    "columns.reset": "Reset",
+    "columns.reset_hint": "Show all columns, in the original order",
+    "columns.hide": "Hide this column",
     "view.title": "View: {name}",
     "view.title_modified": "View: {name} (modified)",
     "view.title_unsaved": "View: (not saved)",
@@ -166,6 +173,10 @@
     "note.status.abandoned": "Abandoned",
     "note.text_mark": "*",
     "notes.not_read": "Could not read the notes: {error}",
+    "notes.unknown_statuses": {
+        "one": "{count} note has a status that this version does not know (saved by a newer version). It stays in the file, but is not shown or put in backups and exports",
+        "other": "{count} notes have a status that this version does not know (saved by a newer version). It stays in the file, but is not shown or put in backups and exports"
+    },
     "notes.cannot_edit": "The notes could not be read, so they cannot be edited",
     "notes.cannot_save": "The notes could not be read, so nothing can be saved",
     "notes.bad_rating": "The rating is not between 1 and {max}, so it was not saved",
@@ -185,6 +196,7 @@
     "notes.import.bad_format": "The import file has the wrong format: {error}",
     "notes.import.bad_version": "Unsupported version of the import file: {version}",
     "notes.import.bad_rating": "The rating of appid {appid} is not between 1 and {max}",
+    "notes.import.repeated": "appid {appid} is in the import file more than once",
     "export.no_file_name": "Enter a file name",
     "export.no_folder": "The folder {path} was not found: {error}",
     "export.into_steam": "Files cannot be exported into the Steam folder",
@@ -236,6 +248,10 @@
     "backup.settings_corrupt": "The settings file was damaged at startup. The current settings are not yours, so nothing was backed up. The original file is {path}. Restore an earlier backup, or close the app, repair the original file, put it back as settings.json, then open the app and back up",
     "backup.done": "Backed up to {path}",
     "backup.done_partly": "Backed up to {path}. Parts of the settings could not be read and are not in the backup",
+    "backup.without_statuses": {
+        "one": "{result}. {count} note has a status that this version does not know; the status is not in the backup",
+        "other": "{result}. {count} notes have a status that this version does not know; the status is not in the backup"
+    },
     "backup.bad_date": "the date is not valid: {date}",
     "restore.file_not_found": "The backup file was not found: {error}",
     "restore.from_steam": "Backups cannot be restored from the Steam folder",
@@ -310,8 +326,8 @@
     "fetch.source.dlc": "the DLC list",
     "fetch.source.friend_library": "the library of a friend",
     "fetch.batch_no_data": {
-        "one": "there was no data for {count} game in this batch; the next try is in a day",
-        "other": "there was no data for {count} games in this batch; the next try is in a day"
+        "one": "there was no data for {count} game in this batch; the next try is in {hours} h",
+        "other": "there was no data for {count} games in this batch; the next try is in {hours} h"
     },
     "fetch.private_profile": "“Game details” in the Steam profile is not public, or the API key belongs to another account",
     "fetch.api_limited": "Steam is limiting the API requests for now. Try again later",
@@ -756,7 +772,7 @@
     "notes.file": "File",
     "notes.export": "Export",
     "notes.import": "Import",
-    "cli.usage": "bnh lists your Steam library as Buy and Hold shows it. It reads what the app keeps, read-only, and never goes online.\n\nCommands:\n  bnh list [options]          List the games\n  bnh show <appid>            Everything about one game: its data, note and price records\n  bnh stats [--period <p>]    Playtime; <p> is days30, days90, year or all\n  bnh export --out <file>     A backup file, the same as the app makes\n  bnh accounts                The Steam accounts on this computer\n\nOptions of list. The list starts as the app shows it now, and each option replaces only its own part:\n  --view <name>               Start from a saved view\n  --no-filter                 Clear all filters first\n  --collection <name or ID>   A collection\n  --library                   The entire library\n  --wishlist                  The wishlist\n  --sort <column[:asc|desc]>  Sort by a column; repeat it for more levels. Columns: {columns}\n  --tag <name>                Games with this tag; with several, games with any of them\n  --all-tags                  Games with all the tags given\n  --unplayed                  Only games never played\n  --installed                 Only installed games\n  --min-rating <percent>      The lowest share of positive reviews\n  --limit <number>            At most this many games\n\nOther options:\n  --account <name or ID>      Another Steam account\n  --json, --csv               Output for programs, with field names in English\n  --lang <en|zh-TW|ja|de|ko>  The language of the texts\n\nText values follow the language: in scripts, give --lang so that names and tags in --json and --csv stay the same when the app’s language changes.\n\nExit codes: 0 done, 1 failed, 2 wrong usage.",
+    "cli.usage": "bnh lists your Steam library as Buy and Hold shows it. It reads what the app keeps, read-only, and never goes online.\n\nCommands:\n  bnh list [options]          List the games\n  bnh show <appid>            Everything about one game: its data, note and price records\n  bnh stats [--period <p>]    Playtime; <p> is days30, days90, year or all\n  bnh export --out <file>     A backup file, the same as the app makes\n  bnh accounts                The Steam accounts on this computer\n\nOptions of list. The list starts as the app shows it now, and each option replaces only its own part:\n  --view <name>               Start from a saved view\n  --no-filter                 Clear all filters first\n  --collection <name or ID>   A collection\n  --library                   The entire library\n  --wishlist                  The wishlist\n  --sort <column[:asc|desc]>  Sort by a column; repeat it for more levels. Columns: {columns}\n  --tag <name>                Games with this tag; with several, games with any of them\n  --all-tags                  Games with all the tags given\n  --unplayed                  Only games never played\n  --installed                 Only installed games\n  --min-rating <percent>      The lowest share of positive reviews\n  --limit <number>            At most this many games\n\nOther options:\n  --account <name or ID>      Another Steam account\n  --json, --csv               Output for programs, with field names in English\n  --out <file>                Write the output to a new file, in UTF-8\n  --lang <en|zh-TW|ja|de|ko>  The language of the texts\n\nText values follow the language: in scripts, give --lang so that names and tags in --json and --csv stay the same when the app’s language changes.\n\nExit codes: 0 done, 1 failed, 2 wrong usage.",
     "cli.see_help": "Run “bnh --help” to see the commands and options",
     "cli.unknown_option": "Unknown option: {option}",
     "cli.repeated": "{option} is given more than once",
@@ -778,6 +794,9 @@
     "cli.collection_ambiguous": "Several collections are called “{name}”. Use the collection ID instead: {ids}",
     "cli.view_ambiguous": "Several views are called “{name}”, apart from upper and lower case. Use the exact name: {views}",
     "cli.collection_gone": "The chosen collection no longer exists",
+    "cli.replaced.needs_key": "The list chosen in the app is worked out from the list of owned games, which needs an API key. All collections are listed instead",
+    "cli.replaced.unsupported": "The collection chosen in the app has unsupported conditions ({conditions}). All collections are listed instead",
+    "cli.replaced.gone": "The collection chosen in the app is not in this account. All collections are listed instead",
     "cli.tags_not_found": "No tag has this name: {tags}",
     "cli.owned.no_key": "This list is worked out from the list of owned games, which needs an API key. Set one in the app first",
     "cli.owned.not_saved": "The app has not kept a list of owned games for this account yet. Open the app with an API key set, then try again",
@@ -785,5 +804,6 @@
     "cli.no_player_counts": "The filter has a minimum number of players, but the app has fetched no count for these games within a day, so no game matches. Open the app, then try again, or use --no-filter",
     "cli.no_updates": "The filter has a condition on the last update, but the app knows none for these games, so no game matches. Open the app, then try again, or use --no-filter",
     "cli.game_not_found": "Nothing is known about a game with the AppID {appid}",
+    "cli.written": "Written to {path}",
     "cli.write_failed": "Could not write the output: {error}"
 }

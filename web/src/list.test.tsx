@@ -1,6 +1,8 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { cardLayout } from "./Cards";
+import { ROW_HEIGHT } from "./list";
+import css from "./style.css?raw";
 import { sampleRows, sampleUi } from "./test/backend";
 import { start } from "./test/start";
 
@@ -26,6 +28,11 @@ test.each([
     expect(screen.getByRole("menu")).toBeTruthy();
     close();
     expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test("the rows are as high in the style sheet as the list counts them", () => {
+    // The first one is the whole page's; the head of the table sets its own.
+    expect(css.match(/--row-height: (.+);/)?.[1]).toBe(`${ROW_HEIGHT}px`);
 });
 
 test("releasing after dragging to select text is not a click", async () => {
@@ -64,7 +71,7 @@ test("column widths are sent as integers", async () => {
     drag("pointermove", 10);
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     const [sent] = backend.actions();
-    expect(sent?.type === "column_widths" && sent.widths[1]).toBe(270);
+    expect(sent?.type === "column_widths" && sent.widths).toEqual({ name: 270 });
 });
 
 test("the status column hints the comment; the score column fetches its details on hover", async () => {

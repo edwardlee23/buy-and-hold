@@ -117,7 +117,14 @@ function Installing() {
     useLayoutEffect(() => {
         const dialog = ref.current;
         dialog?.showModal();
-        return () => dialog?.close();
+        // Chromium lets a page refuse the cancel event of Esc only once per click or key press, so
+        // the key itself is refused too; on the document, as the focus may be outside the dialog.
+        const refuse = (e: KeyboardEvent) => e.key === "Escape" && e.preventDefault();
+        document.addEventListener("keydown", refuse);
+        return () => {
+            document.removeEventListener("keydown", refuse);
+            dialog?.close();
+        };
     }, []);
     return (
         <dialog

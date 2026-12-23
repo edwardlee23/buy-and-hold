@@ -15,6 +15,7 @@ use crate::i18n::{Lang, LangChoice, set_lang};
 use crate::model::{Price, SortField, SortKey};
 use crate::notes::{NoteChange, NoteStatus, NotesStore};
 use crate::region::Region;
+use crate::score::Weights;
 use crate::secrets::KeyStore;
 use crate::settings::{CollectionChoice, Settings, View, load_settings, save_settings};
 use crate::steam::collections::collections_path;
@@ -829,6 +830,69 @@ fn lists_that_were_not_kept_say_why() {
     assert!(library.err.contains("needs an API key"), "{}", library.err);
 }
 
+/// A list the account cannot show falls back to all collections, as in the app; a script must be
+/// told. A list asked for by an option has nothing to say.
+#[test]
+fn a_saved_list_the_account_cannot_show_is_said_to_be_replaced() {
+    let mut pc = Pc::new("replaced");
+    let other = r#"[
+ ["user-collections.uc-x", {"key": "user-collections.uc-x", "timestamp": 1, "version": "1",
+   "value": "{\"id\":\"uc-x\",\"name\":\"Other\",\"added\":[20],\"removed\":[]}"}],
+ ["user-collections.uc-y", {"key": "user-collections.uc-y", "timestamp": 1, "version": "1",
+   "value": "{\"id\":\"uc-y\",\"name\":\"More\",\"added\":[40],\"removed\":[]}"}]
+]"#;
+    let path = collections_path(&pc.root.join("steam"), 1);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, other).unwrap();
+    let saved = |pc: &Pc, choice: CollectionChoice| pc.settings(|s| s.collection = choice);
+    let one = |id: &str| CollectionChoice::One(id.into());
+    let instead = "All collections are listed instead";
+
+    saved(&pc, one("uc-b"));
+    let run = pc.bnh(&["list", "--csv", "--account", "1"]);
+    assert_eq!(run.code, 0, "{}", run.err);
+    assert_eq!(run.out.lines().count(), 3, "both games: {}", run.out);
+    assert_eq!(run.err.matches(instead).count(), 1, "{}", run.err);
+    assert!(run.err.contains("is not in this account"), "{}", run.err);
+    for (args, ids) in [
+        (&["--account", "2"][..], &[10][..]),
+        (&["--account", "1", "--collection", "Other"], &[20]),
+        (&["--view", "Played"], &[10, 30, 20, 40]),
+        (&["--account", "1", "--wishlist"], &[]),
+        (&["--account", "1", "--library"], &[]),
+    ] {
+        let run = pc.bnh(&[&["list", "--json"][..], args].concat());
+        assert!(!run.err.contains(instead), "{args:?}: {}", run.err);
+        // The lists that were never kept for account 1 fail, as before.
+        if !ids.is_empty() {
+            assert_eq!(run.ids(), ids, "{args:?}");
+        }
+    }
+    // Only account 1 has it: missing from the saved account, it is still the list to show.
+    saved(&pc, one("uc-x"));
+    let run = pc.bnh(&["list", "--json", "--account", "1"]);
+    assert_eq!(run.ids(), [20]);
+    assert!(!run.err.contains(instead), "{}", run.err);
+
+    let run = pc.bnh(&["list", "--json"]);
+    assert_eq!(run.ids(), [30, 10, 20, 40]);
+    assert!(run.err.contains("is not in this account"), "{}", run.err);
+    saved(&pc, one("uc-odd"));
+    let run = pc.bnh(&["list", "--json"]);
+    assert_eq!(run.ids(), [30, 10, 20, 40]);
+    assert!(
+        run.err.contains("has unsupported conditions ("),
+        "{}",
+        run.err
+    );
+    pc.key = None;
+    saved(&pc, CollectionChoice::Library);
+    let run = pc.bnh(&["list", "--json"]);
+    assert_eq!(run.ids(), [30, 10, 20, 40]);
+    assert!(run.err.contains("needs an API key"), "{}", run.err);
+    assert_eq!(run.err.matches(instead).count(), 1, "{}", run.err);
+}
+
 #[test]
 fn export_writes_the_apps_backup_and_refuses_steam_and_existing_files() {
     let pc = Pc::new("export");
@@ -871,6 +935,106 @@ fn export_writes_the_apps_backup_and_refuses_steam_and_existing_files() {
         refused.err
     );
     assert!(!into_steam.exists());
+}
+
+/// The discount counts in the score of both commands, whatever list is saved.
+#[test]
+fn show_gives_a_wishlist_game_the_score_of_the_list() {
+    let pc = Pc::new("discount");
+    // Without the weights that change with the clock, so two runs give the same score.
+    let weights = |discount, rating| Weights {
+        rating,
+        reviews: 0,
+        release: 0,
+        update: 0,
+        unplayed: 0,
+        idle: 0,
+        tags: 0,
+        completion: 0,
+        my_rating: 0,
+        status: 0,
+        discount,
+    };
+    for (weights, score) in [(weights(1, 0), Some(70.0)), (weights(10, 4), None)] {
+        for saved in [CollectionChoice::AllCollections, CollectionChoice::Wishlist] {
+            pc.settings(|s| {
+                s.score.weights = weights;
+                s.collection = saved.clone();
+            });
+            let list = pc.bnh(&["list", "--wishlist", "--json"]).json();
+            let games = list["games"].as_array().unwrap();
+            let listed = games.iter().find(|g| g["appid"] == 70).unwrap();
+            let shown = pc.bnh(&["show", "70", "--json"]).json();
+            assert!(listed["score"].is_f64(), "{listed}");
+            assert_eq!(shown["game"]["score"], listed["score"], "{saved:?}");
+            if let Some(score) = score {
+                assert_eq!(shown["game"]["score"], score);
+                let text = pc.bnh(&["show", "70"]).out;
+                let label = crate::t!("column.score");
+                let line = text.lines().find(|l| l.starts_with(&label)).unwrap();
+                assert!(line.ends_with("70"), "{line}");
+            }
+        }
+    }
+}
+
+/// Windows PowerShell decodes and writes again what a program sends to `>`, so bnh writes the
+/// file itself: the same bytes as its output, with the checks of an export.
+#[test]
+fn out_writes_the_output_to_a_new_file_in_utf_8() {
+    let pc = Pc::new("out");
+    let file = pc.root.join("out.txt");
+    let name = file.to_str().unwrap();
+    for args in [
+        &["list", "--csv", "--no-filter", "--sort", "name"][..],
+        &["list", "--json"],
+        &["show", "40"],
+        &["stats"],
+        &["accounts", "--csv"],
+    ] {
+        // The score of a list changes with the clock, so only the others are compared whole.
+        let printed = pc.bnh(args);
+        let run = pc.bnh(&[args, &["--out", name]].concat());
+        assert_eq!(run.code, 0, "{args:?}: {}", run.err);
+        assert_eq!(run.out, format!("Written to {name}\n"), "{args:?}");
+        assert_eq!(run.err, printed.err, "{args:?}");
+        let bytes = std::fs::read(&file).unwrap();
+        if args[0] == "list" {
+            let wide = "\u{904a}\u{6232}\u{4e00}".as_bytes();
+            assert_eq!(wide.len(), 9);
+            assert!(bytes.windows(9).any(|w| w == wide), "{args:?}");
+            assert!(!bytes.starts_with(b"Written"), "{args:?}");
+        } else if args[0] == "accounts" {
+            assert_eq!(bytes, printed.out.as_bytes(), "{args:?}");
+        } else {
+            let first = printed.out.lines().next().unwrap();
+            assert!(bytes.starts_with(first.as_bytes()), "{args:?}");
+        }
+        std::fs::remove_file(&file).unwrap();
+    }
+    std::fs::write(&file, "mine").unwrap();
+    let again = pc.bnh(&["list", "--csv", "--out", name]);
+    assert_eq!((again.code, again.out.as_str()), (1, ""));
+    assert!(
+        again.err.contains("The file already exists"),
+        "{}",
+        again.err
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
+    let into_steam = pc.root.join("steam/list.csv");
+    let refused = pc.bnh(&["list", "--csv", "--out", into_steam.to_str().unwrap()]);
+    assert_eq!((refused.code, refused.out.as_str()), (1, ""));
+    assert!(
+        refused.err.contains("into the Steam folder"),
+        "{}",
+        refused.err
+    );
+    assert!(!into_steam.exists());
+    // A command that fails writes no file.
+    let missing = pc.root.join("missing.csv");
+    let run = pc.bnh(&["show", "91", "--out", missing.to_str().unwrap()]);
+    assert_eq!(run.code, 1);
+    assert!(!missing.exists());
 }
 
 /// Fails as a pipe does whose reader is gone, after taking some bytes.

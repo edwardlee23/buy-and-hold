@@ -430,7 +430,9 @@ pub fn parse_reviews(json: &str) -> Result<Option<Review>, FetchError> {
     Ok(Some(Review::from_counts(desc, positive, total)))
 }
 
-/// An empty `response` object (private profile) returns `Ok(None)`.
+/// An empty `response` object (private profile) returns `Ok(None)`. A missing list is an account
+/// without games only when `game_count` is 0: anything else is an error, so that a reply that is
+/// not understood does not replace the last list with an empty one.
 pub fn parse_owned_games(json: &str) -> Result<Option<Vec<OwnedGame>>, FetchError> {
     let v = parse_json(json)?;
     let resp = v
@@ -440,11 +442,11 @@ pub fn parse_owned_games(json: &str) -> Result<Option<Vec<OwnedGame>>, FetchErro
     if resp.is_empty() {
         return Ok(None);
     }
-    let games = resp
-        .get("games")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let games = match resp.get("games") {
+        Some(games) => games.as_array().map(Vec::as_slice),
+        None => (resp.get("game_count").and_then(Value::as_u64) == Some(0)).then_some(&[][..]),
+    };
+    let games = games.ok_or_else(|| missing("games"))?;
     Ok(Some(
         games
             .iter()
@@ -1287,6 +1289,21 @@ mod tests {
     fn owned_games_private_profile_is_none() {
         assert_eq!(parse_owned_games(fx!("owned_private.json")).unwrap(), None);
         assert!(parse_owned_games("nope").is_err());
+    }
+
+    /// No list means "owns no games" only when the count says so.
+    #[test]
+    fn owned_games_without_a_list_are_an_error_unless_the_count_is_0() {
+        let none = parse_owned_games(r#"{"response":{"game_count":0}}"#).unwrap();
+        assert_eq!(none, Some(Vec::new()));
+        for body in [
+            r#"{"response":{"game_count":3}}"#,
+            r#"{"response":{"game_count":3,"games":{}}}"#,
+            r#"{"response":{"game_count":0,"games":{}}}"#,
+            r#"{"response":{"error":"x"}}"#,
+        ] {
+            assert!(parse_owned_games(body).is_err(), "{body}");
+        }
     }
 
     fn price_of(appid: u32) -> Option<Price> {

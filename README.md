@@ -22,6 +22,7 @@ Buy and Hold reads your Steam collections and play time from the Steam folder on
 - sort by several columns at once (Shift+click a column header to add a level) and filter by name, tags, play state, features, languages, ratings, hours and more;
 - see your collections, dynamic ones included, the whole library and the wishlist, with its prices and discounts;
 - open a game's details: every column, its achievements and how rare they are, its developer's latest announcements, its DLC with those you are known to have marked, its hours over the last year and the prices recorded;
+- choose which columns the table shows, and in what order;
 - keep your own notes per game (status, rating, remark), score the library with weights you choose, and save views;
 - follow your play time over time: the app records it every day it runs.
 
@@ -57,7 +58,7 @@ It sends at most one request per second to each of them, keeps what it fetched i
 ```
 bnh list                                  # as the app shows it now
 bnh list --view Backlog --tag Indie --limit 10
-bnh list --wishlist --sort discount --csv > wishlist.csv
+bnh list --wishlist --sort discount --csv --out wishlist.csv
 bnh show 620                              # one game: data, note, price records
 bnh stats --period year
 bnh export --out backup.json              # the same backup file as the app makes
@@ -65,6 +66,8 @@ bnh accounts
 ```
 
 Each option of `list` replaces only its own part of what the app shows. `--json` and `--csv` have English field names in every language; `bnh --help` lists every option. The exit code is 0 when it worked, 1 when it failed and 2 for wrong usage.
+
+With `--out`, bnh writes the output to a new file itself, in UTF-8. Use it instead of `>`: Windows PowerShell converts what a program sends to `>`, which damages names in Chinese, Japanese or Korean.
 
 Text values (game names, tags) follow the language, as in the app. A script should give `--lang`, for example `bnh list --json --lang en`, so that its output stays the same when the app's language changes.
 
@@ -125,7 +128,7 @@ To go back to how it was before a restore:
 Windows only. You need:
 
 - Rust 1.96 or later (MSVC toolchain)
-- Node.js 24 or later
+- Node.js 24.2 or later
 - WebView2 (included in Windows 11)
 
 ```

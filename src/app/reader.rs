@@ -1,17 +1,21 @@
 //! What bnh reads from an App opened with `App::load_blocking`: the same lists, rows and
 //! records as the app, chosen with the same settings, so there is one implementation of the
-//! sorting, filtering and score. Nothing here writes or fetches.
+//! sorting, filtering and score. Nothing here fetches, and only `write_output` writes.
+
+use std::path::Path;
 
 use chrono::NaiveDate;
 
 use super::App;
 use super::data::{local_day, now_secs};
 use super::menus::{count_text, dynamic_entry, shown_choice};
+use super::notes::export_file;
 use super::views::Unusable;
 use crate::filter::unavailable_note;
 use crate::history::{GamePlay, Period, PlayStats, PricePoint};
 use crate::i18n::{Lang, set_lang};
 use crate::model::GameRow;
+use crate::score::score;
 use crate::settings::{CollectionChoice, Settings, ViewAction};
 use crate::state::{Reason, Source};
 use crate::steam::collections::Collection;
@@ -35,6 +39,10 @@ impl App {
             return;
         }
         self.settings.account_id = Some(account_id);
+        // The saved choice may have been replaced for the account before; this one may have it.
+        if let Some(choice) = self.replaced_choice.take() {
+            self.settings.collection = choice;
+        }
         self.load_account();
         self.finish_local_load();
     }
@@ -122,6 +130,18 @@ impl App {
         })
     }
 
+    /// Why all collections are listed instead of the saved choice; None when it was not replaced.
+    pub(crate) fn replaced_choice_note(&self) -> Option<String> {
+        let choice = self.replaced_choice.as_ref()?;
+        Some(match self.unusable_reason(choice) {
+            Unusable::NeedsKey => t!("cli.replaced.needs_key"),
+            Unusable::Unsupported(conditions) => {
+                t!("cli.replaced.unsupported", conditions = conditions)
+            }
+            Unusable::Gone => t!("cli.replaced.gone"),
+        })
+    }
+
     /// Why there is no list of owned games.
     fn owned_problem(&self) -> String {
         match &self.owned {
@@ -148,7 +168,8 @@ impl App {
         if let Some(r) = self.rows.iter().find(|r| r.appid == appid) {
             return Some(r.clone());
         }
-        let (mut row, _) = self.build_row(appid, now_secs());
+        let now = now_secs();
+        let (mut row, _) = self.build_row(appid, now);
         let wished = self.wishlist_item(appid).is_some() && !self.owns(appid);
         if !wished && !self.owns(appid) && !row.has_name() {
             return None;
@@ -156,6 +177,8 @@ impl App {
         if wished {
             row.price_wanted = true;
             row.price = self.cached_price(appid);
+            // The discount counts in the score, which build_row worked out without the price.
+            row.score = score(&row, &self.settings.score, now);
         }
         if let Some(price) = &row.price {
             row.price_trend = self.history.price_trend(appid, price);
@@ -183,6 +206,14 @@ impl App {
     pub(crate) fn play_stats(&self, period: Period) -> Option<(PlayStats, Option<NaiveDate>)> {
         let log = self.play_log()?;
         Some((log.stats(period, local_day(now_secs())), log.since()))
+    }
+
+    /// Writes the text a command printed to a new file, with the checks of an export: nothing is
+    /// overwritten, and nothing is written into the Steam folder.
+    pub(crate) fn write_output(&self, path: &Path, text: Vec<u8>) -> Result<(), String> {
+        export_file(path, &self.steam_roots(None), || {
+            String::from_utf8(text).map_err(|e| e.to_string())
+        })
     }
 
     /// A game's name as the list shows it.

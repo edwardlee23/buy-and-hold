@@ -204,7 +204,7 @@ impl Unsupported {
 pub enum Cond {
     /// Play state: installed (video apps do not count).
     Installed,
-    /// Play state: played (has a last played time).
+    /// Play state: played (has play time and a last played time, see GameFacts::played).
     Played,
     /// Play state: never played.
     Unplayed,

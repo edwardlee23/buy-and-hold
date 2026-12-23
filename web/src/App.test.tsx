@@ -12,7 +12,7 @@ import {
     sampleStats,
     sampleUi,
 } from "./test/backend";
-import { start } from "./test/start";
+import { enter, start } from "./test/start";
 
 test("builds only the rows near the visible range", async () => {
     await start(sampleUi({ count: "共 5000 款" }), sampleRows(5000)); // cjk-ok: zh-TW sample state
@@ -74,9 +74,10 @@ test("moving, reversing, removing and adding sort levels", async () => {
 });
 
 test("fast typing sends only the last search text, and the screen does not jump back to old values", async () => {
-    const { backend, user } = await start();
+    const { backend } = await start();
     const input = screen.getByRole("searchbox", { name: "搜尋名稱" }) as HTMLInputElement; // cjk-ok: zh-TW wording
-    await user.type(input, "portal");
+    // Without a pause for a timer in between, however slow the computer is.
+    for (const letter of "portal") enter(input, letter);
     // Background fetching also updates the state while typing.
     await act(() => backend.changed(false));
     expect(input.value).toBe("portal");
@@ -94,28 +95,28 @@ test("fast typing sends only the last search text, and the screen does not jump 
 });
 
 test("an old state from before sending, arriving while typing, drops no characters of the search text", async () => {
-    const { backend, user } = await start();
+    const { backend } = await start();
     const input = screen.getByRole("searchbox", { name: "搜尋名稱" }) as HTMLInputElement; // cjk-ok: zh-TW wording
     backend.state.ui.progress = "Fetching 3/9";
     const release = backend.hold("get_rows");
     await act(() => backend.changed(true));
-    await user.type(input, "por");
+    enter(input, "por");
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     await act(async () => release());
     await screen.findByText("Fetching 3/9");
-    await user.type(input, "tal");
+    enter(input, "tal");
     expect(input.value).toBe("portal");
     await waitFor(() => expect(backend.actions()).toHaveLength(2));
     expect(backend.state.ui.filter.name_query).toBe("portal");
 });
 
 test("of two sends in a row, only the result of the last can replace the input", async () => {
-    const { backend, user } = await start();
+    const { backend } = await start();
     const input = screen.getByRole("searchbox", { name: "搜尋名稱" }) as HTMLInputElement; // cjk-ok: zh-TW wording
     const release = backend.hold("act");
-    await user.type(input, "por");
+    enter(input, "por");
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
-    await user.type(input, "tal");
+    enter(input, "tal");
     await act(async () => release());
     await act(() => backend.changed(false));
     expect(input.value).toBe("portal");
@@ -154,7 +155,7 @@ test("rows are fetched again only on a change notice", async () => {
 
 test("after reading the list fails, the next update reads the list again", async () => {
     const { backend } = await start();
-    const reply = backend.replies.get_rows as () => unknown;
+    const reply = backend.replies.get_rows;
     backend.replies.get_rows = () => {
         throw "reading failed";
     };
@@ -169,7 +170,7 @@ test("after reading the list fails, the next update reads the list again", async
 
 test("updates received while reading fails are not missed", async () => {
     const { backend } = await start();
-    const reply = backend.replies.get_rows as () => unknown;
+    const reply = backend.replies.get_rows;
     let fail = () => {};
     backend.replies.get_rows = () =>
         new Promise((_, reject) => {
@@ -291,7 +292,7 @@ test("notes dialog: after saving the screen updates and the typed text stays", a
     const { backend, user } = await start();
     await user.dblClick(screen.getByRole("gridcell", { name: "Game 1" }));
     const input = within(await screen.findByRole("dialog")).getByRole("textbox");
-    await user.type(input, "Fun");
+    enter(input, "Fun");
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     backend.state.ui.progress = "Fetching 3/9";
     await act(() => backend.changed(false));
@@ -312,7 +313,7 @@ test("switching accounts and back does not reopen the notes dialog by itself", a
     const { backend, user } = await start();
     await user.dblClick(screen.getByRole("gridcell", { name: "Game 1" }));
     const dialog = within(await screen.findByRole("dialog"));
-    await user.type(dialog.getByRole("textbox"), "New text");
+    enter(dialog.getByRole("textbox"), "New text");
     for (const account of [2, 1]) {
         backend.state.ui = sampleUi({ account, progress: `Account ${account}` });
         await act(() => backend.changed(true));
@@ -324,7 +325,7 @@ test("switching accounts and back does not reopen the notes dialog by itself", a
 
 test("notes that cannot be read show the reason", async () => {
     const { backend, user } = await start();
-    const reply = backend.replies.get_note as () => unknown;
+    const reply = backend.replies.get_note;
     backend.replies.get_note = () => {
         throw "notes not read, cannot edit";
     };
@@ -345,7 +346,7 @@ test("opening the edit dialog with an unsaved comment in the details panel saves
     await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
     const input = await screen.findByRole("textbox", { name: "備註" }); // cjk-ok: zh-TW wording
     const release = backend.hold("act");
-    await user.type(input, "Fun");
+    enter(input, "Fun");
     await user.dblClick(screen.getByRole("gridcell", { name: "Game 1" }));
     expect(backend.actions()).toMatchObject([{ type: "save_note", change: { text: "Fun" } }]);
     expect(backend.count("get_note")).toBe(0);
@@ -486,7 +487,8 @@ test("statistics: explains when there is no record yet", async () => {
         since: null,
         total: "沒玩", // cjk-ok: zh-TW sample state
         earlier: false,
-        days: [],
+        unit: "day",
+        bars: [],
         games: [],
     });
     await user.click(screen.getByRole("button", { name: "統計…" })); // cjk-ok: zh-TW wording
@@ -519,10 +521,10 @@ test("card mode: with 5,000 games only the cards near the visible range are buil
     expect(screen.queryByRole("grid")).toBeNull();
 });
 
-test("a column saved with width 0 is left out of the table", async () => {
+test("a hidden column is left out of the table", async () => {
     const ui = sampleUi();
     const hidden = ui.columns.findIndex((c) => c.id === "updated");
-    ui.columns = ui.columns.map((c) => ({ ...c, width: c.id === "updated" ? 0 : null }));
+    ui.columns = ui.columns.map((c) => ({ ...c, shown: c.id !== "updated" }));
     await start(ui);
     const titles = screen.getAllByRole("columnheader").map((h) => h.textContent ?? "");
     expect(titles).toHaveLength(ui.columns.length - 1);
@@ -568,18 +570,6 @@ test("the reviews cell is coloured by its rating class, and plain without one", 
     expect(unrated.className).toBe("");
     // Other cells never take a rating colour.
     expect(screen.getAllByRole("gridcell", { name: "2026-11-02" })[0]?.className).toBe("");
-});
-
-test("the image column stays even when saved with width 0", async () => {
-    const ui = sampleUi();
-    ui.columns = ui.columns.map((c, i) => ({ ...c, width: i === 0 ? 0 : null }));
-    await start(ui);
-    expect(screen.getAllByRole("columnheader")).toHaveLength(ui.columns.length);
-    const tracks = screen.getByRole("grid").style.getPropertyValue("--columns").split(" ");
-    expect(tracks).toHaveLength(ui.columns.length);
-    expect(tracks[0]).toBe("0px");
-    const row = screen.getAllByRole("row")[1];
-    expect(row?.querySelectorAll("[role=gridcell]")).toHaveLength(ui.columns.length);
 });
 
 test("dragging to resize a column saves the width, which stays after switching the display", async () => {
@@ -835,10 +825,10 @@ test("details panel: old data from before sending, arriving while typing, drops 
     const release = backend.hold("get_details");
     await act(() => backend.changed(true));
     await waitFor(() => expect(backend.count("get_details")).toBe(before + 1));
-    await user.type(input, "por");
+    enter(input, "por");
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     await act(async () => release());
-    await user.type(input, "tal");
+    enter(input, "tal");
     expect(input.value).toBe("portal");
     await waitFor(() => expect(backend.actions()).toHaveLength(2));
     expect(backend.actions()[1]).toMatchObject({ type: "save_note", change: { text: "portal" } });
@@ -976,10 +966,10 @@ test("before an update, input still being composed is sent, and the result is re
 });
 
 test("before an update, input the backend did not take is reported and stays", async () => {
-    const { backend, user } = await start();
+    const { backend } = await start();
     backend.replies.act = () => ({ version: backend.version(), ok: false });
     const search = screen.getByRole("searchbox", { name: "搜尋名稱" }) as HTMLInputElement; // cjk-ok: zh-TW wording
-    await user.type(search, "half");
+    enter(search, "half");
     await act(() => backend.flush());
     await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: false }]));
     expect(search.value).toBe("half");
@@ -987,7 +977,7 @@ test("before an update, input the backend did not take is reported and stays", a
 
 test("before an update, input whose send failed is sent again", async () => {
     const { backend } = await start();
-    const saved = backend.replies.act as (args: Record<string, unknown>) => unknown;
+    const saved = backend.replies.act;
     backend.replies.act = () => ({ version: backend.version(), ok: false });
     const search = screen.getByRole("searchbox", { name: "搜尋名稱" }) as HTMLInputElement; // cjk-ok: zh-TW wording
     fireEvent.change(search, { target: { value: "half" } });
@@ -1048,7 +1038,7 @@ test("before an update with nothing to send, all is reported saved at once", asy
 
 test("an action that cannot reach the backend shows the reason, which goes after the next success", async () => {
     const { backend, user } = await start();
-    const saved = backend.replies.act as (args: Record<string, unknown>) => unknown;
+    const saved = backend.replies.act;
     backend.replies.act = () => {
         throw "connection lost";
     };
@@ -1083,8 +1073,8 @@ test("a column is wider when its title needs it; the Chinese titles fit", async 
     expect(columns).toBe(
         "96px 260px 60px 240px 220px 95px 95px 120px 90px 150px 95px 120px 90px 90px 190px 70px",
     );
-    expect(defaultWidth(11, "Errungenschaften")).toBe(160);
-    expect(defaultWidth(2, "점수")).toBe(60); // cjk-ok: ko wording
+    expect(defaultWidth("achievements", "Errungenschaften")).toBe(160);
+    expect(defaultWidth("score", "점수")).toBe(60); // cjk-ok: ko wording
 });
 
 test("saved default widths make room for longer titles; a chosen width stays", async () => {
@@ -1112,7 +1102,7 @@ test("saved default widths make room for longer titles; a chosen width stays", a
     fireEvent.pointerDown(grip, { clientX: 100 });
     fireEvent.pointerMove(grip, { clientX: 140 });
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
-    const widths = ui.columns.map((c) => ({ name: 300, achievements: 70 })[c.id] ?? null);
+    const widths = { name: 300, achievements: 70 };
     expect(backend.actions()).toEqual([{ type: "column_widths", widths }]);
     expect(columns()).toBe(
         "96px 300px 80px 240px 220px 95px 95px 120px 90px 150px 160px 70px 90px 90px 190px 70px",

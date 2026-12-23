@@ -22,8 +22,8 @@ pub struct Review {
     pub total: u32,
 }
 
-/// Store tag: the Steam tag ID and the shown name (Traditional Chinese; a placeholder when the name
-/// is not known).
+/// Store tag: the Steam tag ID and the shown name (in the interface language or its fallbacks; a
+/// placeholder when the name is not known, see TagNames::name).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tag {
     pub id: u32,
@@ -235,6 +235,17 @@ fn cmp_opt<T>(
     }
 }
 
+/// Order of tags: by name without regard to case, then by the exact name and the ID. The lower case
+/// is compared as it is made: a sort compares too often to build two strings each time.
+pub fn cmp_tags(a: &Tag, b: &Tag) -> Ordering {
+    fn lower(t: &Tag) -> impl Iterator<Item = char> {
+        t.name.chars().flat_map(char::to_lowercase)
+    }
+    (lower(a).cmp(lower(b)))
+        .then_with(|| a.name.cmp(&b.name))
+        .then(a.id.cmp(&b.id))
+}
+
 fn cmp_key(
     a: &GameRow,
     b: &GameRow,
@@ -248,9 +259,7 @@ fn cmp_key(
             Some((x, y)) => cmp_opt(x, y, d, |x, y| x.cmp(y)),
             None => cmp_opt(name_key(a), name_key(b), d, |x, y| x.cmp(y)),
         },
-        SortField::Tag => cmp_opt(a.tags.first(), b.tags.first(), d, |x, y| {
-            x.name.cmp(&y.name).then(x.id.cmp(&y.id))
-        }),
+        SortField::Tag => cmp_opt(a.tags.first(), b.tags.first(), d, |x, y| cmp_tags(x, y)),
         SortField::Rating => cmp_opt(a.rating_percent(), b.rating_percent(), d, |x, y| x.cmp(y)),
         SortField::ReviewCount => cmp_opt(
             a.review.as_ref().map(|r| r.total),
@@ -626,6 +635,21 @@ mod tests {
         sort_rows(&mut rows, &[key(SortField::Tag, false)]);
         // Only the first tag counts; with the same name, then by ID.
         assert_eq!(ids(&rows), vec![3, 2, 1]);
+    }
+
+    #[test]
+    fn tags_sort_without_regard_to_case() {
+        let mut rows = vec![
+            row(1, "A", &[(1, "Zombies")], None),
+            row(2, "B", &[(2, "eSports")], None),
+            row(3, "C", &[(3, "Action")], None),
+            row(4, "D", &[(4, "action")], None),
+            row(5, "E", &[], None),
+        ];
+        sort_rows(&mut rows, &[key(SortField::Tag, false)]);
+        assert_eq!(ids(&rows), [3, 4, 2, 1, 5]);
+        sort_rows(&mut rows, &[key(SortField::Tag, true)]);
+        assert_eq!(ids(&rows), [1, 2, 4, 3, 5]);
     }
 
     #[test]

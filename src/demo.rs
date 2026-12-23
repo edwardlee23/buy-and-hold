@@ -1300,7 +1300,9 @@ mod tests {
         assert_eq!(installed, want);
         for id in &want {
             assert!(
-                crate::steam::installed::install_folder(&folders, *id).is_some(),
+                crate::steam::installed::install_folder(&folders, *id)
+                    .unwrap()
+                    .is_some(),
                 "{id} has its folder"
             );
         }
@@ -1338,7 +1340,9 @@ mod tests {
         assert_eq!(settings.account_id, Some(ACCOUNT_ID));
         assert_eq!(settings.language, LangChoice::Fixed(Lang::ZhTw));
         assert_eq!(settings.region, Region::Tw);
-        assert!(settings.column_widths.is_empty(), "every column is shown");
+        assert!(settings.column_widths.is_empty());
+        assert!(settings.hidden_columns.is_empty(), "every column is shown");
+        assert!(settings.column_order.is_empty());
         let names = |views: &[crate::settings::View]| -> Vec<String> {
             views.iter().map(|v| v.name.clone()).collect()
         };

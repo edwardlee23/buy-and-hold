@@ -4,7 +4,8 @@ use serde::Serialize;
 
 use super::App;
 use super::columns::{
-    ALL_FIELDS, COLUMNS, column_label, direction_label, field_label, header_hint,
+    ALL_FIELDS, can_hide, can_move, cell_index, column_label, direction_label, field_label,
+    header_hint, in_order,
 };
 use super::format::{
     ReviewClass, cell_texts, price_mark, price_record_hint, review_class, score_share,
@@ -86,6 +87,12 @@ struct Column {
     hint: String,
     /// Column widths the user adjusted.
     width: Option<u16>,
+    /// The place of its text in Row.c, which does not follow the order here; None for the thumbnail.
+    cell: Option<usize>,
+    shown: bool,
+    can_hide: bool,
+    can_move_up: bool,
+    can_move_down: bool,
 }
 
 #[derive(Serialize)]
@@ -142,7 +149,7 @@ struct RegionItem {
     name: String,
 }
 
-/// The text before and after an amount in the currency of the store region.
+/// The text before and after an amount in the currency of a region.
 #[derive(Serialize)]
 struct Currency {
     before: String,
@@ -166,6 +173,7 @@ pub struct Ui<'a> {
     shown: Shown,
     sort: Vec<SortLayer>,
     sort_addable: Vec<FieldItem>,
+    /// All columns in the user's order, the hidden ones too.
     columns: Vec<Column>,
     filter: &'a Filter,
     /// Number of active conditions in "more filters".
@@ -198,7 +206,7 @@ pub struct Ui<'a> {
 #[derive(Serialize)]
 pub struct Row<'a> {
     id: u32,
-    /// The text of the 15 columns other than the thumbnail.
+    /// The text of the 15 columns other than the thumbnail, always in the order of COLUMNS.
     c: [String; 15],
     /// Thumbnail version; goes up by one after a new download.
     t: u32,
@@ -348,15 +356,21 @@ impl App {
                     label: field_label(field),
                 })
                 .collect(),
-            columns: COLUMNS
+            columns: in_order(&s.column_order)
                 .into_iter()
-                .map(|c| Column {
+                .enumerate()
+                .map(|(i, c)| Column {
                     id: c.id,
                     title: column_label(c.id),
                     field: c.field,
                     hint: (c.field)
                         .map_or_else(String::new, |f| header_hint(f, &visible, since, s.region)),
                     width: s.column_widths.get(c.id).copied(),
+                    cell: cell_index(c.id),
+                    shown: s.column_shown(c.id),
+                    can_hide: can_hide(c.id),
+                    can_move_up: can_move(i, true),
+                    can_move_down: can_move(i, false),
                 })
                 .collect(),
             layout: s.layout,
@@ -509,6 +523,39 @@ mod tests {
                 ]
             );
         });
+    }
+
+    /// The rows do not follow the order of the columns: each column says where its text is.
+    #[test]
+    fn columns_say_where_their_cells_are_and_what_can_be_done() {
+        let (mut app, _jobs, _ev) = app();
+        app.rebuild_all(false);
+        let rows = |app: &App| serde_json::to_value(app.table()).unwrap()[0]["c"].clone();
+        let before = rows(&app);
+        let order = ["thumbnail", "name", "discount", "score"];
+        app.settings.column_order = order.map(str::to_string).to_vec();
+        app.settings.hidden_columns = vec!["score".into()];
+        assert_eq!(rows(&app), before);
+        let json = ui(&app);
+        let columns = json["columns"].as_array().unwrap();
+        assert_eq!(columns.len(), 16);
+        let about = |i: usize| {
+            let c = &columns[i];
+            let can = ["can_hide", "can_move_up", "can_move_down"].map(|k| c[k] == true);
+            (
+                c["id"].as_str().unwrap(),
+                &c["cell"],
+                c["shown"] == true,
+                can,
+            )
+        };
+        let cell = |i: usize| serde_json::json!(i);
+        let null = serde_json::Value::Null;
+        assert_eq!(about(0), ("thumbnail", &null, true, [false; 3]));
+        assert_eq!(about(1), ("name", &cell(0), true, [false; 3]));
+        assert_eq!(about(2), ("discount", &cell(14), true, [true, false, true]));
+        assert_eq!(about(3), ("score", &cell(1), false, [true; 3]));
+        assert_eq!(about(15), ("price", &cell(13), true, [true, true, false]));
     }
 
     #[test]

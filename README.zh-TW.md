@@ -22,6 +22,7 @@ Buy and Hold 讀取電腦上 Steam 資料夾裡的收藏與遊玩時數，從 St
 - 同時依多個欄位排序（Shift＋點欄位標題加一層），並依名稱、標籤、遊玩狀態、功能、語言、評價、時數等條件篩選；
 - 看各個收藏（含動態收藏）、整個收藏庫，以及願望清單的價格與折扣；
 - 開啟一款遊戲的詳細資料：所有欄位、成就清單與稀有度、開發者的最新公告、DLC 清單（標示已知你擁有或已安裝的）、近一年的時數與記錄到的價格；
+- 選擇表格顯示哪些欄位，以及它們的順序；
 - 為每款遊戲寫註記（狀態、自評、備註），用自訂權重替收藏庫打分數，並存成檢視；
 - 追蹤遊玩時數的變化：程式每天開啟時都會記錄。
 
@@ -57,7 +58,7 @@ Steam Web API key 不是必要的。沒有 key 時，程式顯示你的收藏、
 ```
 bnh list                                  # 主程式目前顯示的樣子
 bnh list --view Backlog --tag Indie --limit 10
-bnh list --wishlist --sort discount --csv > wishlist.csv
+bnh list --wishlist --sort discount --csv --out wishlist.csv
 bnh show 620                              # 一款遊戲：資料、註記、價格紀錄
 bnh stats --period year
 bnh export --out backup.json              # 和主程式相同的備份檔
@@ -65,6 +66,8 @@ bnh accounts
 ```
 
 `list` 的每個選項只取代主程式顯示內容裡自己那一項。`--json` 與 `--csv` 在任何語言下欄位名稱都是英文；`bnh --help` 列出所有選項。結束碼：0 成功、1 執行失敗、2 用法錯誤。
+
+加上 `--out`，bnh 會自己把輸出以 UTF-8 寫成新檔案。請用它代替 `>`：Windows PowerShell 會轉換程式送給 `>` 的內容，損壞中文、日文或韓文的名稱。
 
 文字內容（遊戲名稱、標籤）和主程式一樣隨語言而變。腳本請加上 `--lang`，例如 `bnh list --json --lang en`，這樣主程式換了語言，輸出也不會變。
 
@@ -125,7 +128,7 @@ $key.Close()
 只支援 Windows。需要：
 
 - Rust 1.96 以上（MSVC 工具鏈）
-- Node.js 24 以上
+- Node.js 24.2 以上
 - WebView2（Windows 11 內建）
 
 ```

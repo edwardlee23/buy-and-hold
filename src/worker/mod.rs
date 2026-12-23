@@ -97,7 +97,7 @@ pub enum Job {
     OwnedGames {
         key: String,
         steamid64: u64,
-        /// The KeyVersion when sent; a different version when taken out means the key was deleted, so no more requests are sent.
+        /// The KeyVersion when sent; a different version when taken out means the key was replaced or deleted, so no more requests are sent.
         key_version: u64,
     },
     /// The key was deleted: stop the friend and achievement queries that use it, and keep nothing of it in memory.
@@ -183,6 +183,8 @@ pub enum Event {
     Owned {
         /// Which account this result was fetched for; the UI uses it to drop old results from before an account switch.
         steamid64: u64,
+        /// The one of the request; the UI uses it to drop results for a key that was replaced or deleted since.
+        key_version: u64,
         result: Result<Vec<OwnedGame>, String>,
     },
     /// One friend's game library.
@@ -212,7 +214,7 @@ fn now_secs() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
-/// Number of times the key was deleted, shared by the interface and the worker: only so can a queued job know the key it carries has been deleted.
+/// Number of times the key was replaced or deleted, shared by the interface and the worker: only so can a queued job know the key it carries is outdated.
 pub type KeyVersion = Arc<AtomicU64>;
 
 /// Called when there are new events, telling the interface to collect them; called on the background thread.
@@ -302,15 +304,20 @@ struct Worker {
     lang: Lang,
     /// Job::TagNames came and is not answered yet.
     tag_names_wanted: bool,
+    /// The answer lacks a list because of a network error or a rate limit: when to ask for it again,
+    /// by the clock of http. A time of its own and not down_hosts and the probe: while only the tag
+    /// list fails, the rest of its host's work goes on.
+    tag_names_retry: Option<Instant>,
     /// Thumbnails known to have failed in this run (the UI has been told); not retried and not looked up in the cache again.
     /// Download failures are also recorded in the cache, and not retried within 1 day across runs.
     thumb_failed: HashSet<u32>,
     /// Thumbnails without a result yet after a forced update: downloaded again even when its own folder has an old file, and overwritten only on success.
     thumb_forced: HashSet<u32>,
-    /// Appids that hit a network error (or were skipped because of one) and the unreachable hosts; nothing is written to the cache, and they are tried again once that host recovers
+    /// Appids that hit a network error, or a server error of GetItems (or were skipped because of one), and the unreachable hosts; nothing is written to the cache, and they are tried again once that host recovers
     /// (the next successful request), on the regular probe while idle, or on a new Refresh or ForceOne.
     net_failed: HashMap<u32, String>,
     /// Hosts unreachable now; no requests are sent there for each game before an answer, a probe, Refresh or ForceOne.
+    /// Also holds "GetItems" after a server error there (see batch.rs).
     down_hosts: HashSet<String>,
     /// Appid of the last idle probe; the next pick goes on after it, so the same game is not tried over and over.
     last_probe: u32,
@@ -367,6 +374,7 @@ impl Worker {
             queue: JobQueue::default(),
             lang: Lang::En,
             tag_names_wanted: false,
+            tag_names_retry: None,
             thumb_failed: HashSet::new(),
             thumb_forced: HashSet::new(),
             net_failed: HashMap::new(),
@@ -408,7 +416,7 @@ impl Worker {
                     Err(TryRecvError::Disconnected) => return,
                 }
             }
-            if std::mem::take(&mut self.tag_names_wanted) {
+            if std::mem::take(&mut self.tag_names_wanted) || self.tag_names_due() {
                 self.send_tag_names();
                 continue;
             }
@@ -472,6 +480,7 @@ impl Worker {
             }
             // Wait for a host pause to end, for the next probe, or for nothing; new Jobs are still received meanwhile.
             let wait = if self.queue.all_deferred()
+                || self.tag_names_retry.is_some()
                 || !self.friends.is_empty()
                 || self.achievements_waiting()
                 || self.panel_waiting()
@@ -490,7 +499,10 @@ impl Worker {
             };
             match job {
                 Ok(job) => self.handle(job),
-                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Timeout) => {
+                    #[cfg(test)]
+                    self.http.waited(wait.unwrap_or_default());
+                }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
@@ -568,7 +580,11 @@ impl Worker {
                     return;
                 }
                 let result = self.fetch_owned(&key, steamid64);
-                self.send(Event::Owned { steamid64, result });
+                self.send(Event::Owned {
+                    steamid64,
+                    key_version,
+                    result,
+                });
             }
             Job::Wishlist { steamid64 } => {
                 let result = self.fetch_wishlist(steamid64);
@@ -640,7 +656,7 @@ mod tests {
     use crate::cache::Cached;
     use crate::fetch::FetchError;
     use crate::fetch::http;
-    use crate::fetch::http::testing::{FakeTransport, Reply};
+    use crate::fetch::http::testing::{FakeClock, FakeTransport, Reply};
     use crate::i18n::with_lang;
 
     #[test]
@@ -704,15 +720,25 @@ mod tests {
         });
     }
 
-    /// A clock 100 times faster than real time: the main loop waits 1 second, and a 60-second rate limit pause is over.
-    struct FastClock(Instant);
-    impl http::Clock for FastClock {
+    /// A clock that moves only when the worker waits, so what is asked in which order does not depend on how busy the computer is.
+    /// Sleeping takes a hundredth of the time, as probes go by real time; a wait of the main loop counts 100 times: it waits 1 second,
+    /// and a 60-second rate limit pause is over.
+    struct WaitClock(FakeClock);
+    impl http::Clock for WaitClock {
         fn now(&self) -> Instant {
-            self.0 + self.0.elapsed() * 100
+            self.0.now()
         }
         fn sleep(&self, d: Duration) {
             std::thread::sleep(d / 100);
+            self.0.sleep(d);
         }
+        fn waited(&self, d: Duration) {
+            self.0.advance(d * 100);
+        }
+    }
+
+    fn wait_clock() -> Box<WaitClock> {
+        Box::new(WaitClock(FakeClock::new()))
     }
 
     /// The first request goes to first, all later ones to rest.
@@ -732,7 +758,7 @@ mod tests {
         }
     }
 
-    /// Runs the main loop on the current thread until an event matching done arrives (at most 10 seconds); returns the events received.
+    /// Runs the main loop on the current thread until an event matching done arrives (at most a minute, for a busy computer); returns the events received.
     fn run_until(
         w: Worker,
         events: Receiver<Event>,
@@ -742,7 +768,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         tx.send(job).unwrap();
         let watcher = std::thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(10);
+            let deadline = Instant::now() + Duration::from_secs(60);
             let mut seen = Vec::new();
             while let Ok(ev) =
                 events.recv_timeout(deadline.saturating_duration_since(Instant::now()))
@@ -768,7 +794,7 @@ mod tests {
                 first: first.clone(),
                 rest: r.net.clone(),
             }),
-            Box::new(FastClock(Instant::now())),
+            wait_clock(),
         );
         first
     }
@@ -814,8 +840,7 @@ mod tests {
         r.net.route("GetPlayerAchievements", Reply::ok(ONE_DONE));
         r.net
             .route("GetNumberOfCurrentPlayers", Reply::ok(SEVEN_PLAY));
-        r.w.http =
-            Http::with_transport(Box::new(r.net.clone()), Box::new(FastClock(Instant::now())));
+        r.w.http = Http::with_transport(Box::new(r.net.clone()), wait_clock());
         let net = r.net.clone();
         r.w.handle(Job::Players(vec![620]));
         r.w.handle(ask_achievements(&[620, 621]));
@@ -845,8 +870,7 @@ mod tests {
         r.net.route("GetItems", dlc_named(1..=170));
         r.net
             .route("GetNumberOfCurrentPlayers", Reply::ok(SEVEN_PLAY));
-        r.w.http =
-            Http::with_transport(Box::new(r.net.clone()), Box::new(FastClock(Instant::now())));
+        r.w.http = Http::with_transport(Box::new(r.net.clone()), wait_clock());
         let net = r.net.clone();
         r.w.handle(Job::Players(vec![1, 2, 3, 4, 5]));
         let names = Job::DlcNames {
@@ -882,6 +906,22 @@ mod tests {
             };
             let evs = run_until(r.w, r.rx, names, |e| *e == Event::Dlc(10));
             assert_eq!(evs.last(), Some(&Event::Dlc(10)), "{evs:?}");
+        }
+    }
+
+    /// The tag names that the first request did not get are asked for again without the user.
+    #[test]
+    fn run_asks_for_tag_names_again_after_rate_limit_or_network_error() {
+        for reply in [Reply::status(429), Reply::Network] {
+            let mut r = Rig::new();
+            let tags = r#"{"response":{"tags":[{"tagid":19,"name":"Action"}]}}"#;
+            r.net.route("GetTagList", Reply::ok(tags));
+            first_reply(&mut r, reply);
+            let named = |lang| (lang, vec![(19, "Action".to_owned())]);
+            let want = Event::TagNames(vec![named(Lang::ZhTw), named(Lang::En)]);
+            let done = want.clone();
+            let evs = run_until(r.w, r.rx, Job::TagNames(Lang::ZhTw), move |e| *e == done);
+            assert_eq!(evs.last(), Some(&want), "{evs:?}");
         }
     }
 
@@ -1020,10 +1060,7 @@ mod tests {
                 r.net
                     .route(NEWS, Reply::ok(r#"{"appnews":{"newsitems":[]}}"#));
                 r.net.route(bad, reply.clone());
-                r.w.http = Http::with_transport(
-                    Box::new(r.net.clone()),
-                    Box::new(FastClock(Instant::now())),
-                );
+                r.w.http = Http::with_transport(Box::new(r.net.clone()), wait_clock());
                 let net = r.net.clone();
                 r.w.handle(Job::Players(ids.clone()));
                 let mut told = 0;
@@ -1035,7 +1072,11 @@ mod tests {
                 });
                 let good = if bad == NEWS { PLAYERS } else { NEWS };
                 assert_eq!(net.calls_to(good), 100, "{bad}");
-                assert!(net.calls_to(bad) <= 2, "{bad}");
+                // Once the other is done, it may be asked again before the main loop ends.
+                let calls = net.calls.borrow();
+                let last = calls.iter().rposition(|u| u.contains(good)).unwrap();
+                let early = calls[..last].iter().filter(|u| u.contains(bad)).count();
+                assert_eq!(early, 1, "{bad}: {calls:?}");
             }
         }
     }
@@ -1157,7 +1198,7 @@ mod tests {
     /// While the API stays rate limited, the image host is unreachable once, and after it recovers the thumbnails are still filled in.
     #[test]
     fn rate_limited_prices_do_not_stop_thumb_retries() {
-        for api in [500, 429] {
+        for api in [403, 429] {
             let r = rig_with_deferred_prices(api);
             // The Rig clock does not move, so the API stays paused.
             r.net
@@ -1232,9 +1273,8 @@ mod tests {
     fn down_host_is_probed_once_per_interval() {
         let mut r = rig_with_store_items();
         r.net.route("steamstatic", Reply::Network);
-        // The fast clock throttles for only 10 milliseconds, which cannot stop probes that come too often.
-        r.w.http =
-            Http::with_transport(Box::new(r.net.clone()), Box::new(FastClock(Instant::now())));
+        // This clock throttles for only 10 milliseconds, which cannot stop probes that come too often.
+        r.w.http = Http::with_transport(Box::new(r.net.clone()), wait_clock());
         let (tx, rx) = mpsc::channel();
         tx.send(Job::Refresh(Lang::ZhTw, vec![3])).unwrap();
         let start = Instant::now();
@@ -1316,12 +1356,18 @@ mod tests {
                 steamid64: ME,
                 key_version,
             });
-            (r.net.calls_to(key), r.events().len())
+            let answered: Vec<u64> = (r.events().iter())
+                .filter_map(|e| match e {
+                    Event::Owned { key_version, .. } => Some(*key_version),
+                    _ => None,
+                })
+                .collect();
+            (r.net.calls_to(key), answered)
         };
-        assert_eq!(ask("FIRSTKEY", 0), (1, 1));
+        assert_eq!(ask("FIRSTKEY", 0), (1, vec![0]));
         version.fetch_add(1, Ordering::Relaxed);
-        assert_eq!(ask("OLDKEY", 0), (0, 0));
-        assert_eq!(ask("NEWKEY", 1), (1, 1));
+        assert_eq!(ask("OLDKEY", 0), (0, vec![]));
+        assert_eq!(ask("NEWKEY", 1), (1, vec![1]));
     }
 
     /// The owned list is kept for readers that cannot fetch it, without the key; a fresh one in the

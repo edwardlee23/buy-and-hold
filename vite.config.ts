@@ -10,5 +10,11 @@ export default defineConfig({
     build: { target: "chrome120", outDir: "dist", emptyOutDir: true },
     // A busy machine (a build alongside) slows every key typed in a test by several times: the
     // limits are for tests that hang, not for slow ones.
-    test: { environment: "jsdom", setupFiles: ["./src/test/setup.ts"], testTimeout: 20_000 },
+    test: {
+        environment: "jsdom",
+        setupFiles: ["./src/test/setup.ts"],
+        testTimeout: 20_000,
+        // Without this a test that reads style.css gets an empty text.
+        css: true,
+    },
 });

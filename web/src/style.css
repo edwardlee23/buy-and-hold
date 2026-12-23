@@ -173,6 +173,34 @@ header + .center {
     background: none;
 }
 
+.small[aria-disabled="true"] {
+    color: var(--muted);
+    opacity: 0.4;
+}
+
+/* Apart from the sort levels, as it is not one of them. The toolbar has no room for it at the
+   window's first size. */
+.bar > .end {
+    margin-left: auto;
+}
+
+/* The titles take the room that is left, so the buttons line up. */
+.columns {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.columns li {
+    display: flex;
+    align-items: center;
+}
+
+.columns label {
+    flex: 1;
+    margin-right: 12px;
+}
+
 .sort-key {
     display: inline-flex;
     align-items: center;

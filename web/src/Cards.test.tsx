@@ -36,6 +36,20 @@ test("a card colours its reviews value by the rating class, and leaves it plain 
     expect(value(/Game 2/).className).toBe("");
 });
 
+test("a wishlist card shows its price and the price's mark, not the discount", async () => {
+    const rows = sampleRows(1);
+    for (const r of rows) {
+        r.c[13] = "NT$ 80";
+        r.c[14] = "-70%";
+        r.s = "史低"; // cjk-ok: zh-TW sample state
+    }
+    const shown = { choice: "Wishlist", label: "願望清單" } as const; // cjk-ok: zh-TW sample state
+    await start(sampleUi({ layout: "Cards", shown }), rows);
+    const card = screen.getByRole("option", { name: /Game 1/ });
+    expect(card.lastElementChild?.textContent).toBe("史低NT$ 80"); // cjk-ok: zh-TW sample state
+    expect(card.textContent).not.toContain("-70%");
+});
+
 test("a card without reviews or status shows neither, and no label", async () => {
     const rows = sampleRows(1);
     for (const r of rows) {

@@ -864,8 +864,8 @@ struct Shard {
     stamp: FileStamp,
     /// The apps of the last reading that succeeded; None when none has.
     apps: Option<AppMetaMap>,
-    /// The last reading failed (the apps, if any, are from before).
-    failed: bool,
+    /// Why the last reading failed (the apps, if any, are from before); None when it did not.
+    failed: Option<SteamError>,
     /// Missing from the last listing; dropped when it is missing from the next one too.
     missing: bool,
 }
@@ -931,12 +931,11 @@ impl AppInfoReader {
             keep
         });
         let mut out = AppMetaLoad::default();
-        let mut first_error = None;
         for &(number, stamp) in &before.shards {
             let current = self
                 .shards
                 .get(&number)
-                .is_some_and(|s| s.stamp == stamp && !(retry_failed && s.failed));
+                .is_some_and(|s| s.stamp == stamp && !(retry_failed && s.failed.is_some()));
             if current {
                 continue;
             }
@@ -945,7 +944,7 @@ impl AppInfoReader {
             let shard = self.shards.entry(number).or_insert(Shard {
                 stamp,
                 apps: None,
-                failed: false,
+                failed: None,
                 missing: false,
             });
             shard.stamp = stamp;
@@ -953,10 +952,9 @@ impl AppInfoReader {
                 Ok(load) => {
                     out.skipped += load.skipped;
                     shard.apps = Some(load.map);
-                    shard.failed = false;
+                    shard.failed = None;
                 }
                 Err((e, apps)) => {
-                    shard.failed = true;
                     // A file that changed since the stamp is being written: it is read again
                     // once it has settled, so it is not reported now.
                     let settled = std::fs::metadata(&path).is_ok_and(|m| file_stamp(&m) == stamp);
@@ -966,15 +964,22 @@ impl AppInfoReader {
                             None => out.unread_shards += 1,
                         }
                     }
-                    first_error.get_or_insert(e);
+                    shard.failed = Some(e);
                 }
             }
         }
-        self.failed = self.shards.values().any(|s| s.failed);
-        if let Some(e) = first_error
-            && self.shards.values().all(|s| s.apps.is_none())
-        {
-            return Err(e);
+        self.failed = self.shards.values().any(|s| s.failed.is_some());
+        // No data and a failure, also one from an earlier reading: an error, so the app keeps what
+        // it had. The error is handed over with its shard, which is then read again next time.
+        let no_data = |s: &Shard| s.apps.as_ref().is_none_or(AppMetaMap::is_empty);
+        if self.shards.values().all(no_data) {
+            for (number, _) in &before.shards {
+                if self.shards.get(number).is_some_and(|s| s.failed.is_some())
+                    && let Some(e) = self.shards.remove(number).and_then(|s| s.failed)
+                {
+                    return Err(e);
+                }
+            }
         }
         for apps in self.shards.values().filter_map(|s| s.apps.as_ref()) {
             out.map
@@ -2183,6 +2188,48 @@ pub(crate) mod tests {
         let load = read(&mut reader, &root.0, true).unwrap();
         assert_eq!(tags(&load), [(100, vec![1]), (200, vec![2])]);
         assert!(!reader.failed());
+    }
+
+    /// With no data left, a shard that failed in an earlier reading and has not changed since is
+    /// an error as well: "read, and no app has any data" would be wrong.
+    #[test]
+    fn reader_without_data_reports_a_shard_that_failed_before() {
+        let names_shard = |r: Result<AppMetaLoad, SteamError>, name: &str| match r {
+            Err(SteamError::Parse(p, _)) => assert!(p.ends_with(name), "{p:?}"),
+            other => panic!("expected a parse error, got {other:?}"),
+        };
+        let remove = |root: &ShardRoot, number| {
+            std::fs::remove_file(shard_dir(&root.0).join(shard_name(number))).unwrap();
+        };
+        // Both unreadable, then one of them goes away.
+        let root = ShardRoot::new("no-data-a");
+        root.shard(1, b"garbage", 0);
+        root.shard(2, b"garbage", 0);
+        let mut reader = AppInfoReader::default();
+        names_shard(read(&mut reader, &root.0, false), "appinfo_01.vdf");
+        remove(&root, 2);
+        for _ in 0..3 {
+            names_shard(read(&mut reader, &root.0, false), "appinfo_01.vdf");
+            assert!(reader.failed());
+        }
+        // The only good one goes away; its apps are kept for one listing.
+        let root = ShardRoot::new("no-data-b");
+        root.shard(1, &tagged_shard(1, 100, 1), 0);
+        root.shard(2, b"garbage", 0);
+        let mut reader = AppInfoReader::default();
+        read(&mut reader, &root.0, false).unwrap();
+        remove(&root, 1);
+        let load = read(&mut reader, &root.0, false).unwrap();
+        assert_eq!(tags(&load), [(100, vec![1])]);
+        names_shard(read(&mut reader, &root.0, false), "appinfo_02.vdf");
+        // A shard that can be read but holds no app is no data either.
+        root.shard(1, &build_shard(1, &[]), 10);
+        names_shard(read(&mut reader, &root.0, false), "appinfo_02.vdf");
+        // Without a failure it is: Steam knows no app.
+        remove(&root, 2);
+        read(&mut reader, &root.0, false).unwrap();
+        let load = read(&mut reader, &root.0, false).unwrap();
+        assert!(load.map.is_empty() && !reader.failed());
     }
 
     /// The single file is read when it is there and no shard is newer.

@@ -39,11 +39,10 @@ pub(super) fn players_of(cache: &Cache, appid: u32, now: i64) -> (Option<u32>, b
 }
 
 impl App {
-    /// Whether the table's column is shown (unless its saved width folds it away), or a sort level
-    /// uses it.
+    /// Whether the table's column is shown (unless the user hides it), or a sort level uses it.
     pub(super) fn shows(&self, column: &str, field: SortField) -> bool {
         let s = &self.settings;
-        (s.layout == Layout::Table && s.column_widths.get(column) != Some(&0))
+        (s.layout == Layout::Table && s.column_shown(column))
             || s.sort.iter().any(|k| k.field == field)
     }
 
@@ -728,16 +727,20 @@ mod tests {
         assert_eq!(asked(&mut app, &jobs), [[0_u32; 0]]);
         send(&mut app, json!({"type": "layout", "layout": "Table"}));
         assert_eq!(asked(&mut app, &jobs), [[1, 2]]);
-        // Folded away, then wide again.
-        let widths = |width: u16| {
-            let widths: Vec<_> = (super::super::columns::COLUMNS.iter())
-                .map(|c| (c.id == COLUMN).then_some(width))
-                .collect();
-            json!({"type": "column_widths", "widths": widths})
-        };
-        send(&mut app, widths(0));
+        let show = |shown: bool| json!({"type": "show_column", "id": COLUMN, "shown": shown});
+        app.take_changes();
+        send(&mut app, show(false));
         assert_eq!(asked(&mut app, &jobs), [[0_u32; 0]]);
-        send(&mut app, widths(80));
+        assert_eq!(app.take_changes(), Some(true), "the pending mark is gone");
+        send(&mut app, show(true));
+        assert_eq!(asked(&mut app, &jobs), [[1, 2]]);
+        // A hidden column still counts for a sort or a filter.
+        send(&mut app, show(false));
+        send(&mut app, json!({"type": "add_sort", "field": "Players"}));
+        assert_eq!(asked(&mut app, &jobs), [[1, 2]]);
+        send(&mut app, json!({"type": "remove_sort", "field": "Players"}));
+        assert_eq!(asked(&mut app, &jobs), [[0_u32; 0]]);
+        send(&mut app, json!({"type": "reset_columns"}));
         assert_eq!(asked(&mut app, &jobs), [[1, 2]]);
     }
 }
