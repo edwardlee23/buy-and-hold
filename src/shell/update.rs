@@ -290,7 +290,7 @@ mod tests {
             key.is_some_and(|k| !k.is_empty()),
             "a key or the placeholder"
         );
-        // Until the real key is set (see AGENTS.md, Releases), the app checks nothing.
+        // A build that has the placeholder (see AGENTS.md, Releases) checks nothing.
         assert!(!can_update(Some(PLACEHOLDER_PUBKEY)));
     }
 }

@@ -128,8 +128,8 @@ impl Worker {
         }
     }
 
-    /// Wishlist: the cache from within 1 day is used as it is; fetched when stale or missing. An empty or private one is not written to the cache (after going public,
-    /// "fetch again" tries again), and the old list is deleted, so it is not brought out again when the next fetch fails. When the fetch fails, old data is kept if there is any (the error goes to the error bar); only without it is the failure reported.
+    /// Wishlist: the cache from within 1 day is used as it is; fetched when stale or missing. An empty or private one replaces the old list in the cache, so that list
+    /// is not brought out again when the next fetch fails, but it is never used here: the next request fetches again, and finds a list that went public. When the fetch fails, old data is kept if there is any (the error goes to the error bar); only without it is the failure reported.
     pub(super) fn fetch_wishlist(
         &mut self,
         steamid64: u64,

@@ -126,7 +126,7 @@ To go back to how it was before a restore:
 Windows only. You need:
 
 - Rust 1.96 or later (MSVC toolchain)
-- Node.js 24 or later
+- Node.js 24.2 or later
 - WebView2 (included in Windows 11)
 
 ```

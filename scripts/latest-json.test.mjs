@@ -232,7 +232,7 @@ test("latest.json is written with a signature that verifies against the key", ()
 test("the command line writes no latest.json for a signature it cannot verify", () => {
     const dir = mkdtempSync(join(tmpdir(), "latest-json-"));
     try {
-        // The committed key is the placeholder until the real one exists (AGENTS.md, Releases).
+        // Signed with another key than the committed one, whose private half no test has.
         writeFileSync(join(dir, "setup.exe"), "an installer");
         writeFileSync(
             join(dir, "setup.exe.sig"),

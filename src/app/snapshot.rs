@@ -149,7 +149,7 @@ struct RegionItem {
     name: String,
 }
 
-/// The text before and after an amount in the currency of the store region.
+/// The text before and after an amount in the currency of a region.
 #[derive(Serialize)]
 struct Currency {
     before: String,

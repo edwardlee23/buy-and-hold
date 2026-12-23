@@ -104,7 +104,10 @@ export type Ui = {
     filter: Filter;
     /** The number of active conditions in "more filters". */
     extra_count: number;
-    /** The text before and after an amount in the currency of the store region. */
+    /**
+     * The text before and after the price limit, in the currency of the region the limit was set
+     * in, which may not be the current store region.
+     */
     currency: { before: string; after: string };
     tag_text: string;
     tag_options: Option[];

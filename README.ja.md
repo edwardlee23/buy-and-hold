@@ -126,7 +126,7 @@ $key.Close()
 Windows 専用です。次のものが必要です。
 
 - Rust 1.96 以降（MSVC ツールチェーン）
-- Node.js 24 以降
+- Node.js 24.2 以降
 - WebView2（Windows 11 に含まれています）
 
 ```

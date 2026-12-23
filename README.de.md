@@ -126,7 +126,7 @@ So kehrst du zum Stand vor einer Wiederherstellung zurück:
 Nur unter Windows. Du brauchst:
 
 - Rust 1.96 oder neuer (MSVC-Toolchain)
-- Node.js 24 oder neuer
+- Node.js 24.2 oder neuer
 - WebView2 (in Windows 11 enthalten)
 
 ```
