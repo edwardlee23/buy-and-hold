@@ -97,7 +97,7 @@ pub enum Job {
     OwnedGames {
         key: String,
         steamid64: u64,
-        /// The KeyVersion when sent; a different version when taken out means the key was deleted, so no more requests are sent.
+        /// The KeyVersion when sent; a different version when taken out means the key was replaced or deleted, so no more requests are sent.
         key_version: u64,
     },
     /// The key was deleted: stop the friend and achievement queries that use it, and keep nothing of it in memory.
@@ -183,6 +183,8 @@ pub enum Event {
     Owned {
         /// Which account this result was fetched for; the UI uses it to drop old results from before an account switch.
         steamid64: u64,
+        /// The one of the request; the UI uses it to drop results for a key that was replaced or deleted since.
+        key_version: u64,
         result: Result<Vec<OwnedGame>, String>,
     },
     /// One friend's game library.
@@ -212,7 +214,7 @@ fn now_secs() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
-/// Number of times the key was deleted, shared by the interface and the worker: only so can a queued job know the key it carries has been deleted.
+/// Number of times the key was replaced or deleted, shared by the interface and the worker: only so can a queued job know the key it carries is outdated.
 pub type KeyVersion = Arc<AtomicU64>;
 
 /// Called when there are new events, telling the interface to collect them; called on the background thread.
@@ -578,7 +580,11 @@ impl Worker {
                     return;
                 }
                 let result = self.fetch_owned(&key, steamid64);
-                self.send(Event::Owned { steamid64, result });
+                self.send(Event::Owned {
+                    steamid64,
+                    key_version,
+                    result,
+                });
             }
             Job::Wishlist { steamid64 } => {
                 let result = self.fetch_wishlist(steamid64);
@@ -1350,12 +1356,18 @@ mod tests {
                 steamid64: ME,
                 key_version,
             });
-            (r.net.calls_to(key), r.events().len())
+            let answered: Vec<u64> = (r.events().iter())
+                .filter_map(|e| match e {
+                    Event::Owned { key_version, .. } => Some(*key_version),
+                    _ => None,
+                })
+                .collect();
+            (r.net.calls_to(key), answered)
         };
-        assert_eq!(ask("FIRSTKEY", 0), (1, 1));
+        assert_eq!(ask("FIRSTKEY", 0), (1, vec![0]));
         version.fetch_add(1, Ordering::Relaxed);
-        assert_eq!(ask("OLDKEY", 0), (0, 0));
-        assert_eq!(ask("NEWKEY", 1), (1, 1));
+        assert_eq!(ask("OLDKEY", 0), (0, vec![]));
+        assert_eq!(ask("NEWKEY", 1), (1, vec![1]));
     }
 
     /// The owned list is kept for readers that cannot fetch it, without the key; a fresh one in the

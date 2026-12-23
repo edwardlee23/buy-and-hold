@@ -576,6 +576,7 @@ mod tests {
         ];
         ev.send(Event::Owned {
             steamid64: 1,
+            key_version: 0,
             result: Ok(games.into_iter().map(|(_, g)| g).collect()),
         })
         .unwrap();

@@ -912,8 +912,12 @@ impl App {
                     self.thumbs.failed(appid);
                     self.touch(true);
                 }
-                Event::Owned { steamid64, .. }
-                    if !accept_owned(
+                Event::Owned {
+                    steamid64,
+                    key_version,
+                    ..
+                } if key_version != self.key_version.load(Ordering::Relaxed)
+                    || !accept_owned(
                         self.current_account().map(|a| a.steamid64),
                         steamid64,
                         self.key.value().is_some(),
@@ -1001,11 +1005,11 @@ impl App {
             if self.accounts.is_empty() {
                 self.request_accounts();
             } else if let Some(loader) = &self.loader {
+                loader.list_accounts();
                 loader.reload();
             }
         }
         self.send_prices();
-                loader.list_accounts();
         if let Some(ids) = self.visible_appids().filter(|ids| !ids.is_empty()) {
             self.send(Job::Refresh(lang(), ids));
         }
@@ -1055,6 +1059,7 @@ mod tests {
             ev_tx
                 .send(Event::Owned {
                     steamid64: 1,
+                    key_version: 0,
                     result: Err("x".into()),
                 })
                 .unwrap();
@@ -1080,6 +1085,7 @@ mod tests {
             &ev_tx,
             vec![Event::Owned {
                 steamid64: 1,
+                key_version: 0,
                 result: Err("HTTP error: 500".into()),
             }],
         );
@@ -1103,6 +1109,7 @@ mod tests {
         ev_tx
             .send(Event::Owned {
                 steamid64: 1,
+                key_version: 0,
                 result: Err("x".into()),
             })
             .unwrap();
@@ -1184,6 +1191,7 @@ mod tests {
             &ev_tx,
             vec![Event::Owned {
                 steamid64: 1,
+                key_version: 0,
                 result: Ok(vec![owned_game(5), owned_game(6)]),
             }],
         );
@@ -1198,6 +1206,7 @@ mod tests {
         app.owned.start_loading();
         let owned = |steamid64| Event::Owned {
             steamid64,
+            key_version: 0,
             result: Ok(vec![owned_game(5)]),
         };
         deliver(&mut app, &ev_tx, vec![owned(2)]);
@@ -1616,6 +1625,7 @@ mod tests {
             &ev_tx,
             vec![Event::Owned {
                 steamid64: 1,
+                key_version: 0,
                 result: Err("HTTP error: 500".into()),
             }],
         );
@@ -1645,6 +1655,7 @@ mod tests {
             &ev_tx,
             vec![Event::Owned {
                 steamid64: 1,
+                key_version: 0,
                 result: Ok(vec![owned_game(5)]),
             }],
         );
@@ -1667,6 +1678,7 @@ mod tests {
             &ev_tx,
             vec![Event::Owned {
                 steamid64: 1,
+                key_version: 0,
                 result: Ok(vec![owned_game(5), owned_game(6)]),
             }],
         );
@@ -1748,18 +1760,6 @@ mod tests {
         assert!(app.settings_dirty.is_none());
     }
 
-    #[test]
-    fn refresh_rereads_steam_files() {
-        let root =
-            TempRoot(std::env::temp_dir().join(format!("scs-ui-reread-{}", std::process::id())));
-        let _ = std::fs::remove_dir_all(&root.0);
-        let dir = root.0.join("userdata/1/config/cloudstorage");
-        std::fs::create_dir_all(&dir).unwrap();
-        let put = |appid: u32| {
-            let json = format!(
-                r#"[["user-collections.uc-a", {{"value": "{{\"id\":\"uc-a\",\"name\":\"A\",\"added\":[{appid}]}}"}}]]"#
-            );
-            std::fs::write(dir.join("cloud-storage-namespace-1.json"), json).unwrap();
     /// Writes loginusers.vdf with these accounts, the last one the most recent, and gives each a
     /// data folder.
     fn sign_in(root: &std::path::Path, ids: &[u32]) {
@@ -1832,6 +1832,18 @@ mod tests {
         assert_eq!(app.load_gen, generation + 1);
     }
 
+    #[test]
+    fn refresh_rereads_steam_files() {
+        let root =
+            TempRoot(std::env::temp_dir().join(format!("scs-ui-reread-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&root.0);
+        let dir = root.0.join("userdata/1/config/cloudstorage");
+        std::fs::create_dir_all(&dir).unwrap();
+        let put = |appid: u32| {
+            let json = format!(
+                r#"[["user-collections.uc-a", {{"value": "{{\"id\":\"uc-a\",\"name\":\"A\",\"added\":[{appid}]}}"}}]]"#
+            );
+            std::fs::write(dir.join("cloud-storage-namespace-1.json"), json).unwrap();
         };
         put(1);
         let (mut app, _jobs, _ev_tx) = app();
@@ -1853,6 +1865,7 @@ mod tests {
             &ev_tx,
             vec![Event::Owned {
                 steamid64: 1,
+                key_version: 0,
                 result: Ok(vec![owned_game(1)]),
             }],
         );
@@ -2746,6 +2759,7 @@ mod tests {
             vec![
                 Event::Owned {
                     steamid64: STEAMID,
+                    key_version: 0,
                     result: Ok(games),
                 },
                 Event::Wishlist {
