@@ -359,6 +359,8 @@ mod tests {
             r#""k" "\"{{{""#,
             r#""k" "\\" "{{{" "v""#,
             "// {{{ \"\n",
+            // Only at the top level does it include a file.
+            r#"#base "x""#,
         ] {
             let text = nested(64, inside);
             assert!(parse_key_values(&text).is_ok(), "{inside}");
