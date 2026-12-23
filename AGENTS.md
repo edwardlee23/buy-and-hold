@@ -37,7 +37,7 @@ cargo is usually in `%USERPROFILE%\.cargo\bin\cargo.exe` and may not be on PATH:
 - Prices follow the store region (`src/region.rs`, the `region` setting, taken from the Windows region on a new install): a worker price job carries its region, and a reply is stored under the region of its request. The Taiwan cache key `price` has no suffix. Price records, backups and the price cap all record the region, are compared only within one region, and are never converted between currencies; data from before regions existed counts as Taiwan. Price text (symbol, its position, decimals, thousands separator) depends only on the region, never on the interface language.
 - When sorting, missing values always go last (ascending or descending).
 - The rules (sorting, filtering, column texts, whether a menu item can be chosen) are all in Rust, in `src/app/`; the front end only shows things and collects input. `src/app/snapshot.rs`, `src/app/action.rs` and `web/src/types.ts` are one contract and change together.
-- The API key never goes back to the front end, only whether one is set. A new command needs `build.rs`, `src/shell/mod.rs` and `capabilities/main.json` changed together.
+- The API key never goes back to the front end, only whether one is set. A new command needs `build.rs`, `src/shell/mod.rs`, `capabilities/main.json` and `web/src/api.ts` changed together; a test in `src/shell/mod.rs` compares them.
 - Parsing and sorting are pure functions, unit tested with invented sample data; samples must not contain a real SteamID, accountid or collection name.
 
 ## Merging and dependency updates
