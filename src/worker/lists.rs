@@ -266,6 +266,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn unreadable_owned_games_keep_the_last_list() {
+        for unreadable in [
+            r#"{"response":{"game_count":3}}"#,
+            r#"{"response":{"game_count":3,"games":{}}}"#,
+            r#"{"response":{"error":"x"}}"#,
+        ] {
+            let mut r = Rig::new();
+            let good = r#"{"response":{"game_count":1,"games":[{"appid":40}]}}"#;
+            put(&r.w.cache, 0, Source::Owned(1), good, now_secs());
+            r.net.route("GetOwnedGames", Reply::ok(unreadable));
+            assert!(r.w.fetch_owned("K", 1).is_err(), "{unreadable}");
+            let kept = r.w.cache.body(0, Source::Owned(1)).unwrap();
+            assert_eq!(kept.as_deref(), Some(good), "{unreadable}");
+        }
+    }
+
     /// The fake network error text holds the whole URL with the key: the message fetch_owned returns to the UI must not hold the key.
     #[test]
     fn owned_games_network_error_hides_key() {
