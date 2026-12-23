@@ -694,6 +694,28 @@ fn a_minimum_without_recent_counts_is_explained() {
     assert!(!run.err.contains(note), "{}", run.err);
 }
 
+/// The same for the conditions on the last update, which none of these games has.
+#[test]
+fn conditions_without_known_updates_are_explained() {
+    let pc = Pc::new("updates");
+    let note = "the app knows none for these games";
+    for set in [
+        (|f| f.updated_within = Some(3)) as fn(&mut crate::model::Filter),
+        |f| f.not_updated_for = Some(3),
+    ] {
+        pc.settings(|s| {
+            s.filter.clear_extra();
+            set(&mut s.filter);
+        });
+        let run = pc.bnh(&["list", "--json"]);
+        assert_eq!((run.code, run.ids()), (0, vec![]));
+        assert!(run.err.contains(note), "{}", run.err);
+        let run = pc.bnh(&["list", "--json", "--no-filter"]);
+        assert_eq!(run.ids().len(), 4);
+        assert!(!run.err.contains(note), "{}", run.err);
+    }
+}
+
 /// The counts the app fetched: in every format, sortable, and a table column only when there are some.
 #[test]
 fn players_are_listed_when_the_app_has_fetched_some() {

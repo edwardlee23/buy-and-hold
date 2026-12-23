@@ -218,6 +218,8 @@ pub struct Pending {
     pub price: bool,
     /// Number of players now (none less than a day old).
     pub players: bool,
+    /// The news that the last update comes from when appinfo has none.
+    pub updated: bool,
 }
 
 pub(super) fn or_status(value: Option<String>, pending: bool) -> String {
@@ -273,8 +275,7 @@ pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 15] {
         or_status(r.review.as_ref().map(format_review), p.reviews),
         // 0 is a count too.
         or_status(r.players.map(group_thousands), p.players),
-        // Last updated comes from the local appinfo, so it need not wait for the network.
-        or_status(r.last_update.map(format_date), false),
+        or_status(r.last_update.map(format_date), p.updated),
         // Use the store's own text when it has one (a planned quarter, say), else the release date.
         or_status(
             r.release_date
@@ -438,10 +439,10 @@ mod tests {
                 tags: true,
                 price: true,
                 players: true,
+                updated: true,
             };
             let t = cell_texts(&r, all_pending);
-            // Last updated comes from the local appinfo; without it there is no data, not "…".
-            assert_eq!(t[2..7], ["…", "…", "…", "無資料", "…"]); // cjk-ok: zh-TW wording
+            assert_eq!(t[2..7], ["…"; 5]);
             let t = cell_texts(&r, Pending::default());
             assert_eq!(t[2..7], ["無資料"; 5]); // cjk-ok: zh-TW wording
             assert_eq!(t[1], "無資料", "沒有分數"); // cjk-ok: zh-TW wording

@@ -28,6 +28,9 @@ export type Filter = {
     min_rating: number | null;
     min_reviews: number | null;
     min_players: number | null;
+    /** Months back from today. */
+    updated_within: number | null;
+    not_updated_for: number | null;
     year_from: number | null;
     year_to: number | null;
     hours_min: number | null;
@@ -202,6 +205,7 @@ export type Details = {
     achievement_lang: string | null;
     /** When the achievements' rates were fetched; read the list again when it changes. */
     achievement_rates_at: number | null;
+    news: News;
     /** The value and weight of each score factor, one per line. */
     score: string;
     history: GameHistory;
@@ -212,6 +216,16 @@ export type Details = {
     actions: GameActionItem[][];
     /** As in Ui. */
     version: number;
+};
+
+/** A game's news in the details panel (News in src/app/news.rs), the newest first. */
+export type News = {
+    /** The titles are plain text; link tells whether the item can be opened. */
+    items: { id: string; title: string; about: string; link: boolean }[];
+    /** Said in place of the items; null when there are some. */
+    note: string | null;
+    /** A reply may be on its way. */
+    awaited: boolean;
 };
 
 /** The order of the achievement list (AchievementOrder in src/app/achievements.rs). */
@@ -327,6 +341,8 @@ export type Action =
     /** A click on the table thumbnail; the back end decides between library and store page. */
     | { type: "open_thumb"; id: number }
     | { type: "open_store"; id: number }
+    /** An item of the game's news; the back end has its address. */
+    | { type: "open_news"; id: number; item: string }
     /** One of Steam's own actions for the game, or its install folder; done only when offered. */
     | { type: "game"; id: number; action: GameAction }
     | { type: "dismiss_error"; line: string }

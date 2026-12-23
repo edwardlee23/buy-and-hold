@@ -99,6 +99,8 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
             min_rating: null,
             min_reviews: null,
             min_players: null,
+            updated_within: null,
+            not_updated_for: null,
             year_from: null,
             year_to: null,
             hours_min: null,
@@ -240,6 +242,7 @@ export function sampleDetails(id: number): Details {
         ],
         achievement_lang: null,
         achievement_rates_at: null,
+        news: { items: [], note: "開發者沒有發布公告", awaited: false }, // cjk-ok: zh-TW wording
         score: "好評（信賴修正）：90 分 × 權重 4\n沒玩過：0 分 × 權重 2", // cjk-ok: zh-TW sample state
         history: { play: null, price: null },
         note: {
@@ -382,6 +385,7 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
         get_stats: () => sampleStats(),
         get_details: ({ id }) => ({ ...sampleDetails(Number(id)), version: version() }),
         get_achievements: () => sampleAchievements(),
+        request_news: () => undefined,
         // None by default, so the row menu keeps the same items whenever its keys are pressed.
         get_game_actions: () => [],
         finish_close: () => undefined,

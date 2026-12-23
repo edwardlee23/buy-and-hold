@@ -22,6 +22,7 @@ pub enum Asked {
     StoreInSteam,
     Library,
     StoreInBrowser,
+    News,
     Game(GameAction),
 }
 
@@ -185,6 +186,7 @@ impl App {
                 Asked::StoreInSteam => t!("store.steam_not_opened", error = e),
                 Asked::Library => t!("store.library_not_opened", error = e),
                 Asked::StoreInBrowser => t!("store.browser_not_opened", error = e),
+                Asked::News => t!("news.not_opened", error = e),
                 Asked::Game(action) => {
                     t!("game_action.not_done", action = action.label(), error = e)
                 }

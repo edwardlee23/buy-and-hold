@@ -87,7 +87,7 @@ pub fn row_from_cache(
         kind,
         tags,
         review,
-        // Last updated comes from appinfo; the UI fills it in.
+        // Last updated comes from appinfo, or else from the news; the UI fills it in.
         last_update: None,
         release_date,
         release_ts,

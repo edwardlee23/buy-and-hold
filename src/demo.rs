@@ -27,6 +27,7 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 
 use crate::cache::{Cache, Source};
 use crate::env::{Access, AppEnv, EnvProblem};
+use crate::fetch::parse::OWN_FEED;
 use crate::history::{History, PlaySource, Total};
 use crate::i18n::{Lang, LangChoice, set_lang, system_lang};
 use crate::notes::{NoteChange, NoteStatus, NotesStore};
@@ -110,12 +111,25 @@ struct Store {
     /// Players in the game when the facts were fetched; none when Steam has no count.
     #[serde(default)]
     players: Option<u32>,
+    /// The developer's own latest news, the newest first; none for a game without any.
+    #[serde(default)]
+    news: Vec<NewsDef>,
     /// Only for a game whose achievements the demo player has.
     #[serde(default)]
     achievements: Vec<AchievementDef>,
     /// Prices by store region code (`US`, `TW`).
     #[serde(default)]
     price: HashMap<String, Price>,
+}
+
+#[derive(Clone, Deserialize)]
+struct NewsDef {
+    title: String,
+    /// Unix time.
+    date: i64,
+    /// Steam's name of the feed.
+    feed: String,
+    url: String,
 }
 
 #[derive(Clone, Deserialize)]
@@ -543,7 +557,7 @@ fn encode(nodes: &[Kv], table: &mut Vec<String>, out: &mut Vec<u8>) {
 
 /// appcache\appinfo.vdf (version 0x29) with each game's type, store tags, store categories,
 /// supported languages, controller support and Steam Deck compatibility. The last update is left
-/// out: no public source without a key has it.
+/// out, as no public source has it without a key: the demo's comes from the news.
 fn appinfo(lib: &Library) -> Vec<u8> {
     let mut table = Vec::new();
     let mut out = Vec::new();
@@ -721,6 +735,14 @@ fn write_data(
             Source::Players,
             &json!({"response": response}).to_string(),
         )?;
+        let news: Vec<_> = (store.news.iter().enumerate())
+            .map(|(i, n)| {
+                json!({"gid": i.to_string(), "title": n.title, "url": n.url, "date": n.date,
+                       "feedlabel": n.feed, "feedname": OWN_FEED})
+            })
+            .collect();
+        let body = json!({"appnews": {"appid": id, "newsitems": news}});
+        put(id, Source::News, &body.to_string())?;
     }
     for g in (lib.games.iter()).filter(|g| !g.store.achievements.is_empty()) {
         for l in LANGS {
@@ -796,9 +818,6 @@ fn write_data(
         } else {
             Region::Us
         },
-        // The last update has no public source the demo could take it from, so its column, empty
-        // on every row, is folded away.
-        column_widths: HashMap::from([(UPDATED_COLUMN.to_string(), 0)]),
         ..Settings::default()
     };
     save_settings(&data.join("settings.json"), &settings).map_err(|e| e.to_string())?;
@@ -844,9 +863,6 @@ fn write_notes(path: &Path, lib: &Library, lang: Lang, now: i64) -> Result<(), S
     }
     Ok(())
 }
-
-/// The column of the last update, which the demo has no data for.
-const UPDATED_COLUMN: &str = "updated";
 
 /// How far back the play records go, in days.
 const HISTORY_DAYS: i64 = 90;
@@ -1272,15 +1288,7 @@ mod tests {
         assert_eq!(settings.account_id, Some(ACCOUNT_ID));
         assert_eq!(settings.language, LangChoice::Fixed(Lang::ZhTw));
         assert_eq!(settings.region, Region::Tw);
-        assert_eq!(
-            settings.column_widths,
-            HashMap::from([(UPDATED_COLUMN.to_string(), 0)])
-        );
-        assert!(
-            crate::app::columns::COLUMNS
-                .iter()
-                .any(|c| c.id == UPDATED_COLUMN)
-        );
+        assert!(settings.column_widths.is_empty(), "every column is shown");
         let names = |views: &[crate::settings::View]| -> Vec<String> {
             views.iter().map(|v| v.name.clone()).collect()
         };
@@ -1562,6 +1570,31 @@ mod tests {
             let body = cache.body(id, Source::Players).unwrap().unwrap();
             assert_eq!(parse_players(&body).unwrap(), store.players, "{id}");
         }
+    }
+
+    /// Every game has the last update that its news gives, and no news lies in the future.
+    #[test]
+    fn games_have_their_news_and_last_update() {
+        use crate::fetch::parse::{last_announcement, parse_news};
+        let dir = TempDir::new("news");
+        let env = build(&dir.0, Lang::En, NOW, None).unwrap();
+        let cache = Cache::open(&env.data_dir().join("cache.sqlite")).unwrap();
+        let lib = library();
+        let all = (lib.games.iter().map(|g| (g.appid, &g.store)))
+            .chain(lib.wishlist.iter().map(|w| (w.appid, &w.store)));
+        let mut dated = 0;
+        for (id, store) in all {
+            let body = cache.body(id, Source::News).unwrap().unwrap();
+            let items = parse_news(&body).unwrap();
+            assert_eq!(items.len(), store.news.len(), "{id}");
+            assert!(items.iter().all(|i| i.url.starts_with("https://")), "{id}");
+            assert_eq!(
+                last_announcement(&items),
+                store.news.first().map(|n| n.date)
+            );
+            dated += usize::from(!items.is_empty());
+        }
+        assert!(dated > 40, "{dated}");
     }
 
     /// One game has its achievements: some unlocked, a rare and a hidden one among them.

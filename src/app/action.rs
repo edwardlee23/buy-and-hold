@@ -131,6 +131,11 @@ pub enum Action {
     OpenStore {
         id: u32,
     },
+    /// Open an item of the game's news in the browser; the address is the one in the cache.
+    OpenNews {
+        id: u32,
+        item: String,
+    },
     /// One of Steam's own actions for the game, or its install folder (see game_actions.rs);
     /// done only when the game has it now.
     Game {
@@ -376,6 +381,7 @@ impl App {
             Action::OpenStore { id } => {
                 self.hand_over(Asked::StoreInBrowser, Task::Open(store_url(id)));
             }
+            Action::OpenNews { id, item } => self.open_news(id, &item),
             Action::Game { id, action } => self.run_game_action(id, action),
             Action::DismissError { line } => self.errors.dismiss(&line),
             Action::DismissDropped => self.errors.clear_dropped(),
@@ -415,6 +421,8 @@ impl App {
     fn score_changed(&mut self) {
         self.mark_dirty();
         self.rescore();
+        // One of its factors is the last update.
+        self.players_change();
     }
 }
 
@@ -426,7 +434,8 @@ const OPENER: &str = "explorer.exe";
 #[cfg(test)]
 const OPENER: &str = "buy-and-hold-test-no-such-program.exe";
 
-/// The addresses are all made here (and in game_actions.rs); the front end only gives an appid.
+/// The addresses are made here and in game_actions.rs, or come from a game's news and are checked
+/// (news.rs); the front end only gives ids.
 /// The demo opens nothing: its games do not exist, and it hands no address to the system.
 pub(super) fn open(url: impl AsRef<std::ffi::OsStr>) -> std::io::Result<()> {
     if cfg!(feature = "demo") && !cfg!(test) {

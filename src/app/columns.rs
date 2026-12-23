@@ -202,6 +202,7 @@ pub fn header_hint(
         SortField::Price => format!("{}\n{how}", price_hint(rows, region)),
         SortField::Recent => format!("{}\n{how}", recent_hint(rows, since)),
         SortField::Players => format!("{}\n{how}", t!("header.players")),
+        SortField::LastUpdate => format!("{}\n{how}", t!("header.updated")),
         _ => how,
     }
 }
@@ -440,9 +441,11 @@ mod tests {
                 header_hint(SortField::Recent, &[], day, Region::Tw),
                 header_hint(SortField::Recent, &[], None, Region::Tw),
                 header_hint(SortField::Players, &[], day, Region::Tw),
+                header_hint(SortField::LastUpdate, &[], day, Region::Tw),
             ]
         };
         let zh = "點擊：只依此欄排序（再點切換方向）\nShift+點擊：加為下一層"; // cjk-ok: zh-TW wording
+        let updated = "這台電腦上 Steam 記錄的最近更新；沒有時改用開發者在 Steam 的最新公告日期"; // cjk-ok: zh-TW wording
         assert_eq!(
             with_lang(Lang::ZhTw, hints),
             [
@@ -451,6 +454,7 @@ mod tests {
                 format!("近 30 天的遊玩時數，由本程式的紀錄計算；從 2026-12-01 開始記錄\n{zh}"), // cjk-ok: zh-TW wording
                 format!("近 30 天的遊玩時數，由本程式的紀錄計算；還沒有紀錄\n{zh}"), // cjk-ok: zh-TW wording
                 format!("現在正在玩的人數，由 Steam 提供；最多每小時更新一次\n{zh}"), // cjk-ok: zh-TW wording
+                format!("{updated}\n{zh}"),
             ]
         );
         let en = "Click: sort by this column only (again to reverse)\n\
@@ -464,6 +468,10 @@ mod tests {
                 format!("{recent} recorded since 2026-12-01\n{en}"),
                 format!("{recent} no records yet\n{en}"),
                 format!("Players in the game now, from Steam; updated at most once an hour\n{en}"),
+                format!(
+                    "The last update known on this computer, or else the developer’s latest \
+                     announcement on Steam\n{en}"
+                ),
             ]
         );
     }

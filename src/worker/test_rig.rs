@@ -107,13 +107,13 @@ impl Rig {
         self.rx.try_iter().collect()
     }
 
-    /// Does the jobs, then asks for the number of players as long as it can.
-    pub(crate) fn work_players(&mut self, jobs: impl IntoIterator<Item = Job>) {
+    /// Does the jobs, then asks for what the table's lists have as long as it can.
+    pub(crate) fn work_lists(&mut self, jobs: impl IntoIterator<Item = Job>) {
         for job in jobs {
             self.w.handle(job);
         }
-        while self.w.players_ready() {
-            self.w.next_players();
+        while let Some(list) = self.w.list_ready() {
+            self.w.next_in_list(list);
         }
     }
 

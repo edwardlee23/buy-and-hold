@@ -1,12 +1,16 @@
 //! The number of players in each game now: which games to ask it for, and what the rows show.
+//! What is asked for the table's last update (news.rs) is looked up along with it.
 
 use std::collections::HashSet;
+
+use chrono::Local;
 
 use super::App;
 use super::data::now_secs;
 use super::format::{Pending, group_thousands, or_status};
 use crate::cache::{Cache, Cached, Source as CacheSource};
 use crate::fetch::parse::parse_players;
+use crate::filter::Bounds;
 use crate::model::{Filter, GameRow, SortField, filter_rows};
 use crate::settings::Layout;
 use crate::t;
@@ -35,14 +39,17 @@ pub(super) fn players_of(cache: &Cache, appid: u32, now: i64) -> (Option<u32>, b
 }
 
 impl App {
-    /// Whether anything on screen needs the counts: the table's column (unless its saved width
-    /// folds it away), a sort level or the filter.
-    fn players_wanted(&self) -> bool {
+    /// Whether the table's column is shown (unless its saved width folds it away), or a sort level
+    /// uses it.
+    pub(super) fn shows(&self, column: &str, field: SortField) -> bool {
         let s = &self.settings;
-        let column = s.layout == Layout::Table && s.column_widths.get(COLUMN) != Some(&0);
-        column
-            || s.filter.min_players.is_some()
-            || s.sort.iter().any(|k| k.field == SortField::Players)
+        (s.layout == Layout::Table && s.column_widths.get(column) != Some(&0))
+            || s.sort.iter().any(|k| k.field == field)
+    }
+
+    /// Whether anything on screen needs the counts.
+    fn players_wanted(&self) -> bool {
+        self.shows(COLUMN, SortField::Players) || self.settings.filter.min_players.is_some()
     }
 
     /// What is still on its way for a row; a count is not when nothing asks for it, and is when
@@ -51,6 +58,7 @@ impl App {
         let mut pending = self.pending.get(&appid).copied().unwrap_or_default();
         let forced = self.players_forced.contains(&appid);
         pending.players = forced || (pending.players && self.players_wanted());
+        pending.updated &= self.updates_wanted();
         pending
     }
 
@@ -70,19 +78,21 @@ impl App {
         or_status(players.map(group_thousands), forced || due)
     }
 
-    /// The games in the list, in its order. The threshold on the count itself is left out, as it
-    /// hides every game without a count.
-    fn players_rows(&self) -> Vec<&GameRow> {
+    /// The games in the list, in its order. The conditions on what is asked for here are left out,
+    /// as they hide every game without a count or an update.
+    fn asked_rows(&self) -> Vec<&GameRow> {
         let filter = Filter {
             min_players: None,
+            updated_within: None,
+            not_updated_for: None,
             ..self.settings.filter.clone()
         };
         filter_rows(&self.rows, &filter, &self.filter_context())
     }
 
-    /// Asks the worker for the counts that are due by now, after everything else it has to do:
-    /// first those the user asked for, then the missing ones, then the oldest. The new set takes
-    /// the place of what is left of the last one, so nothing piles up.
+    /// Asks the worker for the counts and last updates that are due by now, after everything else it
+    /// has to do: first those the user asked for, then the missing ones, then the oldest. The new
+    /// set takes the place of what is left of the last one, so nothing piles up.
     pub(super) fn request_players(&mut self) {
         if self.jobs.is_none() {
             return;
@@ -91,22 +101,50 @@ impl App {
         self.players_checked = now;
         self.players_changed = false;
         let wanted = self.players_wanted();
-        let mut due = match &self.cache {
-            Some(cache) => {
-                let ids: Vec<u32> = self.players_rows().iter().map(|r| r.appid).collect();
-                // The worker reports a cache that cannot be read.
-                (cache.due(CacheSource::Players, &ids, now)).unwrap_or_default()
-            }
+        let rows = self.asked_rows();
+        let shown: Vec<u32> = rows.iter().map(|r| r.appid).collect();
+        let due = |src, ids: &[u32]| match &self.cache {
+            // The worker reports a cache that cannot be read.
+            Some(cache) => cache.due(src, ids, now).unwrap_or_default(),
             None => Vec::new(),
         };
+        let counts = due(CacheSource::Players, &shown);
+        let updates = if self.updates_wanted() {
+            due(CacheSource::News, &self.without_update(&shown))
+        } else {
+            Vec::new()
+        };
+        // A game that one of the two hides for certain is not asked for the other. A value that is
+        // missing or due may still change.
+        let filter = &self.settings.filter;
+        let bounds = Bounds::of(filter, Local::now().date_naive());
+        let hidden = |due: &[(u32, Option<i64>)], hides: &dyn Fn(&GameRow) -> bool| {
+            let due: HashSet<u32> = due.iter().map(|(id, _)| *id).collect();
+            let sure = rows.iter().filter(|r| hides(r) && !due.contains(&r.appid));
+            sure.map(|r| r.appid).collect::<HashSet<u32>>()
+        };
+        let by_count = hidden(&counts, &|r| {
+            r.players.is_some() && r.players < filter.min_players
+        });
+        let by_update = hidden(&updates, &|r| {
+            r.last_update.is_some() && !bounds.update_matches(r.last_update)
+        });
         // Also when no count is wanted: the details may show one.
-        self.drop_old_counts(&due, now);
-        if !wanted {
-            due.clear();
-        }
+        self.drop_old_counts(&counts, now);
+        let updates = updates.into_iter().map(|(id, _)| id);
+        let updates = updates.filter(|id| !by_count.contains(id)).collect();
         let mut ids = self.players_forced.clone();
-        let rest = due.into_iter().map(|(id, _)| id);
-        ids.extend(rest.filter(|id| !self.players_forced.contains(id)));
+        if wanted {
+            let rest = counts.into_iter().map(|(id, _)| id);
+            ids.extend(
+                rest.filter(|id| !self.players_forced.contains(id) && !by_update.contains(id)),
+            );
+        }
+        self.send_lists(ids, updates);
+    }
+
+    /// Tells the worker which games to ask for their players and for their last update.
+    fn send_lists(&mut self, ids: Vec<u32>, updates: Vec<u32>) {
         if self.worker_gone {
             // Said when a job could not be sent; not again every minute.
             return;
@@ -115,6 +153,10 @@ impl App {
         if !ids.is_empty() || self.players_asked {
             self.players_asked = !ids.is_empty();
             self.send(Job::Players(ids));
+        }
+        if !updates.is_empty() || self.updates_asked {
+            self.updates_asked = !updates.is_empty();
+            self.send(Job::NewsOf(updates));
         }
     }
 
@@ -147,8 +189,13 @@ impl App {
     }
 
     /// Whether the window can be seen, that is not minimized or hidden; the shell says so before
-    /// each tick.
+    /// each tick. Once it cannot, the worker stops what it was still to ask for the table, but not
+    /// what the user asked for; when it is shown again, the next tick asks for the rest.
     pub fn set_window_shown(&mut self, shown: bool) {
+        if self.window_shown && !shown {
+            self.players_changed = true;
+            self.send_lists(self.players_forced.clone(), Vec::new());
+        }
         self.window_shown = shown;
     }
 
@@ -170,9 +217,14 @@ impl App {
     /// Why the minimum of the filter hides every game: none has a count that is recent enough.
     pub(crate) fn players_note(&self) -> Option<String> {
         self.settings.filter.min_players?;
-        let rows = self.players_rows();
-        let none = !rows.is_empty() && rows.iter().all(|r| r.players.is_none());
-        none.then(|| t!("cli.no_player_counts"))
+        self.none_known(|r| r.players.is_none())
+            .then(|| t!("cli.no_player_counts"))
+    }
+
+    /// Whether there are games in the list, and what a condition compares is missing for them all.
+    pub(super) fn none_known(&self, missing: impl Fn(&GameRow) -> bool) -> bool {
+        let rows = self.asked_rows();
+        !rows.is_empty() && rows.into_iter().all(missing)
     }
 }
 
@@ -187,6 +239,7 @@ mod tests {
     use crate::cache::CacheLocation;
     use crate::fetch::http::testing::Reply;
     use crate::model::SortKey;
+    use crate::steam::appinfo::AppMeta;
     use crate::worker::Event;
     use crate::worker::test_rig::Rig;
 
@@ -319,7 +372,7 @@ mod tests {
     /// The worker does what the App sent, and the App hears of it.
     fn work(app: &mut App, jobs: &Receiver<Job>, ev: &Sender<Event>, rig: &mut Rig) {
         app.renew_players();
-        rig.work_players(jobs.try_iter().filter(|j| matches!(j, Job::Players(_))));
+        rig.work_lists(jobs.try_iter().filter(|j| matches!(j, Job::Players(_))));
         for e in rig.events() {
             ev.send(e).unwrap();
         }
@@ -392,15 +445,30 @@ mod tests {
         assert!(asked(&mut app, &jobs).is_empty());
     }
 
-    /// Nobody looks at a minimized window; once it is back, what waited is asked for at once.
+    /// Nobody looks at a minimized window: the worker stops too, but for what the user asked for.
+    /// Once it is back, what waited is asked for at once.
     #[test]
     fn a_window_that_cannot_be_seen_asks_for_nothing() {
         let (mut app, jobs, _ev) = app();
+        app.set_window_shown(false);
+        assert!(asked(&mut app, &jobs).is_empty(), "nothing to stop");
+        app.set_window_shown(true);
         app.rebuild_all(true);
         assert_eq!(asked(&mut app, &jobs), [[1, 2]]);
+        app.set_window_shown(true);
+        assert!(asked(&mut app, &jobs).is_empty(), "still shown: goes on");
         app.set_window_shown(false);
         app.players_checked -= HOUR;
-        assert!(asked(&mut app, &jobs).is_empty());
+        assert_eq!(asked(&mut app, &jobs), [[0_u32; 0]], "stops");
+        app.set_window_shown(false);
+        assert!(asked(&mut app, &jobs).is_empty(), "once");
+        app.set_window_shown(true);
+        assert_eq!(asked(&mut app, &jobs), [[1, 2]], "goes on");
+        send(&mut app, json!({"type": "force", "id": 2}));
+        asked(&mut app, &jobs);
+        app.set_window_shown(false);
+        assert_eq!(asked(&mut app, &jobs), [[2]]);
+        app.players_told(&[2]);
         app.rebuild_all(false);
         assert!(asked(&mut app, &jobs).is_empty(), "nor on a new day");
         app.set_window_shown(true);
@@ -574,6 +642,65 @@ mod tests {
             json!({"type": "filter", "filter": {"name_query": ""}}),
         );
         assert_eq!(asked(&mut app, &jobs), [[1, 2]]);
+    }
+
+    /// A game that the filter hides for its last update is not asked for; one whose last update is
+    /// still missing is, as it may come.
+    #[test]
+    fn games_hidden_by_their_last_update_are_not_asked_for() {
+        let (mut app, jobs, _ev) = app();
+        let old = AppMeta {
+            updated: Some(1_700_000_000),
+            ..AppMeta::EMPTY
+        };
+        app.app_meta = crate::state::Source::Ready([(1, old)].into());
+        app.rebuild_all(true);
+        assert_eq!(asked(&mut app, &jobs), [[1, 2]]);
+        let filter = |f| json!({"type": "filter", "filter": f});
+        send(&mut app, filter(json!({"updated_within": 3})));
+        assert_eq!(asked(&mut app, &jobs), [[2]]);
+        send(
+            &mut app,
+            filter(json!({"updated_within": null, "not_updated_for": 3})),
+        );
+        assert_eq!(asked(&mut app, &jobs), [[1, 2]]);
+    }
+
+    /// A value that is due itself may change: it does not keep the other from being asked for, or a
+    /// game that fails both conditions on old values would be asked for neither.
+    #[test]
+    fn old_values_do_not_hide_a_game_for_certain() {
+        let week = 7 * 24 * HOUR;
+        for (count_age, news_age, want) in [
+            (HOUR, week, [vec![1], vec![1]]),
+            (0, week, [vec![], vec![]]),
+            (HOUR, 0, [vec![], vec![]]),
+        ] {
+            let (mut app, jobs, _ev) = app();
+            app.app_meta = crate::state::Source::Unavailable(crate::state::Reason::NotFound);
+            let news = json!({"appnews": {"newsitems": [{"gid": "1", "title": "T", "url": "",
+                "feedname": "steam_community_announcements", "date": 1_700_000_000}]}});
+            // Game 2 has new values, so it is asked for nothing.
+            for (id, count_age, news_age) in [(1, count_age, news_age), (2, 0, 0)] {
+                put(&app, id, &count(5), now_secs() - count_age);
+                let cache = app.cache.as_ref().unwrap();
+                let at = now_secs() - news_age;
+                (cache.put_ok(id, CacheSource::News, &news.to_string(), at)).unwrap();
+            }
+            app.rebuild_all(false);
+            let filter = json!({"min_players": 100, "updated_within": 3});
+            send(&mut app, json!({"type": "filter", "filter": filter}));
+            app.renew_players();
+            let mut got = [vec![], vec![]];
+            for job in jobs.try_iter() {
+                match job {
+                    Job::Players(ids) => got[0] = ids,
+                    Job::NewsOf(ids) => got[1] = ids,
+                    _ => {}
+                }
+            }
+            assert_eq!(got, want, "{count_age} {news_age}");
+        }
     }
 
     /// Nothing is asked for while nothing shows it, and then nothing counts as on its way.

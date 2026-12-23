@@ -118,6 +118,8 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         pending_restore: None,
         restored_choice: None,
         players_asked: false,
+        updates_asked: false,
+        announced: Default::default(),
         players_checked: 0,
         players_changed: false,
         window_shown: true,
@@ -609,6 +611,52 @@ mod perf {
         assert!(
             details < Duration::from_millis(8),
             "game_history over the one-frame budget: {details:?}"
+        );
+    }
+
+    /// 5,000 games whose last update comes from the news, with replies as long as Steam's.
+    /// Run: cargo test --release --lib -- --ignored perf_news_dates --nocapture
+    #[test]
+    #[ignore]
+    fn perf_news_dates() {
+        let (mut app, _dir) = big_app();
+        let dated = best(7, || app.rebuild_all(false));
+        app.app_meta = Source::Ready(AppMetaMap::default());
+        let missing = best(7, || app.rebuild_all(false));
+        let items: Vec<_> = (0..5)
+            .map(|i| {
+                serde_json::json!({"gid": i.to_string(), "title": "T".repeat(60),
+                    "url": format!("https://news.example/{}", "a".repeat(80)),
+                    "is_external_url": true, "author": "sample", "contents": "C".repeat(60),
+                    "feedlabel": "Community Announcements", "date": 1_780_000_000 - i,
+                    "feedname": "steam_community_announcements", "feed_type": 1, "appid": 10})
+            })
+            .collect();
+        let body = serde_json::json!({"appnews": {"appid": 10, "newsitems": items}}).to_string();
+        let cache = app.cache.as_ref().unwrap();
+        cache.batch_for_test(|| {
+            for id in FIRST..FIRST + N {
+                let now = super::super::data::now_secs();
+                cache.put_ok(id, CacheSource::News, &body, now).unwrap();
+            }
+        });
+        let first = best(1, || app.rebuild_all(false));
+        let again = best(7, || app.rebuild_all(false));
+        let known = |r: &GameRow| r.last_update == Some(1_780_000_000);
+        assert!(app.rows.iter().all(known));
+        println!(
+            "rebuild_all ({N} games, {} bytes of news each):",
+            body.len()
+        );
+        println!("dates from appinfo {dated:?}, none known {missing:?}");
+        println!("dates from the news: first {first:?}, then {again:?}");
+        app.settings.filter.min_players = Some(100);
+        app.settings.filter.updated_within = Some(3);
+        let asking = best(7, || app.request_players());
+        println!("what to ask for, with both conditions: {asking:?}");
+        assert!(
+            again < missing * 11 / 10,
+            "the replies are read again at each rebuild: {again:?}"
         );
     }
 

@@ -48,6 +48,7 @@
     "header.sort": "클릭: 이 열로만 정렬(다시 클릭하면 역순)\nShift+클릭: 다음 정렬 기준으로 추가",
     "header.price": "상점 가격({currency})이며 6시간마다 업데이트합니다",
     "header.players": "Steam에서 집계한 현재 플레이어 수이며 최대 1시간에 한 번 업데이트합니다",
+    "header.updated": "이 컴퓨터의 Steam에 기록된 최근 업데이트이며, 없으면 개발자가 Steam에 올린 최신 공지 날짜입니다",
     "header.price_updated": "가격 업데이트: {date}",
     "header.recent": "최근 30일의 플레이 시간으로, 이 앱의 기록으로 계산합니다({date}부터 기록)",
     "header.recent_no_records": "최근 30일의 플레이 시간으로, 이 앱의 기록으로 계산합니다(아직 기록 없음)",
@@ -295,6 +296,7 @@
     "fetch.source.wishlist": "찜 목록",
     "fetch.source.achievements": "도전 과제",
     "fetch.source.achievement_rates": "도전 과제 달성률",
+    "fetch.source.news": "뉴스",
     "fetch.source.friend_library": "친구의 라이브러리",
     "fetch.batch_no_data": {
         "other": "이번 묶음에서 게임 {count}개의 데이터를 받지 못했습니다. 1일 동안 다시 시도하지 않습니다"
@@ -312,6 +314,8 @@
     "store.steam_not_opened": "Steam 앱에서 상점 페이지를 열지 못했습니다: {error}",
     "store.library_not_opened": "Steam 라이브러리에서 게임을 열지 못했습니다: {error}",
     "store.browser_not_opened": "브라우저에서 상점 페이지를 열지 못했습니다: {error}",
+    "news.not_opened": "브라우저에서 뉴스를 열지 못했습니다: {error}",
+    "news.none": "개발자가 올린 공지가 없습니다",
     "game_action.play": "플레이",
     "game_action.install": "설치",
     "game_action.library": "Steam 라이브러리에서 열기",
@@ -557,6 +561,12 @@
     "filter.min_rating": "긍정 비율 최소 {value}%",
     "filter.min_reviews": "평가 수 최소 {value}개",
     "filter.min_players": "현재 플레이어 수 최소 {value}명",
+    "filter.updated_within": {
+        "other": "업데이트된 지 최대 {count}개월"
+    },
+    "filter.not_updated_for": {
+        "other": "업데이트된 지 최소 {count}개월"
+    },
     "filter.year_from": "출시 연도 시작 {value}년",
     "filter.year_to": "출시 연도 끝 {value}년",
     "filter.hours_min": "플레이 시간 최소 {value}시간",
@@ -615,6 +625,7 @@
     "details.tag_excluded": "{tag}(제외됨)",
     "details.score": "점수 세부 내역",
     "details.note": "메모",
+    "news.title": "최신 소식",
     "achievements.title": "도전 과제",
     "achievements.loading": "불러오는 중…",
     "achievements.hidden": "숨겨진 도전 과제",
@@ -727,6 +738,7 @@
     "cli.owned.not_saved": "앱이 아직 이 계정의 보유 게임 목록을 저장하지 않았습니다. API 키를 설정한 상태로 앱을 연 다음 다시 시도하세요",
     "cli.wishlist_not_saved": "앱이 아직 이 계정의 찜 목록을 저장하지 않았습니다. 앱을 연 다음 다시 시도하세요",
     "cli.no_player_counts": "필터에 현재 플레이어 수 최소값이 있지만 앱이 하루 안에 이 게임들의 플레이어 수를 가져오지 않아 해당하는 게임이 없습니다. 앱을 연 다음 다시 시도하거나 --no-filter를 사용하세요",
+    "cli.no_updates": "필터에 최근 업데이트 조건이 있지만 앱에 이 게임들의 업데이트 날짜가 없어 해당하는 게임이 없습니다. 앱을 연 다음 다시 시도하거나 --no-filter를 사용하세요",
     "cli.game_not_found": "AppID {appid}인 게임에 대해 알려진 것이 없습니다",
     "cli.write_failed": "출력을 쓸 수 없습니다: {error}"
 }

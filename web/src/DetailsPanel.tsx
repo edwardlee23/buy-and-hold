@@ -3,6 +3,7 @@ import { AchievementList } from "./AchievementList";
 import { getDetails } from "./api";
 import { History } from "./History";
 import { t, useLang } from "./i18n";
+import { News } from "./News";
 import { NoteFields } from "./NoteDialog";
 import { GameActionItems, PopupMenu } from "./PopupMenu";
 import { Picture } from "./Thumb";
@@ -159,6 +160,7 @@ export function DetailsPanel({
             ) : (
                 <p>{details.note_problem}</p>
             )}
+            <News key={`news-${details.id}`} id={details.id} news={details.news} run={run} />
             {/* Two accounts may have the same completion, so switching accounts reads it again. */}
             <AchievementList
                 key={ui.account}

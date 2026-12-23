@@ -128,6 +128,10 @@ function MoreFilters({ ui, run }: Props) {
             send={(v) => run({ type: "filter", filter: { [key]: v } })}
         />
     );
+    /** The number decides between the singular and the plural, so the text is made with it. */
+    const slotAt = (count: number, text: string) => text.replace(String(count), SLOT);
+    const within = f.updated_within ?? 6;
+    const notFor = f.not_updated_for ?? 12;
     return (
         <>
             <h3>{t("filter.status")}</h3>
@@ -158,6 +162,20 @@ function MoreFilters({ ui, run }: Props) {
             {number("min_rating", t("filter.min_rating", { value: SLOT }), 80, 0, 100)}
             {number("min_reviews", t("filter.min_reviews", { value: SLOT }), 100, 0, 10_000_000)}
             {number("min_players", t("filter.min_players", { value: SLOT }), 100, 0, 10_000_000)}
+            {number(
+                "updated_within",
+                slotAt(within, t("filter.updated_within", { count: within })),
+                within,
+                1,
+                600,
+            )}
+            {number(
+                "not_updated_for",
+                slotAt(notFor, t("filter.not_updated_for", { count: notFor })),
+                notFor,
+                1,
+                600,
+            )}
             {number(
                 "year_from",
                 t("filter.year_from", { value: SLOT }),

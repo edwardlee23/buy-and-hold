@@ -596,7 +596,8 @@ fn list(
     if let Some(why) = app.choice_problem() {
         return Err(Failure::Run(why));
     }
-    let notes = app.filter_note().into_iter().chain(app.players_note());
+    let notes = [app.filter_note(), app.players_note(), app.updates_note()];
+    let notes = notes.into_iter().flatten();
     warn(err, app.problems().into_iter().chain(notes));
     let mut rows = app.shown_rows();
     rows.truncate(o.limit.unwrap_or(usize::MAX));
