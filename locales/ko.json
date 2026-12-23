@@ -161,6 +161,9 @@
     "note.status.abandoned": "포기",
     "note.text_mark": "*",
     "notes.not_read": "메모를 읽지 못했습니다: {error}",
+    "notes.unknown_statuses": {
+        "other": "이 버전이 모르는 상태의 메모가 {count}건 있습니다(더 새 버전에서 저장됨). 상태는 파일에 남지만 표시되거나 백업되거나 내보내지지 않습니다"
+    },
     "notes.cannot_edit": "메모를 읽지 못해 편집할 수 없습니다",
     "notes.cannot_save": "메모를 읽지 못해 저장할 수 없습니다",
     "notes.bad_rating": "평점이 1~{max} 범위를 벗어나 저장하지 않았습니다",
@@ -178,6 +181,7 @@
     "notes.import.bad_format": "가져올 파일의 형식이 올바르지 않습니다: {error}",
     "notes.import.bad_version": "지원하지 않는 가져오기 파일 버전입니다: {version}",
     "notes.import.bad_rating": "appid {appid}의 평점이 1~{max} 범위를 벗어났습니다",
+    "notes.import.repeated": "가져올 파일에 appid {appid}이(가) 여러 번 있습니다",
     "export.no_file_name": "파일 이름을 입력하세요",
     "export.no_folder": "{path} 폴더를 찾을 수 없습니다: {error}",
     "export.into_steam": "Steam 폴더 안으로는 내보낼 수 없습니다",
@@ -229,6 +233,9 @@
     "backup.settings_corrupt": "시작할 때 설정 파일의 내용이 손상되어 있었습니다. 현재 설정은 원래 설정이 아니므로 백업하지 않았습니다. 원본 파일은 {path}에 있습니다. 이전 백업을 복원하거나, 앱을 닫고 원본 파일을 고쳐 settings.json으로 되돌린 다음 앱을 열어 백업하세요",
     "backup.done": "{path}에 백업했습니다",
     "backup.done_partly": "{path}에 백업했습니다. 설정 일부는 읽을 수 없어 백업에 포함되지 않았습니다",
+    "backup.without_statuses": {
+        "other": "{result}. 이 버전이 모르는 상태의 메모가 {count}건 있으며, 그 상태는 백업에 포함되지 않았습니다"
+    },
     "backup.bad_date": "날짜가 올바르지 않습니다: {date}",
     "restore.file_not_found": "백업 파일을 찾을 수 없습니다: {error}",
     "restore.from_steam": "Steam 폴더 안에서는 복원할 수 없습니다",

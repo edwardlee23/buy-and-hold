@@ -166,6 +166,10 @@
     "note.status.abandoned": "Abgebrochen",
     "note.text_mark": "*",
     "notes.not_read": "Die Notizen konnten nicht gelesen werden: {error}",
+    "notes.unknown_statuses": {
+        "one": "{count} Notiz hat einen Status, den diese Version nicht kennt (von einer neueren Version gespeichert). Er bleibt in der Datei, wird aber weder angezeigt noch gesichert oder exportiert",
+        "other": "{count} Notizen haben einen Status, den diese Version nicht kennt (von einer neueren Version gespeichert). Er bleibt in der Datei, wird aber weder angezeigt noch gesichert oder exportiert"
+    },
     "notes.cannot_edit": "Die Notizen wurden nicht gelesen und können nicht bearbeitet werden",
     "notes.cannot_save": "Die Notizen wurden nicht gelesen, daher kann nichts gespeichert werden",
     "notes.bad_rating": "Die Wertung liegt nicht zwischen 1 und {max} und wurde nicht gespeichert",
@@ -185,6 +189,7 @@
     "notes.import.bad_format": "Die Importdatei hat das falsche Format: {error}",
     "notes.import.bad_version": "Nicht unterstützte Version der Importdatei: {version}",
     "notes.import.bad_rating": "Die Wertung von appid {appid} liegt nicht zwischen 1 und {max}",
+    "notes.import.repeated": "appid {appid} steht mehrmals in der Importdatei",
     "export.no_file_name": "Bitte einen Dateinamen eingeben",
     "export.no_folder": "Der Ordner {path} wurde nicht gefunden: {error}",
     "export.into_steam": "In den Steam-Ordner kann nicht exportiert werden",
@@ -236,6 +241,10 @@
     "backup.settings_corrupt": "Die Einstellungsdatei war beim Start beschädigt. Derzeit gelten nicht die gespeicherten Einstellungen, daher wurde nichts gesichert. Die Originaldatei ist {path}. Bitte eine frühere Sicherung wiederherstellen oder die App schließen, die Originaldatei reparieren, als settings.json zurücklegen, dann die App öffnen und sichern",
     "backup.done": "In {path} gesichert",
     "backup.done_partly": "In {path} gesichert. Teile der Einstellungen waren nicht lesbar und sind nicht in der Sicherung",
+    "backup.without_statuses": {
+        "one": "{result}. {count} Notiz hat einen Status, den diese Version nicht kennt; der Status ist nicht in der Sicherung",
+        "other": "{result}. {count} Notizen haben einen Status, den diese Version nicht kennt; der Status ist nicht in der Sicherung"
+    },
     "backup.bad_date": "das Datum ist ungültig: {date}",
     "restore.file_not_found": "Die Sicherungsdatei wurde nicht gefunden: {error}",
     "restore.from_steam": "Aus dem Steam-Ordner kann nicht wiederhergestellt werden",

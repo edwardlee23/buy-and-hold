@@ -161,6 +161,9 @@
     "note.status.abandoned": "やめた",
     "note.text_mark": "＊",
     "notes.not_read": "メモを読み取れませんでした：{error}",
+    "notes.unknown_statuses": {
+        "other": "この版が知らない状態のメモが {count} 件あります（新しい版で保存されたもの）。状態はファイルに残りますが、表示もバックアップもエクスポートもされません"
+    },
     "notes.cannot_edit": "メモを読み取れていないため、編集できません",
     "notes.cannot_save": "メモを読み取れていないため、保存できません",
     "notes.bad_rating": "評価が 1～{max} の範囲にないため、保存しませんでした",
@@ -178,6 +181,7 @@
     "notes.import.bad_format": "インポートするファイルの形式が正しくありません：{error}",
     "notes.import.bad_version": "インポートするファイルのバージョンには対応していません：{version}",
     "notes.import.bad_rating": "appid {appid} の評価が 1～{max} の範囲にありません",
+    "notes.import.repeated": "インポートするファイルに appid {appid} が複数あります",
     "export.no_file_name": "ファイル名を入力してください",
     "export.no_folder": "フォルダー {path} が見つかりません：{error}",
     "export.into_steam": "Steam フォルダーの中にはエクスポートできません",
@@ -229,6 +233,9 @@
     "backup.settings_corrupt": "起動時に設定ファイルの内容が壊れていました。現在の設定は元の設定ではないため、バックアップしていません。元のファイルは {path} にあります。以前のバックアップを復元するか、アプリを閉じて元のファイルを修復し、settings.json として戻してから、アプリを開いてバックアップしてください",
     "backup.done": "{path} にバックアップしました",
     "backup.done_partly": "{path} にバックアップしました。設定の一部は読み取れなかったため、バックアップに含まれていません",
+    "backup.without_statuses": {
+        "other": "{result}。この版が知らない状態のメモが {count} 件あり、その状態はバックアップに含まれていません"
+    },
     "backup.bad_date": "日付が正しくありません：{date}",
     "restore.file_not_found": "バックアップファイルが見つかりません：{error}",
     "restore.from_steam": "Steam フォルダーの中からは復元できません",
