@@ -74,7 +74,7 @@ pub fn parse_app_manifest(text: &str) -> Option<u32> {
 
 /// The installdir of an appmanifest_*.acf: the game's folder under steamapps\common. None when it
 /// is missing, or is anything other than one plain folder name (such as `..` or a path), so the
-/// folder can never be outside steamapps\common. A name that ends in a dot or a space is refused
+/// folder can never be outside steamapps\common. A slash at the end is refused as well. A name that ends in a dot or a space is refused
 /// too: Windows drops those, so `...` would be steamapps\common itself.
 pub fn parse_install_dir(text: &str) -> Option<String> {
     let vdf = keyvalues_parser::parse(text).ok()?;
@@ -82,7 +82,8 @@ pub fn parse_install_dir(text: &str) -> Option<String> {
         return None;
     }
     let dir = field(vdf.value.get_obj()?, "installdir")?;
-    if dir.ends_with(['.', ' ']) {
+    // A slash at the end is not seen in the components below.
+    if dir.ends_with(['.', ' ', '/', '\\']) {
         return None;
     }
     let mut parts = Path::new(dir).components();
@@ -503,6 +504,8 @@ mod tests {
             "Game. ",
             "a\\\\b",
             "a/b",
+            "a/",
+            "a\\\\",
             "C:\\\\Games",
             "\\\\x",
             "/x",

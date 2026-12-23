@@ -114,7 +114,7 @@ const fn spec(name: &'static str, value: bool, commands: &'static [Command]) -> 
     }
 }
 
-/// The options that may be given only once; the others are flags, or are collected.
+/// The options that may be given more than once: their values are collected.
 const REPEATABLE: [&str; 2] = ["sort", "tag"];
 
 /// Only one of these chooses the list.

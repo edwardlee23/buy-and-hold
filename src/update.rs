@@ -48,7 +48,7 @@ pub fn should_offer(s: &UpdateSettings, version: &str, manual: bool) -> bool {
     manual || s.skipped.as_deref() != Some(version)
 }
 
-/// The public key in tauri.conf.json until the real one exists. With it nothing is checked, and
+/// Stands in tauri.conf.json for a public key that is not set. With it nothing is checked, and
 /// the release workflow refuses to build (scripts/latest-json.mjs looks for the same text).
 pub const PLACEHOLDER_PUBKEY: &str = "UPDATE-SIGNING-KEY-NOT-SET-YET";
 

@@ -229,8 +229,9 @@ pub fn run() {
             // other's settings and notes.
             #[cfg(not(feature = "demo"))]
             let (env, problems) = AppEnv::system();
-            // The invented library in a temporary folder: no registry, Credential Manager or
-            // network.
+            // The invented library in a temporary folder, without the Credential Manager or the
+            // network. Only an export or a backup's check looks in the registry: for the real
+            // Steam folder, which it refuses.
             #[cfg(feature = "demo")]
             let (env, problems) = buy_and_hold::demo::environment();
             let webview_dir = env.webview_dir();

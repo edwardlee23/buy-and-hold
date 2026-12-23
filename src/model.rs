@@ -22,8 +22,8 @@ pub struct Review {
     pub total: u32,
 }
 
-/// Store tag: the Steam tag ID and the shown name (Traditional Chinese; a placeholder when the name
-/// is not known).
+/// Store tag: the Steam tag ID and the shown name (in the interface language or its fallbacks; a
+/// placeholder when the name is not known, see TagNames::name).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tag {
     pub id: u32,

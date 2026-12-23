@@ -114,7 +114,7 @@ impl Task {
     }
 }
 
-/// The demo writes nothing outside its own temporary folder.
+/// The demo writes no shortcut: the desktop is the real one, not the invented player's.
 fn write_shortcut(shortcut: &Shortcut, steam_root: Option<&Path>, demo: bool) -> io::Result<Done> {
     if demo {
         return Ok(Done::Opened);

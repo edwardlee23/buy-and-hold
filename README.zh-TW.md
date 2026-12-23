@@ -128,7 +128,7 @@ $key.Close()
 只支援 Windows。需要：
 
 - Rust 1.96 以上（MSVC 工具鏈）
-- Node.js 24 以上
+- Node.js 24.2 以上
 - WebView2（Windows 11 內建）
 
 ```

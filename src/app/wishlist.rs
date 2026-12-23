@@ -41,7 +41,7 @@ impl App {
         };
         match parse_wishlist(&body) {
             Ok(Some(items)) => Source::Ready(items),
-            // The app does not keep one, but says the same of it.
+            // Kept by the worker for this, so a reader says what the app says.
             Ok(None) => Source::Unavailable(Reason::EmptyOrPrivate),
             Err(e) => Source::failed(e),
         }
