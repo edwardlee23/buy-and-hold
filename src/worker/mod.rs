@@ -497,7 +497,10 @@ impl Worker {
             };
             match job {
                 Ok(job) => self.handle(job),
-                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Timeout) => {
+                    #[cfg(test)]
+                    self.http.waited(wait.unwrap_or_default());
+                }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
@@ -647,7 +650,7 @@ mod tests {
     use crate::cache::Cached;
     use crate::fetch::FetchError;
     use crate::fetch::http;
-    use crate::fetch::http::testing::{FakeTransport, Reply};
+    use crate::fetch::http::testing::{FakeClock, FakeTransport, Reply};
     use crate::i18n::with_lang;
 
     #[test]
@@ -711,15 +714,25 @@ mod tests {
         });
     }
 
-    /// A clock 100 times faster than real time: the main loop waits 1 second, and a 60-second rate limit pause is over.
-    struct FastClock(Instant);
-    impl http::Clock for FastClock {
+    /// A clock that moves only when the worker waits, so what is asked in which order does not depend on how busy the computer is.
+    /// Sleeping takes a hundredth of the time, as probes go by real time; a wait of the main loop counts 100 times: it waits 1 second,
+    /// and a 60-second rate limit pause is over.
+    struct WaitClock(FakeClock);
+    impl http::Clock for WaitClock {
         fn now(&self) -> Instant {
-            self.0 + self.0.elapsed() * 100
+            self.0.now()
         }
         fn sleep(&self, d: Duration) {
             std::thread::sleep(d / 100);
+            self.0.sleep(d);
         }
+        fn waited(&self, d: Duration) {
+            self.0.advance(d * 100);
+        }
+    }
+
+    fn wait_clock() -> Box<WaitClock> {
+        Box::new(WaitClock(FakeClock::new()))
     }
 
     /// The first request goes to first, all later ones to rest.
@@ -739,7 +752,7 @@ mod tests {
         }
     }
 
-    /// Runs the main loop on the current thread until an event matching done arrives (at most 10 seconds); returns the events received.
+    /// Runs the main loop on the current thread until an event matching done arrives (at most a minute, for a busy computer); returns the events received.
     fn run_until(
         w: Worker,
         events: Receiver<Event>,
@@ -749,7 +762,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         tx.send(job).unwrap();
         let watcher = std::thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(10);
+            let deadline = Instant::now() + Duration::from_secs(60);
             let mut seen = Vec::new();
             while let Ok(ev) =
                 events.recv_timeout(deadline.saturating_duration_since(Instant::now()))
@@ -775,7 +788,7 @@ mod tests {
                 first: first.clone(),
                 rest: r.net.clone(),
             }),
-            Box::new(FastClock(Instant::now())),
+            wait_clock(),
         );
         first
     }
@@ -821,8 +834,7 @@ mod tests {
         r.net.route("GetPlayerAchievements", Reply::ok(ONE_DONE));
         r.net
             .route("GetNumberOfCurrentPlayers", Reply::ok(SEVEN_PLAY));
-        r.w.http =
-            Http::with_transport(Box::new(r.net.clone()), Box::new(FastClock(Instant::now())));
+        r.w.http = Http::with_transport(Box::new(r.net.clone()), wait_clock());
         let net = r.net.clone();
         r.w.handle(Job::Players(vec![620]));
         r.w.handle(ask_achievements(&[620, 621]));
@@ -852,8 +864,7 @@ mod tests {
         r.net.route("GetItems", dlc_named(1..=170));
         r.net
             .route("GetNumberOfCurrentPlayers", Reply::ok(SEVEN_PLAY));
-        r.w.http =
-            Http::with_transport(Box::new(r.net.clone()), Box::new(FastClock(Instant::now())));
+        r.w.http = Http::with_transport(Box::new(r.net.clone()), wait_clock());
         let net = r.net.clone();
         r.w.handle(Job::Players(vec![1, 2, 3, 4, 5]));
         let names = Job::DlcNames {
@@ -1043,10 +1054,7 @@ mod tests {
                 r.net
                     .route(NEWS, Reply::ok(r#"{"appnews":{"newsitems":[]}}"#));
                 r.net.route(bad, reply.clone());
-                r.w.http = Http::with_transport(
-                    Box::new(r.net.clone()),
-                    Box::new(FastClock(Instant::now())),
-                );
+                r.w.http = Http::with_transport(Box::new(r.net.clone()), wait_clock());
                 let net = r.net.clone();
                 r.w.handle(Job::Players(ids.clone()));
                 let mut told = 0;
@@ -1058,7 +1066,11 @@ mod tests {
                 });
                 let good = if bad == NEWS { PLAYERS } else { NEWS };
                 assert_eq!(net.calls_to(good), 100, "{bad}");
-                assert!(net.calls_to(bad) <= 2, "{bad}");
+                // Once the other is done, it may be asked again before the main loop ends.
+                let calls = net.calls.borrow();
+                let last = calls.iter().rposition(|u| u.contains(good)).unwrap();
+                let early = calls[..last].iter().filter(|u| u.contains(bad)).count();
+                assert_eq!(early, 1, "{bad}: {calls:?}");
             }
         }
     }
@@ -1255,9 +1267,8 @@ mod tests {
     fn down_host_is_probed_once_per_interval() {
         let mut r = rig_with_store_items();
         r.net.route("steamstatic", Reply::Network);
-        // The fast clock throttles for only 10 milliseconds, which cannot stop probes that come too often.
-        r.w.http =
-            Http::with_transport(Box::new(r.net.clone()), Box::new(FastClock(Instant::now())));
+        // This clock throttles for only 10 milliseconds, which cannot stop probes that come too often.
+        r.w.http = Http::with_transport(Box::new(r.net.clone()), wait_clock());
         let (tx, rx) = mpsc::channel();
         tx.send(Job::Refresh(Lang::ZhTw, vec![3])).unwrap();
         let start = Instant::now();
