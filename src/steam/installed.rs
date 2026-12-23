@@ -9,7 +9,7 @@ use std::time::SystemTime;
 
 use keyvalues_parser::{Obj, Value};
 
-use super::paths::read_text_with_retry;
+use super::paths::{parse_key_values, read_text_with_retry};
 use super::{ParseProblem, SteamError};
 
 /// The appmanifests of each library and their modification times; differs when any is added, removed or changed.
@@ -30,7 +30,7 @@ fn field<'a>(obj: &'a Obj<'a>, name: &str) -> Option<&'a str> {
 /// This function does not know the path: errors carry only the file name, and library_folders adds the full path.
 pub fn parse_library_folders(text: &str) -> Result<Vec<PathBuf>, SteamError> {
     let fail = |problem| SteamError::Parse(PathBuf::from(LIBRARY_FILE), problem);
-    let vdf = keyvalues_parser::parse(text).map_err(|e| fail(ParseProblem::Text(e.to_string())))?;
+    let vdf = parse_key_values(text).map_err(fail)?;
     if !vdf.key.eq_ignore_ascii_case("libraryfolders") {
         return Err(fail(ParseProblem::WrongRoot("libraryfolders")));
     }
@@ -62,7 +62,7 @@ pub fn parse_library_folders(text: &str) -> Result<Vec<PathBuf>, SteamError> {
 
 /// Parses one appmanifest_*.acf; returns the appid when fully installed, otherwise (or when not understood) None.
 pub fn parse_app_manifest(text: &str) -> Option<u32> {
-    let vdf = keyvalues_parser::parse(text).ok()?;
+    let vdf = parse_key_values(text).ok()?;
     if !vdf.key.eq_ignore_ascii_case("AppState") {
         return None;
     }
@@ -77,7 +77,7 @@ pub fn parse_app_manifest(text: &str) -> Option<u32> {
 /// folder can never be outside steamapps\common. A slash at the end is refused as well. A name that ends in a dot or a space is refused
 /// too: Windows drops those, so `...` would be steamapps\common itself.
 pub fn parse_install_dir(text: &str) -> Option<String> {
-    let vdf = keyvalues_parser::parse(text).ok()?;
+    let vdf = parse_key_values(text).ok()?;
     if !vdf.key.eq_ignore_ascii_case("AppState") {
         return None;
     }
@@ -124,7 +124,7 @@ fn parse_installed_dlc(text: &str) -> Vec<u32> {
     if parse_app_manifest(text).is_none() {
         return Vec::new();
     }
-    let Ok(vdf) = keyvalues_parser::parse(text) else {
+    let Ok(vdf) = parse_key_values(text) else {
         return Vec::new();
     };
     let depots = (vdf.value.get_obj().into_iter())
