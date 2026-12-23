@@ -1550,6 +1550,36 @@ mod tests {
             let (mut app, _jobs, _events) = app();
             let mut send = |skipped| {
                 let mut l = load(app.load_gen, LoadKind::Reload, Ok(app.cols().to_vec()));
+    /// When only unreadable appinfo files are left, the last data stays; without any, the data
+    /// does not count as known.
+    #[test]
+    fn unreadable_appinfo_is_not_known_data() {
+        use crate::steam::appinfo::tests::{ShardRoot, tagged_shard};
+        use crate::steam::appinfo::{AppInfoReader, appinfo_stamp};
+        for good in [true, false] {
+            let root = ShardRoot::new(&format!("app-{good}"));
+            let first = tagged_shard(1, 100, 1);
+            root.shard(1, if good { &first } else { b"garbage" }, 0);
+            root.shard(2, b"garbage", 0);
+            let (mut app, _jobs, _events) = app();
+            let mut reader = AppInfoReader::default();
+            let mut read = || {
+                let mut l = load(app.load_gen, LoadKind::Reload, Ok(app.cols().to_vec()));
+                l.app_meta = Some(reader.load(&root.0, &appinfo_stamp(&root.0), false));
+                app.apply_load(l);
+                (app.app_meta.value().map(HashMap::len), app.app_meta.error())
+            };
+            let kept = good.then_some(1);
+            assert_eq!(read().0, kept);
+            let shards = root.0.join("appcache/appinfo");
+            std::fs::remove_file(shards.join("appinfo_01.vdf")).unwrap();
+            read();
+            let (data, error) = read();
+            assert_eq!(data, kept);
+            assert!(error.is_some_and(|e| e.contains("appinfo_02.vdf")));
+        }
+    }
+
                 l.app_meta = Some(Ok(AppMetaLoad {
                     map: HashMap::from([(1, AppMeta::default())]),
                     skipped,
