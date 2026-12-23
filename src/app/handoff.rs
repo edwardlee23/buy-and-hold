@@ -92,9 +92,12 @@ impl Task {
         match self {
             Self::Open(url) => open(url).map(|()| Done::Opened),
             Self::InstallFolder { steam_root, appid } => {
-                match steam_root
-                    .and_then(|root| install_folder(&library_folders(&root).ok()?, appid))
-                {
+                let Some(root) = steam_root else {
+                    return Ok(Done::NoInstallFolder);
+                };
+                // The error says which Steam file could not be read, and why.
+                let folders = library_folders(&root).map_err(io::Error::other)?;
+                match install_folder(&folders, appid).map_err(io::Error::other)? {
                     Some(folder) => open_folder(&folder).map(|()| Done::Opened),
                     None => Ok(Done::NoInstallFolder),
                 }
@@ -283,6 +286,62 @@ mod tests {
         let done = write_shortcut(&sample(), Some(&steam), false).unwrap();
         FAKE_DESKTOP.set(None);
         assert!(matches!(done, Done::Wrote(_)), "{done:?}");
+    }
+
+    /// "Not found" is only for what is not there; a Steam file that cannot be read is named.
+    #[test]
+    fn a_steam_file_that_cannot_be_read_is_not_a_missing_folder() {
+        use std::fs::{File, create_dir_all, write};
+        use std::os::windows::fs::OpenOptionsExt;
+        let steam = TempFolder::new("unread");
+        let apps = steam.0.join("steamapps");
+        create_dir_all(&apps).unwrap();
+        let (list, manifest) = (
+            apps.join("libraryfolders.vdf"),
+            apps.join("appmanifest_1.acf"),
+        );
+        let open = || {
+            with_lang(Lang::En, || {
+                let (mut app, _jobs, _ev) = app();
+                let asked = Asked::Game(GameAction::OpenFolder);
+                let task = Task::InstallFolder {
+                    steam_root: Some(steam.0.clone()),
+                    appid: 1,
+                };
+                app.handed_over(Handoff { asked, task }.run());
+                app.errors.lines()
+            })
+        };
+        let missing = ["The install folder of this game was not found"];
+        let unread = |what: &str, path: &Path| {
+            let lines = open();
+            let want = format!(
+                "Could not do \"Open install folder\": Could not {what} {}: ",
+                path.display()
+            );
+            assert!(lines.len() == 1 && lines[0].starts_with(&want), "{lines:?}");
+        };
+        let lock = |path: &Path| {
+            let mut options = File::options();
+            options.read(true).share_mode(0).open(path).unwrap()
+        };
+
+        write(&list, r#""libraryfolders" { "0" { "label" "" } }"#).unwrap();
+        assert_eq!(open(), missing, "no manifest");
+        let app_state = r#""AppState" { "appid" "1" "StateFlags" "4" "installdir" "Game" }"#;
+        write(&manifest, app_state).unwrap();
+        assert_eq!(open(), missing, "no folder");
+        create_dir_all(apps.join("common/Game")).unwrap();
+        let locked = lock(&manifest);
+        unread("read", &manifest);
+        drop(locked);
+        let locked = lock(&list);
+        unread("read", &list);
+        drop(locked);
+        write(&manifest, "garbage {").unwrap();
+        unread("understand", &manifest);
+        write(&list, "garbage {").unwrap();
+        unread("understand", &list);
     }
 
     #[test]

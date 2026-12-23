@@ -94,14 +94,27 @@ pub fn parse_install_dir(text: &str) -> Option<String> {
 
 /// The install folder of a game: steamapps\common\<installdir> in the first library whose
 /// appmanifest names it and where that folder exists. Only reads; a folder that does not exist
-/// is never created, and gives None.
-pub fn install_folder(folders: &[PathBuf], appid: u32) -> Option<PathBuf> {
-    folders.iter().find_map(|library| {
+/// is never created, and gives None. An appmanifest that is there but cannot be read is an error,
+/// unless another library has the game.
+pub fn install_folder(folders: &[PathBuf], appid: u32) -> Result<Option<PathBuf>, SteamError> {
+    let mut unread = None;
+    for library in folders {
         let apps = library.join("steamapps");
-        let text = read_text_with_retry(&apps.join(format!("appmanifest_{appid}.acf"))).ok()?;
-        let path = apps.join("common").join(parse_install_dir(&text)?);
-        path.is_dir().then_some(path)
-    })
+        let manifest = apps.join(format!("appmanifest_{appid}.acf"));
+        let dir = match read_text_with_retry(&manifest) {
+            Ok(text) => {
+                parse_install_dir(&text).ok_or(SteamError::Parse(manifest, ParseProblem::Damaged))
+            }
+            Err(SteamError::Io(_, e)) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => Err(e),
+        };
+        match dir.map(|dir| apps.join("common").join(dir)) {
+            Ok(path) if path.is_dir() => return Ok(Some(path)),
+            Ok(_) => {}
+            Err(e) => unread = unread.or(Some(e)),
+        }
+    }
+    unread.map_or(Ok(None), Err)
 }
 
 /// The DLC whose files an appmanifest_*.acf lists as installed (InstalledDepots, dlcappid); none
@@ -515,18 +528,24 @@ mod tests {
         root.write("two/steamapps/appmanifest_10.acf", &manifest_in("Here"));
         std::fs::create_dir_all(second.join("steamapps/common/Here")).unwrap();
         let folders = [first.clone(), second.clone()];
-        assert_eq!(
-            install_folder(&folders, 10),
-            Some(second.join("steamapps").join("common").join("Here"))
-        );
+        let find = |folders: &[PathBuf], appid| install_folder(folders, appid).unwrap();
+        let here = second.join("steamapps").join("common").join("Here");
+        assert_eq!(find(&folders, 10), Some(here.clone()));
         // A game without an appmanifest, or whose folder is missing everywhere, has none, and
         // nothing is created.
-        assert_eq!(install_folder(&folders, 11), None);
-        assert_eq!(install_folder(&folders[..1], 10), None);
+        assert_eq!(find(&folders, 11), None);
+        assert_eq!(find(&folders[..1], 10), None);
         assert!(!first.join("steamapps/common").exists());
         // A file with the folder's name is not a folder.
         root.write("one/steamapps/common/Gone", "x");
-        assert_eq!(install_folder(&folders[..1], 10), None);
+        assert_eq!(find(&folders[..1], 10), None);
+        // An appmanifest that is not understood does not hide the library that has the game.
+        root.write("one/steamapps/appmanifest_10.acf", "garbage {");
+        assert_eq!(find(&folders, 10), Some(here));
+        let Err(SteamError::Parse(path, _)) = install_folder(&folders[..1], 10) else {
+            panic!("expected a parse error");
+        };
+        assert_eq!(path, first.join("steamapps").join("appmanifest_10.acf"));
     }
 
     #[test]
