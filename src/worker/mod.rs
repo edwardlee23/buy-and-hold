@@ -311,10 +311,11 @@ struct Worker {
     thumb_failed: HashSet<u32>,
     /// Thumbnails without a result yet after a forced update: downloaded again even when its own folder has an old file, and overwritten only on success.
     thumb_forced: HashSet<u32>,
-    /// Appids that hit a network error (or were skipped because of one) and the unreachable hosts; nothing is written to the cache, and they are tried again once that host recovers
+    /// Appids that hit a network error, or a server error of GetItems (or were skipped because of one), and the unreachable hosts; nothing is written to the cache, and they are tried again once that host recovers
     /// (the next successful request), on the regular probe while idle, or on a new Refresh or ForceOne.
     net_failed: HashMap<u32, String>,
     /// Hosts unreachable now; no requests are sent there for each game before an answer, a probe, Refresh or ForceOne.
+    /// Also holds "GetItems" after a server error there (see batch.rs).
     down_hosts: HashSet<String>,
     /// Appid of the last idle probe; the next pick goes on after it, so the same game is not tried over and over.
     last_probe: u32,
@@ -1179,7 +1180,7 @@ mod tests {
     /// While the API stays rate limited, the image host is unreachable once, and after it recovers the thumbnails are still filled in.
     #[test]
     fn rate_limited_prices_do_not_stop_thumb_retries() {
-        for api in [500, 429] {
+        for api in [403, 429] {
             let r = rig_with_deferred_prices(api);
             // The Rig clock does not move, so the API stays paused.
             r.net
