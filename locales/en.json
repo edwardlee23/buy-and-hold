@@ -166,6 +166,10 @@
     "note.status.abandoned": "Abandoned",
     "note.text_mark": "*",
     "notes.not_read": "Could not read the notes: {error}",
+    "notes.unknown_statuses": {
+        "one": "{count} note has a status that this version does not know (saved by a newer version). It stays in the file, but is not shown or put in backups and exports",
+        "other": "{count} notes have a status that this version does not know (saved by a newer version). It stays in the file, but is not shown or put in backups and exports"
+    },
     "notes.cannot_edit": "The notes could not be read, so they cannot be edited",
     "notes.cannot_save": "The notes could not be read, so nothing can be saved",
     "notes.bad_rating": "The rating is not between 1 and {max}, so it was not saved",
@@ -236,6 +240,10 @@
     "backup.settings_corrupt": "The settings file was damaged at startup. The current settings are not yours, so nothing was backed up. The original file is {path}. Restore an earlier backup, or close the app, repair the original file, put it back as settings.json, then open the app and back up",
     "backup.done": "Backed up to {path}",
     "backup.done_partly": "Backed up to {path}. Parts of the settings could not be read and are not in the backup",
+    "backup.without_statuses": {
+        "one": "{result}. {count} note has a status that this version does not know; the status is not in the backup",
+        "other": "{result}. {count} notes have a status that this version does not know; the status is not in the backup"
+    },
     "backup.bad_date": "the date is not valid: {date}",
     "restore.file_not_found": "The backup file was not found: {error}",
     "restore.from_steam": "Backups cannot be restored from the Steam folder",

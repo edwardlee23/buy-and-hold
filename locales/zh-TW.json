@@ -161,6 +161,9 @@
     "note.status.abandoned": "放棄",
     "note.text_mark": "＊",
     "notes.not_read": "讀取註記失敗：{error}",
+    "notes.unknown_statuses": {
+        "other": "有 {count} 筆註記的狀態是這個版本不認得的（由較新的版本儲存），留在檔案裡，但不會顯示，也不會放進備份與匯出檔"
+    },
     "notes.cannot_edit": "註記沒有讀到，無法編輯",
     "notes.cannot_save": "註記沒有讀到，無法存檔",
     "notes.bad_rating": "自評不在 1–{max} 之間，沒有存檔",
@@ -229,6 +232,9 @@
     "backup.settings_corrupt": "啟動時設定檔的內容壞掉，目前不是你的設定，所以沒有備份。原檔在 {path}；可以還原以前的備份，或關閉程式，把原檔修好後換回 settings.json，再開啟程式備份",
     "backup.done": "已備份到 {path}",
     "backup.done_partly": "已備份到 {path}。設定有部分內容讀不懂，沒有備份到",
+    "backup.without_statuses": {
+        "other": "{result}。有 {count} 筆註記的狀態是這個版本不認得的，狀態沒有備份到"
+    },
     "backup.bad_date": "日期不對：{date}",
     "restore.file_not_found": "找不到備份檔：{error}",
     "restore.from_steam": "不能從 Steam 資料夾裡還原",

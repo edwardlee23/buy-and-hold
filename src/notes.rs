@@ -171,6 +171,42 @@ pub struct NoteRow {
     pub updated_at: i64,
 }
 
+/// The content of a row as it is stored, with what this version does not know (a status of a newer
+/// version), so an edit can leave it alone.
+#[derive(Clone, Default, PartialEq)]
+struct Stored {
+    status: Option<String>,
+    rating: Option<i64>,
+    text: Option<String>,
+}
+
+impl Stored {
+    /// What this version knows of it. A status it does not know and a rating outside 1–5 count as
+    /// not set.
+    fn note(&self) -> Note {
+        Note {
+            status: self.status.as_deref().and_then(NoteStatus::parse),
+            rating: valid_rating(self.rating),
+            text: self.text.clone().unwrap_or_default(),
+        }
+    }
+}
+
+impl From<&Note> for Stored {
+    fn from(note: &Note) -> Stored {
+        Stored {
+            status: note.status.map(|s| s.as_str().to_string()),
+            rating: valid_rating(note.rating.map(i64::from)).map(i64::from),
+            text: some_text(&note.text),
+        }
+    }
+}
+
+/// None for a remark of only blanks.
+fn some_text(text: &str) -> Option<String> {
+    (!text.trim().is_empty()).then(|| text.to_string())
+}
+
 impl NoteRow {
     pub fn is_empty(&self) -> bool {
         self.status.is_none() && self.rating.is_none() && self.note.trim().is_empty()
@@ -229,7 +265,10 @@ impl NotesStore {
             })
         });
         match opened {
-            Ok(store) => (Some(store), Vec::new()),
+            Ok(store) => {
+                let problems = store.unknown_status_problem().into_iter().collect();
+                (Some(store), problems)
+            }
             Err(e) => (None, vec![UserData::Notes.not_opened(&e)]),
         }
     }
@@ -243,12 +282,38 @@ impl NotesStore {
     /// Opens the notes file; a damaged file is backed up before a new one is made (see userdb).
     /// None means notes cannot be used this time.
     pub fn open_or_recover(path: &Path, now: i64) -> (Option<NotesStore>, Vec<String>) {
-        let (conn, errors) = userdb::open_or_recover(path, now, SCHEMA, UserData::Notes);
-        (conn.map(NotesStore::with), errors)
+        let (conn, mut errors) = userdb::open_or_recover(path, now, SCHEMA, UserData::Notes);
+        let store = conn.map(NotesStore::with);
+        errors.extend(store.as_ref().and_then(NotesStore::unknown_status_problem));
+        (store, errors)
     }
 
-    /// Reads all notes of one account. A status it does not know and a rating outside 1–5 count as
-    /// not set.
+    /// The number of notes with a status that this version does not know: written by a newer
+    /// version. It is not shown or put in backups and exports, but stays in the file.
+    pub fn unknown_statuses(&self) -> rusqlite::Result<i64> {
+        let mut stmt = (self.conn).prepare("SELECT status, COUNT(*) FROM notes GROUP BY status")?;
+        let mut rows = stmt.query([])?;
+        let mut count = 0;
+        while let Some(r) = rows.next()? {
+            let status: Option<String> = r.get(0)?;
+            if status.is_some_and(|s| NoteStatus::parse(&s).is_none()) {
+                count += r.get::<_, i64>(1)?;
+            }
+        }
+        Ok(count)
+    }
+
+    /// The message for the error list about statuses that this version does not know.
+    fn unknown_status_problem(&self) -> Option<String> {
+        match self.unknown_statuses() {
+            Ok(0) => None,
+            Ok(count) => Some(t!("notes.unknown_statuses", count = count)),
+            Err(e) => Some(t!("notes.not_read", error = e)),
+        }
+    }
+
+    /// Reads all notes of one account that are not empty. A status it does not know and a rating
+    /// outside 1–5 count as not set.
     pub fn load(&self, accountid: u32) -> rusqlite::Result<NoteMap> {
         load(&self.conn, accountid)
     }
@@ -264,14 +329,17 @@ impl NotesStore {
         now: i64,
     ) -> rusqlite::Result<()> {
         let tx = self.conn.transaction()?;
-        put(&tx, accountid, appid, note, now)?;
+        put(&tx, accountid, appid, &note.into(), now)?;
         tx.commit()
     }
 
     /// Changes some fields of one or more games: the whole batch is one transaction, and if any row
     /// fails nothing changes.
-    /// Rows whose content did not change are not written; the others get a later time than before. A rating is checked to be within 1–5
-    /// first. Returns all notes of this account after the change.
+    /// Only the given fields are written, so a status this version does not know stays until the
+    /// user picks another or clears it.
+    /// Rows whose content did not change are not written; the others get a later time than before.
+    /// The caller checks that a rating is within 1–5. Returns all notes of this account after the
+    /// change.
     pub fn change(
         &mut self,
         accountid: u32,
@@ -280,51 +348,42 @@ impl NotesStore {
         now: i64,
     ) -> rusqlite::Result<NoteMap> {
         let tx = self.conn.transaction()?;
-        let mut notes = load(&tx, accountid)?;
+        let mut rows = stored(&tx, accountid)?;
         for &appid in ids {
-            let old = notes.remove(&appid).unwrap_or_default();
-            let new = Note {
-                status: change.status.unwrap_or(old.status),
-                rating: change.rating.unwrap_or(old.rating),
-                text: match &change.text {
-                    Some(text) => text.clone().unwrap_or_default(),
-                    None => old.text.clone(),
-                },
-            };
+            let old = rows.remove(&appid).unwrap_or_default();
+            let mut new = old.clone();
+            if let Some(status) = change.status {
+                new.status = status.map(|s| s.as_str().to_string());
+            }
+            if let Some(rating) = change.rating {
+                new.rating = rating.map(i64::from);
+            }
+            if let Some(text) = &change.text {
+                new.text = text.as_deref().and_then(some_text);
+            }
             if new != old {
                 let at = edit_time(&tx, accountid, appid, now)?;
                 put(&tx, accountid, appid, &new, at)?;
             }
-            if !new.is_empty() {
-                notes.insert(appid, new);
-            }
+            rows.insert(appid, new);
         }
         tx.commit()?;
-        Ok(notes)
+        Ok(known(rows))
     }
 
-    /// Exports the notes of one account (JSON, without accountid), sorted by appid.
+    /// Exports the notes of one account that are not empty (JSON, without accountid), sorted by
+    /// appid.
     pub fn export_json(&self, accountid: u32) -> Result<String, String> {
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT appid, status, rating, note, updated_at FROM notes
-                 WHERE accountid = ?1 ORDER BY appid",
-            )
-            .map_err(|e| e.to_string())?;
-        let notes = stmt
-            .query_map([accountid], |r| {
-                let status: Option<String> = r.get(1)?;
-                Ok(ExportEntry {
-                    appid: r.get(0)?,
-                    status: status.as_deref().and_then(NoteStatus::parse),
-                    rating: valid_rating(r.get(2)?),
-                    note: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
-                    updated_at: r.get(4)?,
-                })
+        let notes = (self.all().map_err(|e| e.to_string())?.into_iter())
+            .filter(|n| n.account == accountid)
+            .map(|n| ExportEntry {
+                appid: n.appid,
+                status: n.status,
+                rating: n.rating,
+                note: n.note,
+                updated_at: Some(n.updated_at),
             })
-            .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
-            .map_err(|e| e.to_string())?;
+            .collect();
         serde_json::to_string_pretty(&ExportFile {
             version: EXPORT_VERSION,
             notes,
@@ -363,7 +422,7 @@ impl NotesStore {
                 Some(at) => Ok(at),
                 None => edit_time(&tx, accountid, n.appid, now),
             };
-            at.and_then(|at| put(&tx, accountid, n.appid, &note, at))
+            at.and_then(|at| put(&tx, accountid, n.appid, &(&note).into(), at))
                 .map_err(|e| e.to_string())?;
         }
         tx.commit().map_err(|e| e.to_string())?;
@@ -423,18 +482,27 @@ impl NotesStore {
 }
 
 fn load(conn: &Connection, accountid: u32) -> rusqlite::Result<NoteMap> {
+    stored(conn, accountid).map(known)
+}
+
+/// What this version knows of the rows, without those where that is nothing.
+fn known(rows: HashMap<u32, Stored>) -> NoteMap {
+    (rows.into_iter())
+        .map(|(appid, row)| (appid, row.note()))
+        .filter(|(_, note)| !note.is_empty())
+        .collect()
+}
+
+fn stored(conn: &Connection, accountid: u32) -> rusqlite::Result<HashMap<u32, Stored>> {
     let mut stmt =
         conn.prepare("SELECT appid, status, rating, note FROM notes WHERE accountid = ?1")?;
     let rows = stmt.query_map([accountid], |r| {
-        let status: Option<String> = r.get(1)?;
-        let rating: Option<i64> = r.get(2)?;
-        let text: Option<String> = r.get(3)?;
         Ok((
-            r.get::<_, u32>(0)?,
-            Note {
-                status: status.as_deref().and_then(NoteStatus::parse),
-                rating: valid_rating(rating),
-                text: text.unwrap_or_default(),
+            r.get(0)?,
+            Stored {
+                status: r.get(1)?,
+                rating: r.get(2)?,
+                text: r.get(3)?,
             },
         ))
     })?;
@@ -456,31 +524,23 @@ fn put(
     conn: &Connection,
     accountid: u32,
     appid: u32,
-    note: &Note,
-    now: i64,
+    row: &Stored,
+    at: i64,
 ) -> rusqlite::Result<()> {
-    if note.is_empty() {
+    if *row == Stored::default() {
         conn.execute(
             "DELETE FROM notes WHERE accountid = ?1 AND appid = ?2",
             (accountid, appid),
         )?;
         return Ok(());
     }
-    let text = note.text.trim();
     conn.execute(
         "INSERT INTO notes (accountid, appid, status, rating, note, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT(accountid, appid) DO UPDATE SET
             status = excluded.status, rating = excluded.rating,
             note = excluded.note, updated_at = excluded.updated_at",
-        (
-            accountid,
-            appid,
-            note.status.map(NoteStatus::as_str),
-            note.rating.filter(|r| (1..=RATING_MAX).contains(r)),
-            (!text.is_empty()).then_some(note.text.as_str()),
-            now,
-        ),
+        (accountid, appid, &row.status, row.rating, &row.text, at),
     )?;
     Ok(())
 }
@@ -596,6 +656,100 @@ mod tests {
             .execute("INSERT INTO notes VALUES (1, 10, 'someday', 9, 'n', 1)", [])
             .unwrap();
         assert_eq!(s.load(1).unwrap()[&10], note(None, None, "n"));
+    }
+
+    /// Games 10 (only a status) and 11 (also a remark) with a status of a newer version, and 12
+    /// with one that is known.
+    const NEWER: &str = "INSERT INTO notes VALUES
+        (1, 10, 'someday', NULL, NULL, 1), (1, 11, 'someday', NULL, 'n', 1),
+        (1, 12, 'want', NULL, NULL, 1)";
+
+    fn stored_status(s: &NotesStore, appid: u32) -> Option<String> {
+        s.conn
+            .query_row("SELECT status FROM notes WHERE appid = ?1", [appid], |r| {
+                r.get(0)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn an_edit_leaves_an_unknown_status_alone() {
+        let mut s = NotesStore::open_in_memory().unwrap();
+        s.conn.execute_batch(NEWER).unwrap();
+        let someday = Some("someday".to_string());
+        let rate = |rating| NoteChange {
+            rating: Some(rating),
+            ..NoteChange::default()
+        };
+        let notes = s.change(1, &[10, 11], &rate(Some(3)), 2).unwrap();
+        assert_eq!(notes[&10], note(None, Some(3), ""));
+        assert_eq!(notes[&11], note(None, Some(3), "n"));
+        assert_eq!(notes, s.load(1).unwrap());
+        assert_eq!(stored_status(&s, 10), someday);
+        assert_eq!(stored_status(&s, 11), someday);
+        // Without anything this version can show, the row still holds the status.
+        let notes = s.change(1, &[10], &rate(None), 3).unwrap();
+        assert!(!notes.contains_key(&10));
+        assert_eq!(notes, s.load(1).unwrap());
+        assert_eq!(stored_status(&s, 10), someday);
+        // A status the user picks, or takes away, replaces it.
+        let status = |status| NoteChange {
+            status: Some(status),
+            ..NoteChange::default()
+        };
+        let playing = status(Some(NoteStatus::Playing));
+        s.change(1, &[10], &playing, 4).unwrap();
+        assert_eq!(stored_status(&s, 10), Some("playing".into()));
+        s.change(1, &[11], &status(None), 5).unwrap();
+        assert_eq!(stored_status(&s, 11), None);
+        assert_eq!(s.unknown_statuses().unwrap(), 0);
+    }
+
+    #[test]
+    fn unknown_statuses_are_left_out_of_backups_and_exports() {
+        let s = NotesStore::open_in_memory().unwrap();
+        s.conn.execute_batch(NEWER).unwrap();
+        assert_eq!(s.unknown_statuses().unwrap(), 2);
+        let rows: Vec<_> = (s.all().unwrap().into_iter())
+            .map(|r| (r.appid, r.status))
+            .collect();
+        assert_eq!(rows, [(11, None), (12, Some(NoteStatus::Want))]);
+        let json: serde_json::Value = serde_json::from_str(&s.export_json(1).unwrap()).unwrap();
+        assert_eq!(
+            json["notes"],
+            serde_json::json!([
+                {"appid": 11, "note": "n", "updated_at": 1},
+                {"appid": 12, "status": "want", "updated_at": 1}
+            ])
+        );
+        assert_eq!(s.load(1).unwrap().len(), 2, "as many as were exported");
+    }
+
+    #[test]
+    fn unknown_statuses_are_reported_when_opening() {
+        let dir = temp_dir("newer");
+        let path = dir.join("notes.sqlite");
+        let s = NotesStore::open(&path).unwrap();
+        s.conn.execute_batch(NEWER).unwrap();
+        drop(s);
+        let want = "2 notes have a status that this version does not know (saved by a newer \
+             version). It stays in the file, but is not shown or put in backups and exports";
+        let (store, problems) = NotesStore::open_or_recover(&path, 5);
+        assert_eq!(problems, [want]);
+        drop(store);
+        let (store, problems) = NotesStore::open_read_only(&path);
+        assert_eq!(problems, [want]);
+        assert!(store.is_some());
+        drop(store);
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("DROP TABLE notes").unwrap();
+        drop(conn);
+        let (_, problems) = NotesStore::open_read_only(&path);
+        assert!(
+            problems.len() == 1 && problems[0].starts_with("Could not read the notes"),
+            "{problems:?}"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A reader leaves a damaged file where it is, and makes no file that is not there.
