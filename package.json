@@ -12,11 +12,12 @@
         "installer": "tauri build --config \"{\\\"bundle\\\":{\\\"createUpdaterArtifacts\\\":false}}\"",
         "check:privacy": "node scripts/check-privacy.mjs && node --test scripts/check-privacy.test.mjs",
         "check:cjk": "node --test scripts/check-cjk.test.mjs && node scripts/check-cjk.mjs",
+        "check:readmes": "node --test scripts/readmes.test.mjs",
         "check:release": "node --test scripts/latest-json.test.mjs",
         "check:demo": "node --test demo/record.test.mjs demo/fetch-store.test.mjs",
         "check:web": "npm run lint && npm run build && npm test",
         "check:rust": "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo clippy --all-targets --features demo -- -D warnings && cargo test && cargo test --lib --features demo demo::",
-        "check": "npm run check:privacy && npm run check:cjk && npm run check:release && npm run check:demo && npm run check:web && npm run check:rust",
+        "check": "npm run check:privacy && npm run check:cjk && npm run check:readmes && npm run check:release && npm run check:demo && npm run check:web && npm run check:rust",
         "demo": "tauri build --debug --no-bundle --features demo -- --target-dir target/demo",
         "demo:record": "node demo/record.mjs",
         "check:mutants": "git diff --merge-base origin/main --output=mutants.diff -- src && cargo mutants --in-diff mutants.diff -j 4"

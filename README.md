@@ -4,7 +4,7 @@
 
 # Buy and Hold
 
-English | [繁體中文](README.zh-TW.md) <!-- cjk-ok: the link to the Traditional Chinese README -->
+English | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Deutsch](README.de.md) | [한국어](README.ko.md) <!-- cjk-ok: links to the READMEs in the other languages -->
 
 [![CI](https://github.com/edwardlee23/buy-and-hold/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/edwardlee23/buy-and-hold/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)

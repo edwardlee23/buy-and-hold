@@ -16,6 +16,8 @@ export const ALLOWED_FILES = new Set([
     "locales/ja.json",
     "locales/ko.json",
     "README.zh-TW.md",
+    "README.ja.md",
+    "README.ko.md",
     "demo/library.json",
 ]);
 /** Folders whose files may hold such text, with a trailing slash. */
