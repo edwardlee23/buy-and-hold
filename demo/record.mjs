@@ -372,6 +372,12 @@ function gif(frames, end, dir, out, width, fps) {
     if (error) throw new Error(error);
 }
 
+/**
+ * The columns the clip sorts by, as named in the locales (column.<id>). Both headers, with their sort
+ * marks, must be in sight without scrolling the table sideways in every language that is recorded.
+ */
+export const CLIP_SORT = ["rating", "updated"];
+
 /** The tag the clip filters by (Steam's tag Indie) and the game whose details it opens. */
 export const CLIP_TAG = 492;
 export const CLIP_GAME = 105600;
@@ -379,9 +385,9 @@ export const CLIP_GAME = 105600;
 // The clip: sort by two columns, filter by a tag, switch to cards, open a game's details.
 async function play(ui, text) {
     await sleep(1200);
-    await ui.click("[role=columnheader] button.sort", text.rating);
+    await ui.click("[role=columnheader] button.sort", text.sort[0]);
     await sleep(900);
-    await ui.click("[role=columnheader] button.sort", text.released, { shift: true });
+    await ui.click("[role=columnheader] button.sort", text.sort[1], { shift: true });
     await sleep(1300);
     await ui.click("button", text.tags);
     await sleep(600);
@@ -403,8 +409,7 @@ async function main() {
     const name = (t) => t[o.lang] ?? t.en;
     const tag = name(library.tags.find((t) => t.id === CLIP_TAG).name);
     const text = {
-        rating: locale["column.rating"],
-        released: locale["column.released"],
+        sort: CLIP_SORT.map((id) => locale[`column.${id}`]),
         tags: locale["tag_filter.none"],
         tag,
         tagsChosen: locale["tag_filter.any"].replace("{tags}", tag),
