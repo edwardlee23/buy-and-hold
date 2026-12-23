@@ -314,7 +314,7 @@
     "fetch.source.dlc": "DLC の一覧",
     "fetch.source.friend_library": "フレンドのライブラリ",
     "fetch.batch_no_data": {
-        "other": "今回取得したうち {count} 本のデータがありませんでした。1 日間は再試行しません"
+        "other": "今回取得したうち {count} 本のデータがありませんでした。{hours} 時間は再試行しません"
     },
     "fetch.private_profile": "Steam プロフィールの「ゲームの詳細」が公開されていないか、API キーがこのアカウントのものではありません",
     "fetch.api_limited": "現在、API へのリクエストが制限されています。後でもう一度お試しください",

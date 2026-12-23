@@ -138,7 +138,7 @@ impl Source {
     /// How long a failure record holds, in seconds: 1 day, but no longer than the data would. The
     /// news, the DLC list, the names in it and how many players have each achievement 1 hour: they are asked for one
     /// game at a time, when shown.
-    fn failure_secs(self) -> i64 {
+    pub fn failure_secs(self) -> i64 {
         match self {
             Source::AchievementRates | Source::News | Source::Dlc | Source::DlcNames(_) => 3_600,
             _ => FAILURE_TTL_SECS.min(self.ttl_secs()),

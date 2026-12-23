@@ -326,8 +326,8 @@
     "fetch.source.dlc": "the DLC list",
     "fetch.source.friend_library": "the library of a friend",
     "fetch.batch_no_data": {
-        "one": "there was no data for {count} game in this batch; the next try is in a day",
-        "other": "there was no data for {count} games in this batch; the next try is in a day"
+        "one": "there was no data for {count} game in this batch; the next try is in {hours} h",
+        "other": "there was no data for {count} games in this batch; the next try is in {hours} h"
     },
     "fetch.private_profile": "“Game details” in the Steam profile is not public, or the API key belongs to another account",
     "fetch.api_limited": "Steam is limiting the API requests for now. Try again later",

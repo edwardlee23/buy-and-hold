@@ -216,7 +216,7 @@ impl Worker {
 
     /// Stores the reply fetched for one game; found is whether the reply has this game (see validate). When not found but the cache already has data,
     /// the old data stays and only the check time is updated. A price's fetch time is shown in the interface and recorded in the price history, so it must not become now;
-    /// instead the failure time is recorded (checked again after 1 day).
+    /// instead the failure time is recorded (checked again after 6 hours, see Source::failure_secs).
     fn store(
         &self,
         appid: u32,
@@ -239,7 +239,7 @@ impl Worker {
     }
 
     /// One GetItems request for a batch (src is StoreItems or Price); each game is stored in the cache on its own. Games missing from the reply
-    /// or that cannot be parsed record a failure (retried after 1 day); when the whole batch fails (HTTP error 4xx, reply not understood) every game records a failure.
+    /// or that cannot be parsed record a failure (retried after Source::failure_secs); when the whole batch fails (HTTP error 4xx, reply not understood) every game records a failure.
     /// On a network error the whole batch is skipped for now, so the other games of the batch do not each send it again. So it is on a server error (5xx), which
     /// says nothing about the games: all others are skipped too, until a probe gets an answer.
     fn fetch_batch(&mut self, src: Source, appid: u32) -> BatchStep {
@@ -330,7 +330,11 @@ impl Worker {
         }
         if no_data > 0 {
             // When the whole batch failed, the reason was just reported above, and the same source's cooldown holds this one back.
-            self.report_fetch(source_kind(src), t!("fetch.batch_no_data", count = no_data));
+            let hours = src.failure_secs() / 3_600;
+            self.report_fetch(
+                source_kind(src),
+                t!("fetch.batch_no_data", count = no_data, hours = hours),
+            );
         }
         progressed
     }
@@ -739,15 +743,17 @@ mod tests {
     }
 
     #[test]
-    fn price_failure_is_not_retried_for_a_day() {
+    fn price_failure_is_retried_after_6_hours() {
         let mut r = Rig::new();
         r.serve_all_ok();
         r.net.route(PRICE_URL, Reply::status(404));
-        for _ in 0..2 {
+        // A minute before the 6 hours, so a slow run does not reach them.
+        for (older, calls) in [(0, 1), (6 * 3_600 - 60, 1), (60, 2)] {
+            r.w.cache.age_for_test(Source::Price(Region::Tw), older);
             r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, vec![400]));
             drain_queue(&mut r);
+            assert_eq!(price_calls(&r).len(), calls, "{older} s older");
         }
-        assert_eq!(price_calls(&r).len(), 1);
     }
 
     #[test]
@@ -1208,23 +1214,23 @@ mod tests {
                 Lang::En,
                 1,
                 "Could not fetch the store data: there was no data for 1 game in this batch; \
-                 the next try is in a day",
+                 the next try is in 24 h",
             ),
             (
                 Lang::En,
                 2,
                 "Could not fetch the store data: there was no data for 2 games in this batch; \
-                 the next try is in a day",
+                 the next try is in 24 h",
             ),
             (
                 Lang::ZhTw,
                 1,
-                "抓取商店資料失敗：這一批有 1 款沒有拿到資料，1 天內不重試", // cjk-ok: zh-TW wording
+                "抓取商店資料失敗：這一批有 1 款沒有拿到資料，24 小時內不重試", // cjk-ok: zh-TW wording
             ),
             (
                 Lang::ZhTw,
                 2,
-                "抓取商店資料失敗：這一批有 2 款沒有拿到資料，1 天內不重試", // cjk-ok: zh-TW wording
+                "抓取商店資料失敗：這一批有 2 款沒有拿到資料，24 小時內不重試", // cjk-ok: zh-TW wording
             ),
         ] {
             with_lang(lang, || {
@@ -1242,6 +1248,21 @@ mod tests {
         r.w.handle(Job::Refresh(Lang::ZhTw, vec![620]));
         drain_queue(&mut r);
         assert_eq!(Rig::errors_containing(&r.events(), ""), 0);
+    }
+
+    #[test]
+    fn games_without_data_name_the_next_try_of_their_source() {
+        for (src, want) in [
+            (Source::StoreItems(Lang::En), "the next try is in 24 h"),
+            (Source::Price(Region::Tw), "the next try is in 6 h"),
+            (Source::DlcNames(Lang::En), "the next try is in 1 h"),
+        ] {
+            with_lang(Lang::En, || {
+                let mut r = Rig::new();
+                r.w.store_items(src, &[1], &[]);
+                assert_eq!(Rig::errors_containing(&r.events(), want), 1, "{want}");
+            });
+        }
     }
 
     fn portal(lang: Lang) -> String {

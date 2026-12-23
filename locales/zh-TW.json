@@ -314,7 +314,7 @@
     "fetch.source.dlc": "DLC 清單",
     "fetch.source.friend_library": "好友遊戲庫",
     "fetch.batch_no_data": {
-        "other": "這一批有 {count} 款沒有拿到資料，1 天內不重試"
+        "other": "這一批有 {count} 款沒有拿到資料，{hours} 小時內不重試"
     },
     "fetch.private_profile": "個人檔案的遊戲資料不是公開的，或 key 不屬於此帳號",
     "fetch.api_limited": "API 暫時限流，稍後再試",

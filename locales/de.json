@@ -326,8 +326,8 @@
     "fetch.source.dlc": "DLC-Liste",
     "fetch.source.friend_library": "Bibliothek eines Freundes",
     "fetch.batch_no_data": {
-        "one": "für {count} Spiel dieser Gruppe kamen keine Daten; neuer Versuch erst nach einem Tag",
-        "other": "für {count} Spiele dieser Gruppe kamen keine Daten; neuer Versuch erst nach einem Tag"
+        "one": "für {count} Spiel dieser Gruppe kamen keine Daten; neuer Versuch erst nach {hours} Std.",
+        "other": "für {count} Spiele dieser Gruppe kamen keine Daten; neuer Versuch erst nach {hours} Std."
     },
     "fetch.private_profile": "Die „Spieldetails“ im Steam-Profil sind nicht öffentlich oder der API-Schlüssel gehört nicht zu diesem Account",
     "fetch.api_limited": "Steam begrenzt derzeit die API-Anfragen. Bitte später erneut versuchen",

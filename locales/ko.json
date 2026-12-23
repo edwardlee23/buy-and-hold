@@ -314,7 +314,7 @@
     "fetch.source.dlc": "DLC 목록",
     "fetch.source.friend_library": "친구의 라이브러리",
     "fetch.batch_no_data": {
-        "other": "이번 묶음에서 게임 {count}개의 데이터를 받지 못했습니다. 1일 동안 다시 시도하지 않습니다"
+        "other": "이번 묶음에서 게임 {count}개의 데이터를 받지 못했습니다. {hours}시간 동안 다시 시도하지 않습니다"
     },
     "fetch.private_profile": "Steam 프로필의 “게임 세부 정보”가 공개되어 있지 않거나 API 키가 이 계정의 것이 아닙니다",
     "fetch.api_limited": "현재 API 요청이 제한되어 있습니다. 나중에 다시 시도하세요",
