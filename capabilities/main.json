@@ -18,6 +18,7 @@
         "allow-get-game-actions",
         "allow-get-achievements",
         "allow-request-news",
+        "allow-get-dlc",
         "allow-set-key",
         "allow-delete-key",
         "allow-notes-path",

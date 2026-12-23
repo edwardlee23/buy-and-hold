@@ -114,12 +114,21 @@ struct Store {
     /// The developer's own latest news, the newest first; none for a game without any.
     #[serde(default)]
     news: Vec<NewsDef>,
+    /// Its DLC with a name in the store, the newest first.
+    #[serde(default)]
+    dlc: Vec<DlcDef>,
     /// Only for a game whose achievements the demo player has.
     #[serde(default)]
     achievements: Vec<AchievementDef>,
     /// Prices by store region code (`US`, `TW`).
     #[serde(default)]
     price: HashMap<String, Price>,
+}
+
+#[derive(Clone, Deserialize)]
+struct DlcDef {
+    id: u32,
+    name: Text,
 }
 
 #[derive(Clone, Deserialize)]
@@ -167,6 +176,11 @@ struct Game {
     /// The achievements the player has, and how many days ago each was unlocked.
     #[serde(default)]
     unlocked: HashMap<String, i64>,
+    /// The DLC that GetOwnedGames gives for the player, and those that Steam has installed.
+    #[serde(default)]
+    dlc_owned: Vec<u32>,
+    #[serde(default)]
+    dlc_installed: Vec<u32>,
 }
 
 #[derive(Deserialize)]
@@ -494,10 +508,13 @@ fn write_installed(steam: &Path, lib: &Library) -> io::Result<()> {
     )?;
     for g in lib.games.iter().filter(|g| g.installed) {
         let id = g.appid;
+        let depots: String = (g.dlc_installed.iter())
+            .map(|d| format!("\t\t\"{d}\"\n\t\t{{\n\t\t\t\"dlcappid\"\t\t\"{d}\"\n\t\t}}\n"))
+            .collect();
         write(
             &apps.join(format!("appmanifest_{id}.acf")),
             &format!(
-                "\"AppState\"\n{{\n\t\"appid\"\t\t\"{id}\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"installdir\"\t\t\"app{id}\"\n}}\n"
+                "\"AppState\"\n{{\n\t\"appid\"\t\t\"{id}\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"installdir\"\t\t\"app{id}\"\n\t\"InstalledDepots\"\n\t{{\n{depots}\t}}\n}}\n"
             ),
         )?;
         std::fs::create_dir_all(apps.join("common").join(format!("app{id}")))?;
@@ -720,6 +737,18 @@ fn write_data(
             .chain(lib.wishlist.iter().map(|w| (w.appid, &w.store)));
         for (id, store) in all {
             put(id, Source::StoreItems(l), &store_item(id, store, l))?;
+            for d in &store.dlc {
+                // Type 4 is a DLC, which the table leaves out.
+                let item = json!({
+                    "id": d.id,
+                    "appid": d.id,
+                    "success": 1,
+                    "visible": true,
+                    "name": d.name.get(l),
+                    "type": 4,
+                });
+                put(d.id, Source::StoreItems(l), &item.to_string())?;
+            }
         }
     }
     let all = (lib.games.iter().map(|g| (g.appid, &g.store)))
@@ -743,6 +772,13 @@ fn write_data(
             .collect();
         let body = json!({"appnews": {"appid": id, "newsitems": news}});
         put(id, Source::News, &body.to_string())?;
+        let mut list = json!({"parent_appid": id});
+        // As Steam answers: none at all for a game without DLC.
+        if !store.dlc.is_empty() {
+            list["dlc_appids"] = store.dlc.iter().map(|d| d.id).collect();
+        }
+        let body = json!({"response": {"dlc_lists": [list]}});
+        put(id, Source::Dlc, &body.to_string())?;
     }
     for g in (lib.games.iter()).filter(|g| !g.store.achievements.is_empty()) {
         for l in LANGS {
@@ -755,7 +791,7 @@ fn write_data(
         let body = json!({"achievementpercentages": {"achievements": rates}});
         put(g.appid, Source::AchievementRates, &body.to_string())?;
     }
-    let owned = |ids: &mut dyn Iterator<Item = &Game>| {
+    let owned = |ids: &mut dyn Iterator<Item = &Game>, dlc: &[u32]| {
         let games: Vec<_> = ids
             .map(|g| {
                 json!({
@@ -765,12 +801,26 @@ fn write_data(
                     "rtime_last_played": played_at(g, now).unwrap_or(0),
                 })
             })
+            .chain(
+                dlc.iter()
+                    .map(|id| json!({"appid": id, "playtime_forever": 0})),
+            )
             .collect();
         json!({"response": {"game_count": games.len(), "games": games}}).to_string()
     };
-    put(0, Source::Owned(ACCOUNT_ID), &owned(&mut lib.games.iter()))?;
+    let dlc: Vec<u32> = (lib.games.iter())
+        .flat_map(|g| g.dlc_owned.iter().copied())
+        .collect();
+    put(
+        0,
+        Source::Owned(ACCOUNT_ID),
+        &owned(&mut lib.games.iter(), &dlc),
+    )?;
     for f in &lib.friends {
-        let body = owned(&mut lib.games.iter().filter(|g| f.games.contains(&g.appid)));
+        let body = owned(
+            &mut lib.games.iter().filter(|g| f.games.contains(&g.appid)),
+            &[],
+        );
         cache
             .put_friend_ok(f.accountid, &body, now)
             .map_err(|e| e.to_string())?;
@@ -1595,6 +1645,45 @@ mod tests {
             dated += usize::from(!items.is_empty());
         }
         assert!(dated > 40, "{dated}");
+    }
+
+    /// Every game has the store's list of its DLC, all with names, and some of the player's are
+    /// marked.
+    #[test]
+    fn games_have_their_dlc_with_marks() {
+        for (lang, name, marks) in [
+            (
+                Lang::En,
+                "ELDEN RING Shadow of the Erdtree",
+                ["Owned", "Installed"],
+            ),
+            (Lang::ZhTw, "艾爾登法環 黃金樹幽影", ["已擁有", "已安裝"]), // cjk-ok: zh-TW demo data
+        ] {
+            let dir = TempDir::new(&format!("dlc-{}", lang.code()));
+            let env = build(&dir.0, lang, NOW, None).unwrap();
+            let app = App::load_blocking(env).unwrap();
+            let read = |id| serde_json::to_value(app.dlc_source(id).read()).unwrap();
+            let lib = library();
+            let all = (lib.games.iter().map(|g| (g.appid, &g.store)))
+                .chain(lib.wishlist.iter().map(|w| (w.appid, &w.store)));
+            for (id, store) in all {
+                let list = read(id);
+                let items = list["items"].as_array().unwrap();
+                assert_eq!(items.len(), store.dlc.len(), "{id}");
+                assert!(items.iter().all(|i| i["name"].is_string()), "{id}");
+                assert_eq!(list["note"].is_string(), items.is_empty(), "{id}");
+            }
+            let list = read(ELDEN_RING);
+            let mut items = list["items"].as_array().unwrap().iter();
+            let item = items.find(|i| i["name"] == name).unwrap();
+            assert_eq!(item["marks"], serde_json::json!(marks));
+            for g in &lib.games {
+                let known: Vec<u32> = g.store.dlc.iter().map(|d| d.id).collect();
+                let mut marked = g.dlc_owned.iter().chain(&g.dlc_installed);
+                assert!(marked.all(|id| known.contains(id)), "{}", g.appid);
+                assert!(g.installed || g.dlc_installed.is_empty(), "{}", g.appid);
+            }
+        }
     }
 
     /// One game has its achievements: some unlocked, a rare and a hidden one among them.

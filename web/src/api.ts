@@ -6,6 +6,7 @@ import type {
     Acted,
     Action,
     Details,
+    DlcList,
     GameActionItem,
     NoteEdit,
     Period,
@@ -82,5 +83,8 @@ export const getAchievements = (id: number, order: AchievementOrder) =>
 
 /** Asks for the game's news when it is not known, or old; it comes with the details. */
 export const requestNews = (id: number) => invoke<void>("request_news", { id });
+
+/** The game's DLC; what is not known, or old, is asked for, and Details.dlc then changes. */
+export const getDlc = (id: number) => invoke<DlcList>("get_dlc", { id });
 
 export const getStats = (period: Period) => invoke<Stats>("get_stats", { period });

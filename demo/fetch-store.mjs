@@ -12,6 +12,7 @@
 // - ISteamNews/GetNewsForApp: the titles, dates and addresses of the developer's latest news, never
 //   the articles; the newest one's date is the demo's last update, as Steam's own date is only in
 //   Steam's local files;
+// - IStoreBrowseService/GetDLCForAppsSolr and GetItems: which DLC each game has, and their names;
 // - IStoreService/GetTagList: the tags' names in English and Traditional Chinese.
 // The requests keep to the app's throttle: one per 1.5 seconds per host, and a 60 second
 // pause on HTTP 429 or 403, or an empty reply; library.json is written only when all succeeded.
@@ -234,6 +235,65 @@ export function news(reply) {
         .sort((a, b) => b.date - a.date);
 }
 
+/** The address of the lists of DLC of these games, as the app asks for one. */
+export function dlcUrl(appids) {
+    const input = {
+        context: { language: "english", country_code: "TW" },
+        appids,
+        count: 5000,
+    };
+    return `${API}/IStoreBrowseService/GetDLCForAppsSolr/v1/?input_json=${encodeURIComponent(JSON.stringify(input))}`;
+}
+
+/** The appids of the DLC in a GetDLCForAppsSolr reply, by game; a game that is not in it is an error. */
+export function dlcLists(appids, reply) {
+    const lists = new Map((reply?.response?.dlc_lists ?? []).map((l) => [l.parent_appid, l]));
+    return new Map(
+        appids.map((id) => {
+            if (!lists.has(id)) throw new Error(`${id}: no list of its DLC`);
+            return [id, lists.get(id).dlc_appids ?? []];
+        }),
+    );
+}
+
+/** The GetItems address of the names of these apps in a Steam language (english, tchinese). */
+export function namesUrl(appids, language) {
+    const input = {
+        ids: appids.map((appid) => ({ appid })),
+        context: { language, country_code: "TW" },
+        data_request: {},
+    };
+    return `${API}/IStoreBrowseService/GetItems/v1/?input_json=${encodeURIComponent(JSON.stringify(input))}`;
+}
+
+/** How many names are asked for at once, as the app does. */
+const NAMES = 50;
+
+/**
+ * The DLC of these games by game, asked with get (see throttled): id and name, the Chinese one only
+ * where it is another. One without a name in the store is left out.
+ */
+export async function dlc(get, appids) {
+    const lists = dlcLists(appids, await get(dlcUrl(appids)));
+    const ids = [...new Set([...lists.values()].flat())];
+    const names = { english: new Map(), tchinese: new Map() };
+    for (let i = 0; i < ids.length; i += NAMES) {
+        for (const [language, found] of Object.entries(names)) {
+            const reply = await get(namesUrl(ids.slice(i, i + NAMES), language));
+            for (const item of reply?.response?.store_items ?? []) {
+                if (item.name?.trim()) found.set(item.id, item.name.trim());
+            }
+        }
+    }
+    const named = (id) => {
+        const en = names.english.get(id);
+        const zh = names.tchinese.get(id);
+        return { id, name: { en, ...(zh && zh !== en && { "zh-TW": zh }) } };
+    };
+    const of = (list) => list.filter((id) => names.english.has(id)).sort((a, b) => b - a);
+    return new Map([...lists].map(([game, list]) => [game, of(list).map(named)]));
+}
+
 /** The GetTagList address of the tag names in a Steam language (english, tchinese). */
 export function tagListUrl(language) {
     return `${API}/IStoreService/GetTagList/v1/?language=${language}`;
@@ -306,6 +366,10 @@ async function main() {
     const library = JSON.parse(fs.readFileSync(LIBRARY, "utf8"));
     const entries = [...library.games, ...library.wishlist];
     const found = items(await get(itemsUrl(entries.map((e) => e.appid))));
+    const addOns = await dlc(
+        get,
+        entries.map((e) => e.appid),
+    );
     const en = tagNames(await get(tagListUrl("english")));
     const zh = tagNames(await get(tagListUrl("tchinese")));
     const details = async (appid, l, cc) => {
@@ -325,6 +389,7 @@ async function main() {
             entry.store.achievements = achievements(inEnglish, inChinese);
         }
         entry.store.news = news(await get(newsUrl(entry.appid)));
+        entry.store.dlc = addOns.get(entry.appid);
         console.log(`${entry.appid} ${english.name}`);
     }
     library.tags = tagList(entries.map((e) => e.store), en, zh);

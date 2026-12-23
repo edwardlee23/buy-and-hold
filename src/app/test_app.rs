@@ -120,6 +120,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         players_asked: false,
         updates_asked: false,
         announced: Default::default(),
+        dlc_changes: 0,
         players_checked: 0,
         players_changed: false,
         window_shown: true,

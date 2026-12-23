@@ -619,6 +619,8 @@ impl App {
     /// Rebuilds the whole list; with refresh true, asks the worker to fill in these appids.
     /// The number of players is asked for either way, where it is due (see players_change).
     pub(super) fn rebuild_all(&mut self, refresh: bool) {
+        // The owned games or Steam's local data may be others now.
+        self.dlc_changes += 1;
         let ids = self.visible_appids();
         self.loading = ids.is_none();
         let ids = ids.unwrap_or_default();

@@ -104,6 +104,39 @@ pub fn install_folder(folders: &[PathBuf], appid: u32) -> Option<PathBuf> {
     })
 }
 
+/// The DLC whose files an appmanifest_*.acf lists as installed (InstalledDepots, dlcappid); none
+/// when the game is not fully installed. DLC without files of their own are not there.
+fn parse_installed_dlc(text: &str) -> Vec<u32> {
+    if parse_app_manifest(text).is_none() {
+        return Vec::new();
+    }
+    let Ok(vdf) = keyvalues_parser::parse(text) else {
+        return Vec::new();
+    };
+    let depots = (vdf.value.get_obj().into_iter())
+        .flat_map(|app| app.iter())
+        .filter(|(key, _)| key.eq_ignore_ascii_case("InstalledDepots"))
+        .flat_map(|(_, values)| values.iter().filter_map(Value::get_obj));
+    depots
+        .flat_map(|depots| depots.iter())
+        .flat_map(|(_, values)| values.iter().filter_map(Value::get_obj))
+        .filter_map(|depot| field(depot, "dlcappid")?.trim().parse().ok())
+        .collect()
+}
+
+/// The DLC of a game that are installed on this computer, from its appmanifest. Only reads; what
+/// cannot be read counts as not known to be installed.
+pub fn installed_dlc(root: &Path, appid: u32) -> HashSet<u32> {
+    let folders = library_folders(root).unwrap_or_default();
+    let manifest = |library: PathBuf| {
+        let file = library.join("steamapps");
+        read_text_with_retry(&file.join(format!("appmanifest_{appid}.acf"))).ok()
+    };
+    (folders.into_iter().filter_map(manifest))
+        .flat_map(|text| parse_installed_dlc(&text))
+        .collect()
+}
+
 /// Path of libraryfolders.vdf.
 pub fn library_folders_path(root: &Path) -> PathBuf {
     root.join("steamapps").join(LIBRARY_FILE)
@@ -286,6 +319,75 @@ mod tests {
         assert_eq!(parse_app_manifest(&manifest("12", "1026")), None);
         assert_eq!(parse_app_manifest(&manifest("x", "4")), None);
         assert_eq!(parse_app_manifest("garbage {"), None);
+    }
+
+    const WITH_DLC: &str = r#"
+"AppState"
+{
+	"appid"		"10"
+	"StateFlags"		"4"
+	"InstalledDepots"
+	{
+		"11"
+		{
+			"manifest"		"1"
+			"size"		"5"
+		}
+		"21"
+		{
+			"manifest"		"2"
+			"dlcappid"		"20"
+		}
+		"22"
+		{
+			"dlcappid"		"20"
+		}
+		"31"
+		{
+			"DlcAppId"		"30"
+		}
+		"41"
+		{
+			"dlcappid"		"x"
+		}
+	}
+	"SharedDepots"
+	{
+		"51"
+		{
+			"dlcappid"		"50"
+		}
+	}
+}
+"#;
+
+    #[test]
+    fn installed_dlc_come_from_the_depots_of_an_installed_game() {
+        assert_eq!(parse_installed_dlc(WITH_DLC), [20, 20, 30]);
+        let half = WITH_DLC.replace(r#""StateFlags"		"4""#, r#""StateFlags"		"1026""#);
+        assert_ne!(half, WITH_DLC);
+        assert_eq!(
+            parse_installed_dlc(&half),
+            [0_u32; 0],
+            "not fully installed"
+        );
+        assert_eq!(parse_installed_dlc(&manifest("10", "4")), [0_u32; 0]);
+        assert_eq!(parse_installed_dlc("garbage {"), [0_u32; 0]);
+    }
+
+    #[test]
+    fn installed_dlc_are_read_from_every_library() {
+        let root = TempRoot::new("dlc");
+        assert!(installed_dlc(&root.0, 10).is_empty(), "no library file");
+        let second = root.0.join("lib2");
+        let second = second.display().to_string().replace('\\', "\\\\");
+        root.write(
+            "steamapps/libraryfolders.vdf",
+            &format!("\"libraryfolders\"\n{{\n\"1\" {{ \"path\" \"{second}\" }}\n}}\n"),
+        );
+        root.write("lib2/steamapps/appmanifest_10.acf", WITH_DLC);
+        assert_eq!(installed_dlc(&root.0, 10), [20, 30].into());
+        assert!(installed_dlc(&root.0, 11).is_empty());
     }
 
     /// Temporary folder for tests; removed when it leaves scope (panics included).

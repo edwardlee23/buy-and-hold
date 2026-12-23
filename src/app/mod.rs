@@ -9,6 +9,7 @@ mod backup;
 pub(crate) mod columns;
 mod data;
 pub mod details;
+pub mod dlc;
 mod errors;
 pub(crate) mod format;
 pub mod game_actions;
@@ -198,6 +199,8 @@ pub struct App {
     updates_asked: bool,
     /// The last update that each game's news gives, as far as it was looked up (see news.rs).
     announced: RefCell<news::Announced>,
+    /// Goes up when something in the DLC list of the details panel may have changed (see dlc.rs).
+    dlc_changes: u64,
     /// When it was last looked up which games are due for it.
     players_checked: i64,
     /// What is shown changed since then.
@@ -354,6 +357,7 @@ impl App {
             players_asked: false,
             updates_asked: false,
             announced: RefCell::default(),
+            dlc_changes: 0,
             players_checked: 0,
             players_changed: false,
             window_shown: true,
@@ -883,6 +887,11 @@ impl App {
                     self.touch(true);
                     self.news_told(&ids);
                     updated.extend(ids);
+                }
+                // The details say that the list changed, and are read again with the rows.
+                Event::Dlc(_) => {
+                    self.dlc_changes += 1;
+                    self.touch(true);
                 }
                 Event::ThumbReady(appid, _) => {
                     self.thumbs.ready(appid);

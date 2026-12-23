@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use super::App;
 use super::columns::{COLUMNS, column_label};
+use super::dlc::DlcState;
 use super::format::{cell_texts, format_date, or_status, price_record_hint};
 use super::game_actions::GameActionItem;
 use super::game_history::GameHistory;
@@ -42,6 +43,7 @@ pub struct Details {
     /// changes.
     achievement_rates_at: Option<i64>,
     news: News,
+    dlc: DlcState,
     /// The value and weight of each score factor, one per line.
     score: String,
     pub(super) history: GameHistory,
@@ -143,6 +145,7 @@ impl App {
             achievement_lang: self.api_list_lang(appid),
             achievement_rates_at: self.achievement_rates_at(appid),
             news,
+            dlc: self.dlc_state(appid),
             score: self.explain(appid),
             history: self.game_history(appid),
             note,

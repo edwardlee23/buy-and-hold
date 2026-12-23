@@ -369,6 +369,40 @@ pub fn parse_appdetails(appid: u32, json: &str) -> Result<Option<AppDetails>, Fe
     }))
 }
 
+/// The DLC that an appdetails reply lists for its game; empty when it has none, or cannot be read.
+pub fn parse_appdetails_dlc(appid: u32, json: &str) -> Vec<u32> {
+    let dlc = parse_json(json).ok().and_then(|v| {
+        let list = v.get(appid.to_string())?.get("data")?.get("dlc")?;
+        Some(list.as_array()?.iter().filter_map(appid_of).collect())
+    });
+    dlc.unwrap_or_default()
+}
+
+fn appid_of(v: &Value) -> Option<u32> {
+    let id = u32::try_from(v.as_u64()?).ok()?;
+    (id > 0).then_some(id)
+}
+
+/// Reply of GetDLCForAppsSolr: the appids of the DLC of this game, empty when it has none. The
+/// endpoint is not documented, so anything of another shape is an error, and not "no DLC".
+pub fn parse_dlc(appid: u32, json: &str) -> Result<Vec<u32>, FetchError> {
+    let v = parse_json(json)?;
+    let lists = v
+        .get("response")
+        .and_then(|r| r.get("dlc_lists"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| missing("dlc_lists"))?;
+    let list = lists
+        .iter()
+        .find(|l| l.get("parent_appid").and_then(Value::as_u64) == Some(u64::from(appid)))
+        .ok_or_else(|| missing("parent_appid"))?;
+    let Some(ids) = list.get("dlc_appids") else {
+        return Ok(Vec::new());
+    };
+    let ids = ids.as_array().map(|ids| ids.iter().map(appid_of).collect());
+    ids.flatten().ok_or_else(|| missing("dlc_appids"))
+}
+
 /// A review total of 0 or missing returns `Ok(None)`, and so does a `response` without
 /// `query_summary`: Steam answers `{"response":{}}` for an app it has no review data for (a tool,
 /// a delisted or unknown app). Only a reply without `response` is an error.
@@ -1028,6 +1062,49 @@ mod tests {
         );
         assert_eq!(g[1].name, "");
         assert_eq!(g[1].last_played, None);
+    }
+
+    #[test]
+    fn dlc_lists_are_read_strictly() {
+        let list = |entry: &str| format!(r#"{{"response":{{"dlc_lists":[{entry}]}}}}"#);
+        let parsed = |entry: &str| parse_dlc(10, &list(entry));
+        let other = r#"{"parent_appid":9,"dlc_appids":[1]}"#;
+        let ours = r#"{"parent_appid":10,"dlc_appids":[12,11]}"#;
+        assert_eq!(parsed(&format!("{other},{ours}")).unwrap(), [12, 11]);
+        assert_eq!(parsed(r#"{"parent_appid":10}"#).unwrap(), [0_u32; 0]);
+        for bad in [
+            other,
+            "",
+            r#"{"parent_appid":10,"dlc_appids":7}"#,
+            r#"{"parent_appid":10,"dlc_appids":null}"#,
+            r#"{"parent_appid":10,"dlc_appids":[11,"12"]}"#,
+            r#"{"parent_appid":10,"dlc_appids":[0]}"#,
+            r#"{"parent_appid":10,"dlc_appids":[4294967296]}"#,
+        ] {
+            assert!(parsed(bad).is_err(), "{bad}");
+        }
+        for bad in [
+            "",
+            "{}",
+            r#"{"response":{}}"#,
+            r#"{"response":{"dlc_lists":{}}}"#,
+        ] {
+            assert!(parse_dlc(10, bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn appdetails_lists_the_dlc_of_its_game() {
+        let body = r#"{"10":{"success":true,"data":{"name":"A","dlc":[12,0,"x",11]}}}"#;
+        assert_eq!(parse_appdetails_dlc(10, body), [12, 11]);
+        assert_eq!(parse_appdetails_dlc(11, body), [0_u32; 0]);
+        for none in [
+            "",
+            r#"{"10":{"success":false}}"#,
+            r#"{"10":{"data":{"dlc":1}}}"#,
+        ] {
+            assert_eq!(parse_appdetails_dlc(10, none), [0_u32; 0], "{none}");
+        }
     }
 
     #[test]

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AchievementList } from "./AchievementList";
 import { getDetails } from "./api";
+import { Dlc } from "./Dlc";
 import { History } from "./History";
 import { t, useLang } from "./i18n";
 import { News } from "./News";
@@ -161,6 +162,12 @@ export function DetailsPanel({
                 <p>{details.note_problem}</p>
             )}
             <News key={`news-${details.id}`} id={details.id} news={details.news} run={run} />
+            <Dlc
+                id={details.id}
+                count={details.dlc.count}
+                changes={details.dlc.changes}
+                run={run}
+            />
             {/* Two accounts may have the same completion, so switching accounts reads it again. */}
             <AchievementList
                 key={ui.account}

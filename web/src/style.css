@@ -550,6 +550,44 @@ button[aria-pressed="true"] {
     text-decoration: underline;
 }
 
+/* Room for the list that is on its way: its rows, and the hint of two lines above them. */
+.dlc-room {
+    min-height: calc(var(--rows) * 26px + 3em);
+}
+
+.dlc-list p {
+    margin: 4px 0;
+}
+
+/* A game can have hundreds: the list scrolls by itself, and rows off screen are not laid out. */
+.dlc {
+    max-height: calc(8 * 26px);
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.dlc li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    content-visibility: auto;
+    contain-intrinsic-height: 26px;
+}
+
+.dlc .link {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dlc span {
+    flex: none;
+}
+
 .achievement-list {
     position: relative;
 }

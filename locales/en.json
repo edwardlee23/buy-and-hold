@@ -307,6 +307,7 @@
     "fetch.source.achievements": "the achievements",
     "fetch.source.achievement_rates": "the achievement rarity",
     "fetch.source.news": "the news",
+    "fetch.source.dlc": "the DLC list",
     "fetch.source.friend_library": "the library of a friend",
     "fetch.batch_no_data": {
         "one": "there was no data for {count} game in this batch; the next try is in a day",
@@ -327,6 +328,15 @@
     "store.browser_not_opened": "Could not open the store page in the browser: {error}",
     "news.not_opened": "Could not open the news in the browser: {error}",
     "news.none": "The developer has not announced anything",
+    "dlc.none": "This game has no DLC",
+    "dlc.owned": "Owned",
+    "dlc.installed": "Installed",
+    "dlc.incomplete": "The store’s list is not available now. This one comes from data on this computer and may be incomplete",
+    "dlc.marks": "Steam does not tell apps every DLC you own: one without a mark may still be yours",
+    "dlc.unnamed": {
+        "one": "{count} more has no data in the store",
+        "other": "{count} more have no data in the store"
+    },
     "game_action.play": "Play",
     "game_action.install": "Install",
     "game_action.library": "Open in Steam library",

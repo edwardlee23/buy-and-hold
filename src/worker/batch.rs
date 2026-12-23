@@ -14,7 +14,7 @@ use crate::i18n::Lang;
 use crate::t;
 
 /// Most games one GetItems request asks for.
-const STORE_BATCH: usize = 50;
+pub(super) const STORE_BATCH: usize = 50;
 /// Sources processed in order for each appid. AppDetails and Reviews are fetched only when GetItems does not find this game (fallback).
 const SOURCES: [fn(Lang) -> Source; 3] = [Source::StoreItems, Source::AppDetails, Source::Reviews];
 
@@ -240,21 +240,30 @@ impl Worker {
     /// On a network error the whole batch is skipped for now, so the other games of the batch do not each send it again.
     fn fetch_batch(&mut self, src: Source, appid: u32) -> BatchStep {
         let batch = self.batch_for(src, appid);
+        match self.fetch_items(src, &batch) {
+            Ok(progressed) => BatchStep::Done { progressed },
+            Err(FetchError::RateLimited) => BatchStep::RateLimited,
+            Err(e) => {
+                self.network_failed(&source_url(src, appid), &batch, &e);
+                BatchStep::NetworkFailed
+            }
+        }
+    }
+
+    /// Asks for these games in one request and stores each, as fetch_batch says; returns whether any
+    /// record was written. Err only when there was no answer (rate limited, or a network error).
+    pub(super) fn fetch_items(&mut self, src: Source, batch: &[u32]) -> Result<bool, FetchError> {
         let url = match src {
-            Source::StoreItems(lang) => http::store_items_url(&batch, lang),
-            Source::Price(region) => http::price_items_url(&batch, region),
+            Source::StoreItems(lang) => http::store_items_url(batch, lang),
+            Source::Price(region) => http::price_items_url(batch, region),
             // Only the two above are asked for in batches.
-            _ => return BatchStep::Done { progressed: false },
+            _ => return Ok(false),
         };
         let fetched = self.http.get_text(&url);
         self.note_response(&url, &fetched);
         let items = match fetched.and_then(|body| split_store_items(&body)) {
             Ok(items) => items,
-            Err(FetchError::RateLimited) => return BatchStep::RateLimited,
-            Err(e @ FetchError::Network(_)) => {
-                self.network_failed(&url, &batch, &e);
-                return BatchStep::NetworkFailed;
-            }
+            Err(e @ (FetchError::RateLimited | FetchError::Network(_))) => return Err(e),
             Err(e) => {
                 self.report_fetch(source_kind(src), e);
                 Vec::new()
@@ -263,7 +272,7 @@ impl Worker {
         let now = now_secs();
         let mut progressed = false;
         let mut no_data = 0;
-        for id in batch {
+        for &id in batch {
             let body = items
                 .iter()
                 .find(|(i, _)| *i == id)
@@ -296,7 +305,7 @@ impl Worker {
             // When the whole batch failed, the reason was just reported above, and the same source's cooldown holds this one back.
             self.report_fetch(source_kind(src), t!("fetch.batch_no_data", count = no_data));
         }
-        BatchStep::Done { progressed }
+        Ok(progressed)
     }
 }
 

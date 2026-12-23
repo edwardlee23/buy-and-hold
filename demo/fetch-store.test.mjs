@@ -3,12 +3,16 @@ import { test } from "node:test";
 import {
     achievements,
     achievementsUrl,
+    dlc,
+    dlcLists,
+    dlcUrl,
     facts,
     GAP_MS,
     isoDate,
     items,
     itemsUrl,
     languages,
+    namesUrl,
     news,
     newsUrl,
     PAUSE_MS,
@@ -199,6 +203,44 @@ test("tag names come from GetTagList in each language", () => {
         { id: 19, name: { en: "Action", "zh-TW": "Action" } },
         { id: 492, name: { en: "Indie", "zh-TW": "Indie TW" } },
     ]);
+});
+
+test("DLC lists and names are asked for as the app asks", () => {
+    const input = (url) => JSON.parse(new URL(url).searchParams.get("input_json"));
+    assert.deepEqual(input(dlcUrl([1, 2])).appids, [1, 2]);
+    assert.equal(input(dlcUrl([1])).count, 5000);
+    assert.deepEqual(input(namesUrl([3], "tchinese")).ids, [{ appid: 3 }]);
+    assert.equal(input(namesUrl([3], "tchinese")).context.language, "tchinese");
+    const reply = { response: { dlc_lists: [{ parent_appid: 1, dlc_appids: [3] }, { parent_appid: 2 }] } };
+    assert.deepEqual([...dlcLists([1, 2], reply)], [[1, [3]], [2, []]]);
+    assert.throws(() => dlcLists([1, 4], reply), /4: no list/);
+    assert.throws(() => dlcLists([1], {}), /1: no list/);
+});
+
+test("DLC names come in batches, the Chinese one only where it differs, and one without is left out", async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => i + 1);
+    let asked = 0;
+    const get = async (url) => {
+        const input = JSON.parse(new URL(url).searchParams.get("input_json"));
+        if (input.appids) {
+            return { response: { dlc_lists: [{ parent_appid: 100, dlc_appids: ids }, { parent_appid: 200 }] } };
+        }
+        asked++;
+        assert.ok(input.ids.length <= 50);
+        const chinese = input.context.language === "tchinese";
+        const name = (id) => (id === 7 ? "" : id === 60 && chinese ? "Other" : ` N${id} `);
+        return { response: { store_items: input.ids.map(({ appid }) => ({ id: appid, name: name(appid) })) } };
+    };
+    const found = await dlc(get, [100, 200]);
+    assert.equal(asked, 4);
+    assert.deepEqual(found.get(200), []);
+    const list = found.get(100);
+    assert.equal(list.length, 59);
+    assert.deepEqual(list.slice(0, 2), [
+        { id: 60, name: { en: "N60", "zh-TW": "Other" } },
+        { id: 59, name: { en: "N59" } },
+    ]);
+    assert.ok(!list.some((d) => d.id === 7));
 });
 
 test("429, 403 and empty replies are waited out", () => {

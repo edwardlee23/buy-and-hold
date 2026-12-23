@@ -8,6 +8,7 @@ use std::path::Path;
 use buy_and_hold::app::achievements::{AchievementItem, AchievementOrder};
 use buy_and_hold::app::action::{Acted, Action};
 use buy_and_hold::app::details::Details;
+use buy_and_hold::app::dlc::DlcList;
 use buy_and_hold::app::game_actions::GameActionItem;
 use buy_and_hold::app::handoff::Outcome;
 use buy_and_hold::app::stats::Stats;
@@ -122,6 +123,17 @@ pub fn get_achievements(
 #[tauri::command(async)]
 pub fn request_news(shell: State<Shell>, id: u32) {
     shell.lock().request_news(id);
+}
+
+/// The DLC list of the details panel. What is not known yet, or old, is fetched; the list is then
+/// read again (see Details::dlc).
+#[tauri::command(async)]
+pub fn get_dlc(shell: State<Shell>, id: u32) -> DlcList {
+    // A locked file is retried after a wait, so the App lock is released before reading.
+    let source = shell.lock().dlc_source(id);
+    let list = source.read();
+    shell.lock().request_dlc(id);
+    list
 }
 
 #[tauri::command(async)]
