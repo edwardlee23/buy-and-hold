@@ -124,7 +124,7 @@ test.each([
     ["備份", "export_backup"], // cjk-ok: zh-TW wording
     ["匯出", "export_notes"], // cjk-ok: zh-TW wording
     ["匯入", "import_notes"], // cjk-ok: zh-TW wording
-])("pressing %s repeatedly sends it once; the first result shows", async (name, cmd) => {
+] as const)("pressing %s repeatedly sends it once; the first result shows", async (name, cmd) => {
     const { backend, user } = await openDialog();
     const { reply, finish } = pending();
     backend.replies[cmd] = reply;

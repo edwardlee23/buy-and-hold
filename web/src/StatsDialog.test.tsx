@@ -31,6 +31,12 @@ test("switching periods: the total, the unit and the chart become those of that 
     expect(within(dialog).getByRole("button", { pressed: true }).textContent).toBe("近一年"); // cjk-ok: zh-TW wording
 });
 
+test("the bars of the top games are in proportion to the most played one", async () => {
+    const { dialog } = await open();
+    const bars = [...dialog.querySelectorAll<HTMLElement>(".top .track > span")];
+    expect(bars.map((b) => b.style.width)).toEqual(["100%", "40%"]);
+});
+
 test("an old period that arrives late does not overwrite the current one", async () => {
     const { backend, user, dialog } = await open();
     const release = backend.hold("get_stats");

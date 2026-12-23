@@ -67,6 +67,13 @@ test("update now asks the backend once, and the download shows its progress", as
     expect(backend.actions()).toEqual([]);
 });
 
+test("a download larger than announced stays at 100%", async () => {
+    const { backend } = await english();
+    await act(() => backend.update({ state: "downloading", ...offer, done: 1500, total: 1000 }));
+    expect(within(bar()).getByRole("status").textContent).toBe("Downloading… 100%");
+    expect(bar().querySelector("progress")?.value).toBe(1000);
+});
+
 test("later hides the bar until the next check", async () => {
     const { backend, user } = await english();
     await act(() => backend.update({ state: "available", ...offer }));

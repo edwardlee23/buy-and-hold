@@ -2,10 +2,15 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type {
     Achievement,
+    AchievementOrder,
+    Acted,
     Action,
     Details,
+    DlcList,
     GameActionItem,
     GameHistory,
+    NoteEdit,
+    Period,
     Region,
     Row,
     Stats,
@@ -390,6 +395,43 @@ function apply(ui: Ui, action: Action) {
 }
 
 /**
+ * What each command of api.ts takes and answers, so that tsc finds a test whose answer has an
+ * outdated shape. The optional ones have no answer until a test gives one.
+ */
+type Commands = {
+    get_ui: () => Ui;
+    /** The rows as JSON bytes. */
+    get_rows: () => ArrayBufferLike;
+    act: (args: { action: Action }) => Acted;
+    explain: (args: { id: number }) => string;
+    get_note: (args: { id: number }) => NoteEdit;
+    get_stats: (args: { period: Period }) => Stats;
+    get_details: (args: { id: number }) => Details | null;
+    get_achievements: (args: { id: number; order: AchievementOrder }) => Achievement[];
+    request_news: (args: { id: number }) => void;
+    get_dlc: (args: { id: number }) => DlcList;
+    get_game_actions: (args: { id: number }) => GameActionItem[][];
+    finish_close: () => void;
+    flushed: (args: { ok: boolean }) => void;
+    get_update: () => UpdateEvent | null;
+    check_update: () => void;
+    install_update: () => void;
+    notes_path: () => string;
+    export_notes?: (args: { path: string }) => string;
+    import_notes?: (args: { path: string }) => string;
+    backup_path?: () => string;
+    export_backup?: (args: { path: string }) => string;
+    check_backup?: (args: { path: string }) => string[];
+    restore_backup?: () => string;
+    set_key?: (args: { key: string }) => void;
+    delete_key?: () => void;
+};
+
+/** An answer may also come later. */
+type Later<F> = F extends (...args: infer A) => infer R ? (...args: A) => R | Promise<R> : F;
+type Replies = { [C in keyof Commands]: Later<Commands[C]> };
+
+/**
  * A fake backend: records the commands it gets and applies filters; the state can be swapped
  * midway.
  */
@@ -397,11 +439,11 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
     const state = { ui, rows };
     const calls: { cmd: string; args: Record<string, unknown> }[] = [];
     const version = () => calls.filter((c) => c.cmd === "act").length;
-    const replies: Record<string, (args: Record<string, unknown>) => unknown> = {
+    const replies: Replies = {
         get_ui: () => ({ ...structuredClone(state.ui), version: version() }),
         get_rows: () => new TextEncoder().encode(JSON.stringify(state.rows)).buffer,
         act: ({ action }) => {
-            apply(state.ui, action as Action);
+            apply(state.ui, action);
             return { version: version(), ok: true };
         },
         explain: () => "好評（信賴修正）：90 分 × 權重 4", // cjk-ok: zh-TW sample state
@@ -412,7 +454,7 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
             note: { status: null, rating: null, text: "" },
         }),
         get_stats: () => sampleStats(),
-        get_details: ({ id }) => ({ ...sampleDetails(Number(id)), version: version() }),
+        get_details: ({ id }) => ({ ...sampleDetails(id), version: version() }),
         get_achievements: () => sampleAchievements(),
         request_news: () => undefined,
         get_dlc: () => ({ items: [], note: "這款遊戲沒有 DLC", hints: [], awaited: false }), // cjk-ok: zh-TW wording
@@ -425,13 +467,15 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
         install_update: () => undefined,
         notes_path: () => "C:\\文件\\註記.json", // cjk-ok: non-ASCII path sample
     };
+    // Commands arrive by name, with arguments of any shape.
+    const byName = replies as Record<string, ((args: never) => unknown) | undefined>;
     mockIPC(
         (cmd, args) => {
             const a = (args ?? {}) as Record<string, unknown>;
             calls.push({ cmd, args: a });
-            const reply = replies[cmd];
+            const reply = byName[cmd];
             if (!reply) throw new Error(`no such command: ${cmd}`);
-            return reply(a);
+            return reply(a as never);
         },
         { shouldMockEvents: true },
     );
@@ -443,15 +487,15 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
          * Works out the reply at the next call of cmd, but sends it to the front end only when the
          * returned function is called.
          */
-        hold: (cmd: string) => {
-            const reply = replies[cmd];
+        hold: (cmd: keyof Commands) => {
+            const reply = byName[cmd];
             if (!reply) throw new Error(`no such command: ${cmd}`);
             let release = () => {};
             const released = new Promise<void>((done) => {
                 release = done;
             });
-            replies[cmd] = (args) => {
-                replies[cmd] = reply;
+            byName[cmd] = (args) => {
+                byName[cmd] = reply;
                 const early = reply(args);
                 return released.then(() => early);
             };

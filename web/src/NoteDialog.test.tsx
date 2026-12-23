@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { sampleDetails } from "./test/backend";
-import { start } from "./test/start";
+import { enter, start } from "./test/start";
 import type { Action, Note, NoteChange } from "./types";
 
 /**
@@ -68,13 +68,13 @@ async function open() {
 test("a comment that was not saved and was rewritten in the notes dialog is not sent in its old form after a rating change", async () => {
     const { user, control, note, sent, refresh, panel, dialog, text } = await open();
     control.fail = true;
-    await user.type(text, "old");
+    enter(text, "old");
     await sent(1);
     await refresh();
     control.fail = false;
     await user.dblClick(screen.getByRole("gridcell", { name: "Game 1" }));
     await screen.findByRole("dialog");
-    await user.type(dialog().getByRole("textbox", { name: "備註" }), "A long rewritten review"); // cjk-ok: zh-TW wording
+    enter(dialog().getByRole("textbox", { name: "備註" }), "A long rewritten review"); // cjk-ok: zh-TW wording
     await user.click(dialog().getByRole("button", { name: "關閉" })); // cjk-ok: zh-TW wording
     await waitFor(() => expect(note.text).toBe("A long rewritten review"));
     await refresh();
@@ -166,7 +166,7 @@ test("changing the next field while the previous one is still saving: nothing is
     const { backend, user, control, note, sent, refresh, panel, text } = await open();
     control.fail = true;
     const release = backend.hold("act");
-    await user.type(text, "Review");
+    enter(text, "Review");
     await sent(1);
     await user.click(panel.getByRole("radio", { name: "★★" }));
     // Wait until the rating is queued too, then make the comment's save fail.
@@ -193,17 +193,17 @@ test("typing on before the save returns: the newly typed text stays after the re
 });
 
 test("before an update, a note not sent yet is saved and reported", async () => {
-    const { backend, user, note, text } = await open();
-    await user.type(text, "Review");
+    const { backend, note, text } = await open();
+    enter(text, "Review");
     await act(() => backend.flush());
     await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: true }]));
     expect(note.text).toBe("Review");
 });
 
 test("before an update, a note that fails to save is reported and the input stays", async () => {
-    const { backend, user, control, sent, text } = await open();
+    const { backend, control, sent, text } = await open();
     control.fail = true;
-    await user.type(text, "Review");
+    enter(text, "Review");
     await act(() => backend.flush());
     await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: false }]));
     expect(text.value).toBe("Review");
@@ -216,9 +216,9 @@ test("before an update, a note that fails to save is reported and the input stay
 });
 
 test("before an update, a note whose save failed earlier is sent again and saved", async () => {
-    const { backend, user, control, note, sent, text } = await open();
+    const { backend, control, note, sent, text } = await open();
     control.fail = true;
-    await user.type(text, "Review");
+    enter(text, "Review");
     await sent(1);
     await act(async () => {});
     control.fail = false;
