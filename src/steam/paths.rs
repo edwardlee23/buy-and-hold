@@ -4,7 +4,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use keyvalues_parser::Value;
+use keyvalues_parser::{PartialVdf, Value};
 use winreg::RegKey;
 use winreg::enums::HKEY_CURRENT_USER;
 
@@ -88,7 +88,7 @@ pub fn parse_login_users(
     has_data: impl Fn(u32) -> bool,
 ) -> Result<Vec<Account>, SteamError> {
     let fail = |problem| SteamError::Parse(PathBuf::from("loginusers.vdf"), problem);
-    let vdf = keyvalues_parser::parse(text).map_err(|e| fail(ParseProblem::Text(e.to_string())))?;
+    let vdf = parse_key_values(text).map_err(fail)?;
     let users = vdf
         .value
         .get_obj()
@@ -162,6 +162,67 @@ pub fn modified_time(path: &Path) -> Option<SystemTime> {
 /// Reads a text file read-only (invalid UTF-8 becomes the replacement character); retries as read_bytes_with_retry does.
 pub fn read_text_with_retry(path: &Path) -> Result<String, SteamError> {
     read_bytes_with_retry(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The most levels of blocks a text file may have; Steam's own files have fewer than 10.
+const MAX_DEPTH: usize = 64;
+
+/// Parses the text of any of Steam's text files (KeyValues). The parser calls itself for each
+/// block in a block, and a stack overflow ends the program and cannot be caught, so the depth
+/// is checked before the parser sees the text.
+pub fn parse_key_values(text: &str) -> Result<PartialVdf<'_>, ParseProblem> {
+    if nested_too_deep(text) {
+        return Err(ParseProblem::Damaged);
+    }
+    keyvalues_parser::parse(text).map_err(|e| ParseProblem::Text(e.to_string()))
+}
+
+/// Whether blocks are nested deeper than MAX_DEPTH. Splits the text the way the parser does: a
+/// quote or a brace taken differently here could hide the braces after it.
+fn nested_too_deep(text: &str) -> bool {
+    let mut depth = 0_usize;
+    let mut rest = text;
+    while let Some(first) = rest.chars().next() {
+        let len = match first {
+            '{' => {
+                depth += 1;
+                if depth > MAX_DEPTH {
+                    return true;
+                }
+                1
+            }
+            '}' => {
+                // One too many is an error to the parser, which stops there.
+                depth = depth.saturating_sub(1);
+                1
+            }
+            ' ' | '\t' | '\r' | '\n' => 1,
+            '"' => quoted_len(rest),
+            '/' if rest.starts_with("//") => rest.find('\n').unwrap_or(rest.len()),
+            // Includes another file, which Steam's own files never do. A backslash is no escape
+            // in its file name, so it is refused rather than given rules of its own here.
+            '#' if depth == 0 && rest.starts_with("#base") => return true,
+            // Text without quotes: "//" inside it does not start a comment.
+            _ => rest
+                .find(['"', '{', '}', ' ', '\t', '\r', '\n'])
+                .unwrap_or(rest.len()),
+        };
+        rest = &rest[len..];
+    }
+    false
+}
+
+/// Length of the quoted text that `text` starts with, both quotes included; all of it when the
+/// closing quote is missing.
+fn quoted_len(text: &str) -> usize {
+    let mut escaped = false;
+    for (i, c) in text.char_indices().skip(1) {
+        match c {
+            '"' if !escaped => return i + 1,
+            _ => escaped = c == '\\' && !escaped,
+        }
+    }
+    text.len()
 }
 
 /// Reads a whole file read-only; Steam may be writing it, so on failure it tries 3 times in all, 500 ms apart.
@@ -269,6 +330,69 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    /// One block in another, `depth` in all, with `inside` in the innermost.
+    fn nested(depth: usize, inside: &str) -> String {
+        let (open, close) = (r#""a" {"#.repeat(depth), "}".repeat(depth));
+        format!("{open} {inside} {close}")
+    }
+
+    fn is_damaged(text: &str) -> bool {
+        matches!(parse_key_values(text), Err(ParseProblem::Damaged))
+    }
+
+    #[test]
+    fn text_files_nested_too_deep_are_damaged() {
+        assert!(parse_key_values(&nested(64, "")).is_ok());
+        assert!(is_damaged(&nested(65, "")));
+        // Blocks next to each other are not nested.
+        let siblings = nested(1, &r#""b" { "c" "d" }"#.repeat(100));
+        assert!(parse_key_values(&siblings).is_ok());
+    }
+
+    /// Only the braces that the parser takes for blocks count.
+    #[test]
+    fn depth_counts_only_the_braces_of_blocks() {
+        for inside in [
+            r#""k" "{{{""#,
+            r#""k" "\"{{{""#,
+            r#""k" "\\" "{{{" "v""#,
+            "// {{{ \"\n",
+        ] {
+            let text = nested(64, inside);
+            assert!(parse_key_values(&text).is_ok(), "{inside}");
+        }
+        // Text that could hide the braces after it from the count, but not from the parser.
+        for before in [
+            r#""k" "}}}""#,
+            r#""k" "\\""#,
+            "// }}} \"\n",
+            "k v//",
+            "k//\"v\"",
+            "k /\"v\"",
+        ] {
+            let text = nested(1, &format!("{before} {}", nested(64, "")));
+            assert!(is_damaged(&text), "{before}");
+        }
+        assert!(is_damaged(&format!("#base \"x\\\"\n{}", nested(65, ""))));
+    }
+
+    /// Every reader of a text file goes through the check of the depth.
+    #[test]
+    fn every_text_file_has_the_depth_limit() {
+        use crate::steam::{installed, localconfig};
+        let deep = nested(65, "");
+        let fields = r#""appid" "10" "StateFlags" "4" "installdir" "Game""#;
+        let manifest = |more: &str| format!(r#""AppState" {{ {fields} {more} }}"#);
+        let damaged = |e| matches!(e, SteamError::Parse(_, ParseProblem::Damaged));
+        assert!(parse_login_users(&deep, |_| true).is_err_and(damaged));
+        assert!(localconfig::parse_localconfig(&deep).is_err_and(damaged));
+        assert!(installed::parse_library_folders(&deep).is_err_and(damaged));
+        assert!(installed::parse_app_manifest(&manifest("")).is_some());
+        assert!(installed::parse_app_manifest(&manifest(&deep)).is_none());
+        assert!(installed::parse_install_dir(&manifest("")).is_some());
+        assert!(installed::parse_install_dir(&manifest(&deep)).is_none());
     }
 
     #[test]

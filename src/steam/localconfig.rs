@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use keyvalues_parser::{Obj, Value};
 
-use super::paths::read_text_with_retry;
+use super::paths::{parse_key_values, read_text_with_retry};
 use super::{ParseProblem, SteamError};
 
 const FILE_NAME: &str = "localconfig.vdf";
@@ -35,7 +35,7 @@ fn field<'a>(obj: &'a Obj<'a>, name: &str) -> Option<&'a str> {
 /// This function does not know the path: errors carry only the file name, and load_localconfig adds the full path.
 pub fn parse_localconfig(text: &str) -> Result<HashMap<u32, LocalPlay>, SteamError> {
     let fail = |problem| SteamError::Parse(PathBuf::from(FILE_NAME), problem);
-    let vdf = keyvalues_parser::parse(text).map_err(|e| fail(ParseProblem::Text(e.to_string())))?;
+    let vdf = parse_key_values(text).map_err(fail)?;
     if !vdf.key.eq_ignore_ascii_case("UserLocalConfigStore") {
         return Err(fail(ParseProblem::WrongRoot("UserLocalConfigStore")));
     }

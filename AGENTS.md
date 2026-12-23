@@ -159,7 +159,7 @@ src/worker/thumbs.rs       Thumbnail downloads
 src/worker/report.rs       Error report throttling, key removal, and retries once the network recovers
 src/worker/test_rig.rs     Worker shared by the background fetch tests (fake network, in-memory cache)
 src/steam/mod.rs           Module declarations
-src/steam/paths.rs         Steam paths, accounts, SteamError, read-only file reads with retry
+src/steam/paths.rs         Steam paths, accounts, SteamError, read-only file reads with retry, the parser of the text files with its depth limit
 src/steam/collections.rs   Collections (cloud-storage-namespace-1.json)
 src/steam/localconfig.rs   Play time and last played time (localconfig.vdf)
 src/steam/loader.rs        Thread that reads the Steam files in the background
