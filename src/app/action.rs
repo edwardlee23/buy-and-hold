@@ -297,8 +297,9 @@ impl App {
                 let limit_set = filter.contains_key("price_max");
                 match merged(&self.settings.filter, filter) {
                     Ok(mut filter) => {
-                        // A limit is in the currency of the region that it is set in.
-                        if limit_set {
+                        // A limit is in the currency of the region that it is set in; the same
+                        // amount again is not a new limit.
+                        if limit_set && filter.price_max != self.settings.filter.price_max {
                             filter.price_region = filter.price_max.map(|_| self.settings.region);
                         }
                         self.settings.filter = filter;
@@ -1298,6 +1299,16 @@ mod tests {
         region(&mut app, Region::Tw);
         assert_eq!(note(&app), serde_json::Value::Null, "applied again");
         region(&mut app, Region::Us);
+        send(
+            &mut app,
+            json!({"type": "filter", "filter": {"price_max": 400}}),
+        );
+        assert_eq!(
+            app.settings.filter.price_region,
+            Some(Region::Tw),
+            "the same amount sent again is the same limit"
+        );
+        assert!(!app.settings.view_modified());
         send(
             &mut app,
             json!({"type": "filter", "filter": {"price_max": 10}}),

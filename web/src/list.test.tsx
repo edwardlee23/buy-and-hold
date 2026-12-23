@@ -1,6 +1,8 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { cardLayout } from "./Cards";
+import { ROW_HEIGHT } from "./list";
+import css from "./style.css?raw";
 import { sampleRows, sampleUi } from "./test/backend";
 import { start } from "./test/start";
 
@@ -26,6 +28,11 @@ test.each([
     expect(screen.getByRole("menu")).toBeTruthy();
     close();
     expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test("the rows are as high in the style sheet as the list counts them", () => {
+    // The first one is the whole page's; the head of the table sets its own.
+    expect(css.match(/--row-height: (.+);/)?.[1]).toBe(`${ROW_HEIGHT}px`);
 });
 
 test("releasing after dragging to select text is not a click", async () => {

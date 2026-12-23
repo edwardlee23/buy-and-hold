@@ -73,6 +73,8 @@ test("the order is chosen with the keyboard, asked of the back end and kept for 
     await user.selectOptions(choice, "最稀有在前"); // cjk-ok: zh-TW wording
     const asked = () => backend.args("get_achievements").at(-1);
     await waitFor(() => expect(asked()).toEqual({ id: 1, order: "rarest_first" }));
+    // style.css keeps the panel in its place by this class.
+    expect(document.querySelector(".achievements.rarest_first")).toBeTruthy();
     expect(panel.getByRole("combobox", { name })).toBe(choice);
     await user.click(screen.getByRole("gridcell", { name: "Game 2" }));
     await waitFor(() => expect(asked()).toEqual({ id: 2, order: "rarest_first" }));

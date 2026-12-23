@@ -67,6 +67,13 @@ test("update now asks the backend once, and the download shows its progress", as
     expect(backend.actions()).toEqual([]);
 });
 
+test("a download larger than announced stays at 100%", async () => {
+    const { backend } = await english();
+    await act(() => backend.update({ state: "downloading", ...offer, done: 1500, total: 1000 }));
+    expect(within(bar()).getByRole("status").textContent).toBe("Downloading… 100%");
+    expect(bar().querySelector("progress")?.value).toBe(1000);
+});
+
 test("later hides the bar until the next check", async () => {
     const { backend, user } = await english();
     await act(() => backend.update({ state: "available", ...offer }));
@@ -142,10 +149,15 @@ test("while installing, the window is covered and the field being typed in loses
     const cancel = new Event("cancel", { cancelable: true });
     dialog.dispatchEvent(cancel);
     expect(cancel.defaultPrevented).toBe(true);
+    // A click on the cover leaves the focus on the page's body.
+    for (const target of [dialog, document.body])
+        expect(fireEvent.keyDown(target, { key: "Escape" }), "prevented").toBe(false);
+    expect(fireEvent.keyDown(dialog, { key: "Tab" }), "other keys").toBe(true);
     // On failure the window is free again, and the reason is shown.
     await act(() => backend.update({ state: "failed", ...offer, message: "Not saved" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(within(bar()).getByRole("alert").textContent).toBe("Not saved");
+    expect(fireEvent.keyDown(document.body, { key: "Escape" }), "not prevented").toBe(true);
     fireEvent.change(search, { target: { value: "x" } });
     expect(search.value).toBe("x");
 });
