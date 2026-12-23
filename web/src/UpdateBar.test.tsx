@@ -149,10 +149,15 @@ test("while installing, the window is covered and the field being typed in loses
     const cancel = new Event("cancel", { cancelable: true });
     dialog.dispatchEvent(cancel);
     expect(cancel.defaultPrevented).toBe(true);
+    // A click on the cover leaves the focus on the page's body.
+    for (const target of [dialog, document.body])
+        expect(fireEvent.keyDown(target, { key: "Escape" }), "prevented").toBe(false);
+    expect(fireEvent.keyDown(dialog, { key: "Tab" }), "other keys").toBe(true);
     // On failure the window is free again, and the reason is shown.
     await act(() => backend.update({ state: "failed", ...offer, message: "Not saved" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(within(bar()).getByRole("alert").textContent).toBe("Not saved");
+    expect(fireEvent.keyDown(document.body, { key: "Escape" }), "not prevented").toBe(true);
     fireEvent.change(search, { target: { value: "x" } });
     expect(search.value).toBe("x");
 });
