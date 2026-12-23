@@ -228,6 +228,26 @@ test("before an update, a note whose save failed earlier is sent again and saved
     expect(text.value).toBe("Review");
 });
 
+test.each([
+    ["saved", false],
+    ["given up when it fails again", true],
+])("when the window closes, a note whose save failed is sent once more: %s", async (_, fail) => {
+    const { backend, control, note, sent, text } = await open();
+    control.fail = true;
+    enter(text, "A long review");
+    await sent(1);
+    await act(async () => {});
+    control.fail = fail;
+    const release = backend.hold("act");
+    await act(() => backend.closing());
+    await sent(2);
+    expect(backend.count("finish_close"), "waits for the save").toBe(0);
+    await act(async () => release());
+    await waitFor(() => expect(backend.count("finish_close")).toBe(1));
+    expect(note.text).toBe(fail ? "" : "A long review");
+    expect(backend.actions()).toHaveLength(2);
+});
+
 test("after a failed save with no further change, closing the panel does not resend by itself", async () => {
     const { backend, user, control, sent, panel, text } = await open();
     control.fail = true;

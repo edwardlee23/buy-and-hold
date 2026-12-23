@@ -69,7 +69,7 @@ export function useNoteDraft(
         update(next);
         return done !== null;
     };
-    /** The next send includes failed input even without new input (before an update). */
+    /** The next send includes failed input even without new input (before the app ends). */
     const resend = useRef(false);
     const schedule = useDelayed(() => {
         const again = resend.current;
