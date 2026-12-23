@@ -3,6 +3,7 @@ import {
     type MouseEvent,
     memo,
     type PointerEvent,
+    useLayoutEffect,
     useMemo,
     useRef,
     useState,
@@ -10,6 +11,7 @@ import {
 import { explain } from "./api";
 import { t, useLang } from "./i18n";
 import {
+    focusList,
     modifiedDown,
     ROW_HEIGHT,
     type Selection,
@@ -17,35 +19,55 @@ import {
     useViewport,
     visibleRange,
 } from "./list";
+import { MenuItem, PopupMenu } from "./PopupMenu";
 import { RowMenu } from "./RowMenu";
 import { ScoreBar } from "./ScoreBar";
 import { Thumb } from "./Thumb";
-import type { Action, Row, Run, Ui } from "./types";
+import type { Action, Column, Row, Run, Ui } from "./types";
 import { useDraft } from "./useDraft";
 
 /** The height of the header row, as .head in style.css. */
 const HEAD_HEIGHT = 28;
 const MIN_WIDTH = 50;
-/** Default widths of the image and the 15 text columns, in the order of ui.columns. */
-const WIDTHS = [96, 260, 60, 240, 220, 95, 95, 120, 90, 150, 95, 120, 90, 90, 190, 70];
+/** Default widths by column id. */
+const WIDTHS: Record<string, number> = {
+    thumbnail: 96,
+    name: 260,
+    score: 60,
+    tags: 240,
+    rating: 220,
+    players: 95,
+    updated: 95,
+    released: 120,
+    playtime: 90,
+    recent: 150,
+    last_played: 95,
+    achievements: 120,
+    status: 90,
+    my_rating: 90,
+    price: 190,
+    discount: 70,
+};
 /** Estimates for a title in bold: one character, and the padding with the sort mark. */
 const WIDE_CHAR = 14;
 const NARROW_CHAR = 8;
 const TITLE_REST = 32;
-const SCORE_CELL = 1;
-const REVIEWS_CELL = 3;
-const STATUS_CELL = 11;
-const PRICE_CELL = 13;
 
 /** The default width of a column, with room for its title in any language. */
-export function defaultWidth(index: number, title: string) {
+export function defaultWidth(id: string, title: string) {
     // Chinese, Japanese and Korean characters are all after this one.
     const chars = [...title].map((c) => (c.charCodeAt(0) > 0x2000 ? WIDE_CHAR : NARROW_CHAR));
     const needed = chars.reduce((sum, c) => sum + c, TITLE_REST);
-    return Math.max(WIDTHS[index] ?? MIN_WIDTH, needed);
+    return Math.max(WIDTHS[id] ?? MIN_WIDTH, needed);
 }
 
 export type Menu = { id: number; x: number; y: number };
+
+/** The menu of a column title. */
+type HeaderMenu = { column: string; x: number; y: number };
+
+/** A shown column and the place of its text in Row.c; null for the image. */
+type Cell = Pick<Column, "id" | "cell">;
 
 export function Table({
     ui,
@@ -66,26 +88,34 @@ export function Table({
     const view = useViewport(box);
     // Earlier versions saved the widths of all columns after one was dragged, so a saved width
     // equal to the default was most likely not chosen. It would cut off a longer title.
-    const [chosen, setChosen] = useDraft(
-        ui.columns.map((c, i) => (c.width === WIDTHS[i] ? null : c.width)),
+    const [chosen, setChosen] = useDraft<Record<string, number>>(
+        Object.fromEntries(
+            ui.columns.flatMap(({ id, width }) =>
+                width === null || width === WIDTHS[id] ? [] : [[id, width]],
+            ),
+        ),
         ui.version,
         (widths) => run({ type: "column_widths", widths }),
     );
-    const widths = ui.columns.map((c, i) => chosen[i] ?? defaultWidth(i, c.title));
-    // A text column saved with width 0 is left out (dragging never goes below MIN_WIDTH, so only
-    // a settings file does that, as the demo's does for a column it has no data for). The image
-    // column always stays.
-    const shownKey = widths.map((w, i) => (w > 0 || i === 0 ? "1" : "0")).join("");
-    const shown = useMemo(() => [...shownKey].map((c) => c === "1"), [shownKey]);
+    const shown = ui.columns.filter((c) => c.shown);
+    const widthOf = (c: Column) => chosen[c.id] ?? defaultWidth(c.id, c.title);
+    // Every state has new columns; the rows are drawn again only when what they show changes.
+    const cellsKey = JSON.stringify(shown.map(({ id, cell }) => ({ id, cell })));
+    const cells = useMemo<Cell[]>(() => JSON.parse(cellsKey), [cellsKey]);
     const [menu, setMenu] = useState<Menu | null>(null);
+    const [headerMenu, setHeaderMenu] = useState<HeaderMenu | null>(null);
+    // The title that had the focus goes away with its column.
+    const hiding = useRef<string | null>(null);
+    useLayoutEffect(() => {
+        if (hiding.current === null || cells.some((c) => c.id === hiding.current)) return;
+        hiding.current = null;
+        if (document.activeElement === document.body) focusList();
+    }, [cells]);
     const keys = useSelection(box, rows, selection, setMenu, { top: HEAD_HEIGHT });
 
     const [start, end] = visibleRange(view.top, view.height, rows.length);
     const style = {
-        "--columns": widths
-            .filter((_, i) => shown[i])
-            .map((w) => `${w}px`)
-            .join(" "),
+        "--columns": shown.map((c) => `${widthOf(c)}px`).join(" "),
         "--body-height": `${rows.length * ROW_HEIGHT}px`,
     } as CSSProperties;
     return (
@@ -106,27 +136,22 @@ export function Table({
                 {/* biome-ignore lint/a11y/useSemanticElements: as above */}
                 {/* biome-ignore lint/a11y/useFocusableInteractive: the buttons in the header row can take focus */}
                 <div className="row head" role="row">
-                    {ui.columns.map(
-                        (c, i) =>
-                            shown[i] && (
-                                <Header
-                                    key={c.id}
-                                    column={c}
-                                    sort={ui.sort}
-                                    run={run}
-                                    resize={(delta, from) =>
-                                        setChosen(
-                                            chosen.map((w, j) =>
-                                                i === j
-                                                    ? Math.max(MIN_WIDTH, Math.round(from + delta))
-                                                    : w,
-                                            ),
-                                        )
-                                    }
-                                    width={widths[i] ?? MIN_WIDTH}
-                                />
-                            ),
-                    )}
+                    {shown.map((c) => (
+                        <Header
+                            key={c.id}
+                            column={c}
+                            sort={ui.sort}
+                            run={run}
+                            openMenu={setHeaderMenu}
+                            resize={(delta, from) =>
+                                setChosen({
+                                    ...chosen,
+                                    [c.id]: Math.max(MIN_WIDTH, Math.round(from + delta)),
+                                })
+                            }
+                            width={widthOf(c)}
+                        />
+                    ))}
                 </div>
                 <div className="body">
                     {rows.slice(start, end).map((r, i) => (
@@ -139,7 +164,7 @@ export function Table({
                             run={run}
                             editNote={editNote}
                             openMenu={setMenu}
-                            shown={shown}
+                            cells={cells}
                         />
                     ))}
                 </div>
@@ -155,6 +180,18 @@ export function Table({
                     close={() => setMenu(null)}
                 />
             )}
+            {headerMenu && (
+                <PopupMenu x={headerMenu.x} y={headerMenu.y} close={() => setHeaderMenu(null)}>
+                    <MenuItem
+                        label={t("columns.hide")}
+                        onClick={() => {
+                            hiding.current = headerMenu.column;
+                            run({ type: "show_column", id: headerMenu.column, shown: false });
+                        }}
+                        close={() => setHeaderMenu(null)}
+                    />
+                </PopupMenu>
+            )}
         </>
     );
 }
@@ -163,12 +200,14 @@ function Header({
     column,
     sort,
     run,
+    openMenu,
     resize,
     width,
 }: {
-    column: Ui["columns"][number];
+    column: Column;
     sort: Ui["sort"];
     run: (a: Action) => void;
+    openMenu: (m: HeaderMenu) => void;
     resize: (delta: number, from: number) => void;
     width: number;
 }) {
@@ -189,10 +228,19 @@ function Header({
             },
         );
     };
+    // Also from the keyboard (Shift+F10 or the menu key) with the focus on the title.
+    const context = (e: MouseEvent) => {
+        e.preventDefault();
+        if (column.can_hide) openMenu({ column: column.id, x: e.clientX, y: e.clientY });
+    };
     return (
         // biome-ignore lint/a11y/useSemanticElements: as in the table
         // biome-ignore lint/a11y/useFocusableInteractive: the button in the column title can take focus
-        <div role="columnheader" aria-sort={key && (key.descending ? "descending" : "ascending")}>
+        <div
+            role="columnheader"
+            aria-sort={key && (key.descending ? "descending" : "ascending")}
+            onContextMenu={context}
+        >
             {field ? (
                 <button
                     type="button"
@@ -219,7 +267,7 @@ const GameRow = memo(function GameRow({
     run,
     editNote,
     openMenu,
-    shown,
+    cells,
 }: {
     row: Row;
     index: number;
@@ -228,8 +276,8 @@ const GameRow = memo(function GameRow({
     run: (a: Action) => void;
     editNote: (id: number) => void;
     openMenu: (m: Menu) => void;
-    /** Whether each column of ui.columns is shown; the image, the first, always is. */
-    shown: boolean[];
+    /** The shown columns, in order. */
+    cells: Cell[];
 }) {
     useLang();
     const context = (e: MouseEvent) => {
@@ -260,29 +308,27 @@ const GameRow = memo(function GameRow({
             }}
             onContextMenu={context}
         >
-            {/* biome-ignore lint/a11y/useSemanticElements: as in the table */}
-            {/* biome-ignore lint/a11y/useFocusableInteractive: selected row by row */}
-            <div role="gridcell">
-                <Thumb row={row} open={() => run({ type: "open_thumb", id: row.id })} />
-            </div>
-            {row.c.map((text, i) =>
-                !shown[i + 1] ? null : i === SCORE_CELL ? (
-                    <ScoreCell key="score" id={row.id} text={text} share={row.p} />
-                ) : (
+            {cells.map(({ id, cell }) => {
+                const text = cell === null ? "" : (row.c[cell] ?? "");
+                if (id === "score")
+                    return <ScoreCell key={id} id={row.id} text={text} share={row.p} />;
+                return (
                     // biome-ignore lint/a11y/useSemanticElements: as in the table
                     // biome-ignore lint/a11y/useFocusableInteractive: selected row by row
                     <div
                         role="gridcell"
-                        // biome-ignore lint/suspicious/noArrayIndexKey: the column order and count are fixed
-                        key={i}
-                        title={cellHint(row, i)}
-                        className={i === REVIEWS_CELL && row.r ? `review-${row.r}` : undefined}
+                        key={id}
+                        title={cell === null ? undefined : cellHint(row, id, text)}
+                        className={id === "rating" && row.r ? `review-${row.r}` : undefined}
                     >
-                        {i === PRICE_CELL && row.s && <span className="mark">{row.s}</span>}
+                        {cell === null && (
+                            <Thumb row={row} open={() => run({ type: "open_thumb", id: row.id })} />
+                        )}
+                        {id === "price" && row.s && <span className="mark">{row.s}</span>}
                         {text}
                     </div>
-                ),
-            )}
+                );
+            })}
         </div>
     );
 });
@@ -291,10 +337,10 @@ const GameRow = memo(function GameRow({
  * Comments and price records go in the tooltip; other columns show their full text there, to read
  * it when the column is too narrow.
  */
-function cellHint(row: Row, i: number): string | undefined {
-    if (i === STATUS_CELL && row.m) return row.m;
-    if (i === PRICE_CELL && row.h) return `${row.c[i]}\n${row.h}`;
-    return row.c[i];
+function cellHint(row: Row, id: string, text: string): string {
+    if (id === "status" && row.m) return row.m;
+    if (id === "price" && row.h) return `${text}\n${row.h}`;
+    return text;
 }
 
 /** Asks the backend for the factor details only on mouse-over. */

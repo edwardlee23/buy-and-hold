@@ -22,6 +22,7 @@ Buy and Hold liest deine Steam-Kollektionen und Spielzeiten aus dem Steam-Ordner
 - nach mehreren Spalten gleichzeitig sortieren (Umschalt+Klick auf eine Spaltenüberschrift fügt eine Ebene hinzu) und nach Name, Tags, Spielstatus, Funktionen, Sprachen, Rezensionen, Spielzeit und mehr filtern;
 - deine Kollektionen, auch die dynamischen, die gesamte Bibliothek und die Wunschliste mit ihren Preisen und Rabatten ansehen;
 - die Details eines Spiels öffnen: alle Spalten, seine Errungenschaften und wie selten sie sind, die neuesten Ankündigungen des Entwicklers, seine DLCs (markiert sind die, von denen bekannt ist, dass du sie besitzt oder installiert hast), die Spielzeit der letzten 12 Monate und die erfassten Preise;
+- wählen, welche Spalten die Tabelle zeigt und in welcher Reihenfolge;
 - zu jedem Spiel eigene Notizen führen (Status, eigene Wertung, Text), die Bibliothek mit selbst gewählten Gewichtungen nach Punkten bewerten und Ansichten speichern;
 - verfolgen, wie sich deine Spielzeit entwickelt: Die App erfasst sie an jedem Tag, an dem sie läuft.
 

@@ -1,4 +1,9 @@
 //! Table columns and sorting by column header.
+//!
+//! COLUMNS is the one list of columns. The user's choice is kept apart from it, as two lists of ids
+//! in the settings: the order and the hidden columns. A saved list is cleaned up and completed when
+//! it is read, so one from a version with other columns still works. The cells of a row stay in the
+//! order of COLUMNS whatever the user chooses, so moving a column does not send the rows again.
 
 use chrono::NaiveDate;
 
@@ -29,7 +34,8 @@ pub const ALL_FIELDS: [SortField; 17] = [
     SortField::WishlistAdded,
 ];
 
-/// A table column. The id is stable: saved widths and the frontend refer to it, never to the label.
+/// A table column. The id is stable: the saved widths, order and hidden columns and the frontend
+/// refer to it, never to the label.
 #[derive(Clone, Copy, Debug)]
 pub struct ColumnDef {
     pub id: &'static str,
@@ -41,7 +47,8 @@ const fn column(id: &'static str, field: Option<SortField>) -> ColumnDef {
     ColumnDef { id, field }
 }
 
-/// The table's columns, in display order.
+/// The table's columns, in the order that they have until the user moves one. The cells of a row
+/// always keep this order (see cell_index).
 pub const COLUMNS: [ColumnDef; 16] = [
     column("thumbnail", None),
     column("name", Some(SortField::Name)),
@@ -60,6 +67,86 @@ pub const COLUMNS: [ColumnDef; 16] = [
     column("price", Some(SortField::Price)),
     column("discount", Some(SortField::Discount)),
 ];
+
+/// How many columns at the start (the thumbnail and the name) are always shown and stay in place.
+const FIXED: usize = 2;
+
+fn is_fixed(id: &str) -> bool {
+    COLUMNS[..FIXED].iter().any(|c| c.id == id)
+}
+
+/// Whether the user can hide this column; not one that is unknown.
+pub fn can_hide(id: &str) -> bool {
+    COLUMNS.iter().any(|c| c.id == id) && !is_fixed(id)
+}
+
+/// All columns in the order saved as ids: unknown and repeated ids are left out, and a column that
+/// is missing, as one that a later version adds, comes after the one it follows in COLUMNS.
+pub fn in_order(saved: &[String]) -> Vec<ColumnDef> {
+    let mut out = COLUMNS[..FIXED].to_vec();
+    let place = |columns: &[ColumnDef], id: &str| columns.iter().position(|c| c.id == id);
+    for id in saved {
+        if let Some(i) = place(&COLUMNS, id)
+            && place(&out, id).is_none()
+        {
+            out.push(COLUMNS[i]);
+        }
+    }
+    for pair in COLUMNS.windows(2) {
+        if place(&out, pair[1].id).is_none()
+            && let Some(before) = place(&out, pair[0].id)
+        {
+            out.insert(before + 1, pair[1]);
+        }
+    }
+    out
+}
+
+/// The order as it is saved: nothing while it is that of COLUMNS.
+fn order_to_save(columns: &[ColumnDef]) -> Vec<String> {
+    if columns.iter().map(|c| c.id).eq(COLUMNS.map(|c| c.id)) {
+        return Vec::new();
+    }
+    columns.iter().map(|c| c.id.to_string()).collect()
+}
+
+/// A saved order without what in_order leaves out, and with what it adds.
+pub fn clean_order(saved: &[String]) -> Vec<String> {
+    order_to_save(&in_order(saved))
+}
+
+/// The hidden columns without unknown and repeated ids and those that are always shown.
+pub fn clean_hidden(saved: &[String]) -> Vec<String> {
+    (COLUMNS.iter())
+        .filter(|c| can_hide(c.id) && saved.iter().any(|id| id == c.id))
+        .map(|c| c.id.to_string())
+        .collect()
+}
+
+/// Whether the column at this index of an order can move one place up (to the left) or down.
+pub fn can_move(index: usize, up: bool) -> bool {
+    if up {
+        index > FIXED
+    } else {
+        (FIXED..COLUMNS.len() - 1).contains(&index)
+    }
+}
+
+/// The order to save after a column moves one place; None when it cannot move.
+pub fn moved(saved: &[String], id: &str, up: bool) -> Option<Vec<String>> {
+    let mut columns = in_order(saved);
+    let at = columns.iter().position(|c| c.id == id)?;
+    if !can_move(at, up) {
+        return None;
+    }
+    columns.swap(at, if up { at - 1 } else { at + 1 });
+    Some(order_to_save(&columns))
+}
+
+/// The place of the column's text in a row's cells (cell_texts), which leave out the thumbnail.
+pub fn cell_index(id: &str) -> Option<usize> {
+    COLUMNS.iter().skip(1).position(|c| c.id == id)
+}
 
 /// The column title shown to the user; an unknown id is shown as it is.
 pub fn column_label(id: &'static str) -> String {
@@ -231,6 +318,92 @@ mod tests {
 
     fn key(field: SortField, descending: bool) -> SortKey {
         SortKey { field, descending }
+    }
+
+    fn strings(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|id| id.to_string()).collect()
+    }
+
+    fn ids(columns: &[ColumnDef]) -> Vec<&'static str> {
+        columns.iter().map(|c| c.id).collect()
+    }
+
+    /// The default order with one column taken out and put back at a place.
+    fn with_moved(id: &'static str, to: usize) -> Vec<&'static str> {
+        let mut all = ids(&COLUMNS);
+        all.retain(|x| *x != id);
+        all.insert(to, id);
+        all
+    }
+
+    #[test]
+    fn a_saved_order_is_completed_and_cleaned() {
+        let default = ids(&COLUMNS);
+        assert_eq!(ids(&in_order(&[])), default);
+        assert!(clean_order(&[]).is_empty());
+        assert!(clean_order(&strings(&default)).is_empty());
+        // A saved order from before a column existed: it comes after its neighbour, wherever that is.
+        let mut saved = with_moved("rating", 2);
+        saved.retain(|id| *id != "players");
+        let mut want = with_moved("rating", 2);
+        want.retain(|id| *id != "players");
+        want.insert(3, "players");
+        assert_eq!(ids(&in_order(&strings(&saved))), want);
+        assert_eq!(clean_order(&strings(&saved)), strings(&want));
+        // Unknown and repeated ids, and the fixed columns in another place.
+        let odd = strings(&["price", "no_such", "price", "name", "Price", "thumbnail"]);
+        let mut want = vec!["thumbnail", "name", "score", "tags", "rating", "players"];
+        want.extend(["updated", "released", "playtime", "recent", "last_played"]);
+        want.extend(["achievements", "status", "my_rating", "price", "discount"]);
+        assert_eq!(ids(&in_order(&odd))[..2], ["thumbnail", "name"]);
+        let got = ids(&in_order(&odd));
+        assert_eq!(got.len(), COLUMNS.len());
+        assert_eq!(got.iter().position(|id| *id == "price"), Some(14));
+        assert_eq!(got, want);
+        // With only two of them saved, the others still come after the one they follow.
+        let two = strings(&["discount", "score"]);
+        assert_eq!(
+            ids(&in_order(&two))[..5],
+            ["thumbnail", "name", "discount", "score", "tags"]
+        );
+    }
+
+    #[test]
+    fn hidden_columns_are_cleaned() {
+        let saved = strings(&["price", "name", "score", "no_such", "price", "thumbnail"]);
+        assert_eq!(clean_hidden(&saved), ["score", "price"]);
+        assert!(can_hide("score") && !can_hide("no_such"));
+        assert!(!can_hide("name") && !can_hide("thumbnail"));
+    }
+
+    #[test]
+    fn columns_move_one_place_but_never_past_the_fixed_ones() {
+        let move_from = |saved: &[&str], id, up| moved(&strings(saved), id, up);
+        let up = with_moved("tags", 2);
+        assert_eq!(move_from(&[], "tags", true), Some(strings(&up)));
+        assert_eq!(move_from(&[], "score", false), Some(strings(&up)));
+        assert_eq!(move_from(&up, "tags", false), Some(vec![]), "back in place");
+        for (id, up) in [
+            ("thumbnail", true),
+            ("thumbnail", false),
+            ("name", true),
+            ("name", false),
+            ("score", true),
+            ("discount", false),
+            ("no_such", true),
+        ] {
+            assert_eq!(move_from(&[], id, up), None, "{id} {up}");
+        }
+        let last = with_moved("discount", 14);
+        assert_eq!(move_from(&[], "discount", true), Some(strings(&last)));
+    }
+
+    #[test]
+    fn cells_leave_out_the_thumbnail() {
+        assert_eq!(cell_index("thumbnail"), None);
+        assert_eq!(cell_index("name"), Some(0));
+        assert_eq!(cell_index("discount"), Some(14));
+        assert_eq!(cell_index("no_such"), None);
     }
 
     #[test]

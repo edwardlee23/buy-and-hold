@@ -22,6 +22,7 @@ Buy and Hold reads your Steam collections and play time from the Steam folder on
 - sort by several columns at once (Shift+click a column header to add a level) and filter by name, tags, play state, features, languages, ratings, hours and more;
 - see your collections, dynamic ones included, the whole library and the wishlist, with its prices and discounts;
 - open a game's details: every column, its achievements and how rare they are, its developer's latest announcements, its DLC with those you are known to have marked, its hours over the last year and the prices recorded;
+- choose which columns the table shows, and in what order;
 - keep your own notes per game (status, rating, remark), score the library with weights you choose, and save views;
 - follow your play time over time: the app records it every day it runs.
 

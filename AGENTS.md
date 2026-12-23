@@ -105,6 +105,7 @@ web/src/useNoteDraft.ts    Note input; records per field whether it was saved
 web/src/useFileJob.ts      The backup window's busy state and result, kept when the window closes
 web/src/useTagPick.ts      A tag's state in the filter (included, excluded, not picked)
 web/src/i18n.ts            Front-end texts: t(), reads locales/, same rules as src/i18n.rs
+web/src/Columns.tsx        The table's "Columns" menu: which columns are shown, and their order
 web/src/Dlc.tsx            A game's DLC in the details panel; reads the list again when Details.dlc says that it changed
 web/src/News.tsx           A game's latest news in the details panel; asks for it once per game opened
 web/src/SettingsDialog.tsx Settings window (language, store region, update checks)
@@ -173,7 +174,7 @@ src/app/action.rs          User actions sent by the front end
 src/app/snapshot.rs        Screen state and table rows for the front end
 src/app/data.rs            Builds the list from the Steam files and the cache
 src/app/menus.rs           Menu contents (accounts, collections, views, tags) and count texts
-src/app/columns.rs         Table columns, sorting by column header
+src/app/columns.rs         Table columns, the user's order of them and which can be hidden or moved, sorting by column header
 src/app/format.rs          Text format of each table column
 src/app/views.rs           Applies view actions to App (rebuilds the list after switching, falls back when a collection is gone)
 src/app/players.rs         Which games the number of players now is asked for, and what is shown of it

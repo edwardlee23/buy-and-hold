@@ -64,7 +64,7 @@ test("column widths are sent as integers", async () => {
     drag("pointermove", 10);
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     const [sent] = backend.actions();
-    expect(sent?.type === "column_widths" && sent.widths[1]).toBe(270);
+    expect(sent?.type === "column_widths" && sent.widths).toEqual({ name: 270 });
 });
 
 test("the status column hints the comment; the score column fetches its details on hover", async () => {

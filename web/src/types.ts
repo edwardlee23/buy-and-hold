@@ -57,6 +57,23 @@ export type FilterItem =
 
 export type Layout = "Table" | "Cards";
 
+/** A column of the table. */
+export type Column = {
+    /** A fixed code. */
+    id: string;
+    title: string;
+    field: string | null;
+    hint: string;
+    /** The width the user set, null when never set. */
+    width: number | null;
+    /** The place of its text in Row.c, whatever the order of the columns; null for the image. */
+    cell: number | null;
+    shown: boolean;
+    can_hide: boolean;
+    can_move_up: boolean;
+    can_move_down: boolean;
+};
+
 export type Ui = {
     /** The language of all texts in here. */
     lang: Lang;
@@ -82,14 +99,8 @@ export type Ui = {
     shown: { choice: Choice; label: string };
     sort: { field: string; label: string; descending: boolean; direction: string }[];
     sort_addable: { field: string; label: string }[];
-    /** id is a fixed code; width is the column width the user set, null when never set. */
-    columns: {
-        id: string;
-        title: string;
-        field: string | null;
-        hint: string;
-        width: number | null;
-    }[];
+    /** All columns in the user's order, the hidden ones too. */
+    columns: Column[];
     filter: Filter;
     /** The number of active conditions in "more filters". */
     extra_count: number;
@@ -341,8 +352,13 @@ export type Action =
     | { type: "language"; choice: LangChoice }
     /** The store region whose prices are shown; the language stays as it is. */
     | { type: "region"; region: Region }
-    /** The widths that the user chose, in the order of Ui.columns; null has the default width. */
-    | { type: "column_widths"; widths: (number | null)[] }
+    /** The widths that the user chose, by column id; one left out has the default width. */
+    | { type: "column_widths"; widths: Record<string, number> }
+    | { type: "show_column"; id: string; shown: boolean }
+    /** One place up, that is to the left in the table, or down. */
+    | { type: "move_column"; id: string; up: boolean }
+    /** Show all columns in the original order; the widths stay. */
+    | { type: "reset_columns" }
     /** Carries only the fields to change; the rest stay. */
     | { type: "filter"; filter: Partial<Filter> }
     | { type: "filter_item"; item: FilterItem; on: boolean }

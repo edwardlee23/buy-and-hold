@@ -1,5 +1,7 @@
 //! User actions sent by the front end (matches Action in web/src/types.ts; change both together).
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -8,7 +10,7 @@ use windows_sys::Win32::System::Com::{
 };
 
 use super::App;
-use super::columns::{COLUMNS, default_key, header_click};
+use super::columns::{COLUMNS, can_hide, default_key, header_click, moved};
 use super::game_actions::GameAction;
 use super::handoff::{Asked, Handoff, Task};
 use crate::i18n::{self, LangChoice};
@@ -53,10 +55,22 @@ pub enum Action {
     Region {
         region: Region,
     },
-    /// The widths that the user chose, in the order of Ui's columns; None has the default width.
+    /// The widths that the user chose, by column id; a column without one has the default width.
     ColumnWidths {
-        widths: Vec<Option<u16>>,
+        widths: HashMap<String, u16>,
     },
+    /// Show or hide a column of the table; not one that always stays.
+    ShowColumn {
+        id: String,
+        shown: bool,
+    },
+    /// Move a column of the table one place up (to the left) or down.
+    MoveColumn {
+        id: String,
+        up: bool,
+    },
+    /// Show all columns, in the original order; the widths stay.
+    ResetColumns,
     /// Fields of the filter to change; the rest stay.
     Filter {
         filter: Map<String, Value>,
@@ -257,11 +271,27 @@ impl App {
                 }
             }
             Action::ColumnWidths { widths } => {
-                self.settings.column_widths = (COLUMNS.iter().zip(widths))
-                    .filter_map(|(c, width)| Some((c.id.to_string(), width?)))
+                self.settings.column_widths = (widths.into_iter())
+                    .filter(|(id, width)| *width > 0 && COLUMNS.iter().any(|c| c.id == id))
                     .collect();
                 self.mark_dirty();
-                self.players_change();
+            }
+            Action::ShowColumn { id, shown } => {
+                if can_hide(&id) {
+                    set_item(&mut self.settings.hidden_columns, id, !shown);
+                    self.columns_shown_changed();
+                }
+            }
+            Action::MoveColumn { id, up } => {
+                if let Some(order) = moved(&self.settings.column_order, &id, up) {
+                    self.settings.column_order = order;
+                    self.mark_dirty();
+                }
+            }
+            Action::ResetColumns => {
+                self.settings.hidden_columns.clear();
+                self.settings.column_order.clear();
+                self.columns_shown_changed();
             }
             Action::Filter { filter } => {
                 let limit_set = filter.contains_key("price_max");
@@ -407,6 +437,13 @@ impl App {
     }
 
     fn filter_changed(&mut self) {
+        self.mark_dirty();
+        self.touch(true);
+        self.players_change();
+    }
+
+    /// The rows too: whether a number of players or an update is on its way depends on it.
+    fn columns_shown_changed(&mut self) {
         self.mark_dirty();
         self.touch(true);
         self.players_change();
@@ -955,7 +992,9 @@ mod tests {
         });
         app.take_changes();
         app.settings_dirty = None;
-        let widths: Vec<u16> = (0..COLUMNS.len() as u16).map(|i| 100 + i).collect();
+        let widths: HashMap<&str, u16> = (COLUMNS.iter().zip(100..))
+            .map(|(c, width)| (c.id, width))
+            .collect();
         send(
             &mut app,
             serde_json::json!({"type": "column_widths", "widths": widths}),
@@ -970,16 +1009,78 @@ mod tests {
             action: ViewAction::Switch("A".into()),
         });
         app.act(Action::Account { id: 2 });
-        for (i, width) in widths.into_iter().enumerate() {
+        for (i, width) in (100..).take(COLUMNS.len()).enumerate() {
             assert_eq!(columns(&app)[i]["width"], width);
         }
-        let mut only_name = vec![None; COLUMNS.len()];
-        only_name[1] = Some(300);
+        let only_name = serde_json::json!({"name": 300, "price": 0, "no_such": 90});
         send(
             &mut app,
             serde_json::json!({"type": "column_widths", "widths": only_name}),
         );
         assert_eq!(app.settings.column_widths, [("name".into(), 300)].into());
+    }
+
+    /// The ids of the columns in the state, in order, with a "-" before a hidden one.
+    fn listed(app: &App) -> Vec<String> {
+        let ui = serde_json::to_value(app.ui()).unwrap();
+        (ui["columns"].as_array().unwrap().iter())
+            .map(|c| {
+                let mark = if c["shown"] == true { "" } else { "-" };
+                format!("{mark}{}", c["id"].as_str().unwrap())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn columns_are_hidden_moved_and_reset_for_the_whole_app() {
+        let (mut app, _jobs, _ev) = app();
+        app.rebuild_all(false);
+        app.act(Action::View {
+            action: ViewAction::SaveAs("A".into()),
+        });
+        let original = listed(&app);
+        assert_eq!(original, COLUMNS.map(|c| c.id));
+        app.settings.column_widths = [("tags".into(), 300)].into();
+        let change = |app: &mut App, action: serde_json::Value| {
+            app.settings_dirty = None;
+            app.take_changes();
+            send(app, action);
+            (app.settings_dirty.is_some(), app.take_changes())
+        };
+        let hide = |id: &str| serde_json::json!({"type": "show_column", "id": id, "shown": false});
+        let up = |id: &str| serde_json::json!({"type": "move_column", "id": id, "up": true});
+        assert_eq!(change(&mut app, hide("tags")), (true, Some(true)));
+        assert_eq!(change(&mut app, hide("tags")), (true, Some(true)));
+        assert_eq!(app.settings.hidden_columns, ["tags"], "once");
+        assert_eq!(change(&mut app, up("rating")), (true, Some(false)));
+        for refused in [hide("name"), hide("no_such"), up("score"), up("no_such")] {
+            assert_eq!(change(&mut app, refused), (false, Some(false)));
+        }
+        let changed = listed(&app);
+        assert_eq!(
+            changed[..6],
+            ["thumbnail", "name", "score", "rating", "-tags", "players"]
+        );
+        assert!(!app.settings.view_modified(), "not part of the view");
+
+        let saved = serde_json::to_string(&app.settings).unwrap();
+        app.settings = serde_json::from_str(&saved).unwrap();
+        app.act(Action::View {
+            action: ViewAction::Switch("A".into()),
+        });
+        app.act(Action::Account { id: 2 });
+        assert_eq!(listed(&app), changed);
+        with_lang(Lang::De, || assert_eq!(listed(&app), changed));
+
+        let show = serde_json::json!({"type": "show_column", "id": "tags", "shown": true});
+        send(&mut app, show);
+        assert_eq!(listed(&app)[4], "tags");
+        assert_eq!(app.settings.column_widths.get("tags"), Some(&300));
+        send(&mut app, hide("price"));
+        let reset = serde_json::json!({"type": "reset_columns"});
+        assert_eq!(change(&mut app, reset), (true, Some(true)));
+        assert_eq!(listed(&app), original);
+        assert_eq!(app.settings.column_widths.get("tags"), Some(&300));
     }
 
     #[test]

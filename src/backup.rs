@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use crate::history::{FIRST_DAY, HistoryRows, PlayRow, PriceRow, ReadRow};
 use crate::notes::{NoteRow, RATING_MAX};
-use crate::settings::{Settings, upgrade_column_widths};
+use crate::settings::Settings;
 use crate::t;
 
 const FORMAT: &str = "buy-and-hold-backup";
@@ -124,7 +124,7 @@ fn parse_settings(value: Value) -> Result<Settings, String> {
     match unknown_field(&value, &kept) {
         Some(name) => Err(fail(t!("backup.unknown_field", name = name))),
         None => {
-            settings.column_widths = upgrade_column_widths(settings.column_widths);
+            settings.clean_columns();
             Ok(settings)
         }
     }
@@ -299,6 +299,23 @@ mod tests {
             .unwrap()
             .remove("price_region");
         v
+    }
+
+    #[test]
+    fn column_choices_are_carried_and_cleaned() {
+        let mut v = without_regions();
+        let settings = &mut v["data"]["settings"];
+        settings["column_widths"] = json!({"price": 0, "tags": 200});
+        settings["hidden_columns"] = json!(["tags", "x"]);
+        settings["column_order"] = json!(["tags", "score", "x"]);
+        let b = parse(&v).unwrap();
+        let s = &b.settings;
+        assert_eq!(s.column_widths, [("tags".to_string(), 200)].into());
+        assert_eq!(s.hidden_columns, ["tags", "price"]);
+        assert_eq!(s.column_order[1..5], ["name", "tags", "rating", "players"]);
+        let again = Backup::parse(b.to_json().unwrap().as_bytes()).unwrap();
+        assert_eq!(again.settings.hidden_columns, s.hidden_columns);
+        assert_eq!(again.settings.column_order, s.column_order);
     }
 
     /// Column widths saved under an old column title are read under the column's id.

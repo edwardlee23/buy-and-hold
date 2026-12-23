@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::app::columns;
 use crate::i18n::{self, LangChoice};
 use crate::model::{Filter, SortField, SortKey};
 use crate::region::Region;
@@ -46,6 +47,11 @@ pub struct Settings {
     pub layout: Layout,
     /// Column widths the user changed (px), by column code; not part of a view either.
     pub column_widths: HashMap<String, u16>,
+    /// The codes of the columns left out of the table, which keep their widths; not part of a view.
+    pub hidden_columns: Vec<String>,
+    /// The codes of the columns in the user's order, empty for the original order; not part of a
+    /// view.
+    pub column_order: Vec<String>,
     pub account_id: Option<u32>,
     pub collection: CollectionChoice,
     pub sort: Vec<SortKey>,
@@ -165,6 +171,23 @@ fn view_name(name: &str) -> Result<String, String> {
 }
 
 impl Settings {
+    /// Puts the column settings of a file in order: old titles become codes, a width of 0 (how
+    /// versions before hidden_columns left a column out) means hidden, and unknown or repeated
+    /// codes are dropped.
+    pub fn clean_columns(&mut self) {
+        let widths = upgrade_column_widths(std::mem::take(&mut self.column_widths));
+        let (folded, widths): (HashMap<_, _>, HashMap<_, _>) =
+            widths.into_iter().partition(|(_, width)| *width == 0);
+        self.column_widths = widths;
+        self.hidden_columns.extend(folded.into_keys());
+        self.hidden_columns = columns::clean_hidden(&self.hidden_columns);
+        self.column_order = columns::clean_order(&self.column_order);
+    }
+
+    pub fn column_shown(&self, id: &str) -> bool {
+        !self.hidden_columns.iter().any(|hidden| hidden == id)
+    }
+
     /// Saves the current state as a view named name.
     pub fn snapshot(&self, name: &str) -> View {
         View {
@@ -374,7 +397,7 @@ fn load_report(
         }
     };
     let (mut settings, problem) = parse_lenient(&bytes);
-    settings.column_widths = upgrade_column_widths(settings.column_widths);
+    settings.clean_columns();
     let usable = serde_json::from_slice::<Map<String, Value>>(&bytes).is_ok();
     if !usable {
         // Not a file from before there were regions, which are from Taiwan.
@@ -590,7 +613,7 @@ const NEWER_COLUMNS: [&str; 1] = ["players"];
 
 /// Converts widths saved under the old column titles to column ids. Ids stay, and win over
 /// the old title of the same column; unknown keys are dropped.
-pub fn upgrade_column_widths(old: HashMap<String, u16>) -> HashMap<String, u16> {
+fn upgrade_column_widths(old: HashMap<String, u16>) -> HashMap<String, u16> {
     OLD_COLUMN_TITLES
         .iter()
         .filter_map(|&(title, id)| {
@@ -1240,6 +1263,42 @@ mod tests {
             let want = widths(&[("name", 300), ("price", 120)]);
             assert_eq!(load_settings(&path).column_widths, want, "{text}");
         }
+    }
+
+    /// Loads a settings file with this text; returns its widths, hidden columns and order.
+    fn loaded_columns(text: &str) -> (HashMap<String, u16>, Vec<String>, Vec<String>) {
+        let dir = TempDir::new("columns");
+        let path = dir.0.join("settings.json");
+        std::fs::write(&path, text).unwrap();
+        let s = load_settings(&path);
+        (s.column_widths, s.hidden_columns, s.column_order)
+    }
+
+    #[test]
+    fn column_choices_of_a_file_are_cleaned() {
+        let none = Vec::<String>::new();
+        // As version 1.1.0 wrote it.
+        let (w, hidden, order) = loaded_columns(r#"{"column_widths": {"name": 300}, "views": []}"#);
+        assert_eq!(w, widths(&[("name", 300)]));
+        assert_eq!((hidden, order), (none.clone(), none.clone()));
+        // A width of 0 hides the column, but not one that always stays.
+        let (w, hidden, order) = loaded_columns(
+            r#"{"column_widths": {"price": 0, "name": 0, "thumbnail": 0, "score": 1, "x": 0},
+                "hidden_columns": ["tags"]}"#,
+        );
+        assert_eq!(w, widths(&[("score", 1)]));
+        assert_eq!(hidden, ["tags", "price"]);
+        assert_eq!(order, none);
+        // Unknown and repeated ids; the hidden column keeps its width.
+        let (w, hidden, order) = loaded_columns(
+            r#"{"column_widths": {"price": 120}, "hidden_columns": ["price", "x", "price"],
+                "column_order": ["thumbnail", "name", "tags", "x", "tags", "score", "tags"]}"#,
+        );
+        assert_eq!(w, widths(&[("price", 120)]));
+        assert_eq!(hidden, ["price"]);
+        assert_eq!(order[..4], ["thumbnail", "name", "tags", "rating"]);
+        assert_eq!(order.len(), columns::COLUMNS.len());
+        assert_eq!(order.iter().filter(|id| *id == "tags").count(), 1);
     }
 
     #[test]

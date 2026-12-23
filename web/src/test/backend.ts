@@ -80,12 +80,17 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
             { field: "Name", label: "名稱", descending: false, direction: "A 到 Z" }, // cjk-ok: zh-TW sample state
         ],
         sort_addable: [{ field: "Score", label: "分數" }], // cjk-ok: zh-TW sample state
-        columns: COLUMNS.map(([id, title, field]) => ({
+        columns: COLUMNS.map(([id, title, field], i) => ({
             id,
             title,
             field,
             hint: "點擊：只依此欄排序", // cjk-ok: zh-TW sample state
             width: null,
+            cell: i === 0 ? null : i - 1,
+            shown: true,
+            can_hide: i > 1,
+            can_move_up: i > 2,
+            can_move_down: i > 1 && i < COLUMNS.length - 1,
         })),
         filter: {
             unplayed_only: false,
@@ -353,7 +358,30 @@ function apply(ui: Ui, action: Action) {
             ui.currency = CURRENCIES[action.region] ?? { before: "NT$ ", after: "" };
             break;
         case "column_widths":
-            ui.columns = ui.columns.map((c, i) => ({ ...c, width: action.widths[i] ?? null }));
+            ui.columns = ui.columns.map((c) => ({ ...c, width: action.widths[c.id] ?? null }));
+            break;
+        case "show_column":
+            ui.columns = ui.columns.map((c) =>
+                c.id === action.id ? { ...c, shown: action.shown } : c,
+            );
+            break;
+        case "move_column": {
+            const columns = [...ui.columns];
+            const at = columns.findIndex((c) => c.id === action.id);
+            const [moved] = columns.splice(at, 1);
+            if (moved) columns.splice(action.up ? at - 1 : at + 1, 0, moved);
+            ui.columns = columns.map((c, i) => ({
+                ...c,
+                can_move_up: i > 2,
+                can_move_down: i > 1 && i < columns.length - 1,
+            }));
+            break;
+        }
+        case "reset_columns":
+            ui.columns = sampleUi().columns.map((c) => ({
+                ...c,
+                width: ui.columns.find((old) => old.id === c.id)?.width ?? null,
+            }));
             break;
         case "remove_sort":
             ui.sort = ui.sort.filter((k) => k.field !== action.field);

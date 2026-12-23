@@ -199,6 +199,10 @@ mod tests {
         app.act(serde_json::from_value(action).unwrap());
     }
 
+    fn hide(column: &str) -> Value {
+        json!({"type": "show_column", "id": column, "shown": false})
+    }
+
     /// Games 1 and 2, only 1 with a date in Steam's local data.
     fn metas() -> Source<AppMetaMap> {
         let dated = AppMeta {
@@ -375,10 +379,7 @@ mod tests {
         }
         send(&mut app, json!({"type": "layout", "layout": "Table"}));
         assert_eq!(asked(&mut app, &jobs), [[2]]);
-        let widths: Vec<_> = (super::super::columns::COLUMNS.iter())
-            .map(|c| (c.id == COLUMN).then_some(0))
-            .collect();
-        send(&mut app, json!({"type": "column_widths", "widths": widths}));
+        send(&mut app, hide(COLUMN));
         assert_eq!(asked(&mut app, &jobs), none);
     }
 
@@ -388,9 +389,6 @@ mod tests {
         let (mut app, jobs, _ev) = app();
         app.app_meta = metas();
         app.rebuild_all(true);
-        let widths: Vec<_> = (super::super::columns::COLUMNS.iter())
-            .map(|c| matches!(c.id, COLUMN | "score").then_some(0))
-            .collect();
         send(&mut app, json!({"type": "layout", "layout": "Cards"}));
         assert!(asked(&mut app, &jobs).is_empty());
         let weight = |value| json!({"type": "weight", "index": 3, "value": value});
@@ -402,9 +400,10 @@ mod tests {
         assert_eq!(asked(&mut app, &jobs), none);
         send(&mut app, weight(1));
         asked(&mut app, &jobs);
-        send(&mut app, json!({"type": "column_widths", "widths": widths}));
+        send(&mut app, hide(COLUMN));
+        send(&mut app, hide("score"));
         send(&mut app, json!({"type": "layout", "layout": "Table"}));
-        assert_eq!(asked(&mut app, &jobs), none, "both columns are folded away");
+        assert_eq!(asked(&mut app, &jobs), none, "both columns are hidden");
         send(&mut app, json!({"type": "add_sort", "field": "Score"}));
         assert_eq!(asked(&mut app, &jobs), [[2]]);
     }
