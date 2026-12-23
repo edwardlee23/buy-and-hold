@@ -9,7 +9,7 @@
 [![CI](https://github.com/edwardlee23/buy-and-hold/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/edwardlee23/buy-and-hold/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Sortiere und filtere deine Steam-Bibliothek und versieh sie mit Notizen: eine Desktop-App für Windows mit Kommandozeilenprogramm, die Steam nur liest.
+Sortiere und filtere deine Steam-Bibliothek und versieh sie mit Notizen: eine Desktop-App für Windows mit Kommandozeilenprogramm, die auf Steam nur lesend zugreift.
 
 ![Die Bibliothek wird nach zwei Spalten sortiert, nach einem Tag gefiltert und auf Karten umgestellt, dann werden die Details eines Spiels geöffnet](docs/demo.en.gif)
 
@@ -33,7 +33,7 @@ Die App steht in keiner Verbindung zu Valve. Steam ist eine Marke der Valve Corp
 
 ## Installation
 
-Du brauchst Windows 10 oder 11 in der 64-Bit-Version. Lade die Datei `…_x64-setup.exe` der neuesten Version unter [Releases](https://github.com/edwardlee23/buy-and-hold/releases) herunter und führe sie aus. Die App wird nur für deinen Account installiert, in `%LOCALAPPDATA%\Buy and Hold`, und braucht keine Administratorrechte. WebView2 gehört zu Windows 11; wo es fehlt, lädt das Installationsprogramm es herunter.
+Du brauchst Windows 10 oder 11 in der 64-Bit-Version. Lade die Datei `…_x64-setup.exe` der neuesten Version unter [Releases](https://github.com/edwardlee23/buy-and-hold/releases) herunter und führe sie aus. Die App wird nur für deinen Account installiert, in `%LOCALAPPDATA%\Buy and Hold`; Administratorrechte sind dafür nicht nötig. WebView2 gehört zu Windows 11; wo es fehlt, lädt das Installationsprogramm es herunter.
 
 Das Installationsprogramm hat keine Codesignatur. Deshalb hält Windows SmartScreen es möglicherweise mit der Meldung „Der Computer wurde durch Windows geschützt“ auf. Vergewissere dich, dass du es von der Releases-Seite dieses Repositorys heruntergeladen hast, und wähle dann „Weitere Informationen“ und „Trotzdem ausführen“.
 

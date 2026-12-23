@@ -29,11 +29,11 @@ Steam의 어떤 것도 변경하지 않습니다. Steam의 파일은 읽기만 �
 
 화면은 영어, 중국어 번체, 일본어, 독일어, 한국어를 지원합니다. 일본어, 독일어, 한국어 번역은 아직 원어민의 검토를 받지 않았습니다. 잘못된 부분이 있으면 issue나 pull request로 알려 주세요. 이 README의 한국어 번역도 아직 원어민의 검토를 받지 않았으므로 마찬가지로 수정 제안을 환영합니다.
 
-Valve와 관련이 없습니다. Steam은 Valve Corporation의 상표입니다.
+이 앱은 Valve와 관련이 없습니다. Steam은 Valve Corporation의 상표입니다.
 
 ## 설치
 
-64비트 Windows 10 또는 11이 필요합니다. [Releases](https://github.com/edwardlee23/buy-and-hold/releases)에서 최신 릴리스의 `…_x64-setup.exe` 파일을 내려받아 실행하세요. 현재 사용자 계정에만 `%LOCALAPPDATA%\Buy and Hold` 폴더에 설치하므로 관리자 권한이 필요하지 않습니다. WebView2는 Windows 11에 포함되어 있으며, 없으면 설치 프로그램이 내려받습니다.
+64비트 Windows 10 또는 11이 필요합니다. [Releases](https://github.com/edwardlee23/buy-and-hold/releases)에서 최신 릴리스의 `…_x64-setup.exe` 파일을 내려받아 실행하세요. 현재 사용자 계정에만 설치되고 설치 위치는 `%LOCALAPPDATA%\Buy and Hold`이며, 관리자 권한은 필요하지 않습니다. WebView2는 Windows 11에 포함되어 있으며, 없으면 설치 프로그램이 내려받습니다.
 
 설치 프로그램에는 코드 서명이 없어 Windows SmartScreen이 “Windows의 PC 보호”를 표시하며 실행을 막을 수 있습니다. 이 저장소의 Releases 페이지에서 내려받은 파일인지 확인한 다음 “추가 정보”와 “실행”을 차례로 선택하세요.
 
@@ -45,7 +45,7 @@ Steam Web API 키는 선택 사항입니다. 키가 없으면 모음집, 찜 목
 
 그 밖에는 Steam에만 연결합니다.
 
-- `store.steampowered.com` 및 `api.steampowered.com`: 상점 정보, 평가, 태그, 가격, 각 게임의 현재 플레이어 수, 사용자가 연 게임의 도전 과제별 달성 플레이어 비율, 그 게임의 DLC와 이름, 개발자의 공지(사용자가 연 게임과 Steam의 로컬 데이터에 최근 업데이트가 없는 게임), 찜 목록을 가져옵니다. 키가 있으면 보유 게임, 도전 과제, 친구의 라이브러리도 가져옵니다. 사용자 본인의 목록을 가져오는 요청에는 SteamID가 들어 있고, 키가 필요한 요청에는 Web API가 요구하는 대로 키가 들어 있습니다.
+- `store.steampowered.com` 및 `api.steampowered.com`: 상점 정보, 평가, 태그, 가격, 각 게임의 현재 플레이어 수, 사용자가 연 게임의 도전 과제별 달성 플레이어 비율, 그 게임의 DLC와 이름, 개발자의 공지(사용자가 연 게임과 Steam의 로컬 데이터에 마지막 업데이트 날짜가 없는 게임), 찜 목록을 가져옵니다. 키가 있으면 보유 게임, 도전 과제, 친구의 라이브러리도 가져옵니다. 사용자 본인의 목록을 가져오는 요청에는 SteamID가 들어 있고, 키가 필요한 요청에는 Web API가 요구하는 대로 키가 들어 있습니다.
 - Steam의 이미지 서버: 컴퓨터에 있는 Steam 자체 캐시에 없는 커버 이미지를 가져옵니다.
 
 각 서버에 보내는 요청은 1초에 최대 한 번입니다. 가져온 내용은 캐시에 보관하며 항목이 만료된 뒤에만 다시 요청합니다. 사용 통계 등의 원격 분석 데이터는 보내지 않습니다.
@@ -99,7 +99,7 @@ $key.Close()
 - 나머지는 모두 `%LOCALAPPDATA%\buy-and-hold\data\`에 있습니다.
   - `cache.sqlite`와 `thumbs\`는 캐시입니다. 삭제하면 앱이 다시 가져옵니다.
   - `notes.sqlite`에는 직접 작성한 메모(상태, 내 평점, 내용)가 들어 있습니다. 다시 가져올 수 없으므로 **캐시와 함께 삭제하지 마세요**.
-  - `history.sqlite`에는 일별 플레이 시간과 찜 목록에 대해 기록한 가격이 들어 있습니다. 지난 날의 기록도 다시 가져올 수 없으므로 이 파일도 **캐시와 함께 삭제하지 마세요**.
+  - `history.sqlite`에는 일별 플레이 시간과 찜 목록에 대해 기록한 가격이 들어 있습니다. 지난 날짜의 기록도 다시 가져올 수 없으므로 이 파일도 **캐시와 함께 삭제하지 마세요**.
   - `settings.json`에는 설정과 보기가 들어 있습니다. 이 파일이 없으면 앱이 기본 설정으로 시작합니다.
   - `before-restore-<날짜-시간>.json`은 복원할 때마다 그 직전의 데이터를 저장한 사본입니다. 더 이상 필요하지 않으면 직접 삭제하세요.
 - WebView2의 파일은 `%LOCALAPPDATA%\buy-and-hold\webview\`에 있으며 삭제해도 됩니다.
@@ -135,7 +135,7 @@ npm run installer      # 설치 프로그램을 로컬에서 빌드. 출력 위�
 npm run check          # CI가 실행하는 모든 검사
 ```
 
-앱은 Steam 폴더에 절대 쓰지 않습니다. Steam Web API 키는 Windows 자격 증명 관리자에만 저장됩니다.
+앱은 Steam 폴더에 어떤 파일도 쓰지 않습니다. Steam Web API 키는 Windows 자격 증명 관리자에만 저장됩니다.
 
 위의 GIF는 영어 화면을 데모 모드에서 녹화한 것입니다. 데모 모드는 가상 플레이어의 Steam 폴더, 플레이 시간, 메모를 실제 Steam 게임과 결합한 별도의 빌드입니다. 네트워크, 자격 증명 관리자, 사용자의 데이터를 사용하지 않으며 링크도 열지 않습니다. 설치 프로그램에는 절대 포함되지 않습니다. 게임의 공개 상점 정보는 `demo/library.json`에 있습니다(`node demo/fetch-store.mjs`로 Steam 상점에서 다시 가져올 수 있습니다). 녹화 스크립트는 데모를 시작하기 전에 Steam의 이미지 서버에서 커버 이미지를 내려받습니다. 이미지가 없으면 데모가 커버를 직접 그립니다. 화면이 바뀐 뒤 이 GIF와 중국어 번체 README의 GIF를 다시 녹화하려면 다음 명령을 실행하세요(`ffmpeg`가 필요합니다).
 
@@ -143,7 +143,7 @@ npm run check          # CI가 실행하는 모든 검사
 npm run demo                                                     # 데모 앱 빌드
 npm run demo:record -- --lang en --work <빈 폴더>                # docs/demo.en.gif
 npm run demo:record -- --lang zh-TW --work <빈 폴더>             # docs/demo.zh-TW.gif
-# 작업 폴더는 저장소 밖에 있어야 함. 내려받은 커버 이미지는 커밋할 수 없음
+# 작업 폴더는 저장소 밖에 있어야 함. 내려받은 커버 이미지는 우리 저작물이 아니므로 커밋하면 안 됨
 ```
 
 pull request를 열기 전에 [CONTRIBUTING.md](CONTRIBUTING.md)를 읽어 주세요. 개발 규칙과 저장소 구조는 [AGENTS.md](AGENTS.md)에 있습니다(둘 다 영어입니다).

@@ -82,7 +82,7 @@ capabilities/main.json     Permissions the front end gets
 .github/ISSUE_TEMPLATE/    Issue forms; pull_request_template.md is the pull request template
 scripts/check-privacy.mjs  Privacy check; check-privacy.test.mjs is its test
 scripts/check-cjk.mjs      CJK text check; check-cjk.test.mjs is its test
-scripts/readmes.test.mjs   Checks that the five READMEs have the same headings, code blocks and links
+scripts/readmes.test.mjs   Checks that the five READMEs have the same headings, code blocks, inline code and links
 scripts/latest-json.mjs    Release checks and latest.json for the release workflow; latest-json.test.mjs is its test
 README.md                  Project description; README.zh-TW.md, README.ja.md, README.de.md and README.ko.md are the same in the other languages, kept in step
 docs/demo.en.gif           The README's demo recording (English UI), also in README.ja.md, README.de.md and README.ko.md; demo.zh-TW.gif for README.zh-TW.md
