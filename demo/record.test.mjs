@@ -6,6 +6,7 @@ import os from "node:os";
 import {
     appPage,
     CLIP_GAME,
+    CLIP_SORT,
     CLIP_TAG,
     checkDemo,
     checkExe,
@@ -90,6 +91,14 @@ test("the clip's tag and game are in the demo", () => {
     assert.ok(library.tags.some((t) => t.id === CLIP_TAG));
     const game = library.games.find((g) => g.appid === CLIP_GAME);
     assert.ok(game.store.tags.includes(CLIP_TAG));
+});
+
+test("the clip sorts by two columns that both recorded languages name", () => {
+    assert.equal(new Set(CLIP_SORT).size, 2);
+    for (const lang of ["en", "zh-TW"]) {
+        const locale = JSON.parse(fs.readFileSync(new URL(`../locales/${lang}.json`, import.meta.url), "utf8"));
+        for (const id of CLIP_SORT) assert.ok(locale[`column.${id}`], `${lang}: column.${id}`);
+    }
 });
 
 /** A library of three games with covers on two hosts, and a fake clock, sleep and fetch. */
