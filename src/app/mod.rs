@@ -193,6 +193,8 @@ pub struct App {
     pending_restore: Option<Backup>,
     /// The collection selected in the restored settings; kept while it is unknown whether it can be used, and explained once the collections are read.
     restored_choice: Option<CollectionChoice>,
+    /// The choice `fix_choice` last replaced with all collections, for a reader to say so (see reader.rs).
+    replaced_choice: Option<CollectionChoice>,
     /// Whether the worker was last given games to ask the number of players for (see players.rs).
     players_asked: bool,
     /// The same for games to ask the news of, for their last update (see news.rs).
@@ -354,6 +356,7 @@ impl App {
             notes_closed_for_update: false,
             pending_restore: None,
             restored_choice: None,
+            replaced_choice: None,
             players_asked: false,
             updates_asked: false,
             announced: RefCell::default(),

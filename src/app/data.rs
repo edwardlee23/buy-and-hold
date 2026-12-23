@@ -419,7 +419,8 @@ impl App {
         );
         let changed = fallback.is_some();
         if let Some(choice) = fallback {
-            self.settings.collection = choice;
+            let old = std::mem::replace(&mut self.settings.collection, choice);
+            self.replaced_choice = Some(old);
             self.mark_dirty();
         }
         changed

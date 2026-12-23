@@ -596,7 +596,14 @@ fn list(
     if let Some(why) = app.choice_problem() {
         return Err(Failure::Run(why));
     }
-    let notes = [app.filter_note(), app.players_note(), app.updates_note()];
+    // A list asked for is not the saved one, so what became of that does not matter.
+    let asked = o.view.is_some() || CHOICES.iter().any(|c| o.given.contains(c));
+    let notes = [
+        (!asked).then(|| app.replaced_choice_note()).flatten(),
+        app.filter_note(),
+        app.players_note(),
+        app.updates_note(),
+    ];
     let notes = notes.into_iter().flatten();
     warn(err, app.problems().into_iter().chain(notes));
     let mut rows = app.shown_rows();

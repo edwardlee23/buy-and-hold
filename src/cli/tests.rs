@@ -829,6 +829,69 @@ fn lists_that_were_not_kept_say_why() {
     assert!(library.err.contains("needs an API key"), "{}", library.err);
 }
 
+/// A list the account cannot show falls back to all collections, as in the app; a script must be
+/// told. A list asked for by an option has nothing to say.
+#[test]
+fn a_saved_list_the_account_cannot_show_is_said_to_be_replaced() {
+    let mut pc = Pc::new("replaced");
+    let other = r#"[
+ ["user-collections.uc-x", {"key": "user-collections.uc-x", "timestamp": 1, "version": "1",
+   "value": "{\"id\":\"uc-x\",\"name\":\"Other\",\"added\":[20],\"removed\":[]}"}],
+ ["user-collections.uc-y", {"key": "user-collections.uc-y", "timestamp": 1, "version": "1",
+   "value": "{\"id\":\"uc-y\",\"name\":\"More\",\"added\":[40],\"removed\":[]}"}]
+]"#;
+    let path = collections_path(&pc.root.join("steam"), 1);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, other).unwrap();
+    let saved = |pc: &Pc, choice: CollectionChoice| pc.settings(|s| s.collection = choice);
+    let one = |id: &str| CollectionChoice::One(id.into());
+    let instead = "All collections are listed instead";
+
+    saved(&pc, one("uc-b"));
+    let run = pc.bnh(&["list", "--csv", "--account", "1"]);
+    assert_eq!(run.code, 0, "{}", run.err);
+    assert_eq!(run.out.lines().count(), 3, "both games: {}", run.out);
+    assert_eq!(run.err.matches(instead).count(), 1, "{}", run.err);
+    assert!(run.err.contains("is not in this account"), "{}", run.err);
+    for (args, ids) in [
+        (&["--account", "2"][..], &[10][..]),
+        (&["--account", "1", "--collection", "Other"], &[20]),
+        (&["--view", "Played"], &[10, 30, 20, 40]),
+        (&["--account", "1", "--wishlist"], &[]),
+        (&["--account", "1", "--library"], &[]),
+    ] {
+        let run = pc.bnh(&[&["list", "--json"][..], args].concat());
+        assert!(!run.err.contains(instead), "{args:?}: {}", run.err);
+        // The lists that were never kept for account 1 fail, as before.
+        if !ids.is_empty() {
+            assert_eq!(run.ids(), ids, "{args:?}");
+        }
+    }
+    // Only account 1 has it: missing from the saved account, it is still the list to show.
+    saved(&pc, one("uc-x"));
+    let run = pc.bnh(&["list", "--json", "--account", "1"]);
+    assert_eq!(run.ids(), [20]);
+    assert!(!run.err.contains(instead), "{}", run.err);
+
+    let run = pc.bnh(&["list", "--json"]);
+    assert_eq!(run.ids(), [30, 10, 20, 40]);
+    assert!(run.err.contains("is not in this account"), "{}", run.err);
+    saved(&pc, one("uc-odd"));
+    let run = pc.bnh(&["list", "--json"]);
+    assert_eq!(run.ids(), [30, 10, 20, 40]);
+    assert!(
+        run.err.contains("has unsupported conditions ("),
+        "{}",
+        run.err
+    );
+    pc.key = None;
+    saved(&pc, CollectionChoice::Library);
+    let run = pc.bnh(&["list", "--json"]);
+    assert_eq!(run.ids(), [30, 10, 20, 40]);
+    assert!(run.err.contains("needs an API key"), "{}", run.err);
+    assert_eq!(run.err.matches(instead).count(), 1, "{}", run.err);
+}
+
 #[test]
 fn export_writes_the_apps_backup_and_refuses_steam_and_existing_files() {
     let pc = Pc::new("export");

@@ -35,6 +35,10 @@ impl App {
             return;
         }
         self.settings.account_id = Some(account_id);
+        // The saved choice may have been replaced for the account before; this one may have it.
+        if let Some(choice) = self.replaced_choice.take() {
+            self.settings.collection = choice;
+        }
         self.load_account();
         self.finish_local_load();
     }
@@ -119,6 +123,18 @@ impl App {
                     .unwrap_or_default()
             }
             _ => self.owned_problem(),
+        })
+    }
+
+    /// Why all collections are listed instead of the saved choice; None when it was not replaced.
+    pub(crate) fn replaced_choice_note(&self) -> Option<String> {
+        let choice = self.replaced_choice.as_ref()?;
+        Some(match self.unusable_reason(choice) {
+            Unusable::NeedsKey => t!("cli.replaced.needs_key"),
+            Unusable::Unsupported(conditions) => {
+                t!("cli.replaced.unsupported", conditions = conditions)
+            }
+            Unusable::Gone => t!("cli.replaced.gone"),
         })
     }
 
