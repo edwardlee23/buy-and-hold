@@ -181,6 +181,7 @@
     "notes.import.bad_format": "インポートするファイルの形式が正しくありません：{error}",
     "notes.import.bad_version": "インポートするファイルのバージョンには対応していません：{version}",
     "notes.import.bad_rating": "appid {appid} の評価が 1～{max} の範囲にありません",
+    "notes.import.repeated": "インポートするファイルに appid {appid} が複数あります",
     "export.no_file_name": "ファイル名を入力してください",
     "export.no_folder": "フォルダー {path} が見つかりません：{error}",
     "export.into_steam": "Steam フォルダーの中にはエクスポートできません",

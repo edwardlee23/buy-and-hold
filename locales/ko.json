@@ -181,6 +181,7 @@
     "notes.import.bad_format": "가져올 파일의 형식이 올바르지 않습니다: {error}",
     "notes.import.bad_version": "지원하지 않는 가져오기 파일 버전입니다: {version}",
     "notes.import.bad_rating": "appid {appid}의 평점이 1~{max} 범위를 벗어났습니다",
+    "notes.import.repeated": "가져올 파일에 appid {appid}이(가) 여러 번 있습니다",
     "export.no_file_name": "파일 이름을 입력하세요",
     "export.no_folder": "{path} 폴더를 찾을 수 없습니다: {error}",
     "export.into_steam": "Steam 폴더 안으로는 내보낼 수 없습니다",

@@ -189,6 +189,7 @@
     "notes.import.bad_format": "Die Importdatei hat das falsche Format: {error}",
     "notes.import.bad_version": "Nicht unterstützte Version der Importdatei: {version}",
     "notes.import.bad_rating": "Die Wertung von appid {appid} liegt nicht zwischen 1 und {max}",
+    "notes.import.repeated": "appid {appid} steht mehrmals in der Importdatei",
     "export.no_file_name": "Bitte einen Dateinamen eingeben",
     "export.no_folder": "Der Ordner {path} wurde nicht gefunden: {error}",
     "export.into_steam": "In den Steam-Ordner kann nicht exportiert werden",

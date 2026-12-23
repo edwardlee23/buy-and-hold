@@ -4,7 +4,7 @@
 //! user's data. Every write is in a transaction; a damaged file is renamed as a backup before a new
 //! one is made (as with settings.json).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Transaction};
@@ -392,8 +392,8 @@ impl NotesStore {
     }
 
     /// Imports into one account: the games in the file are overwritten, the others left alone. The
-    /// whole batch is one transaction; if any row is wrong, nothing is imported. Returns the number
-    /// of rows imported.
+    /// whole batch is one transaction; if any row is wrong or a game is there twice, nothing is
+    /// imported. Returns the number of notes imported, without the entries that have no content.
     pub fn import_json(&mut self, accountid: u32, json: &str, now: i64) -> Result<usize, String> {
         let file: ExportFile =
             serde_json::from_str(json).map_err(|e| t!("notes.import.bad_format", error = e))?;
@@ -411,6 +411,11 @@ impl NotesStore {
                 max = RATING_MAX
             ));
         }
+        let mut seen = HashSet::new();
+        if let Some(repeated) = file.notes.iter().find(|n| !seen.insert(n.appid)) {
+            return Err(t!("notes.import.repeated", appid = repeated.appid));
+        }
+        let mut imported = 0;
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         for n in &file.notes {
             let note = Note {
@@ -418,6 +423,7 @@ impl NotesStore {
                 rating: n.rating,
                 text: n.note.clone(),
             };
+            imported += usize::from(!note.is_empty());
             let at = match n.updated_at {
                 Some(at) => Ok(at),
                 None => edit_time(&tx, accountid, n.appid, now),
@@ -426,7 +432,7 @@ impl NotesStore {
                 .map_err(|e| e.to_string())?;
         }
         tx.commit().map_err(|e| e.to_string())?;
-        Ok(file.notes.len())
+        Ok(imported)
     }
 }
 
@@ -929,10 +935,24 @@ mod tests {
             r#"{"version":2,"notes":[]}"#,
             r#"{"version":1,"notes":[{"appid":10,"status":"finished"},{"appid":11,"rating":6}]}"#,
             r#"{"version":1,"notes":[{"appid":10,"status":"someday"}]}"#,
+            r#"{"version":1,"notes":[{"appid":10,"note":"first"},{"appid":10,"note":"second"}]}"#,
         ] {
             assert!(s.import_json(1, bad, 2).is_err(), "{bad}");
             assert_eq!(s.load(1).unwrap(), before, "{bad}");
         }
+    }
+
+    /// An entry without content removes the note of its game, and is not counted.
+    #[test]
+    fn only_imported_notes_with_content_are_counted() {
+        let mut s = NotesStore::open_in_memory().unwrap();
+        s.set(1, 11, &note(None, Some(1), ""), 1).unwrap();
+        let file = r#"{"version":1,"notes":[{"appid":10,"note":"n"},{"appid":11},
+            {"appid":12,"note":" "},{"appid":13,"rating":2},{"appid":14,"status":"want"}]}"#;
+        assert_eq!(s.import_json(1, file, 2).unwrap(), 3);
+        let mut ids: Vec<u32> = s.load(1).unwrap().into_keys().collect();
+        ids.sort_unstable();
+        assert_eq!(ids, [10, 13, 14]);
     }
 
     #[test]
@@ -980,6 +1000,7 @@ mod tests {
                 "{",
                 r#"{"version": 2, "notes": []}"#,
                 r#"{"version": 1, "notes": [{"appid": 10, "rating": 6}]}"#,
+                r#"{"version": 1, "notes": [{"appid": 10}, {"appid": 11}, {"appid": 10}]}"#,
             ]
             .map(|json| s.import_json(1, json, 2).unwrap_err())
         };
@@ -992,5 +1013,6 @@ mod tests {
         assert!(en[0].starts_with(format), "{en:?}");
         assert_eq!(en[1], "Unsupported version of the import file: 2");
         assert_eq!(en[2], "The rating of appid 10 is not between 1 and 5");
+        assert_eq!(en[3], "appid 10 is in the import file more than once");
     }
 }

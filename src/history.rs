@@ -25,7 +25,7 @@ pub const RECENT_DAYS: u64 = 30;
 
 /// A date before this program was written means the clock is wrong (for example a motherboard
 /// without battery power going back years).
-const FIRST_DAY: NaiveDate = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+pub const FIRST_DAY: NaiveDate = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
 
 /// Seconds in a day.
 const DAY_SECS: i64 = 86_400;

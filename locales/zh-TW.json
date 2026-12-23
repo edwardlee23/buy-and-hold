@@ -181,6 +181,7 @@
     "notes.import.bad_format": "匯入檔格式不對：{error}",
     "notes.import.bad_version": "不支援的匯入檔版本：{version}",
     "notes.import.bad_rating": "appid {appid} 的自評不在 1–{max} 之間",
+    "notes.import.repeated": "匯入檔裡 appid {appid} 重複出現",
     "export.no_file_name": "請輸入檔名",
     "export.no_folder": "找不到資料夾 {path}：{error}",
     "export.into_steam": "不能匯出到 Steam 資料夾裡",
