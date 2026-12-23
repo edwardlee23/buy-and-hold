@@ -12,6 +12,7 @@ use crate::filter::unavailable_note;
 use crate::history::{GamePlay, Period, PlayStats, PricePoint};
 use crate::i18n::{Lang, set_lang};
 use crate::model::GameRow;
+use crate::score::score;
 use crate::settings::{CollectionChoice, Settings, ViewAction};
 use crate::state::{Reason, Source};
 use crate::steam::collections::Collection;
@@ -164,7 +165,8 @@ impl App {
         if let Some(r) = self.rows.iter().find(|r| r.appid == appid) {
             return Some(r.clone());
         }
-        let (mut row, _) = self.build_row(appid, now_secs());
+        let now = now_secs();
+        let (mut row, _) = self.build_row(appid, now);
         let wished = self.wishlist_item(appid).is_some() && !self.owns(appid);
         if !wished && !self.owns(appid) && !row.has_name() {
             return None;
@@ -172,6 +174,8 @@ impl App {
         if wished {
             row.price_wanted = true;
             row.price = self.cached_price(appid);
+            // The discount counts in the score, which build_row worked out without the price.
+            row.score = score(&row, &self.settings.score, now);
         }
         if let Some(price) = &row.price {
             row.price_trend = self.history.price_trend(appid, price);

@@ -15,6 +15,7 @@ use crate::i18n::{Lang, LangChoice, set_lang};
 use crate::model::{Price, SortField, SortKey};
 use crate::notes::{NoteChange, NoteStatus, NotesStore};
 use crate::region::Region;
+use crate::score::Weights;
 use crate::secrets::KeyStore;
 use crate::settings::{CollectionChoice, Settings, View, load_settings, save_settings};
 use crate::steam::collections::collections_path;
@@ -934,6 +935,47 @@ fn export_writes_the_apps_backup_and_refuses_steam_and_existing_files() {
         refused.err
     );
     assert!(!into_steam.exists());
+}
+
+/// The discount counts in the score of both commands, whatever list is saved.
+#[test]
+fn show_gives_a_wishlist_game_the_score_of_the_list() {
+    let pc = Pc::new("discount");
+    // Without the weights that change with the clock, so two runs give the same score.
+    let weights = |discount, rating| Weights {
+        rating,
+        reviews: 0,
+        release: 0,
+        update: 0,
+        unplayed: 0,
+        idle: 0,
+        tags: 0,
+        completion: 0,
+        my_rating: 0,
+        status: 0,
+        discount,
+    };
+    for (weights, score) in [(weights(1, 0), Some(70.0)), (weights(10, 4), None)] {
+        for saved in [CollectionChoice::AllCollections, CollectionChoice::Wishlist] {
+            pc.settings(|s| {
+                s.score.weights = weights;
+                s.collection = saved.clone();
+            });
+            let list = pc.bnh(&["list", "--wishlist", "--json"]).json();
+            let games = list["games"].as_array().unwrap();
+            let listed = games.iter().find(|g| g["appid"] == 70).unwrap();
+            let shown = pc.bnh(&["show", "70", "--json"]).json();
+            assert!(listed["score"].is_f64(), "{listed}");
+            assert_eq!(shown["game"]["score"], listed["score"], "{saved:?}");
+            if let Some(score) = score {
+                assert_eq!(shown["game"]["score"], score);
+                let text = pc.bnh(&["show", "70"]).out;
+                let label = crate::t!("column.score");
+                let line = text.lines().find(|l| l.starts_with(&label)).unwrap();
+                assert!(line.ends_with("70"), "{line}");
+            }
+        }
+    }
 }
 
 /// Fails as a pipe does whose reader is gone, after taking some bytes.
