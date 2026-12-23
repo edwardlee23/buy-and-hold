@@ -7,7 +7,7 @@ Buy and Hold: a read-only Windows desktop app (Rust, Tauri 2, React). It reads t
 - Install dependencies: `npm ci`
 - Run: `npm run tauri dev`
 - Installer: `npm run installer` (into `target\release\bundle\nsis\`), without the update files. `npm run tauri build` also signs them, and fails without the signing key in `TAURI_SIGNING_PRIVATE_KEY`; only the release workflow has it
-- Full local check (required before a merge): `npm run check` (the privacy check, the CJK text check, the comparison of the READMEs (`npm run check:readmes`), the release script's tests (`npm run check:release`), the demo scripts' tests (`npm run check:demo`), then front-end lint, types, build and tests, then `cargo fmt`, `clippy` without and with the `demo` feature, `cargo test`, and the demo's own tests with `cargo test --lib --features demo demo::`)
+- Full local check (required before a merge): `npm run check` (the privacy check, the CJK text check, the comparison of the READMEs (`npm run check:readmes`), the release script's tests (`npm run check:release`), the comparison of the locked Tauri versions (`npm run check:tauri`), the demo scripts' tests (`npm run check:demo`), then front-end lint, types, build and tests, then `cargo fmt`, `clippy` without and with the `demo` feature, `cargo test`, and the demo's own tests with `cargo test --lib --features demo demo::`)
 - Privacy check only: `npm run check:privacy`. It scans every file git tracks, and their paths, for local paths, email addresses, SteamID64s and strings that look like API keys, and lists `file:line` with the rule name (a file whose path itself has a hit is listed by its number only). A new file must be `git add`ed before it is scanned
 - CJK text check only: `npm run check:cjk` (its tests, then `node scripts/check-cjk.mjs`). It scans every tracked file for Chinese characters, kana, hangul and full-width punctuation, and lists `file:line: rule`. Only `locales/zh-TW.json`, `locales/ja.json`, `locales/ko.json`, `README.zh-TW.md`, `README.ja.md`, `README.ko.md`, `demo/library.json` and `tests/fixtures/` may hold such text as a whole; elsewhere a line may hold it only when it ends with a comment `cjk-ok: <reason>` (an empty reason is a hit of its own). `node scripts/check-cjk.mjs <path>...` scans only the files or folders given. A new file must be `git add`ed before it is scanned
 - Mutation testing: when you change the rules in `src/`, run `npm run check:mutants` before opening a pull request (it is not part of `npm run check`). It breaks each piece of code that differs from `origin/main`, one at a time; when the exit code is not 0, look at the listed places: MISSED means no test catches it, TIMEOUT usually means the broken code does not stop, and counts as caught once you have confirmed it is an endless loop. Run `git fetch` first, and `git add` new files first. Install the tool with `cargo install --locked cargo-mutants`
@@ -37,12 +37,12 @@ cargo is usually in `%USERPROFILE%\.cargo\bin\cargo.exe` and may not be on PATH:
 - Prices follow the store region (`src/region.rs`, the `region` setting, taken from the Windows region on a new install): a worker price job carries its region, and a reply is stored under the region of its request. The Taiwan cache key `price` has no suffix. Price records, backups and the price cap all record the region, are compared only within one region, and are never converted between currencies; data from before regions existed counts as Taiwan. Price text (symbol, its position, decimals, thousands separator) depends only on the region, never on the interface language.
 - When sorting, missing values always go last (ascending or descending).
 - The rules (sorting, filtering, column texts, whether a menu item can be chosen) are all in Rust, in `src/app/`; the front end only shows things and collects input. `src/app/snapshot.rs`, `src/app/action.rs` and `web/src/types.ts` are one contract and change together.
-- The API key never goes back to the front end, only whether one is set. A new command needs `build.rs`, `src/shell/mod.rs` and `capabilities/main.json` changed together.
+- The API key never goes back to the front end, only whether one is set. A new command needs `build.rs`, `src/shell/mod.rs`, `capabilities/main.json` and `web/src/api.ts` changed together; a test in `src/shell/mod.rs` compares them.
 - Parsing and sorting are pure functions, unit tested with invented sample data; samples must not contain a real SteamID, accountid or collection name.
 
 ## Merging and dependency updates
 
-This is a public repository: what is pushed cannot be taken back, and commits, issues and pull requests must not contain personal data. A pull request must pass CI's `check` (`npm run check` on Windows) before it merges, and is always squash merged. Dependabot's minor and patch updates merge automatically once CI passes; major updates are handled by a person.
+This is a public repository: what is pushed cannot be taken back, and commits, issues and pull requests must not contain personal data. A pull request must pass CI's `check` (`npm run check` on Windows) before it merges, and is always squash merged. Dependabot's minor and patch updates merge automatically once CI passes; major updates are handled by a person. A new minor version of Tauri comes as two pull requests (cargo and npm) that both fail `npm run check:tauri`: a person puts both updates in one.
 
 ## Releases
 
@@ -83,6 +83,7 @@ capabilities/main.json     Permissions the front end gets
 scripts/check-privacy.mjs  Privacy check; check-privacy.test.mjs is its test
 scripts/check-cjk.mjs      CJK text check; check-cjk.test.mjs is its test
 scripts/readmes.test.mjs   Checks that the five READMEs have the same headings, code blocks, inline code and links
+scripts/tauri-versions.test.mjs  Checks that the locked tauri crate and @tauri-apps/api have the same major and minor version
 scripts/latest-json.mjs    Release checks and latest.json for the release workflow; latest-json.test.mjs is its test
 README.md                  Project description; README.zh-TW.md, README.ja.md, README.de.md and README.ko.md are the same in the other languages, kept in step
 docs/demo.en.gif           The README's demo recording (English UI), also in README.ja.md, README.de.md and README.ko.md; demo.zh-TW.gif for README.zh-TW.md

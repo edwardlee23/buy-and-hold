@@ -264,11 +264,13 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::path::PathBuf;
 
     use buy_and_hold::env::Access;
     use buy_and_hold::i18n::set_lang;
     use buy_and_hold::secrets::KeyStore;
+    use tauri::http::{StatusCode, header};
 
     use super::*;
 
@@ -363,5 +365,77 @@ mod tests {
         assert!(base.root().join("data").is_dir());
         let ui = serde_json::to_value(shell.lock().ui()).unwrap();
         assert_eq!(ui["errors"], serde_json::json!([]), "{ui}");
+    }
+
+    /// The part of a source file after `start`, up to `end`.
+    fn between<'a>(text: &'a str, start: &str, end: &str) -> &'a str {
+        let (_, rest) = text.split_once(start).expect(start);
+        rest.split_once(end).expect(end).0
+    }
+
+    /// A command missing from one of these lists builds, and fails only when the page of the
+    /// installed app calls it: the front-end tests have a fake back end.
+    #[test]
+    fn every_command_is_in_all_four_lists() {
+        let build = between(
+            include_str!("../../build.rs"),
+            "COMMANDS: &[&str] = &[",
+            "];",
+        );
+        let build: BTreeSet<String> = build
+            .split('"')
+            .skip(1)
+            .step_by(2)
+            .map(Into::into)
+            .collect();
+
+        let handler = between(include_str!("mod.rs"), "generate_handler![", "]");
+        let handler: BTreeSet<String> = handler
+            .split(',')
+            .filter_map(|path| path.trim().strip_prefix("commands::"))
+            .map(Into::into)
+            .collect();
+
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../../capabilities/main.json")).unwrap();
+        // Tauri's own permissions have a prefix, such as "core:event:allow-listen".
+        let granted: BTreeSet<String> = capability["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|permission| permission.as_str()?.strip_prefix("allow-"))
+            .map(|name| name.replace('-', "_"))
+            .collect();
+
+        // invoke<Type>("name", ...): the name is the first quoted text after it.
+        let called: BTreeSet<String> = include_str!("../../web/src/api.ts")
+            .split("invoke<")
+            .skip(1)
+            .filter_map(|call| call.split('"').nth(1))
+            .map(Into::into)
+            .collect();
+
+        assert!(!build.is_empty());
+        assert_eq!(handler, build, "src/shell/mod.rs and build.rs");
+        assert_eq!(granted, build, "capabilities/main.json and build.rs");
+        assert_eq!(called, build, "web/src/api.ts and build.rs");
+    }
+
+    #[test]
+    fn a_thumbnail_is_sent_with_its_type_and_bytes() {
+        let base = Base::new("thumb");
+        let thumbs = base.shell().thumbs;
+        std::fs::create_dir_all(&thumbs.own_dir).unwrap();
+        std::fs::write(thumbs.own_dir.join("10_shared.jpg"), b"picture").unwrap();
+
+        let found = thumb::response(&thumbs, "/10");
+        assert_eq!(found.status(), StatusCode::OK);
+        assert_eq!(found.headers()[header::CONTENT_TYPE], "image/jpeg");
+        assert_eq!(found.body(), b"picture");
+
+        for path in ["/x", "/", "/11"] {
+            let missing = thumb::response(&thumbs, path);
+            assert_eq!(missing.status(), StatusCode::NOT_FOUND, "{path}");
+        }
     }
 }
