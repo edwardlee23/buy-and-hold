@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { around, SLOT, t } from "./i18n";
 import { Popover } from "./Popover";
 import type { Filter, FilterItem, Option, Run, Ui } from "./types";
@@ -117,6 +117,7 @@ function MoreFilters({ ui, run }: Props) {
         initial: number,
         min: number,
         max: number,
+        whenLeft = false,
     ) => (
         <OptionalNumber
             text={text}
@@ -125,6 +126,7 @@ function MoreFilters({ ui, run }: Props) {
             initial={initial}
             min={min}
             max={max}
+            whenLeft={whenLeft}
             send={(v) => run({ type: "filter", filter: { [key]: v } })}
         />
     );
@@ -209,6 +211,9 @@ function MoreFilters({ ui, run }: Props) {
                 0,
                 // In whole units of any region's currency: a won price can be over ₩100,000.
                 10_000_000,
+                // A limit is in the currency of the region at the time it is sent: a half-typed
+                // number, or the old one again, must not turn NT$ 400 into $400.
+                true,
             )}
             <h3>{t("filter.languages")}</h3>
             <Items
@@ -281,7 +286,8 @@ function Items({
 
 /**
  * The number field appears only when checked; unchecked means not set. Invalid input reverts to the
- * value before editing began, shown once the field loses focus.
+ * value before editing began, shown once the field loses focus. With whenLeft nothing is sent while
+ * typing: only a new valid number, on Enter or when the field is left.
  */
 function OptionalNumber({
     text,
@@ -290,6 +296,7 @@ function OptionalNumber({
     initial,
     min,
     max,
+    whenLeft,
     send,
 }: {
     text: string;
@@ -298,10 +305,22 @@ function OptionalNumber({
     initial: number;
     min: number;
     max: number;
+    whenLeft: boolean;
     send: (v: number | null) => Promise<number | null>;
 }) {
+    // A click outside closes the panel before the field loses focus. Before useDraft, which sends
+    // what is waiting when it is removed.
+    const leave = useRef(() => {});
+    useEffect(() => () => leave.current(), []);
     const [shown, change] = useDraft(value, version, send);
-    const [edit, setEdit] = useState<{ text: string; from: number } | null>(null);
+    /** next is the typed number, null when invalid. */
+    const [edit, setEdit] = useState<{ text: string; from: number; next: number | null } | null>(
+        null,
+    );
+    leave.current = () => {
+        if (whenLeft && edit && edit.next !== null && edit.next !== shown) change(edit.next);
+        setEdit(null);
+    };
     const [label, unit] = around(text).map((part) => part.trim()) as [string, string];
     return (
         <div className="inline">
@@ -323,11 +342,13 @@ function OptionalNumber({
                         value={edit?.text ?? shown}
                         onChange={(e) => {
                             const from = edit?.from ?? shown;
-                            setEdit({ text: e.target.value, from });
                             const n = e.target.valueAsNumber;
-                            change(Number.isInteger(n) && n >= min && n <= max ? n : from);
+                            const next = Number.isInteger(n) && n >= min && n <= max ? n : null;
+                            setEdit({ text: e.target.value, from, next });
+                            if (!whenLeft) change(next ?? from);
                         }}
-                        onBlur={() => setEdit(null)}
+                        onKeyDown={(e) => whenLeft && e.key === "Enter" && leave.current()}
+                        onBlur={() => leave.current()}
                     />
                     {unit}
                 </span>
