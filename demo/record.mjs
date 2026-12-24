@@ -3,7 +3,7 @@
 // demo; see AGENTS.md). Only the page inside the app window is recorded, through WebView2's DevTools
 // protocol: no other window, no title bar and no notification can get into the picture.
 //
-//   npm run demo:record -- --lang en --work <folder> [--exe <file> [--force-exe]]
+//   npm run demo:record -- --lang <en|zh-TW|ja|de|ko> --work <folder> [--exe <file> [--force-exe]]
 //
 // Before it starts the app, it downloads each game's header image from Steam's public image server
 // into <work>\covers (once: a file already there is kept), one request per second, and hands that
@@ -324,7 +324,12 @@ function driver(cdp) {
         await sleep(60);
         await mouse("mouseReleased", at.x, at.y, { clickCount: 1, modifiers });
     };
-    return { click, moveTo };
+    // A click scrolls what it needs into sight, which would cut off the covers on the left.
+    const checkUnscrolled = async () => {
+        const left = await cdp.evaluate(`document.querySelector(".table").scrollLeft`);
+        if (left > 0) throw new Error("the table scrolled sideways: see CLIP_SORT");
+    };
+    return { click, moveTo, checkUnscrolled };
 }
 
 // Every frame the page paints, with its time, until the returned function is called.
@@ -396,7 +401,8 @@ function gif(frames, end, dir, out, width, fps) {
 
 /**
  * The columns the clip sorts by, as named in the locales (column.<id>). Both headers, with their sort
- * marks, must be in sight without scrolling the table sideways in every language that is recorded.
+ * marks, must be in sight without scrolling the table sideways in every language: German, with the
+ * widest columns, has room for no column after these.
  */
 export const CLIP_SORT = ["rating", "updated"];
 
@@ -411,6 +417,7 @@ async function play(ui, text) {
     await sleep(900);
     await ui.click("[role=columnheader] button.sort", text.sort[1], { shift: true });
     await sleep(1300);
+    await ui.checkUnscrolled();
     await ui.click("button", text.tags);
     await sleep(600);
     await ui.click(".popover label", text.tag);

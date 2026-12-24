@@ -145,12 +145,15 @@ npm run check          # every check CI runs
 
 The app never writes to the Steam folder. Your Steam Web API key is stored only in the Windows Credential Manager.
 
-The GIF above comes from the demo mode, a build with an invented player's Steam folder, play time and notes for real Steam games, that uses no network, no Credential Manager and none of your data, and opens no links. It is never part of the installer. The games' public store facts are in `demo/library.json` (`node demo/fetch-store.mjs` refreshes them from the Steam store). The recorder downloads the cover art from Steam's image server before it starts the demo; without it the demo draws its own covers. To record the GIF and the one in the Traditional Chinese README again after the interface changes (this needs `ffmpeg`):
+The GIF above comes from the demo mode, a build with an invented player's Steam folder, play time and notes for real Steam games, that uses no network, no Credential Manager and none of your data, and opens no links. It is never part of the installer. The games' public store facts are in `demo/library.json` (`node demo/fetch-store.mjs` refreshes them from the Steam store). The recorder downloads the cover art from Steam's image server before it starts the demo; without it the demo draws its own covers. To record the GIFs of all five READMEs again after the interface changes (this needs `ffmpeg`):
 
 ```
 npm run demo                                                     # build the demo app
 npm run demo:record -- --lang en --work <an empty folder>        # docs/demo.en.gif
 npm run demo:record -- --lang zh-TW --work <an empty folder>     # docs/demo.zh-TW.gif
+npm run demo:record -- --lang ja --work <an empty folder>        # docs/demo.ja.gif
+npm run demo:record -- --lang de --work <an empty folder>        # docs/demo.de.gif
+npm run demo:record -- --lang ko --work <an empty folder>        # docs/demo.ko.gif
 # the work folders must be outside the repository: the downloaded covers are not ours to commit
 ```
 
