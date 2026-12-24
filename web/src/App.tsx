@@ -247,6 +247,7 @@ export function App() {
                 {dialog === "key" && (
                     <KeyDialog
                         hasKey={ui.has_key}
+                        status={ui.key_status}
                         late={setKeyFailure}
                         close={() => setDialog(null)}
                     />

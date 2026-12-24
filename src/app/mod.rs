@@ -36,6 +36,7 @@ mod wishlist;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
@@ -75,6 +76,7 @@ pub use backup::default_backup_path;
 use errors::ErrorLog;
 use format::Pending;
 use handoff::Handoff;
+use key::{KeyRead, start_reading};
 pub use notes::{NoteEdit, default_port_path};
 pub use thumbs::ThumbDirs;
 use thumbs::Thumbs;
@@ -161,9 +163,13 @@ pub struct App {
     wishlist: Source<Vec<WishlistItem>>,
     /// Friends' libraries for the "friend" condition of dynamic collections (by accountid).
     friends: FriendLibraries,
-    key_store: Box<dyn KeyStore + Send>,
-    /// API key: Ready when there is a key, Unavailable when there surely is none; Failed when reading Credential Manager failed,
-    /// when whether there is a key is unknown, and the selected collection is not rewritten because of it.
+    key_store: Arc<dyn KeyStore + Send + Sync>,
+    /// The first read of the key, still under way on a thread of its own (see key.rs).
+    key_answer: Option<Receiver<KeyRead>>,
+    /// This computer has no key store, so a key lives in memory until the app closes.
+    key_store_missing: bool,
+    /// API key: Ready when there is a key, Unavailable when there surely is none; Failed when reading the key store failed and
+    /// Loading while it has not answered, when whether there is a key is unknown, and the selected collection is not rewritten because of it.
     key: Source<String>,
     /// The UI's own read connection (WAL, so the worker can write at the same time).
     cache: Option<Cache>,
@@ -301,13 +307,15 @@ impl App {
         } else {
             (None, channel().1)
         };
-        let key = match env.key_store.get() {
-            Ok(Some(k)) if !k.trim().is_empty() => Source::Ready(k),
-            Ok(_) => Source::Unavailable(Reason::NoKey),
-            Err(e) => {
-                errors.push(t!("key.not_read", error = e));
-                Source::failed(e)
+        let key_store: Arc<dyn KeyStore + Send + Sync> = Arc::from(env.key_store);
+        let (first_read, key_answer) = start_reading(&key_store, read_only, &notify);
+        let key_store_missing = first_read.as_ref().is_some_and(|r| r.missing);
+        let key = match first_read {
+            Some(read) => {
+                errors.extend(read.problem());
+                read.into_key()
             }
+            None => Source::Loading { last: None },
         };
         let thumb_dirs = ThumbDirs {
             steam_root: root.clone(),
@@ -355,7 +363,9 @@ impl App {
             owned: Source::NotLoaded,
             wishlist: Source::NotLoaded,
             friends: FriendLibraries::new(),
-            key_store: env.key_store,
+            key_store,
+            key_answer,
+            key_store_missing,
             key,
             cache,
             jobs,
@@ -455,6 +465,7 @@ impl App {
     /// Handles every event from the background and saves settings that are due.
     pub fn tick(&mut self) {
         self.handle_new_day();
+        self.handle_key_answer();
         self.handle_loader();
         self.handle_events();
         self.renew_players();

@@ -43,6 +43,8 @@ struct Shell {
     thumbs: ThumbDirs,
     wake: SyncSender<()>,
     handoffs: Arc<Running>,
+    /// Held while the API key is saved or deleted (see commands::change_key).
+    key_turn: Mutex<()>,
 }
 
 impl Shell {
@@ -58,6 +60,7 @@ impl Shell {
             thumbs,
             wake,
             handoffs: Arc::default(),
+            key_turn: Mutex::default(),
         }
     }
 

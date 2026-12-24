@@ -52,6 +52,13 @@ test.each([
     expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("the key window says what the back end knows about the key", async () => {
+    const status = ["A key is set", "It is kept only until the app closes"];
+    const { user } = await start(sampleUi({ has_key: true, key_status: status }));
+    await user.click(screen.getByRole("button", { name: "API key…" }));
+    for (const line of status) expect(screen.getByText(line)).toBeTruthy();
+});
+
 test("deleting the API key", async () => {
     const { backend, user } = await start(sampleUi({ has_key: true }));
     backend.replies.delete_key = () => undefined;

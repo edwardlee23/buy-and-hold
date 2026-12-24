@@ -166,6 +166,7 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
         reached: null,
         note: null,
         has_key: false,
+        key_status: ["尚未設定 key"], // cjk-ok: zh-TW sample state
         version: 0,
         ...patch,
     };

@@ -4,6 +4,7 @@
 //! All are async: they run on a Tauri background thread, not on the window thread.
 
 use std::path::Path;
+use std::sync::PoisonError;
 
 use buy_and_hold::app::achievements::{AchievementItem, AchievementOrder};
 use buy_and_hold::app::action::{Acted, Action};
@@ -134,14 +135,33 @@ pub fn get_dlc(shell: State<Shell>, id: u32) -> DlcList {
     source.read()
 }
 
-#[tauri::command(async)]
-pub fn set_key(handle: AppHandle, shell: State<Shell>, key: String) -> Result<(), String> {
-    shell.update(&handle, |app| app.set_key(&key))
+#[tauri::command]
+pub async fn set_key(handle: AppHandle, key: String) -> Result<(), String> {
+    change_key(handle, Some(key)).await
 }
 
-#[tauri::command(async)]
-pub fn delete_key(handle: AppHandle, shell: State<Shell>) -> Result<(), String> {
-    shell.update(&handle, |app| app.delete_key())
+#[tauri::command]
+pub async fn delete_key(handle: AppHandle) -> Result<(), String> {
+    change_key(handle, None).await
+}
+
+/// The key store may wait for the user to unlock it, so it is called without the App lock, and on
+/// a thread for calls that block: there are few of those that run the other commands. The program
+/// waits for it before it ends, as for a handoff (see HANDOFF_WAIT).
+async fn change_key(handle: AppHandle, key: Option<String>) -> Result<(), String> {
+    let change = move || {
+        let shell = handle.state::<Shell>();
+        let _running = shell.handoffs.start();
+        // A key in the wrong format is refused at once, also while another change waits.
+        let change = shell.lock().change_key(key.as_deref())?;
+        // One change after another, so that the store and the App end up with the same key.
+        let _turn = (shell.key_turn.lock()).unwrap_or_else(PoisonError::into_inner);
+        let changed = change.run();
+        shell.update(&handle, |app| app.key_changed(changed))
+    };
+    tauri::async_runtime::spawn_blocking(change)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command(async)]

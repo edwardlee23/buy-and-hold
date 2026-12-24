@@ -102,7 +102,7 @@ pub(super) fn app_updated(meta: Option<&AppMetaMap>, appid: u32) -> Option<i64> 
 }
 
 /// What to switch to when the selection no longer exists (a deleted collection, a removed key); None while it is still valid.
-/// has_key None means Credential Manager cannot be read, so whether there is a key is unknown; collections None means the collections were not read.
+/// has_key None means the key store cannot be read, so whether there is a key is unknown; collections None means the collections were not read.
 /// Anything unknown counts as still valid: a read that fails for now changes only what is shown (effective_choice), never the settings.
 fn fallback_choice(
     choice: &CollectionChoice,
@@ -387,7 +387,7 @@ impl App {
         map
     }
 
-    /// Whether there is an API key; None when Credential Manager cannot be read (or has not been read yet), so it is unknown.
+    /// Whether there is an API key; None when the key store cannot be read (or has not answered yet), so it is unknown.
     fn has_key(&self) -> Option<bool> {
         match &self.key {
             Source::Ready(_) => Some(true),
