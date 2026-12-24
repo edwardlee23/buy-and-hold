@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde::de::IntoDeserializer;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use windows_sys::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+
+use crate::system::ui_language;
 
 /// A language the app is translated into.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -175,39 +176,6 @@ pub fn lang_from_tag(tag: &str) -> Lang {
 /// The language of Windows, or English when that cannot be found out.
 pub fn system_lang() -> Lang {
     ui_language().map_or(Lang::En, |tag| lang_from_tag(&tag))
-}
-
-/// The tag of the first language the user prefers for Windows itself.
-fn ui_language() -> Option<String> {
-    let (mut count, mut len) = (0, 0);
-    // SAFETY: the pointers are to live variables. Without a buffer and with length 0, the call
-    // only writes the length needed, in UTF-16 units.
-    let ok = unsafe {
-        GetUserPreferredUILanguages(
-            MUI_LANGUAGE_NAME,
-            &mut count,
-            std::ptr::null_mut(),
-            &mut len,
-        )
-    };
-    if ok == 0 {
-        return None;
-    }
-    let mut list = vec![0; len as usize];
-    // SAFETY: as above, and list has room for len units.
-    let ok = unsafe {
-        GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, list.as_mut_ptr(), &mut len)
-    };
-    if ok == 0 {
-        return None;
-    }
-    first_entry(&list)
-}
-
-/// The first entry of a Windows string list: each ends with a zero.
-fn first_entry(list: &[u16]) -> Option<String> {
-    let first = list.split(|c| *c == 0).next()?;
-    (!first.is_empty()).then(|| String::from_utf16_lossy(first))
 }
 
 /// A text of a locale file: a string, or forms chosen by the parameter count.
@@ -559,22 +527,5 @@ mod tests {
         assert_eq!(serde_json::to_value(LangChoice::System).unwrap(), "system");
         let system = serde_json::from_value::<LangChoice>("system".into());
         assert_eq!(system.unwrap(), LangChoice::System);
-    }
-
-    #[test]
-    fn first_of_a_windows_list() {
-        let list = |s: &str| s.encode_utf16().collect::<Vec<_>>();
-        assert_eq!(first_entry(&list("ja-JP\0en-US\0\0")).unwrap(), "ja-JP");
-        assert_eq!(first_entry(&list("\0\0")), None);
-        assert_eq!(first_entry(&[]), None);
-    }
-
-    #[test]
-    fn windows_tells_its_language() {
-        let tag = ui_language().expect("Windows always has a UI language");
-        let (language, region) = tag.split_once('-').expect("a tag such as en-US");
-        assert!((2..=3).contains(&language.len()), "{tag}");
-        assert!(!region.is_empty() && !region.contains('\0'), "{tag}");
-        assert_eq!(system_lang(), lang_from_tag(&tag));
     }
 }

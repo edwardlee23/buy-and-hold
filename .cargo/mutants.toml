@@ -29,7 +29,7 @@ exclude_re = [
     # (SQLITE_USE_URI).
     'cache\.rs:\d+:42: replace \| with \^ in Cache::open_shared_memory',
     # The two COM flags share no bit, so both operators give the same number.
-    'app/action\.rs:\d+:49: replace \| with \^$',
+    'system/windows\.rs:\d+:49: replace \| with \^$',
     # Default is Taiwan, so on a computer set to Taiwan the result is the same; elsewhere (such as
     # the CI runner) the_region_of_this_computer catches it. Windows' region cannot be set in a test.
     'region\.rs:\d+:5: replace system_region -> Region with Default::default\(\)',

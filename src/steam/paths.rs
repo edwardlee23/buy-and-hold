@@ -5,9 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use keyvalues_parser::{PartialVdf, Value};
-use winreg::RegKey;
-use winreg::enums::HKEY_CURRENT_USER;
 
+use crate::system::steam_path;
 use crate::t;
 
 /// Difference between a SteamID64 and an accountid.
@@ -70,15 +69,9 @@ pub struct Account {
     pub most_recent: bool,
 }
 
-/// Gets the Steam root folder from SteamPath in the registry key HKCU\Software\Valve\Steam.
+/// Gets the Steam root folder from where the system has it, on Windows the registry.
 pub fn steam_root() -> Result<PathBuf, SteamError> {
-    let key = RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey("Software\\Valve\\Steam")
-        .map_err(|_| SteamError::NotInstalled)?;
-    let path: String = key
-        .get_value("SteamPath")
-        .map_err(|_| SteamError::NotInstalled)?;
-    Ok(PathBuf::from(path))
+    steam_path().ok_or(SteamError::NotInstalled)
 }
 
 /// Parses the text of loginusers.vdf, keeping only accounts where has_data (accountid) is true; the most recently logged-in one is marked most_recent.
@@ -267,6 +260,15 @@ mod tests {
         assert_eq!(accounts[1].account_id, 2);
         assert_eq!(accounts[1].persona_name, "Persona Two");
         assert!(accounts[1].most_recent);
+    }
+
+    /// Steam may not be installed on this computer; that is the only error there is.
+    #[test]
+    fn the_root_is_what_the_system_names() {
+        match steam_root() {
+            Ok(root) => assert_eq!(Some(root), steam_path()),
+            Err(e) => assert!(matches!(e, SteamError::NotInstalled) && steam_path().is_none()),
+        }
     }
 
     /// loginusers.vdf with two accounts (accountid 1 and 2), each with the given fields.

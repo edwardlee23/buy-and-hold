@@ -18,12 +18,6 @@ use chrono::NaiveDate;
 use image::{ImageEncoder, Rgb, RgbImage};
 use serde::Deserialize;
 use serde_json::json;
-use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE,
-};
-use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
-};
 
 use crate::cache::{Cache, Source};
 use crate::env::{Access, AppEnv, EnvProblem};
@@ -34,6 +28,7 @@ use crate::notes::{NoteChange, NoteStatus, NotesStore};
 use crate::region::Region;
 use crate::secrets::KeyStore;
 use crate::settings::{CollectionChoice, Settings, builtin_views, save_settings};
+use crate::system::process_list;
 use crate::thumbs::Picture;
 
 /// The invented library.
@@ -326,35 +321,6 @@ fn ended_runs(
         .filter(|(pid, _)| !running.contains(pid))
         .map(|(_, path)| path)
         .collect()
-}
-
-/// The running processes; None when Windows does not give a complete list. Asks Windows
-/// directly, because tasklist can take most of a minute on a busy computer.
-fn process_list() -> Option<Vec<(u32, String)>> {
-    // SAFETY: entry is a valid PROCESSENTRY32W with its dwSize set, as the calls need it, and
-    // the handle is valid until it is closed here, once.
-    unsafe {
-        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snapshot == INVALID_HANDLE_VALUE {
-            return None;
-        }
-        let mut entry = PROCESSENTRY32W {
-            dwSize: size_of::<PROCESSENTRY32W>() as u32,
-            ..Default::default()
-        };
-        let mut list = Vec::new();
-        let mut found = Process32FirstW(snapshot, &mut entry);
-        while found != 0 {
-            let name = entry.szExeFile.split(|c| *c == 0).next();
-            let name = String::from_utf16_lossy(name.unwrap_or_default());
-            list.push((entry.th32ProcessID, name));
-            found = Process32NextW(snapshot, &mut entry);
-        }
-        // Read before closing the handle, which can change it.
-        let end = GetLastError();
-        CloseHandle(snapshot);
-        (end == ERROR_NO_MORE_FILES).then_some(list)
-    }
 }
 
 /// The language a code such as en or zh-TW names; None for anything else.
@@ -1229,15 +1195,6 @@ mod tests {
             [dir.0.join("buy-and-hold-demo-10")]
         );
         assert!(dir.0.join("buy-and-hold-demo-12").exists());
-    }
-
-    /// Windows gives a complete list, with this process in it.
-    #[test]
-    fn real_process_list_has_this_process() {
-        let list = process_list().unwrap();
-        let own = std::env::current_exe().unwrap();
-        let own = own.file_name().unwrap().to_str().unwrap().to_string();
-        assert!(list.contains(&(std::process::id(), own)));
     }
 
     #[test]
