@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::App;
 use super::handoff::{Asked, Task};
 use super::shortcut::Shortcut;
+use crate::system::HAS_SHORTCUTS;
 use crate::t;
 
 /// Matches GameAction in web/src/types.ts.
@@ -126,6 +127,8 @@ struct Facts {
     /// Its trading cards, which Steam itself goes by to link a game's Points Shop page; None
     /// while appinfo does not have the game.
     trading_cards: Option<bool>,
+    /// This system has desktop shortcuts (macOS does not).
+    shortcuts: bool,
 }
 
 /// The actions in menu groups: the game itself, the installed files, its community pages, its
@@ -140,7 +143,7 @@ fn offered(f: Facts) -> Vec<Vec<GameAction>> {
         (Install, not_installed),
         (Library, f.owned),
         (Properties, f.owned),
-        (DesktopShortcut, installed),
+        (DesktopShortcut, installed && f.shortcuts),
     ];
     let files = [
         // From what the loader knows: the folder itself is looked up only when it is opened.
@@ -189,6 +192,7 @@ impl App {
             achievements: has(ACHIEVEMENTS_CATEGORY),
             workshop: has(WORKSHOP_CATEGORY),
             trading_cards: meta.map(|_| has(TRADING_CARDS_CATEGORY)),
+            shortcuts: HAS_SHORTCUTS,
         }
     }
 
@@ -342,6 +346,7 @@ mod tests {
         Facts {
             owned,
             installed,
+            shortcuts: true,
             ..Facts::default()
         }
     }
@@ -357,6 +362,17 @@ mod tests {
                 STORE.to_vec(),
             ]
         );
+    }
+
+    #[test]
+    fn a_shortcut_is_offered_only_where_the_system_has_them() {
+        let without = Facts {
+            shortcuts: false,
+            ..facts(true, Some(true))
+        };
+        let all = offered(without);
+        assert_eq!(all[0], [Play, Library, Properties]);
+        assert_eq!(all[1..], offered(facts(true, Some(true)))[1..]);
     }
 
     #[test]
@@ -536,28 +552,27 @@ mod tests {
         app.rebuild_all(false);
         // No Steam folder: the folder of installed game 1 is still offered; opening it would say
         // it is missing.
-        assert_eq!(
-            actions(&app, 1),
-            [
-                Play,
-                Library,
-                Properties,
-                DesktopShortcut,
-                OpenFolder,
-                Verify,
-                BackUp,
-                Uninstall,
-                News,
-                CommunityHub,
-                Discussions,
-                Guides,
-                Reviews,
-                Screenshots,
-                Dlc,
-                PointsShop,
-                Support
-            ]
-        );
+        let mut want = vec![
+            Play,
+            Library,
+            Properties,
+            DesktopShortcut,
+            OpenFolder,
+            Verify,
+            BackUp,
+            Uninstall,
+            News,
+            CommunityHub,
+            Discussions,
+            Guides,
+            Reviews,
+            Screenshots,
+            Dlc,
+            PointsShop,
+            Support,
+        ];
+        want.retain(|action| HAS_SHORTCUTS || *action != DesktopShortcut);
+        assert_eq!(actions(&app, 1), want);
         assert_eq!(
             actions(&app, 2),
             [
@@ -592,6 +607,9 @@ mod tests {
     /// Written to a temporary folder in place of the desktop.
     #[test]
     fn the_shortcut_is_written_after_the_action_and_the_notice_says_where() {
+        if !HAS_SHORTCUTS {
+            return;
+        }
         with_lang(Lang::En, || {
             let steam = TempSteam::new("shortcut");
             let icons = steam.0.join("steam").join("games");

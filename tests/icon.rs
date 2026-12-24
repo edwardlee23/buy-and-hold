@@ -1,4 +1,5 @@
-//! Program icon: the sizes in the .ico (shared by the exe, the window and the installer).
+//! Program icon: the sizes in the .ico (shared by the exe, the window and the installer) and in the
+//! .icns (the app on macOS).
 
 use std::path::Path;
 
@@ -25,4 +26,26 @@ fn ico_has_all_required_sizes() {
     let mut sizes = ico_sizes(&bytes);
     sizes.sort_unstable();
     assert_eq!(sizes, vec![16, 32, 48, 256]);
+}
+
+/// An .icns is a header and entries of a type, a length that counts its own eight bytes, and here
+/// a PNG, whose width is at byte 16.
+#[test]
+fn icns_has_every_size_as_a_png() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/icon.icns");
+    let bytes = std::fs::read(&path).expect("assets/icon.icns should exist");
+    let number = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+    assert_eq!(&bytes[0..4], b"icns");
+    assert_eq!(number(4) as usize, bytes.len());
+    let (mut at, mut sizes) = (8, Vec::new());
+    while at < bytes.len() {
+        if &bytes[at..at + 4] != b"TOC " {
+            assert_eq!(&bytes[at + 8..at + 16], b"\x89PNG\r\n\x1a\n");
+            sizes.push(number(at + 24));
+        }
+        at += number(at + 4) as usize;
+    }
+    sizes.sort_unstable();
+    sizes.dedup();
+    assert_eq!(sizes, [32, 64, 128, 256, 512, 1024]);
 }

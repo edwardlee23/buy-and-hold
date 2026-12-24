@@ -481,6 +481,7 @@
     "thumbs.not_updated": "更新縮圖失敗：{error}（沿用舊圖）",
     "key_store.credential_manager": "認證管理員",
     "key_store.keyring": "系統鑰匙圈",
+    "key_store.keychain": "鑰匙圈",
     "key_store.no_entry": "{store}中沒有這個項目",
     "key_store.no_access": "無法存取{store}",
     "key_store.failure": "{store}發生錯誤",

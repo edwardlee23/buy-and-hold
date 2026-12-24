@@ -58,11 +58,16 @@ pub fn shown(handle: &AppHandle) -> Option<UpdateEvent> {
     app.update_shown_again(last.as_ref())
 }
 
-/// Whether there is a file that an update can replace: always the installed app on Windows, only
-/// an AppImage on Linux.
-#[cfg(not(target_os = "linux"))]
+/// Whether there is something that an update can replace: always the installed app on Windows, only
+/// an AppImage on Linux and an app bundle on macOS.
+#[cfg(windows)]
 fn replaceable(_handle: &AppHandle) -> bool {
     true
+}
+
+#[cfg(target_os = "macos")]
+fn replaceable(_handle: &AppHandle) -> bool {
+    std::env::current_exe().is_ok_and(|exe| update::runs_in_app_bundle(&exe))
 }
 
 #[cfg(target_os = "linux")]
@@ -192,7 +197,7 @@ fn offer_of(u: &Update) -> Offer {
 }
 
 /// Installs the version offered; a second press while one runs does nothing. The program ends
-/// when the installer starts, or on Linux when the AppImage is replaced; otherwise the offer is shown again with the reason.
+/// when the installer starts, or on Linux and macOS when the app is replaced; otherwise the offer is shown again with the reason.
 pub fn install(handle: &AppHandle) -> Result<(), String> {
     // The download has no whole-request limit (the plugin leaves Update::timeout as None);
     // STALL_TIMEOUT applies.

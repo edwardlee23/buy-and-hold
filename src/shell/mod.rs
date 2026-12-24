@@ -438,17 +438,36 @@ mod tests {
         }
     }
 
-    /// Settings for Linux are merged over the main file, so one that is not only about the bundle
-    /// could make the two apps differ unnoticed.
+    /// Settings for one system are merged over the main file, so one that is not only about the
+    /// bundle could make the apps differ unnoticed.
     #[test]
-    fn linux_changes_only_the_bundle() {
-        let config: serde_json::Value =
-            serde_json::from_str(include_str!("../../tauri.linux.conf.json")).unwrap();
-        let want = serde_json::json!({
-            "$schema": "https://schema.tauri.app/config/2",
-            "bundle": {"targets": ["appimage"], "icon": ["assets/icon-256.png"]},
-        });
-        assert_eq!(config, want);
+    fn the_other_systems_change_only_the_bundle() {
+        let linux = include_str!("../../tauri.linux.conf.json");
+        let macos = include_str!("../../tauri.macos.conf.json");
+        for (config, bundle) in [
+            (
+                linux,
+                serde_json::json!({"targets": ["appimage"], "icon": ["assets/icon-256.png"]}),
+            ),
+            (
+                macos,
+                serde_json::json!({
+                    "targets": ["app", "dmg"],
+                    // The .icns is for the bundle; Tauri takes the window's icon from a .png.
+                    "icon": ["assets/icon.icns", "assets/icon-256.png"],
+                    // The oldest system with what src/system/macos.rs calls. "-" signs without a
+                    // certificate: Apple silicon starts nothing that is not signed.
+                    "macOS": {"minimumSystemVersion": "14.0", "signingIdentity": "-"},
+                }),
+            ),
+        ] {
+            let config: serde_json::Value = serde_json::from_str(config).unwrap();
+            let schema = "https://schema.tauri.app/config/2";
+            assert_eq!(
+                config,
+                serde_json::json!({"$schema": schema, "bundle": bundle})
+            );
+        }
     }
 
     #[test]

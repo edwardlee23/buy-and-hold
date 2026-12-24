@@ -507,6 +507,7 @@
     "thumbs.not_updated": "Could not update an image: {error} (still using the old one)",
     "key_store.credential_manager": "Credential Manager",
     "key_store.keyring": "the system keyring",
+    "key_store.keychain": "Keychain",
     "key_store.no_entry": "The entry is not in {store}",
     "key_store.no_access": "{store} could not be accessed",
     "key_store.failure": "An error occurred in {store}",

@@ -357,6 +357,7 @@ dependencies = [
  "image",
  "keyring",
  "keyvalues-parser",
+ "objc2-foundation",
  "reqwest",
  "rusqlite",
  "serde",

@@ -1,7 +1,7 @@
 //! The desktop shortcut of a game: a file that starts the game through Steam, with the icon Steam
 //! keeps for it, in the format of the system (src/system/; on Windows an Internet Shortcut, .url).
 //! It is the only file the app writes outside its own data folder on its own, and it never replaces
-//! a file.
+//! a file. macOS has no such shortcuts: there game_actions.rs does not offer one.
 
 use std::fs::File;
 use std::io::{self, Write};
@@ -120,6 +120,7 @@ fn is_device(name: &str) -> bool {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use crate::system::HAS_SHORTCUTS;
 
     thread_local! {
         /// The desktop of this test; None when it has none.
@@ -206,6 +207,9 @@ pub(super) mod tests {
     /// The twin of the test above, whose text src/system/ knows on each system.
     #[test]
     fn the_file_has_the_text_of_the_system() {
+        if !HAS_SHORTCUTS {
+            return;
+        }
         let dir = TempFolder::new("system-text");
         for (name, shown) in [("Sample", "Sample"), (" ", "Steam 620")] {
             let s = shortcut(name);
@@ -224,6 +228,9 @@ pub(super) mod tests {
 
     #[test]
     fn a_taken_name_gets_a_number_and_nothing_is_overwritten() {
+        if !HAS_SHORTCUTS {
+            return;
+        }
         let dir = TempFolder::new("taken");
         std::fs::write(dir.0.join(file("Sample")), "mine").unwrap();
         // A folder takes the name too.

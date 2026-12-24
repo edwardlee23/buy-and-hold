@@ -1,4 +1,4 @@
-//! Thumbnail protocol `http://thumb.localhost/<appid>?v=<version>`, on Linux
+//! Thumbnail protocol `http://thumb.localhost/<appid>?v=<version>`, on Linux and macOS
 //! `thumb://localhost/<appid>?v=<version>`: only a numeric appid is accepted; Rust finds the file,
 //! read-only.
 

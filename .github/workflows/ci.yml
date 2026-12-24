@@ -108,3 +108,61 @@ jobs:
           ldd target/debug/bnh | tee bnh-libraries.txt
           if grep -Ei 'webkit|javascriptcore|gtk|not found' bnh-libraries.txt; then exit 1; fi
           target/debug/bnh --version
+
+  # An experiment (issue #133): no one has tried the app on a Mac, so this is all that tests it. Not a
+  # required status check.
+  check-macos:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: check-macos-arm64
+            runner: macos-15
+          - name: check-macos-intel
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Set up Rust
+        id: rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup component add clippy
+          echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-
+      # The app embeds the front end. Its own tests and cargo fmt ran on Windows (check).
+      - run: npm ci
+      - run: npm run build
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --all-targets --features demo -- -D warnings
+      - run: cargo test
+      - run: "cargo test --lib --features demo -- demo::"
+      # The .app and the .dmg, without the update files: those need the signing key.
+      - run: npm run installer -- --debug
+      - name: The app is signed, and bnh in it starts
+        run: |
+          app="target/debug/bundle/macos/Buy and Hold.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          "$app/Contents/MacOS/bnh" --version
+          ls -l target/debug/bundle/dmg/*.dmg
