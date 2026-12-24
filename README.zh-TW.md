@@ -145,12 +145,15 @@ npm run check          # CI 執行的所有檢查
 
 程式從不寫入 Steam 資料夾。你的 Steam Web API key 只存在 Windows 認證管理員。
 
-上面這段 GIF 來自示範模式：一個以虛構玩家的 Steam 資料夾、遊玩時數與註記搭配真實 Steam 遊戲的建置，不連網、不用認證管理員、不開啟任何連結，也不碰你的資料。正式的安裝檔不包含它。遊戲的公開商店資料在 `demo/library.json`（`node demo/fetch-store.mjs` 會從 Steam 商店重新取得）。錄製腳本會在啟動示範版之前，從 Steam 的圖片伺服器下載封面圖；沒有下載時，示範版會自己畫封面。介面改了之後，要重錄這段和英文 README 的 GIF（需要 `ffmpeg`）：
+上面這段 GIF 來自示範模式：一個以虛構玩家的 Steam 資料夾、遊玩時數與註記搭配真實 Steam 遊戲的建置，不連網、不用認證管理員、不開啟任何連結，也不碰你的資料。正式的安裝檔不包含它。遊戲的公開商店資料在 `demo/library.json`（`node demo/fetch-store.mjs` 會從 Steam 商店重新取得）。錄製腳本會在啟動示範版之前，從 Steam 的圖片伺服器下載封面圖；沒有下載時，示範版會自己畫封面。介面改了之後，要重錄五種語言 README 的 GIF（需要 `ffmpeg`）：
 
 ```
 npm run demo                                                     # 建置示範版
-npm run demo:record -- --lang en --work <空的資料夾>              # docs/demo.en.gif
-npm run demo:record -- --lang zh-TW --work <空的資料夾>           # docs/demo.zh-TW.gif
+npm run demo:record -- --lang en --work <空的資料夾>             # docs/demo.en.gif
+npm run demo:record -- --lang zh-TW --work <空的資料夾>          # docs/demo.zh-TW.gif
+npm run demo:record -- --lang ja --work <空的資料夾>             # docs/demo.ja.gif
+npm run demo:record -- --lang de --work <空的資料夾>             # docs/demo.de.gif
+npm run demo:record -- --lang ko --work <空的資料夾>             # docs/demo.ko.gif
 # 工作資料夾必須在 repo 之外：下載的封面圖不能被提交
 ```
 

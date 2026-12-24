@@ -3,8 +3,8 @@
 //! temporary folder at every start. The API key is kept in memory only and the app has no network
 //! access. The recordings in docs/ are made with it (demo/record.mjs).
 //!
-//! The data is in demo/library.json, in English and Traditional Chinese: each game's public store
-//! facts (demo/fetch-store.mjs writes them) and the invented player's side. The Steam files and
+//! The data is in demo/library.json, in every language of the app: each game's public store facts
+//! (demo/fetch-store.mjs writes them) and the invented player's side. The Steam files and
 //! the cache are written by the same formats the app reads, so the demo shows what the app would
 //! show for such a library. Covers are the games' own when the recorder has downloaded them into
 //! the folder that COVERS_VARIABLE names, and drawn otherwise; the demo itself never downloads.
@@ -56,7 +56,7 @@ const COVER_SIZE: (u32, u32) = (460, 215);
 
 const DAY: i64 = 86_400;
 
-/// A text in each language of the demo; other languages fall back to English.
+/// A text by language; English stands in for one that Steam does not have.
 #[derive(Clone, Deserialize)]
 struct Text(HashMap<Lang, String>);
 
@@ -120,7 +120,7 @@ struct Store {
     /// Only for a game whose achievements the demo player has.
     #[serde(default)]
     achievements: Vec<AchievementDef>,
-    /// Prices by store region code (`US`, `TW`).
+    /// Prices by store region code (`US`, `TW`, ...), one for each language (see region).
     #[serde(default)]
     price: HashMap<String, Price>,
 }
@@ -648,21 +648,68 @@ fn appinfo(lib: &Library) -> Vec<u8> {
     out
 }
 
-/// Steam's rating label for a review score, in English and Traditional Chinese (other languages
-/// use the English one).
+/// Steam's rating label for a review score, as GetItems (review_score_label) and the store have it
+/// in each language.
 fn review_label(score: u8, lang: Lang) -> &'static str {
-    let (en, zh) = match score {
-        9.. => ("Overwhelmingly Positive", "壓倒性好評"), // cjk-ok: Steam's zh-TW label
-        8 => ("Very Positive", "極度好評"),               // cjk-ok: Steam's zh-TW label
-        7 => ("Positive", "好評"),                        // cjk-ok: Steam's zh-TW label
-        6 => ("Mostly Positive", "大多好評"),             // cjk-ok: Steam's zh-TW label
-        5 => ("Mixed", "褒貶不一"),                       // cjk-ok: Steam's zh-TW label
-        4 => ("Mostly Negative", "大多負評"),             // cjk-ok: Steam's zh-TW label
-        3 => ("Negative", "負評"),                        // cjk-ok: Steam's zh-TW label
-        2 => ("Very Negative", "極度負評"),               // cjk-ok: Steam's zh-TW label
-        _ => ("Overwhelmingly Negative", "壓倒性負評"),   // cjk-ok: Steam's zh-TW label
+    // From score 1 to 9.
+    let labels = match lang {
+        Lang::En => [
+            "Overwhelmingly Negative",
+            "Very Negative",
+            "Negative",
+            "Mostly Negative",
+            "Mixed",
+            "Mostly Positive",
+            "Positive",
+            "Very Positive",
+            "Overwhelmingly Positive",
+        ],
+        Lang::ZhTw => [
+            "壓倒性負評", // cjk-ok: Steam's zh-TW label
+            "極度負評",   // cjk-ok: Steam's zh-TW label
+            "負評",       // cjk-ok: Steam's zh-TW label
+            "大多負評",   // cjk-ok: Steam's zh-TW label
+            "褒貶不一",   // cjk-ok: Steam's zh-TW label
+            "大多好評",   // cjk-ok: Steam's zh-TW label
+            "好評",       // cjk-ok: Steam's zh-TW label
+            "極度好評",   // cjk-ok: Steam's zh-TW label
+            "壓倒性好評", // cjk-ok: Steam's zh-TW label
+        ],
+        Lang::Ja => [
+            "圧倒的に不評", // cjk-ok: Steam's ja label
+            "非常に不評",   // cjk-ok: Steam's ja label
+            "不評",         // cjk-ok: Steam's ja label
+            "やや不評",     // cjk-ok: Steam's ja label
+            "賛否両論",     // cjk-ok: Steam's ja label
+            "やや好評",     // cjk-ok: Steam's ja label
+            "好評",         // cjk-ok: Steam's ja label
+            "非常に好評",   // cjk-ok: Steam's ja label
+            "圧倒的に好評", // cjk-ok: Steam's ja label
+        ],
+        Lang::De => [
+            "Äußerst negativ",
+            "Sehr negativ",
+            "Negativ",
+            "Größtenteils negativ",
+            "Ausgeglichen",
+            "Größtenteils positiv",
+            "Positiv",
+            "Sehr positiv",
+            "Äußerst positiv",
+        ],
+        Lang::Ko => [
+            "압도적으로 부정적", // cjk-ok: Steam's ko label
+            "매우 부정적",       // cjk-ok: Steam's ko label
+            "부정적",            // cjk-ok: Steam's ko label
+            "대체로 부정적",     // cjk-ok: Steam's ko label
+            "복합적",            // cjk-ok: Steam's ko label
+            "대체로 긍정적",     // cjk-ok: Steam's ko label
+            "긍정적",            // cjk-ok: Steam's ko label
+            "매우 긍정적",       // cjk-ok: Steam's ko label
+            "압도적으로 긍정적", // cjk-ok: Steam's ko label
+        ],
     };
-    if lang == Lang::ZhTw { zh } else { en }
+    labels[usize::from(score.clamp(1, 9)) - 1]
 }
 
 /// One game as IStoreBrowseService/GetItems answers in lang; without a review summary when the
@@ -711,8 +758,16 @@ fn player_achievements(g: &Game, lang: Lang, now: i64) -> String {
     json!({"playerstats": {"success": true, "achievements": list}}).to_string()
 }
 
-/// The languages the demo has texts in.
-const LANGS: [Lang; 2] = [Lang::En, Lang::ZhTw];
+/// The store region whose prices the demo shows in a language.
+fn region(lang: Lang) -> Region {
+    match lang {
+        Lang::En => Region::Us,
+        Lang::ZhTw => Region::Tw,
+        Lang::Ja => Region::Jp,
+        Lang::De => Region::De,
+        Lang::Ko => Region::Kr,
+    }
+}
 
 /// The app's data folder: the cache as the app would have kept it, notes, settings and covers.
 fn write_data(
@@ -727,7 +782,7 @@ fn write_data(
     let put = |id: u32, src: Source, body: &str| {
         cache.put_ok(id, src, body, now).map_err(|e| e.to_string())
     };
-    for l in LANGS {
+    for l in Lang::ALL {
         let tags: Vec<_> = (lib.tags.iter())
             .map(|t| json!({"tagid": t.id, "name": t.name.get(l)}))
             .collect();
@@ -740,7 +795,8 @@ fn write_data(
             .chain(lib.wishlist.iter().map(|w| (w.appid, &w.store)));
         for (id, store) in all {
             put(id, Source::StoreItems(l), &store_item(id, store, l))?;
-            for d in &store.dlc {
+            // A name that is only in English is written once: the app shows it in every language.
+            for d in store.dlc.iter().filter(|d| d.name.0.contains_key(&l)) {
                 // Type 4 is a DLC, which the table leaves out.
                 let item = json!({
                     "id": d.id,
@@ -784,7 +840,7 @@ fn write_data(
         put(id, Source::Dlc, &body.to_string())?;
     }
     for g in (lib.games.iter()).filter(|g| !g.store.achievements.is_empty()) {
-        for l in LANGS {
+        for l in Lang::ALL {
             let src = Source::Achievements(ACCOUNT_ID, l);
             put(g.appid, src, &player_achievements(g, l, now))?;
         }
@@ -866,11 +922,7 @@ fn write_data(
         // makes it the demo's.
         views: builtin_views(),
         language: LangChoice::Fixed(lang),
-        region: if lang == Lang::ZhTw {
-            Region::Tw
-        } else {
-            Region::Us
-        },
+        region: region(lang),
         ..Settings::default()
     };
     save_settings(&data.join("settings.json"), &settings).map_err(|e| e.to_string())?;
@@ -1334,26 +1386,45 @@ mod tests {
         assert!(lib.games.iter().any(|g| g.store.deck == 3));
     }
 
-    /// The settings open the whole library of the demo account, in the demo's language, with the
-    /// views of a new install named in it.
+    /// The settings open the whole library of the demo account, in the demo's language and with the
+    /// store region that fits it, and the views of a new install named in it.
     #[test]
     fn the_settings_are_in_the_demo_language() {
-        let dir = TempDir::new("settings");
-        let env =
-            crate::i18n::with_lang(Lang::ZhTw, || build(&dir.0, Lang::ZhTw, NOW, None)).unwrap();
-        let settings = crate::settings::load_settings(&env.data_dir().join("settings.json"));
-        assert_eq!(settings.account_id, Some(ACCOUNT_ID));
-        assert_eq!(settings.language, LangChoice::Fixed(Lang::ZhTw));
-        assert_eq!(settings.region, Region::Tw);
-        assert!(settings.column_widths.is_empty());
-        assert!(settings.hidden_columns.is_empty(), "every column is shown");
-        assert!(settings.column_order.is_empty());
-        let names = |views: &[crate::settings::View]| -> Vec<String> {
-            views.iter().map(|v| v.name.clone()).collect()
-        };
-        let want = crate::i18n::with_lang(Lang::ZhTw, builtin_views);
-        assert!(!want.is_empty());
-        assert_eq!(names(&settings.views), names(&want));
+        for (lang, region) in [
+            (Lang::En, Region::Us),
+            (Lang::ZhTw, Region::Tw),
+            (Lang::Ja, Region::Jp),
+            (Lang::De, Region::De),
+            (Lang::Ko, Region::Kr),
+        ] {
+            let dir = TempDir::new(&format!("settings-{}", lang.code()));
+            let env = crate::i18n::with_lang(lang, || build(&dir.0, lang, NOW, None)).unwrap();
+            let settings = crate::settings::load_settings(&env.data_dir().join("settings.json"));
+            assert_eq!(settings.account_id, Some(ACCOUNT_ID));
+            assert_eq!(settings.language, LangChoice::Fixed(lang));
+            assert_eq!(settings.region, region);
+            assert!(settings.column_widths.is_empty());
+            assert!(settings.hidden_columns.is_empty(), "every column is shown");
+            assert!(settings.column_order.is_empty());
+            let names = |views: &[crate::settings::View]| -> Vec<String> {
+                views.iter().map(|v| v.name.clone()).collect()
+            };
+            let want = crate::i18n::with_lang(lang, builtin_views);
+            assert!(!want.is_empty());
+            assert_eq!(names(&settings.views), names(&want));
+        }
+    }
+
+    /// Every wishlist game has a price in the region of each language, so no recording shows an
+    /// empty price column.
+    #[test]
+    fn the_wishlist_has_prices_in_every_region_of_the_demo() {
+        for w in library().wishlist {
+            for lang in Lang::ALL {
+                let code = region(lang).code();
+                assert!(w.store.price.contains_key(code), "{}: {code}", w.appid);
+            }
+        }
     }
 
     /// Before its sessions a game has its time less the recent share; each session adds a part,
@@ -1480,6 +1551,14 @@ mod tests {
                 "Finish the community center",
             ),
             (Lang::ZhTw, "艾爾登法環", "獨立", "把社區中心修完"), // cjk-ok: zh-TW demo data
+            (Lang::Ja, "ELDEN RING", "インディー", "公民館を完成させる"), // cjk-ok: ja demo data
+            (
+                Lang::De,
+                "ELDEN RING",
+                "Indie",
+                "Das Gemeindezentrum fertigstellen",
+            ),
+            (Lang::Ko, "ELDEN RING", "인디", "마을회관 완성하기"), // cjk-ok: ko demo data
         ] {
             let dir = TempDir::new(lang.code());
             let env = build(&dir.0, lang, NOW, None).unwrap();
@@ -1496,7 +1575,9 @@ mod tests {
                 .map(|t| t["name"].as_str().unwrap())
                 .collect();
             assert_eq!(own.len(), 4, "{lang:?}: {own:?}");
-            assert_eq!(own[0].is_ascii(), lang == Lang::En, "{lang:?}: {own:?}");
+            let lib = library();
+            let evenings = &game(&lib, STARDEW_VALLEY).note.as_ref().unwrap().my_tags[0];
+            assert!(own.contains(&evenings.get(lang)), "{lang:?}: {own:?}");
             let thumbs = app.thumb_dirs();
             for g in &library().games {
                 assert!(thumbs.read(g.appid).is_some(), "{lang:?}: {}", g.appid);
@@ -1592,14 +1673,14 @@ mod tests {
     }
 
     #[test]
-    fn every_name_is_in_both_languages_and_unique() {
+    fn every_name_is_in_every_language_and_unique() {
         let lib = library();
         let names = (lib.games.iter().map(|g| &g.store.name))
             .chain(lib.wishlist.iter().map(|w| &w.store.name))
             .chain(lib.tags.iter().map(|t| &t.name))
             .chain(lib.collections.iter().map(|c| &c.name))
             .chain([&lib.persona]);
-        for lang in LANGS {
+        for lang in Lang::ALL {
             let mut seen = HashSet::new();
             for name in names.clone() {
                 let text = name.0.get(&lang).map_or("", String::as_str);
@@ -1612,6 +1693,20 @@ mod tests {
             .chain(lib.wishlist.iter().map(|w| w.appid))
             .collect();
         assert_eq!(ids.len(), lib.games.len() + lib.wishlist.len());
+    }
+
+    /// An invented text left out would show in English in the middle of another language.
+    #[test]
+    fn notes_and_own_tags_are_in_every_language() {
+        let lib = library();
+        let notes = || lib.games.iter().filter_map(|g| g.note.as_ref());
+        let texts =
+            (notes().filter_map(|n| n.text.as_ref())).chain(notes().flat_map(|n| &n.my_tags));
+        for text in texts {
+            for lang in Lang::ALL {
+                assert!(text.0.contains_key(&lang), "{lang:?}: {:?}", text.0);
+            }
+        }
     }
 
     /// The number of players is as Steam answers it; a game without one gets Steam's "no count".
@@ -1728,11 +1823,15 @@ mod tests {
         assert!(g.unlocked.keys().all(|id| ids.contains(id)));
     }
 
-    /// The other languages show the English texts.
+    /// A text that Steam has not in a language, such as the name of a DLC, is the English one.
     #[test]
-    fn other_languages_fall_back_to_english() {
-        let lib = library();
-        assert_eq!(lib.games[0].store.name.get(Lang::De), "Stardew Valley");
+    fn a_missing_text_falls_back_to_english() {
+        let text = Text(HashMap::from([
+            (Lang::En, "One".to_string()),
+            (Lang::De, "Eins".to_string()),
+        ]));
+        assert_eq!(text.get(Lang::De), "Eins");
+        assert_eq!(text.get(Lang::Ja), "One");
         assert_eq!(Text(HashMap::new()).get(Lang::En), "");
     }
 
@@ -1788,7 +1887,22 @@ mod tests {
                 "壓倒性負評", // cjk-ok: Steam's zh-TW label
             ]
         );
-        assert_eq!(review_label(9, Lang::Ja), "Overwhelmingly Positive");
+        for (lang, worst, mixed, best) in [
+            (Lang::Ja, "圧倒的に不評", "賛否両論", "圧倒的に好評"), // cjk-ok: Steam's ja labels
+            (
+                Lang::De,
+                "Äußerst negativ",
+                "Ausgeglichen",
+                "Äußerst positiv",
+            ),
+            (Lang::Ko, "압도적으로 부정적", "복합적", "압도적으로 긍정적"), // cjk-ok: Steam's ko labels
+        ] {
+            assert_eq!(review_label(1, lang), worst);
+            assert_eq!(review_label(5, lang), mixed);
+            assert_eq!(review_label(9, lang), best);
+            let all: HashSet<&str> = (1..=9).map(|s| review_label(s, lang)).collect();
+            assert_eq!(all.len(), 9, "{lang:?}");
+        }
     }
 
     /// The store item has the review summary only when the facts have one.

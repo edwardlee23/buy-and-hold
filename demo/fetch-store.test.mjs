@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { test } from "node:test";
 import {
     achievements,
@@ -11,6 +12,7 @@ import {
     isoDate,
     items,
     itemsUrl,
+    LANGS,
     languages,
     namesUrl,
     news,
@@ -66,9 +68,23 @@ const reviews = {
 };
 const item = { reviews, tags: [492, 19], deck: 3 };
 
-test("one game's facts come from both stores and GetItems", () => {
-    assert.deepEqual(facts(en, tw, item), {
-        name: { en: "A Game", "zh-TW": "Game TW" },
+test("the demo's languages are the app's, each with a store of its own", () => {
+    const locales = new URL("../locales/", import.meta.url);
+    const app = fs.readdirSync(locales).map((file) => file.replace(".json", ""));
+    assert.deepEqual(LANGS.map((l) => l.code).sort(), app.sort());
+    assert.equal(LANGS[0].code, "en", "English stands in for the others");
+    assert.equal(new Set(LANGS.map((l) => l.steam)).size, LANGS.length);
+    assert.equal(new Set(LANGS.map((l) => l.region)).size, LANGS.length);
+});
+
+test("one game's facts come from the store of each language and GetItems", () => {
+    const de = {
+        name: "Ein Spiel",
+        price_overview: { initial: 1950, final: 975, discount_percent: 50 },
+    };
+    assert.deepEqual(facts({ en, "zh-TW": tw, de, ko: null }, item), {
+        // Not sold in Korea, and nothing at all from Japan: English stands in.
+        name: { en: "A Game", "zh-TW": "Game TW", ja: "A Game", de: "Ein Spiel", ko: "A Game" },
         released: "2020-01-02",
         tags: [492, 19],
         categories: [2, 9],
@@ -82,32 +98,30 @@ test("one game's facts come from both stores and GetItems", () => {
         price: {
             US: { initial: 1999, final: 999, discount: 50 },
             TW: { initial: 42800, final: 42800, discount: 0 },
+            DE: { initial: 1950, final: 975, discount: 50 },
         },
     });
 });
 
 test("missing parts are left out or empty", () => {
     const f = facts(
-        { ...en, controller_support: "full", price_overview: undefined },
-        null,
+        { en: { ...en, controller_support: "full", price_overview: undefined }, "zh-TW": null },
         undefined,
     );
-    assert.deepEqual(f.name, { en: "A Game", "zh-TW": "A Game" });
+    assert.equal(f.name["zh-TW"], "A Game");
     assert.deepEqual(f.price, {});
     assert.deepEqual(f.tags, []);
     assert.equal(f.deck, 0);
     assert.equal(f.controller, "full");
     assert.equal("positive" in f || "reviews" in f || "score" in f, false);
-    assert.equal(facts(en, tw, { ...item, reviews: null }).reviews, undefined);
+    assert.equal(facts({ en }, { ...item, reviews: null }).reviews, undefined);
     const soon = facts(
-        { ...en, release_date: { coming_soon: true, date: "Coming soon" } },
-        tw,
+        { en: { ...en, release_date: { coming_soon: true, date: "Coming soon" } } },
         item,
     );
     assert.equal(soon.released, null);
     const planned = facts(
-        { ...en, release_date: { coming_soon: true, date: "Mar 5, 2027" } },
-        tw,
+        { en: { ...en, release_date: { coming_soon: true, date: "Mar 5, 2027" } } },
         item,
     );
     assert.equal(planned.released, null, "a planned day is not a release date");
@@ -128,12 +142,21 @@ test("the number of players now needs no key, and may be missing", async () => {
     );
     assert.equal(await reply({ status: 404 }), null);
     await assert.rejects(reply({ status: 500 }), /HTTP 500/);
-    assert.equal(facts(en, tw, item, 7).players, 7);
-    assert.equal(facts(en, tw, item, 0).players, 0);
-    assert.equal("players" in facts(en, tw, item, null), false);
+    assert.equal(facts({ en }, item, 7).players, 7);
+    assert.equal(facts({ en }, item, 0).players, 0);
+    assert.equal("players" in facts({ en }, item, null), false);
 });
 
-test("achievements have both languages and the share of players, without a key", () => {
+/** The text in English and Traditional Chinese, and the English one in the other languages. */
+const inEach = (english, chinese) => ({
+    en: english,
+    "zh-TW": chinese,
+    ja: english,
+    de: english,
+    ko: english,
+});
+
+test("achievements have every language and the share of players, without a key", () => {
     const url = new URL(achievementsUrl(620, "tchinese"));
     assert.equal(
         url.origin + url.pathname,
@@ -154,23 +177,23 @@ test("achievements have both languages and the share of players, without a key",
         player_percent_unlocked: "50.0",
     };
     const tw = { internal_name: "A", localized_name: "Eins", localized_desc: "\nErste" };
-    assert.deepEqual(achievements(reply(a, b), reply(tw)), [
+    assert.deepEqual(achievements({ en: reply(a, b), "zh-TW": reply(tw), ja: null }), [
         {
             id: "A",
-            name: { en: "One", "zh-TW": "Eins" },
-            desc: { en: "First", "zh-TW": "Erste" },
+            name: inEach("One", "Eins"),
+            desc: inEach("First", "Erste"),
             hidden: false,
             rate: "4.9",
         },
         {
             id: "B",
-            name: { en: "Two", "zh-TW": "Two" },
-            desc: { en: "", "zh-TW": "" },
+            name: inEach("Two", "Two"),
+            desc: inEach("", ""),
             hidden: true,
             rate: "50.0",
         },
     ]);
-    assert.deepEqual(achievements({ response: {} }, null), []);
+    assert.deepEqual(achievements({ en: { response: {} } }), []);
 });
 
 test("news keeps the title, date, feed and address of the developer's own items, newest first", () => {
@@ -206,9 +229,10 @@ test("news keeps the title, date, feed and address of the developer's own items,
 });
 
 test("partial controller support comes from its field or from category 18", () => {
-    assert.equal(facts({ ...en, controller_support: "partial" }, tw, item).controller, "partial");
-    assert.equal(facts({ ...en, categories: [{ id: 18 }] }, tw, item).controller, "partial");
-    assert.equal(facts(en, tw, item).controller, "none");
+    const controller = (patch) => facts({ en: { ...en, ...patch } }, item).controller;
+    assert.equal(controller({ controller_support: "partial" }), "partial");
+    assert.equal(controller({ categories: [{ id: 18 }] }), "partial");
+    assert.equal(controller({}), "none");
 });
 
 test("one keyless GetItems request gives reviews, tags and the Steam Deck category", () => {
@@ -276,10 +300,13 @@ test("tag names come from GetTagList in each language", () => {
     );
     assert.equal(tagNames(undefined).size, 0);
     const zh = new Map([[492, "Indie TW"]]);
-    assert.deepEqual(tagList([{ tags: [492, 19] }, { tags: [19, 5] }], names, zh), [
-        { id: 19, name: { en: "Action", "zh-TW": "Action" } },
-        { id: 492, name: { en: "Indie", "zh-TW": "Indie TW" } },
-    ]);
+    assert.deepEqual(
+        tagList([{ tags: [492, 19] }, { tags: [19, 5] }], { en: names, "zh-TW": zh }),
+        [
+            { id: 19, name: inEach("Action", "Action") },
+            { id: 492, name: inEach("Indie", "Indie TW") },
+        ],
+    );
 });
 
 test("DLC lists and names are asked for as the app asks", () => {
@@ -302,7 +329,7 @@ test("DLC lists and names are asked for as the app asks", () => {
     assert.throws(() => dlcLists([1], {}), /1: no list/);
 });
 
-test("DLC names come in batches, the Chinese one only where it differs, and one without is left out", async () => {
+test("DLC names come in batches, others only where they differ from English, and one without is left out", async () => {
     const ids = Array.from({ length: 60 }, (_, i) => i + 1);
     let asked = 0;
     const get = async (url) => {
@@ -325,7 +352,7 @@ test("DLC names come in batches, the Chinese one only where it differs, and one 
         };
     };
     const found = await dlc(get, [100, 200]);
-    assert.equal(asked, 4);
+    assert.equal(asked, 2 * LANGS.length);
     assert.deepEqual(found.get(200), []);
     const list = found.get(100);
     assert.equal(list.length, 59);

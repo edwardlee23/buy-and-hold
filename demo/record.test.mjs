@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { LANGS } from "./fetch-store.mjs";
 import {
     appPage,
     CLIP_GAME,
@@ -97,13 +98,13 @@ test("the clip's tag and game are in the demo", () => {
     assert.ok(game.store.tags.includes(CLIP_TAG));
 });
 
-test("the clip sorts by two columns that both recorded languages name", () => {
+test("the clip sorts by two columns that every language names", () => {
     assert.equal(new Set(CLIP_SORT).size, 2);
-    for (const lang of ["en", "zh-TW"]) {
+    for (const { code } of LANGS) {
         const locale = JSON.parse(
-            fs.readFileSync(new URL(`../locales/${lang}.json`, import.meta.url), "utf8"),
+            fs.readFileSync(new URL(`../locales/${code}.json`, import.meta.url), "utf8"),
         );
-        for (const id of CLIP_SORT) assert.ok(locale[`column.${id}`], `${lang}: column.${id}`);
+        for (const id of CLIP_SORT) assert.ok(locale[`column.${id}`], `${code}: column.${id}`);
     }
 });
 

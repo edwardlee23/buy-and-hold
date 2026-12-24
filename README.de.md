@@ -11,9 +11,9 @@
 
 Sortiere und filtere deine Steam-Bibliothek und versieh sie mit Notizen: eine Desktop-App für Windows mit Kommandozeilenprogramm, die auf Steam nur lesend zugreift.
 
-![Die Bibliothek wird nach zwei Spalten sortiert, nach einem Tag gefiltert und auf Karten umgestellt, dann werden die Details eines Spiels geöffnet](docs/demo.en.gif)
+![Die Bibliothek wird nach zwei Spalten sortiert, nach einem Tag gefiltert und auf Karten umgestellt, dann werden die Details eines Spiels geöffnet](docs/demo.de.gif)
 
-*Die Aufnahme (mit englischer Oberfläche) zeigt den Demomodus der App: echte Steam-Spiele mit ihren öffentlichen Shop-Daten und Titelbildern, nur zur Veranschaulichung. Sie gehören einem erfundenen Spieler; Account, Spielzeiten, Kollektionen und Notizen sind ausgedacht. Buy and Hold steht in keiner Verbindung zu Valve oder den Publishern der Spiele; Marken und Bilder gehören ihren jeweiligen Eigentümern.*
+*Die Aufnahme zeigt den Demomodus der App: echte Steam-Spiele mit ihren öffentlichen Shop-Daten und Titelbildern, nur zur Veranschaulichung. Sie gehören einem erfundenen Spieler; Account, Spielzeiten, Kollektionen und Notizen sind ausgedacht. Buy and Hold steht in keiner Verbindung zu Valve oder den Publishern der Spiele; Marken und Bilder gehören ihren jeweiligen Eigentümern.*
 
 ## Was die App kann
 
@@ -145,12 +145,15 @@ npm run check          # alle Prüfungen, die die CI ausführt
 
 Die App schreibt nie in den Steam-Ordner. Dein Steam-Web-API-Schlüssel wird nur in der Windows-Anmeldeinformationsverwaltung gespeichert.
 
-Das GIF oben zeigt die englische Oberfläche und stammt aus dem Demomodus. Das ist ein eigener Build mit dem Steam-Ordner, den Spielzeiten und den Notizen eines erfundenen Spielers zu echten Steam-Spielen. Er nutzt weder das Netzwerk noch die Anmeldeinformationsverwaltung noch deine Daten und öffnet keine Links. Im Installationsprogramm ist er nie enthalten. Die öffentlichen Shop-Daten der Spiele stehen in `demo/library.json` (`node demo/fetch-store.mjs` aktualisiert sie aus dem Steam-Shop). Das Aufnahmeskript lädt die Titelbilder vom Bildserver von Steam herunter, bevor es die Demo startet; ohne sie zeichnet die Demo eigene. So nimmst du dieses GIF und das der README auf traditionellem Chinesisch neu auf, wenn sich die Oberfläche geändert hat (dafür brauchst du `ffmpeg`):
+Das GIF oben stammt aus dem Demomodus. Das ist ein eigener Build mit dem Steam-Ordner, den Spielzeiten und den Notizen eines erfundenen Spielers zu echten Steam-Spielen. Er nutzt weder das Netzwerk noch die Anmeldeinformationsverwaltung noch deine Daten und öffnet keine Links. Im Installationsprogramm ist er nie enthalten. Die öffentlichen Shop-Daten der Spiele stehen in `demo/library.json` (`node demo/fetch-store.mjs` aktualisiert sie aus dem Steam-Shop). Das Aufnahmeskript lädt die Titelbilder vom Bildserver von Steam herunter, bevor es die Demo startet; ohne sie zeichnet die Demo eigene. So nimmst du die GIFs aller fünf READMEs neu auf, wenn sich die Oberfläche geändert hat (dafür brauchst du `ffmpeg`):
 
 ```
 npm run demo                                                     # die Demo-App bauen
 npm run demo:record -- --lang en --work <ein leerer Ordner>      # docs/demo.en.gif
 npm run demo:record -- --lang zh-TW --work <ein leerer Ordner>   # docs/demo.zh-TW.gif
+npm run demo:record -- --lang ja --work <ein leerer Ordner>      # docs/demo.ja.gif
+npm run demo:record -- --lang de --work <ein leerer Ordner>      # docs/demo.de.gif
+npm run demo:record -- --lang ko --work <ein leerer Ordner>      # docs/demo.ko.gif
 # Die Arbeitsordner müssen außerhalb des Repositorys liegen: Die Titelbilder gehören uns nicht und dürfen nicht committet werden
 ```
 

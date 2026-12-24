@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Refreshes the public store facts of the demo's games in demo/library.json, from the sources the
 // app itself uses, all public and without an API key (none is used):
-// - the store's appdetails, in English (US store) and Traditional Chinese (Taiwan store): names,
-//   store categories, supported languages, controller support, release date, the header image's
-//   address and the US and Taiwan prices;
+// - the store's appdetails, in each language from the store that goes with it (LANGS): the name and
+//   the price, and from the English one also the store categories, supported languages, controller
+//   support, release date and the header image's address;
 // - IStoreBrowseService/GetItems: the review summary, Steam's user tags and the Steam Deck
 //   compatibility;
 // - ISteamUserStats/GetNumberOfCurrentPlayers: the players in each game at that moment;
@@ -13,7 +13,9 @@
 //   the articles; the newest one's date is the demo's last update, as Steam's own date is only in
 //   Steam's local files;
 // - IStoreBrowseService/GetDLCForAppsSolr and GetItems: which DLC each game has, and their names;
-// - IStoreService/GetTagList: the tags' names in English and Traditional Chinese.
+// - IStoreService/GetTagList: the tags' names.
+// Names and descriptions are fetched in every language of the app; where Steam has no text in one,
+// the English one stands in, as in the app.
 // The requests keep to the app's throttle: one per 1.5 seconds per host, and a 60 second
 // pause on HTTP 429 or 403, or an empty reply; library.json is written only when all succeeded.
 //
@@ -32,6 +34,31 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const LIBRARY = path.join(here, "library.json");
 const STORE = "https://store.steampowered.com";
 const API = "https://api.steampowered.com";
+
+/**
+ * The languages of the app: their code (locales/), Steam's name, and the store region whose prices
+ * the demo shows in that language (region in src/demo.rs). English is first.
+ */
+export const LANGS = [
+    { code: "en", steam: "english", region: "US" },
+    { code: "zh-TW", steam: "tchinese", region: "TW" },
+    { code: "ja", steam: "japanese", region: "JP" },
+    { code: "de", steam: "german", region: "DE" },
+    { code: "ko", steam: "koreana", region: "KR" },
+];
+
+/** A text in every language: of gives the one for a language's code; English stands in for none. */
+function texts(of) {
+    const english = of("en");
+    return Object.fromEntries(LANGS.map(({ code }) => [code, of(code) || english]));
+}
+
+/** What get(steam) resolves to for each language, by its code; one after the other. */
+async function inEachLanguage(get) {
+    const out = {};
+    for (const { code, steam } of LANGS) out[code] = await get(steam);
+    return out;
+}
 
 /** The time between two requests to one host, the pause after a refusal, and the tries. */
 export const GAP_MS = 1500;
@@ -117,15 +144,18 @@ function price(p) {
 const PARTIAL_CONTROLLER = 18;
 
 /**
- * The facts of one game from its English (US store) and Traditional Chinese (Taiwan store)
- * appdetails and its GetItems entry (see items). tw may be null when the Taiwan store does not
- * sell it, and item when GetItems has nothing on it. An unreleased game has no release date.
- * inGame is the number of players now, null when Steam has no count.
+ * The facts of one game from its appdetails by language code (see LANGS) and its GetItems entry
+ * (see items). Only the English appdetails must be there: another language's are null when its store
+ * does not have the game. item is undefined when GetItems has nothing on it. An unreleased game has
+ * no release date. inGame is the number of players now, null when Steam has no count.
  */
-export function facts(en, tw, item, inGame = null) {
+export function facts(details, item, inGame = null) {
+    const { en } = details;
     const prices = {};
-    if (price(en.price_overview)) prices.US = price(en.price_overview);
-    if (price(tw?.price_overview)) prices.TW = price(tw.price_overview);
+    for (const { code, region } of LANGS) {
+        const p = price(details[code]?.price_overview);
+        if (p) prices[region] = p;
+    }
     const categories = (en.categories ?? []).map((c) => c.id).sort((a, b) => a - b);
     const controller =
         en.controller_support === "full"
@@ -135,7 +165,7 @@ export function facts(en, tw, item, inGame = null) {
               : "none";
     const reviews = item?.reviews;
     return {
-        name: { en: en.name, "zh-TW": tw?.name ?? en.name },
+        name: texts((code) => details[code]?.name),
         // Before the release the store may give the planned day.
         released: en.release_date?.coming_soon ? null : isoDate(en.release_date?.date),
         tags: item?.tags ?? [],
@@ -205,27 +235,27 @@ export async function players(get, appid) {
     }
 }
 
-/** The address of a game's achievements in a Steam language (english, tchinese). */
+/** The address of a game's achievements in a Steam language (english, tchinese, ...). */
 export function achievementsUrl(appid, language) {
     return `${API}/IPlayerService/GetGameAchievements/v1/?appid=${appid}&language=${language}`;
 }
 
 /**
- * The achievements in two GetGameAchievements replies, in both languages: the percentage is a
- * string, as in the source the app itself uses.
+ * The achievements in the GetGameAchievements replies by language code, in every language: the
+ * percentage is a string, as in the source the app itself uses.
  */
-export function achievements(en, zh) {
-    const text = (a, key) => (a?.[key] ?? "").trim();
-    const chinese = new Map((zh?.response?.achievements ?? []).map((a) => [a.internal_name, a]));
-    return (en?.response?.achievements ?? []).map((a) => {
-        const both = (key) => ({
-            en: text(a, key),
-            "zh-TW": text(chinese.get(a.internal_name), key) || text(a, key),
-        });
+export function achievements(replies) {
+    const list = (code) => replies[code]?.response?.achievements ?? [];
+    return list("en").map((a) => {
+        const text = (key) =>
+            texts((code) => {
+                const same = list(code).find((b) => b.internal_name === a.internal_name);
+                return (same?.[key] ?? "").trim();
+            });
         return {
             id: a.internal_name,
-            name: both("localized_name"),
-            desc: both("localized_desc"),
+            name: text("localized_name"),
+            desc: text("localized_desc"),
             hidden: a.hidden === true,
             rate: a.player_percent_unlocked,
         };
@@ -268,7 +298,7 @@ export function dlcLists(appids, reply) {
     );
 }
 
-/** The GetItems address of the names of these apps in a Steam language (english, tchinese). */
+/** The GetItems address of the names of these apps in a Steam language (english, tchinese, ...). */
 export function namesUrl(appids, language) {
     const input = {
         ids: appids.map((appid) => ({ appid })),
@@ -282,31 +312,32 @@ export function namesUrl(appids, language) {
 const NAMES = 50;
 
 /**
- * The DLC of these games by game, asked with get (see throttled): id and name, the Chinese one only
- * where it is another. One without a name in the store is left out.
+ * The DLC of these games by game, asked with get (see throttled): id and name, the ones in other
+ * languages only where they are not the English one. One without a name in the store is left out.
  */
 export async function dlc(get, appids) {
     const lists = dlcLists(appids, await get(dlcUrl(appids)));
     const ids = [...new Set([...lists.values()].flat())];
-    const names = { english: new Map(), tchinese: new Map() };
+    /** By language code: the names by appid. */
+    const names = Object.fromEntries(LANGS.map(({ code }) => [code, new Map()]));
     for (let i = 0; i < ids.length; i += NAMES) {
-        for (const [language, found] of Object.entries(names)) {
-            const reply = await get(namesUrl(ids.slice(i, i + NAMES), language));
+        for (const { code, steam } of LANGS) {
+            const reply = await get(namesUrl(ids.slice(i, i + NAMES), steam));
             for (const item of reply?.response?.store_items ?? []) {
-                if (item.name?.trim()) found.set(item.id, item.name.trim());
+                if (item.name?.trim()) names[code].set(item.id, item.name.trim());
             }
         }
     }
     const named = (id) => {
-        const en = names.english.get(id);
-        const zh = names.tchinese.get(id);
-        return { id, name: { en, ...(zh && zh !== en && { "zh-TW": zh }) } };
+        const all = Object.entries(texts((code) => names[code].get(id)));
+        const name = all.filter(([code, text]) => code === "en" || text !== all[0][1]);
+        return { id, name: Object.fromEntries(name) };
     };
-    const of = (list) => list.filter((id) => names.english.has(id)).sort((a, b) => b - a);
+    const of = (list) => list.filter((id) => names.en.has(id)).sort((a, b) => b - a);
     return new Map([...lists].map(([game, list]) => [game, of(list).map(named)]));
 }
 
-/** The GetTagList address of the tag names in a Steam language (english, tchinese). */
+/** The GetTagList address of the tag names in a Steam language (english, tchinese, ...). */
 export function tagListUrl(language) {
     return `${API}/IStoreService/GetTagList/v1/?language=${language}`;
 }
@@ -320,12 +351,12 @@ export function tagNames(reply) {
     return out;
 }
 
-/** The tags the games have, named in both languages (English where Chinese is missing). */
-export function tagList(games, en, zh) {
+/** The tags the games have, named in every language; names has the tag names by language code. */
+export function tagList(games, names) {
     const ids = [...new Set(games.flatMap((g) => g.tags))].sort((a, b) => a - b);
     return ids
-        .filter((id) => en.has(id))
-        .map((id) => ({ id, name: { en: en.get(id), "zh-TW": zh.get(id) ?? en.get(id) } }));
+        .filter((id) => names.en.has(id))
+        .map((id) => ({ id, name: texts((code) => names[code]?.get(id)) }));
 }
 
 /** Whether a reply is a refusal to wait out: HTTP 429 or 403, or an empty body. */
@@ -382,32 +413,29 @@ async function main() {
         get,
         entries.map((e) => e.appid),
     );
-    const en = tagNames(await get(tagListUrl("english")));
-    const zh = tagNames(await get(tagListUrl("tchinese")));
-    const details = async (appid, l, cc) => {
-        const body = await get(`${STORE}/api/appdetails?appids=${appid}&l=${l}&cc=${cc}`);
-        const entry = body[String(appid)];
-        return entry?.success ? entry.data : null;
-    };
+    const names = await inEachLanguage(async (steam) => tagNames(await get(tagListUrl(steam))));
     for (const entry of entries) {
-        const english = await details(entry.appid, "english", "us");
-        if (!english) throw new Error(`${entry.appid}: the store has no such game`);
-        const tw = await details(entry.appid, "tchinese", "tw");
+        const details = {};
+        for (const { code, steam, region } of LANGS) {
+            const query = `appids=${entry.appid}&l=${steam}&cc=${region.toLowerCase()}`;
+            const reply = (await get(`${STORE}/api/appdetails?${query}`))[String(entry.appid)];
+            details[code] = reply?.success ? reply.data : null;
+        }
+        if (!details.en) throw new Error(`${entry.appid}: the store has no such game`);
         const inGame = await players(get, entry.appid);
-        entry.store = facts(english, tw, found.get(entry.appid), inGame);
+        entry.store = facts(details, found.get(entry.appid), inGame);
         if (entry.unlocked) {
-            const inEnglish = await get(achievementsUrl(entry.appid, "english"));
-            const inChinese = await get(achievementsUrl(entry.appid, "tchinese"));
-            entry.store.achievements = achievements(inEnglish, inChinese);
+            entry.store.achievements = achievements(
+                await inEachLanguage((steam) => get(achievementsUrl(entry.appid, steam))),
+            );
         }
         entry.store.news = news(await get(newsUrl(entry.appid)));
         entry.store.dlc = addOns.get(entry.appid);
-        console.log(`${entry.appid} ${english.name}`);
+        console.log(`${entry.appid} ${details.en.name}`);
     }
     library.tags = tagList(
         entries.map((e) => e.store),
-        en,
-        zh,
+        names,
     );
     fs.writeFileSync(LIBRARY, `${JSON.stringify(library, null, 1)}\n`);
 }

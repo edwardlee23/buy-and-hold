@@ -2,1344 +2,1920 @@
  "_comment": "Demo data. The games are real Steam games, and each game's store field holds public store facts written by demo/fetch-store.mjs (run it again to refresh them). The player is invented: the account, play time, notes, collections, friends and wishlist dates are made up.",
  "persona": {
   "en": "Demo Player",
-  "zh-TW": "示範玩家"
+  "zh-TW": "示範玩家",
+  "ja": "デモプレイヤー",
+  "de": "Demo-Spieler",
+  "ko": "데모 플레이어"
  },
  "tags": [
   {
    "id": 9,
    "name": {
     "en": "Strategy",
-    "zh-TW": "策略"
+    "zh-TW": "策略",
+    "ja": "ストラテジー",
+    "de": "Strategie",
+    "ko": "전략"
    }
   },
   {
    "id": 19,
    "name": {
     "en": "Action",
-    "zh-TW": "動作"
+    "zh-TW": "動作",
+    "ja": "アクション",
+    "de": "Action",
+    "ko": "액션"
    }
   },
   {
    "id": 21,
    "name": {
     "en": "Adventure",
-    "zh-TW": "冒險"
+    "zh-TW": "冒險",
+    "ja": "アドベンチャー",
+    "de": "Abenteuer",
+    "ko": "어드벤처"
    }
   },
   {
    "id": 122,
    "name": {
     "en": "RPG",
-    "zh-TW": "角色扮演"
+    "zh-TW": "角色扮演",
+    "ja": "RPG",
+    "de": "Rollenspiel",
+    "ko": "RPG"
    }
   },
   {
    "id": 492,
    "name": {
     "en": "Indie",
-    "zh-TW": "獨立"
+    "zh-TW": "獨立",
+    "ja": "インディー",
+    "de": "Indie",
+    "ko": "인디"
    }
   },
   {
    "id": 493,
    "name": {
     "en": "Early Access",
-    "zh-TW": "搶先體驗"
+    "zh-TW": "搶先體驗",
+    "ja": "早期アクセス",
+    "de": "Early Access",
+    "ko": "앞서 해보기"
    }
   },
   {
    "id": 597,
    "name": {
     "en": "Casual",
-    "zh-TW": "休閒"
+    "zh-TW": "休閒",
+    "ja": "カジュアル",
+    "de": "Gelegenheitsspiel",
+    "ko": "캐주얼"
    }
   },
   {
    "id": 599,
    "name": {
     "en": "Simulation",
-    "zh-TW": "模擬"
+    "zh-TW": "模擬",
+    "ja": "シミュレーション",
+    "de": "Simulation",
+    "ko": "시뮬레이션"
    }
   },
   {
    "id": 699,
    "name": {
     "en": "Racing",
-    "zh-TW": "競速"
+    "zh-TW": "競速",
+    "ja": "レース",
+    "de": "Rennspiel",
+    "ko": "레이싱"
    }
   },
   {
    "id": 701,
    "name": {
     "en": "Sports",
-    "zh-TW": "運動"
+    "zh-TW": "運動",
+    "ja": "スポーツ",
+    "de": "Sport",
+    "ko": "스포츠"
    }
   },
   {
    "id": 1616,
    "name": {
     "en": "Trains",
-    "zh-TW": "火車"
+    "zh-TW": "火車",
+    "ja": "鉄道",
+    "de": "Schienenverkehr",
+    "ko": "기차"
    }
   },
   {
    "id": 1621,
    "name": {
     "en": "Music",
-    "zh-TW": "音樂"
+    "zh-TW": "音樂",
+    "ja": "音ゲー",
+    "de": "Musik",
+    "ko": "음악"
    }
   },
   {
    "id": 1625,
    "name": {
     "en": "Platformer",
-    "zh-TW": "平台"
+    "zh-TW": "平台",
+    "ja": "プラットフォーム",
+    "de": "Plattformer",
+    "ko": "플랫폼"
    }
   },
   {
    "id": 1628,
    "name": {
     "en": "Metroidvania",
-    "zh-TW": "類銀河戰士惡魔城"
+    "zh-TW": "類銀河戰士惡魔城",
+    "ja": "メトロイドヴァニア",
+    "de": "Metroidvania",
+    "ko": "메트로배니아"
    }
   },
   {
    "id": 1643,
    "name": {
     "en": "Building",
-    "zh-TW": "建造"
+    "zh-TW": "建造",
+    "ja": "建設",
+    "de": "Bausimulation",
+    "ko": "건설"
    }
   },
   {
    "id": 1644,
    "name": {
     "en": "Driving",
-    "zh-TW": "駕駛"
+    "zh-TW": "駕駛",
+    "ja": "ドライブ",
+    "de": "Fahren",
+    "ko": "운전"
    }
   },
   {
    "id": 1646,
    "name": {
     "en": "Hack and Slash",
-    "zh-TW": "砍殺"
+    "zh-TW": "砍殺",
+    "ja": "ハックアンドスラッシュ",
+    "de": "Hack and Slash",
+    "ko": "핵 앤 슬래시"
    }
   },
   {
    "id": 1647,
    "name": {
     "en": "Western",
-    "zh-TW": "西部"
+    "zh-TW": "西部",
+    "ja": "西部劇",
+    "de": "Western",
+    "ko": "웨스턴"
    }
   },
   {
    "id": 1654,
    "name": {
     "en": "Relaxing",
-    "zh-TW": "放鬆"
+    "zh-TW": "放鬆",
+    "ja": "リラックス",
+    "de": "Entspannend",
+    "ko": "릴랙싱"
    }
   },
   {
    "id": 1662,
    "name": {
     "en": "Survival",
-    "zh-TW": "生存"
+    "zh-TW": "生存",
+    "ja": "サバイバル",
+    "de": "Survival",
+    "ko": "생존"
    }
   },
   {
    "id": 1663,
    "name": {
     "en": "FPS",
-    "zh-TW": "第一人稱射擊"
+    "zh-TW": "第一人稱射擊",
+    "ja": "FPS",
+    "de": "Ego-Shooter",
+    "ko": "1인칭 슈팅"
    }
   },
   {
    "id": 1664,
    "name": {
     "en": "Puzzle",
-    "zh-TW": "解謎"
+    "zh-TW": "解謎",
+    "ja": "パズル",
+    "de": "Rätsel",
+    "ko": "퍼즐"
    }
   },
   {
    "id": 1666,
    "name": {
     "en": "Card Game",
-    "zh-TW": "卡牌遊戲"
+    "zh-TW": "卡牌遊戲",
+    "ja": "カードゲーム",
+    "de": "Kartenspiel",
+    "ko": "카드 게임"
    }
   },
   {
    "id": 1667,
    "name": {
     "en": "Horror",
-    "zh-TW": "恐怖"
+    "zh-TW": "恐怖",
+    "ja": "ホラー",
+    "de": "Horror",
+    "ko": "공포"
    }
   },
   {
    "id": 1669,
    "name": {
     "en": "Moddable",
-    "zh-TW": "可製作模組"
+    "zh-TW": "可製作模組",
+    "ja": "MOD導入可能",
+    "de": "Modding",
+    "ko": "모드 가능"
    }
   },
   {
    "id": 1670,
    "name": {
     "en": "4X",
-    "zh-TW": "4X"
+    "zh-TW": "4X",
+    "ja": "4X",
+    "de": "4X",
+    "ko": "4X"
    }
   },
   {
    "id": 1673,
    "name": {
     "en": "Aliens",
-    "zh-TW": "外星人"
+    "zh-TW": "外星人",
+    "ja": "エイリアン",
+    "de": "Außerirdische",
+    "ko": "외계인"
    }
   },
   {
    "id": 1677,
    "name": {
     "en": "Turn-Based",
-    "zh-TW": "回合制"
+    "zh-TW": "回合制",
+    "ja": "ターン制",
+    "de": "Rundenbasiert",
+    "ko": "턴제"
    }
   },
   {
    "id": 1678,
    "name": {
     "en": "War",
-    "zh-TW": "戰爭"
+    "zh-TW": "戰爭",
+    "ja": "戦争",
+    "de": "Krieg",
+    "ko": "전쟁"
    }
   },
   {
    "id": 1680,
    "name": {
     "en": "Heist",
-    "zh-TW": "搶劫"
+    "zh-TW": "搶劫",
+    "ja": "強盗",
+    "de": "Raubüberfälle",
+    "ko": "강도"
    }
   },
   {
    "id": 1684,
    "name": {
     "en": "Fantasy",
-    "zh-TW": "奇幻"
+    "zh-TW": "奇幻",
+    "ja": "ファンタジー",
+    "de": "Fantasy",
+    "ko": "판타지"
    }
   },
   {
    "id": 1685,
    "name": {
     "en": "Co-op",
-    "zh-TW": "合作"
+    "zh-TW": "合作",
+    "ja": "協力プレイ",
+    "de": "Koop",
+    "ko": "협동"
    }
   },
   {
    "id": 1687,
    "name": {
     "en": "Stealth",
-    "zh-TW": "潛行"
+    "zh-TW": "潛行",
+    "ja": "ステルス",
+    "de": "Schleichspiel",
+    "ko": "잠입"
    }
   },
   {
    "id": 1688,
    "name": {
     "en": "Ninja",
-    "zh-TW": "忍者"
+    "zh-TW": "忍者",
+    "ja": "忍者",
+    "de": "Ninja",
+    "ko": "닌자"
    }
   },
   {
    "id": 1695,
    "name": {
     "en": "Open World",
-    "zh-TW": "開放世界"
+    "zh-TW": "開放世界",
+    "ja": "オープンワールド",
+    "de": "Open World",
+    "ko": "오픈 월드"
    }
   },
   {
    "id": 1697,
    "name": {
     "en": "Third Person",
-    "zh-TW": "第三人稱視角"
+    "zh-TW": "第三人稱視角",
+    "ja": "サードパーソン",
+    "de": "Third-Person",
+    "ko": "3인칭"
    }
   },
   {
    "id": 1698,
    "name": {
     "en": "Point & Click",
-    "zh-TW": "點擊冒險"
+    "zh-TW": "點擊冒險",
+    "ja": "ポイント＆クリック",
+    "de": "Point-&-Click",
+    "ko": "포인트 앤드 클릭"
    }
   },
   {
    "id": 1702,
    "name": {
     "en": "Crafting",
-    "zh-TW": "工藝"
+    "zh-TW": "工藝",
+    "ja": "クラフト",
+    "de": "Herstellung",
+    "ko": "크래프팅"
    }
   },
   {
    "id": 1708,
    "name": {
     "en": "Tactical",
-    "zh-TW": "戰術"
+    "zh-TW": "戰術",
+    "ja": "戦術",
+    "de": "Taktik",
+    "ko": "전술"
    }
   },
   {
    "id": 1710,
    "name": {
     "en": "Surreal",
-    "zh-TW": "超現實"
+    "zh-TW": "超現實",
+    "ja": "超現実的",
+    "de": "Surreal",
+    "ko": "초현실"
    }
   },
   {
    "id": 1716,
    "name": {
     "en": "Roguelike",
-    "zh-TW": "類 Rogue"
+    "zh-TW": "類 Rogue",
+    "ja": "ローグライク",
+    "de": "Roguelike",
+    "ko": "로그라이크"
    }
   },
   {
    "id": 1717,
    "name": {
     "en": "Hex Grid",
-    "zh-TW": "六角格棋盤"
+    "zh-TW": "六角格棋盤",
+    "ja": "ヘクス",
+    "de": "Sechseckraster",
+    "ko": "육각형 그리드"
    }
   },
   {
    "id": 1719,
    "name": {
     "en": "Comedy",
-    "zh-TW": "歡樂"
+    "zh-TW": "歡樂",
+    "ja": "コメディ",
+    "de": "Humor",
+    "ko": "코미디"
    }
   },
   {
    "id": 1720,
    "name": {
     "en": "Dungeon Crawler",
-    "zh-TW": "迷宮探索"
+    "zh-TW": "迷宮探索",
+    "ja": "ダンジョンクロウル",
+    "de": "Dungeon Crawler",
+    "ko": "던전 크롤러"
    }
   },
   {
    "id": 1721,
    "name": {
     "en": "Psychological Horror",
-    "zh-TW": "心理恐怖"
+    "zh-TW": "心理恐怖",
+    "ja": "精神的恐怖",
+    "de": "Psycho-Horror",
+    "ko": "심리적 공포"
    }
   },
   {
    "id": 1741,
    "name": {
     "en": "Turn-Based Strategy",
-    "zh-TW": "回合制策略"
+    "zh-TW": "回合制策略",
+    "ja": "ターン制ストラテジー",
+    "de": "Rundenbasierte Strategie",
+    "ko": "턴제 전략"
    }
   },
   {
    "id": 1742,
    "name": {
     "en": "Story Rich",
-    "zh-TW": "劇情豐富"
+    "zh-TW": "劇情豐富",
+    "ja": "物語性",
+    "de": "Komplexe Handlung",
+    "ko": "풍부한 스토리"
    }
   },
   {
    "id": 1752,
    "name": {
     "en": "Rhythm",
-    "zh-TW": "節奏"
+    "zh-TW": "節奏",
+    "ja": "リズム",
+    "de": "Rhythmus",
+    "ko": "리듬"
    }
   },
   {
    "id": 1755,
    "name": {
     "en": "Space",
-    "zh-TW": "太空"
+    "zh-TW": "太空",
+    "ja": "宇宙",
+    "de": "Weltraum",
+    "ko": "우주"
    }
   },
   {
    "id": 1756,
    "name": {
     "en": "Great Soundtrack",
-    "zh-TW": "好評原聲帶"
+    "zh-TW": "好評原聲帶",
+    "ja": "良質サントラ",
+    "de": "Guter Soundtrack",
+    "ko": "웅장한 사운드트랙"
    }
   },
   {
    "id": 1759,
    "name": {
     "en": "Perma Death",
-    "zh-TW": "永久死亡"
+    "zh-TW": "永久死亡",
+    "ja": "パーマデス",
+    "de": "Permatod",
+    "ko": "퍼마 데스"
    }
   },
   {
    "id": 1773,
    "name": {
     "en": "Arcade",
-    "zh-TW": "街機"
+    "zh-TW": "街機",
+    "ja": "アーケード",
+    "de": "Arcade",
+    "ko": "아케이드"
    }
   },
   {
    "id": 1774,
    "name": {
     "en": "Shooter",
-    "zh-TW": "射擊"
+    "zh-TW": "射擊",
+    "ja": "シューティング",
+    "de": "Shooter",
+    "ko": "슈팅"
    }
   },
   {
    "id": 1775,
    "name": {
     "en": "PvP",
-    "zh-TW": "玩家對戰"
+    "zh-TW": "玩家對戰",
+    "ja": "PvP",
+    "de": "PvP",
+    "ko": "PvP"
    }
   },
   {
    "id": 3798,
    "name": {
     "en": "Side Scroller",
-    "zh-TW": "橫向捲軸"
+    "zh-TW": "橫向捲軸",
+    "ja": "横スクロール",
+    "de": "Sidescroller",
+    "ko": "횡스크롤"
    }
   },
   {
    "id": 3799,
    "name": {
     "en": "Visual Novel",
-    "zh-TW": "視覺小說"
+    "zh-TW": "視覺小說",
+    "ja": "ビジュアルノベル",
+    "de": "Visual Novel",
+    "ko": "비주얼 노벨"
    }
   },
   {
    "id": 3810,
    "name": {
     "en": "Sandbox",
-    "zh-TW": "沙盒"
+    "zh-TW": "沙盒",
+    "ja": "サンドボックス",
+    "de": "Sandbox",
+    "ko": "샌드박스"
    }
   },
   {
    "id": 3814,
    "name": {
     "en": "Third-Person Shooter",
-    "zh-TW": "第三人稱射擊"
+    "zh-TW": "第三人稱射擊",
+    "ja": "サードパーソンシューティング",
+    "de": "Third-Person-Shooter",
+    "ko": "3인칭 슈팅"
    }
   },
   {
    "id": 3834,
    "name": {
     "en": "Exploration",
-    "zh-TW": "探索"
+    "zh-TW": "探索",
+    "ja": "探検",
+    "de": "Erkundung",
+    "ko": "탐험"
    }
   },
   {
    "id": 3835,
    "name": {
     "en": "Post-apocalyptic",
-    "zh-TW": "末日之後"
+    "zh-TW": "末日之後",
+    "ja": "ポストアポカリプス",
+    "de": "Postapokalyptisch",
+    "ko": "포스트아포칼립스"
    }
   },
   {
    "id": 3839,
    "name": {
     "en": "First-Person",
-    "zh-TW": "第一人稱視角"
+    "zh-TW": "第一人稱視角",
+    "ja": "ファーストパーソン",
+    "de": "Egoperspektive",
+    "ko": "1인칭"
    }
   },
   {
    "id": 3841,
    "name": {
     "en": "Local Co-Op",
-    "zh-TW": "單機合作"
+    "zh-TW": "單機合作",
+    "ja": "ローカル協力プレイ",
+    "de": "Lokaler Koop",
+    "ko": "로컬 협동"
    }
   },
   {
    "id": 3843,
    "name": {
     "en": "Online Co-Op",
-    "zh-TW": "線上合作"
+    "zh-TW": "線上合作",
+    "ja": "オンライン協力プレイ",
+    "de": "Online-Koop",
+    "ko": "온라인 협동"
    }
   },
   {
    "id": 3859,
    "name": {
     "en": "Multiplayer",
-    "zh-TW": "多人"
+    "zh-TW": "多人",
+    "ja": "マルチプレイヤー",
+    "de": "Mehrspieler",
+    "ko": "멀티플레이어"
    }
   },
   {
    "id": 3871,
    "name": {
     "en": "2D",
-    "zh-TW": "2D"
+    "zh-TW": "2D",
+    "ja": "2D",
+    "de": "2D",
+    "ko": "2D"
    }
   },
   {
    "id": 3877,
    "name": {
     "en": "Precision Platformer",
-    "zh-TW": "精確平台"
+    "zh-TW": "精確平台",
+    "ja": "精密プラットフォーム",
+    "de": "Präzisionsplattformer",
+    "ko": "정밀 플랫폼"
    }
   },
   {
    "id": 3920,
    "name": {
     "en": "Cooking",
-    "zh-TW": "烹飪"
+    "zh-TW": "烹飪",
+    "ja": "料理",
+    "de": "Kochen",
+    "ko": "요리"
    }
   },
   {
    "id": 3942,
    "name": {
     "en": "Sci-fi",
-    "zh-TW": "科幻"
+    "zh-TW": "科幻",
+    "ja": "SF",
+    "de": "Sci-Fi",
+    "ko": "공상과학"
    }
   },
   {
    "id": 3959,
    "name": {
     "en": "Roguelite",
-    "zh-TW": "輕度 Rogue"
+    "zh-TW": "輕度 Rogue",
+    "ja": "ローグライト",
+    "de": "Roguelite",
+    "ko": "로그라이트"
    }
   },
   {
    "id": 3964,
    "name": {
     "en": "Pixel Graphics",
-    "zh-TW": "像素風格"
+    "zh-TW": "像素風格",
+    "ja": "ドット絵",
+    "de": "Pixel-Art",
+    "ko": "픽셀 그래픽"
    }
   },
   {
    "id": 3965,
    "name": {
     "en": "Epic",
-    "zh-TW": "巨作"
+    "zh-TW": "巨作",
+    "ja": "壮大",
+    "de": "Epos",
+    "ko": "서사"
    }
   },
   {
    "id": 3968,
    "name": {
     "en": "Physics",
-    "zh-TW": "物理"
+    "zh-TW": "物理",
+    "ja": "物理",
+    "de": "Physik",
+    "ko": "물리"
    }
   },
   {
    "id": 3978,
    "name": {
     "en": "Survival Horror",
-    "zh-TW": "生存恐怖"
+    "zh-TW": "生存恐怖",
+    "ja": "サバイバルホラー",
+    "de": "Survival-Horror",
+    "ko": "생존 공포"
    }
   },
   {
    "id": 3987,
    "name": {
     "en": "Historical",
-    "zh-TW": "歷史"
+    "zh-TW": "歷史",
+    "ja": "歴史",
+    "de": "Historisch",
+    "ko": "역사"
    }
   },
   {
    "id": 3993,
    "name": {
     "en": "Combat",
-    "zh-TW": "戰鬥"
+    "zh-TW": "戰鬥",
+    "ja": "コンバット",
+    "de": "Kampf",
+    "ko": "전투"
    }
   },
   {
    "id": 4004,
    "name": {
     "en": "Retro",
-    "zh-TW": "復古"
+    "zh-TW": "復古",
+    "ja": "レトロ",
+    "de": "Retro",
+    "ko": "복고풍"
    }
   },
   {
    "id": 4026,
    "name": {
     "en": "Difficult",
-    "zh-TW": "低容錯"
+    "zh-TW": "低容錯",
+    "ja": "高難易度",
+    "de": "Schwer",
+    "ko": "초고난도"
    }
   },
   {
    "id": 4057,
    "name": {
     "en": "Magic",
-    "zh-TW": "魔法"
+    "zh-TW": "魔法",
+    "ja": "魔法",
+    "de": "Magie",
+    "ko": "마법"
    }
   },
   {
    "id": 4106,
    "name": {
     "en": "Action-Adventure",
-    "zh-TW": "動作冒險"
+    "zh-TW": "動作冒險",
+    "ja": "アクションアドベンチャー",
+    "de": "Action-Abenteuer",
+    "ko": "액션 어드벤처"
    }
   },
   {
    "id": 4115,
    "name": {
     "en": "Cyberpunk",
-    "zh-TW": "電馭叛客"
+    "zh-TW": "電馭叛客",
+    "ja": "サイバーパンク",
+    "de": "Cyberpunk",
+    "ko": "사이버펑크"
    }
   },
   {
    "id": 4136,
    "name": {
     "en": "Funny",
-    "zh-TW": "搞笑"
+    "zh-TW": "搞笑",
+    "ja": "笑える",
+    "de": "Witzig",
+    "ko": "유머"
    }
   },
   {
    "id": 4145,
    "name": {
     "en": "Cinematic",
-    "zh-TW": "電影感"
+    "zh-TW": "電影感",
+    "ja": "映画的",
+    "de": "Kinoreif",
+    "ko": "시네마틱"
    }
   },
   {
    "id": 4155,
    "name": {
     "en": "Class-Based",
-    "zh-TW": "職業導向"
+    "zh-TW": "職業導向",
+    "ja": "クラス制",
+    "de": "Klassenbasiert",
+    "ko": "클래스 기반"
    }
   },
   {
    "id": 4166,
    "name": {
     "en": "Atmospheric",
-    "zh-TW": "氛圍"
+    "zh-TW": "氛圍",
+    "ja": "雰囲気",
+    "de": "Atmosphärisch",
+    "ko": "분위기 있는"
    }
   },
   {
    "id": 4168,
    "name": {
     "en": "Military",
-    "zh-TW": "軍事"
+    "zh-TW": "軍事",
+    "ja": "ミリタリー",
+    "de": "Militär",
+    "ko": "군사"
    }
   },
   {
    "id": 4172,
    "name": {
     "en": "Medieval",
-    "zh-TW": "中世紀"
+    "zh-TW": "中世紀",
+    "ja": "中世",
+    "de": "Mittelalter",
+    "ko": "중세"
    }
   },
   {
    "id": 4175,
    "name": {
     "en": "Realistic",
-    "zh-TW": "擬真"
+    "zh-TW": "擬真",
+    "ja": "リアル",
+    "de": "Realistisch",
+    "ko": "현실적"
    }
   },
   {
    "id": 4182,
    "name": {
     "en": "Singleplayer",
-    "zh-TW": "單人"
+    "zh-TW": "單人",
+    "ja": "シングルプレイヤー",
+    "de": "Einzelspieler",
+    "ko": "싱글 플레이어"
    }
   },
   {
    "id": 4191,
    "name": {
     "en": "3D",
-    "zh-TW": "3D"
+    "zh-TW": "3D",
+    "ja": "3D",
+    "de": "3D",
+    "ko": "3D"
    }
   },
   {
    "id": 4231,
    "name": {
     "en": "Action RPG",
-    "zh-TW": "動作角色扮演"
+    "zh-TW": "動作角色扮演",
+    "ja": "アクションRPG",
+    "de": "Action-Rollenspiel",
+    "ko": "액션 RPG"
    }
   },
   {
    "id": 4234,
    "name": {
     "en": "Short",
-    "zh-TW": "短片"
+    "zh-TW": "短片",
+    "ja": "短時間",
+    "de": "Kurz",
+    "ko": "단편"
    }
   },
   {
    "id": 4236,
    "name": {
     "en": "Loot",
-    "zh-TW": "打寶"
+    "zh-TW": "打寶",
+    "ja": "宝探し",
+    "de": "Loot",
+    "ko": "약탈"
    }
   },
   {
    "id": 4255,
    "name": {
     "en": "Shoot 'Em Up",
-    "zh-TW": "清版射擊"
+    "zh-TW": "清版射擊",
+    "ja": "一騎当千方式シューティング",
+    "de": "Shoot ’em up",
+    "ko": "슛뎀업"
    }
   },
   {
    "id": 4295,
    "name": {
     "en": "Futuristic",
-    "zh-TW": "未來"
+    "zh-TW": "未來",
+    "ja": "未来的",
+    "de": "Futuristisch",
+    "ko": "미래적"
    }
   },
   {
    "id": 4305,
    "name": {
     "en": "Colorful",
-    "zh-TW": "色彩鮮艷"
+    "zh-TW": "色彩鮮艷",
+    "ja": "カラフル",
+    "de": "Farbenfroh",
+    "ko": "다채로운"
    }
   },
   {
    "id": 4325,
    "name": {
     "en": "Turn-Based Combat",
-    "zh-TW": "回合制戰鬥"
+    "zh-TW": "回合制戰鬥",
+    "ja": "ターン制コンバット",
+    "de": "Rundenbasierter Kampf",
+    "ko": "턴제 전투"
    }
   },
   {
    "id": 4328,
    "name": {
     "en": "City Builder",
-    "zh-TW": "城市營造"
+    "zh-TW": "城市營造",
+    "ja": "街づくり",
+    "de": "Städtebausimulation",
+    "ko": "도시 건설"
    }
   },
   {
    "id": 4342,
    "name": {
     "en": "Dark",
-    "zh-TW": "黑暗"
+    "zh-TW": "黑暗",
+    "ja": "ダーク",
+    "de": "Düster",
+    "ko": "어두운"
    }
   },
   {
    "id": 4345,
    "name": {
     "en": "Gore",
-    "zh-TW": "鮮血"
+    "zh-TW": "鮮血",
+    "ja": "血",
+    "de": "Blut und Verstümmelung",
+    "ko": "유혈"
    }
   },
   {
    "id": 4364,
    "name": {
     "en": "Grand Strategy",
-    "zh-TW": "大戰略"
+    "zh-TW": "大戰略",
+    "ja": "大戦略",
+    "de": "Globalstrategie",
+    "ko": "대전략"
    }
   },
   {
    "id": 4474,
    "name": {
     "en": "CRPG",
-    "zh-TW": "電腦角色扮演"
+    "zh-TW": "電腦角色扮演",
+    "ja": "コンピューターRPG",
+    "de": "CRPG",
+    "ko": "CRPG"
    }
   },
   {
    "id": 4508,
    "name": {
     "en": "Co-op Campaign",
-    "zh-TW": "合作戰役"
+    "zh-TW": "合作戰役",
+    "ja": "協力プレイキャンペーン",
+    "de": "Koop-Kampagne",
+    "ko": "협동 캠페인"
    }
   },
   {
    "id": 4535,
    "name": {
     "en": "Dwarves",
-    "zh-TW": "矮人"
+    "zh-TW": "矮人",
+    "ja": "ドワーフ",
+    "de": "Zwerge",
+    "ko": "드워프"
    }
   },
   {
    "id": 4598,
    "name": {
     "en": "Alternate History",
-    "zh-TW": "架空歷史"
+    "zh-TW": "架空歷史",
+    "ja": "歴史改変",
+    "de": "Alternative Geschichte",
+    "ko": "대체 역사"
    }
   },
   {
    "id": 4604,
    "name": {
     "en": "Dark Fantasy",
-    "zh-TW": "黑暗奇幻"
+    "zh-TW": "黑暗奇幻",
+    "ja": "ダークファンタジー",
+    "de": "Dark Fantasy",
+    "ko": "다크 판타지"
    }
   },
   {
    "id": 4667,
    "name": {
     "en": "Violent",
-    "zh-TW": "暴力"
+    "zh-TW": "暴力",
+    "ja": "暴力",
+    "de": "Gewalt",
+    "ko": "폭력"
    }
   },
   {
    "id": 4695,
    "name": {
     "en": "Economy",
-    "zh-TW": "經濟"
+    "zh-TW": "經濟",
+    "ja": "経済",
+    "de": "Wirtschaftssimulation",
+    "ko": "경제"
    }
   },
   {
    "id": 4711,
    "name": {
     "en": "Replay Value",
-    "zh-TW": "值得重玩"
+    "zh-TW": "值得重玩",
+    "ja": "リプレイ性",
+    "de": "Wiederspielbarkeit",
+    "ko": "리플레이 가치"
    }
   },
   {
    "id": 4726,
    "name": {
     "en": "Cute",
-    "zh-TW": "可愛"
+    "zh-TW": "可愛",
+    "ja": "かわいい",
+    "de": "Niedlich",
+    "ko": "귀여운"
    }
   },
   {
    "id": 4747,
    "name": {
     "en": "Character Customization",
-    "zh-TW": "自訂角色"
+    "zh-TW": "自訂角色",
+    "ja": "キャラクターカスタマイズ",
+    "de": "Charakteranpassung",
+    "ko": "캐릭터 커스터마이즈"
    }
   },
   {
    "id": 4791,
    "name": {
     "en": "Top-Down",
-    "zh-TW": "俯視視角"
+    "zh-TW": "俯視視角",
+    "ja": "見下ろし型",
+    "de": "Vogelperspektive",
+    "ko": "탑다운"
    }
   },
   {
    "id": 4821,
    "name": {
     "en": "Mechs",
-    "zh-TW": "機甲"
+    "zh-TW": "機甲",
+    "ja": "メカ",
+    "de": "Mechs",
+    "ko": "매크"
    }
   },
   {
    "id": 4840,
    "name": {
     "en": "4 Player Local",
-    "zh-TW": "四人單機"
+    "zh-TW": "四人單機",
+    "ja": "ローカル4プレイヤー",
+    "de": "Lokaler 4-Spielermodus",
+    "ko": "4인 로컬 플레이"
    }
   },
   {
    "id": 4885,
    "name": {
     "en": "Bullet Hell",
-    "zh-TW": "彈幕"
+    "zh-TW": "彈幕",
+    "ja": "弾幕",
+    "de": "Danmaku",
+    "ko": "탄막 지옥"
    }
   },
   {
    "id": 4947,
    "name": {
     "en": "Romance",
-    "zh-TW": "愛情"
+    "zh-TW": "愛情",
+    "ja": "ロマンス",
+    "de": "Romantik",
+    "ko": "로맨스"
    }
   },
   {
    "id": 5125,
    "name": {
     "en": "Procedural Generation",
-    "zh-TW": "程序生成"
+    "zh-TW": "程序生成",
+    "ja": "自動生成",
+    "de": "Prozedurale Generierung",
+    "ko": "절차적 생성"
    }
   },
   {
    "id": 5154,
    "name": {
     "en": "Score Attack",
-    "zh-TW": "競分"
+    "zh-TW": "競分",
+    "ja": "スコアアタック",
+    "de": "Punkteangriff",
+    "ko": "스코어 어택"
    }
   },
   {
    "id": 5186,
    "name": {
     "en": "Psychological",
-    "zh-TW": "心理"
+    "zh-TW": "心理",
+    "ja": "心理的",
+    "de": "Psychologisch",
+    "ko": "심리적"
    }
   },
   {
    "id": 5230,
    "name": {
     "en": "Sequel",
-    "zh-TW": "續作"
+    "zh-TW": "續作",
+    "ja": "続編",
+    "de": "Fortsetzung",
+    "ko": "속편"
    }
   },
   {
    "id": 5348,
    "name": {
     "en": "Mod",
-    "zh-TW": "模組"
+    "zh-TW": "模組",
+    "ja": "MOD",
+    "de": "Mod",
+    "ko": "모드"
    }
   },
   {
    "id": 5350,
    "name": {
     "en": "Family Friendly",
-    "zh-TW": "闔家"
+    "zh-TW": "闔家",
+    "ja": "家族向け",
+    "de": "Familienfreundlich",
+    "ko": "전체 이용가"
    }
   },
   {
    "id": 5379,
    "name": {
     "en": "2D Platformer",
-    "zh-TW": "2D 平台"
+    "zh-TW": "2D 平台",
+    "ja": "2Dプラットフォーム",
+    "de": "2D-Plattformer",
+    "ko": "2D 플랫폼"
    }
   },
   {
    "id": 5395,
    "name": {
     "en": "3D Platformer",
-    "zh-TW": "3D 平台"
+    "zh-TW": "3D 平台",
+    "ja": "3Dプラットフォーム",
+    "de": "3D-Plattformer",
+    "ko": "3D 플랫폼"
    }
   },
   {
    "id": 5411,
    "name": {
     "en": "Beautiful",
-    "zh-TW": "唯美"
+    "zh-TW": "唯美",
+    "ja": "美しい",
+    "de": "Schön",
+    "ko": "아름다운"
    }
   },
   {
    "id": 5537,
    "name": {
     "en": "Puzzle Platformer",
-    "zh-TW": "平台解謎"
+    "zh-TW": "平台解謎",
+    "ja": "パズルプラットフォーム",
+    "de": "Rätsel-Plattformer",
+    "ko": "퍼즐 플랫폼"
    }
   },
   {
    "id": 5608,
    "name": {
     "en": "Emotional",
-    "zh-TW": "感性"
+    "zh-TW": "感性",
+    "ja": "感動的",
+    "de": "Emotional",
+    "ko": "감성적"
    }
   },
   {
    "id": 5613,
    "name": {
     "en": "Detective",
-    "zh-TW": "推理"
+    "zh-TW": "推理",
+    "ja": "探偵",
+    "de": "Detektiv",
+    "ko": "추리"
    }
   },
   {
    "id": 5673,
    "name": {
     "en": "Modern",
-    "zh-TW": "現代"
+    "zh-TW": "現代",
+    "ja": "現代",
+    "de": "Modern",
+    "ko": "현대"
    }
   },
   {
    "id": 5716,
    "name": {
     "en": "Mystery",
-    "zh-TW": "懸疑"
+    "zh-TW": "懸疑",
+    "ja": "ミステリー",
+    "de": "Mystery",
+    "ko": "미스터리"
    }
   },
   {
    "id": 5765,
    "name": {
     "en": "Gun Customization",
-    "zh-TW": "槍械改造"
+    "zh-TW": "槍械改造",
+    "ja": "カスタムガン",
+    "de": "Waffenanpassung",
+    "ko": "총 커스터마이즈"
    }
   },
   {
    "id": 5794,
    "name": {
     "en": "Science",
-    "zh-TW": "科學"
+    "zh-TW": "科學",
+    "ja": "科学",
+    "de": "Wissenschaft",
+    "ko": "과학"
    }
   },
   {
    "id": 5851,
    "name": {
     "en": "Isometric",
-    "zh-TW": "等角視角"
+    "zh-TW": "等角視角",
+    "ja": "アイソメトリック",
+    "de": "Isometrisch",
+    "ko": "아이소메트릭"
    }
   },
   {
    "id": 5900,
    "name": {
     "en": "Walking Simulator",
-    "zh-TW": "步行模擬"
+    "zh-TW": "步行模擬",
+    "ja": "ウォーキングシミュレーター",
+    "de": "Laufsimulation",
+    "ko": "걷기 시뮬레이션"
    }
   },
   {
    "id": 5923,
    "name": {
     "en": "Dark Humor",
-    "zh-TW": "黑色幽默"
+    "zh-TW": "黑色幽默",
+    "ja": "毒のあるユーモア",
+    "de": "Dark Humor",
+    "ko": "블랙 유머"
    }
   },
   {
    "id": 6041,
    "name": {
     "en": "Horses",
-    "zh-TW": "馬匹"
+    "zh-TW": "馬匹",
+    "ja": "馬",
+    "de": "Pferde",
+    "ko": "말"
    }
   },
   {
    "id": 6052,
    "name": {
     "en": "Noir",
-    "zh-TW": "黑色"
+    "zh-TW": "黑色",
+    "ja": "ノアール",
+    "de": "Noir",
+    "ko": "누아르"
    }
   },
   {
    "id": 6129,
    "name": {
     "en": "Logic",
-    "zh-TW": "邏輯"
+    "zh-TW": "邏輯",
+    "ja": "論理",
+    "de": "Logik",
+    "ko": "논리"
    }
   },
   {
    "id": 6276,
    "name": {
     "en": "Inventory Management",
-    "zh-TW": "庫存管理"
+    "zh-TW": "庫存管理",
+    "ja": "インベントリ管理",
+    "de": "Inventarmanagement",
+    "ko": "인벤토리 관리"
    }
   },
   {
    "id": 6378,
    "name": {
     "en": "Crime",
-    "zh-TW": "犯罪"
+    "zh-TW": "犯罪",
+    "ja": "犯罪",
+    "de": "Krimi",
+    "ko": "범죄"
    }
   },
   {
    "id": 6426,
    "name": {
     "en": "Choices Matter",
-    "zh-TW": "選擇導向"
+    "zh-TW": "選擇導向",
+    "ja": "選択型進行",
+    "de": "Bedeutsame Entscheidungen",
+    "ko": "선택의 중요성"
    }
   },
   {
    "id": 6650,
    "name": {
     "en": "Nudity",
-    "zh-TW": "裸露"
+    "zh-TW": "裸露",
+    "ja": "ヌード",
+    "de": "Nacktheit",
+    "ko": "신체 노출"
    }
   },
   {
    "id": 6730,
    "name": {
     "en": "PvE",
-    "zh-TW": "玩家合作"
+    "zh-TW": "玩家合作",
+    "ja": "PvE",
+    "de": "PvE",
+    "ko": "PvE"
    }
   },
   {
    "id": 6815,
    "name": {
     "en": "Hand-drawn",
-    "zh-TW": "手繪"
+    "zh-TW": "手繪",
+    "ja": "手描き",
+    "de": "Handgezeichnet",
+    "ko": "손으로 그린"
    }
   },
   {
    "id": 6971,
    "name": {
     "en": "Multiple Endings",
-    "zh-TW": "多結局"
+    "zh-TW": "多結局",
+    "ja": "マルチエンディング",
+    "de": "Verschiedene Enden",
+    "ko": "복수 결말"
    }
   },
   {
    "id": 7107,
    "name": {
     "en": "Real-Time with Pause",
-    "zh-TW": "即時含暫停"
+    "zh-TW": "即時含暫停",
+    "ja": "ポーズありのリアルタイム",
+    "de": "Echtzeit mit Pause",
+    "ko": "일시 정지 가능한 실시간"
    }
   },
   {
    "id": 7208,
    "name": {
     "en": "Female Protagonist",
-    "zh-TW": "女主人翁"
+    "zh-TW": "女主人翁",
+    "ja": "女性主人公",
+    "de": "Weibliche Hauptfigur",
+    "ko": "여주인공"
    }
   },
   {
    "id": 7332,
    "name": {
     "en": "Base Building",
-    "zh-TW": "基地建設"
+    "zh-TW": "基地建設",
+    "ja": "基地建設",
+    "de": "Basenbau",
+    "ko": "기지 건설"
    }
   },
   {
    "id": 7368,
    "name": {
     "en": "Local Multiplayer",
-    "zh-TW": "單機多人"
+    "zh-TW": "單機多人",
+    "ja": "ローカルマルチプレイヤー",
+    "de": "Lokaler Mehrspieler",
+    "ko": "로컬 멀티플레이어"
    }
   },
   {
    "id": 7481,
    "name": {
     "en": "Controller",
-    "zh-TW": "控制器"
+    "zh-TW": "控制器",
+    "ja": "コントローラ",
+    "de": "Controller",
+    "ko": "컨트롤러"
    }
   },
   {
    "id": 7569,
    "name": {
     "en": "Grid-Based Movement",
-    "zh-TW": "網格導向動作"
+    "zh-TW": "網格導向動作",
+    "ja": "グリッド移動",
+    "de": "Rasterbasierte Bewegungssteuerung",
+    "ko": "그리드 기반 움직임"
    }
   },
   {
    "id": 8093,
    "name": {
     "en": "Minigames",
-    "zh-TW": "小遊戲"
+    "zh-TW": "小遊戲",
+    "ja": "ミニゲーム",
+    "de": "Minispiele",
+    "ko": "미니게임"
    }
   },
   {
    "id": 8122,
    "name": {
     "en": "Level Editor",
-    "zh-TW": "關卡編輯"
+    "zh-TW": "關卡編輯",
+    "ja": "レベルエディター",
+    "de": "Level-Editor",
+    "ko": "레벨 에디터"
    }
   },
   {
    "id": 8945,
    "name": {
     "en": "Resource Management",
-    "zh-TW": "資源管理"
+    "zh-TW": "資源管理",
+    "ja": "資源管理",
+    "de": "Rohstoff-Management",
+    "ko": "자원관리"
    }
   },
   {
    "id": 9157,
    "name": {
     "en": "Underwater",
-    "zh-TW": "水底"
+    "zh-TW": "水底",
+    "ja": "水中",
+    "de": "Unterwasser",
+    "ko": "수중"
    }
   },
   {
    "id": 9204,
    "name": {
     "en": "Immersive Sim",
-    "zh-TW": "沉浸模擬"
+    "zh-TW": "沉浸模擬",
+    "ja": "没入シミュレーション",
+    "de": "Immersive Simulation",
+    "ko": "몰입형 시뮬레이션"
    }
   },
   {
    "id": 9551,
    "name": {
     "en": "Dating Sim",
-    "zh-TW": "戀愛模擬"
+    "zh-TW": "戀愛模擬",
+    "ja": "恋愛シミュレーション",
+    "de": "Dating-Simulation",
+    "ko": "연애 시뮬레이션"
    }
   },
   {
    "id": 10235,
    "name": {
     "en": "Life Sim",
-    "zh-TW": "生活模擬"
+    "zh-TW": "生活模擬",
+    "ja": "人生シミュレーション",
+    "de": "Lebenssimulation",
+    "ko": "생활 시뮬레이션"
    }
   },
   {
    "id": 10383,
    "name": {
     "en": "Transportation",
-    "zh-TW": "運輸"
+    "zh-TW": "運輸",
+    "ja": "輸送",
+    "de": "Transport",
+    "ko": "교통 수단"
    }
   },
   {
    "id": 10397,
    "name": {
     "en": "Memes",
-    "zh-TW": "網路梗"
+    "zh-TW": "網路梗",
+    "ja": "ミーム",
+    "de": "Meme",
+    "ko": "밈"
    }
   },
   {
    "id": 10816,
    "name": {
     "en": "Split Screen",
-    "zh-TW": "分割畫面"
+    "zh-TW": "分割畫面",
+    "ja": "画面分割",
+    "de": "Geteilter Bildschirm",
+    "ko": "분할 화면"
    }
   },
   {
    "id": 11123,
    "name": {
     "en": "Mouse Only",
-    "zh-TW": "僅滑鼠"
+    "zh-TW": "僅滑鼠",
+    "ja": "マウスのみ",
+    "de": "Nur Maussteuerung",
+    "ko": "마우스 전용"
    }
   },
   {
    "id": 12095,
    "name": {
     "en": "Sexual Content",
-    "zh-TW": "色情內容"
+    "zh-TW": "色情內容",
+    "ja": "性的表現",
+    "de": "Sexuelle Inhalte",
+    "ko": "선정적 콘텐츠"
    }
   },
   {
    "id": 12472,
    "name": {
     "en": "Management",
-    "zh-TW": "管理"
+    "zh-TW": "管理",
+    "ja": "管理",
+    "de": "Management",
+    "ko": "경영"
    }
   },
   {
    "id": 12686,
    "name": {
     "en": "Vampires",
-    "zh-TW": "吸血鬼"
+    "zh-TW": "吸血鬼",
+    "ja": "吸血鬼",
+    "de": "Vampire",
+    "ko": "뱀파이어"
    }
   },
   {
    "id": 13782,
    "name": {
     "en": "Experimental",
-    "zh-TW": "試驗性"
+    "zh-TW": "試驗性",
+    "ja": "実験的",
+    "de": "Experimentell",
+    "ko": "실험적"
    }
   },
   {
    "id": 14139,
    "name": {
     "en": "Turn-Based Tactics",
-    "zh-TW": "回合制戰術"
+    "zh-TW": "回合制戰術",
+    "ja": "ターン制戦略",
+    "de": "Rundenbasierte Taktik",
+    "ko": "턴제 전술"
    }
   },
   {
    "id": 15045,
    "name": {
     "en": "Flight",
-    "zh-TW": "飛行"
+    "zh-TW": "飛行",
+    "ja": "フライト",
+    "de": "Jets",
+    "ko": "제트"
    }
   },
   {
    "id": 15564,
    "name": {
     "en": "Fishing",
-    "zh-TW": "釣魚"
+    "zh-TW": "釣魚",
+    "ja": "釣り",
+    "de": "Angeln",
+    "ko": "낚시"
    }
   },
   {
    "id": 16094,
    "name": {
     "en": "Mythology",
-    "zh-TW": "神話"
+    "zh-TW": "神話",
+    "ja": "神話",
+    "de": "Mythologie",
+    "ko": "신화"
    }
   },
   {
    "id": 16250,
    "name": {
     "en": "Gambling",
-    "zh-TW": "賭博"
+    "zh-TW": "賭博",
+    "ja": "ギャンブル",
+    "de": "Glücksspiel",
+    "ko": "도박"
    }
   },
   {
    "id": 16598,
    "name": {
     "en": "Space Sim",
-    "zh-TW": "太空模擬"
+    "zh-TW": "太空模擬",
+    "ja": "宇宙シミュレーション",
+    "de": "Weltraumsimulation",
+    "ko": "우주 시뮬레이션"
    }
   },
   {
    "id": 18594,
    "name": {
     "en": "FMV",
-    "zh-TW": "全動態影像"
+    "zh-TW": "全動態影像",
+    "ja": "フルモーションビデオ",
+    "de": "Full Motion Video",
+    "ko": "FMV"
    }
   },
   {
    "id": 21725,
    "name": {
     "en": "Tactical RPG",
-    "zh-TW": "戰術角色扮演"
+    "zh-TW": "戰術角色扮演",
+    "ja": "戦略RPG",
+    "de": "Taktisches Rollenspiel",
+    "ko": "전술 RPG"
    }
   },
   {
    "id": 21978,
    "name": {
     "en": "VR",
-    "zh-TW": "虛擬實境"
+    "zh-TW": "虛擬實境",
+    "ja": "VR",
+    "de": "VR",
+    "ko": "VR"
    }
   },
   {
    "id": 22602,
    "name": {
     "en": "Agriculture",
-    "zh-TW": "農業"
+    "zh-TW": "農業",
+    "ja": "農業",
+    "de": "Landwirtschaft",
+    "ko": "농업"
    }
   },
   {
    "id": 29482,
    "name": {
     "en": "Souls-like",
-    "zh-TW": "類魂"
+    "zh-TW": "類魂",
+    "ja": "ソウルライク",
+    "de": "Soulslike",
+    "ko": "소울라이크"
    }
   },
   {
    "id": 30358,
    "name": {
     "en": "Nature",
-    "zh-TW": "自然"
+    "zh-TW": "自然",
+    "ja": "自然",
+    "de": "Natur",
+    "ko": "자연"
    }
   },
   {
    "id": 32322,
    "name": {
     "en": "Deckbuilding",
-    "zh-TW": "牌組製作"
+    "zh-TW": "牌組製作",
+    "ja": "デッキ構築",
+    "de": "Deckbuilding",
+    "ko": "덱빌딩"
    }
   },
   {
    "id": 42804,
    "name": {
     "en": "Action Roguelike",
-    "zh-TW": "動作類 Rogue"
+    "zh-TW": "動作類 Rogue",
+    "ja": "ローグライクアクション",
+    "de": "Action-Roguelike",
+    "ko": "액션 로그라이크"
    }
   },
   {
    "id": 44868,
    "name": {
     "en": "LGBTQ+",
-    "zh-TW": "LGBTQ+"
+    "zh-TW": "LGBTQ+",
+    "ja": "LGBTQ+",
+    "de": "LGBTQ+",
+    "ko": "LGBTQ+"
    }
   },
   {
    "id": 87918,
    "name": {
     "en": "Farming Sim",
-    "zh-TW": "農場模擬"
+    "zh-TW": "農場模擬",
+    "ja": "農場シミュレーション",
+    "de": "Landwirtschaftssimulation",
+    "ko": "농장 시뮬레이션"
    }
   },
   {
    "id": 97070,
    "name": {
     "en": "Assassins",
-    "zh-TW": "暗殺"
+    "zh-TW": "暗殺",
+    "ja": "暗殺",
+    "de": "Assassinen",
+    "ko": "암살"
    }
   },
   {
    "id": 97376,
    "name": {
     "en": "Cozy",
-    "zh-TW": "愜意"
+    "zh-TW": "愜意",
+    "ja": "心地よい",
+    "de": "Gemütlich",
+    "ko": "아늑함"
    }
   },
   {
    "id": 220585,
    "name": {
     "en": "Colony Sim",
-    "zh-TW": "殖民模擬"
+    "zh-TW": "殖民模擬",
+    "ja": "コロニーシミュレーション",
+    "de": "Siedlungssimulation",
+    "ko": "개척 시뮬레이션"
    }
   },
   {
    "id": 255534,
    "name": {
     "en": "Automation",
-    "zh-TW": "自動化"
+    "zh-TW": "自動化",
+    "ja": "自動化",
+    "de": "Automation",
+    "ko": "자동화"
    }
   },
   {
    "id": 353880,
    "name": {
     "en": "Looter Shooter",
-    "zh-TW": "刷寶射擊"
+    "zh-TW": "刷寶射擊",
+    "ja": "ルーターシューター",
+    "de": "Looter-Shooter",
+    "ko": "약탈 슈팅"
    }
   },
   {
    "id": 791774,
    "name": {
     "en": "Card Battler",
-    "zh-TW": "卡牌對戰"
+    "zh-TW": "卡牌對戰",
+    "ja": "カードバトル",
+    "de": "Kartenkampfspiel",
+    "ko": "카드 배틀"
    }
   },
   {
    "id": 1091588,
    "name": {
     "en": "Roguelike Deckbuilder",
-    "zh-TW": "類 Rogue 牌組製作"
+    "zh-TW": "類 Rogue 牌組製作",
+    "ja": "ローグライクデッキ構築",
+    "de": "Roguelike-Deckbuilding",
+    "ko": "로그라이크 덱빌딩"
    }
   },
   {
    "id": 1100687,
    "name": {
     "en": "Automobile Sim",
-    "zh-TW": "汽機車模擬"
+    "zh-TW": "汽機車模擬",
+    "ja": "乗り物シミュレーション",
+    "de": "Fahrzeugsimulation",
+    "ko": "자동차 시뮬레이션"
    }
   },
   {
    "id": 1100689,
    "name": {
     "en": "Open World Survival Craft",
-    "zh-TW": "開放世界生存工藝"
+    "zh-TW": "開放世界生存工藝",
+    "ja": "オープンワールドサバイバルクラフト",
+    "de": "Open-World-Survival-Craft",
+    "ko": "오픈 월드 생존 제작"
    }
   },
   {
    "id": 1239876,
    "name": {
     "en": "Organizing",
-    "zh-TW": "組織整理"
+    "zh-TW": "組織整理",
+    "ja": "整理整頓",
+    "de": "Organisieren",
+    "ko": "정리"
    }
   }
  ],
@@ -1354,23 +1930,35 @@
     "rating": 5,
     "text": {
      "en": "Finish the community center",
-     "zh-TW": "把社區中心修完"
+     "zh-TW": "把社區中心修完",
+     "ja": "公民館を完成させる",
+     "de": "Das Gemeindezentrum fertigstellen",
+     "ko": "마을회관 완성하기"
     },
     "myTags": [
      {
       "en": "Evenings",
-      "zh-TW": "睡前玩"
+      "zh-TW": "睡前玩",
+      "ja": "寝る前に",
+      "de": "Abends",
+      "ko": "자기 전에"
      },
      {
       "en": "With the family",
-      "zh-TW": "和家人玩"
+      "zh-TW": "和家人玩",
+      "ja": "家族と",
+      "de": "Mit der Familie",
+      "ko": "가족과 함께"
      }
     ]
    },
    "store": {
     "name": {
      "en": "Stardew Valley",
-     "zh-TW": "Stardew Valley"
+     "zh-TW": "Stardew Valley",
+     "ja": "Stardew Valley",
+     "de": "Stardew Valley",
+     "ko": "Stardew Valley"
     },
     "released": "2016-02-26",
     "tags": [
@@ -1428,10 +2016,10 @@
     ],
     "controller": "full",
     "deck": 3,
-    "reviews": 911569,
+    "reviews": 912354,
     "positive": 98,
     "score": 9,
-    "players": 53907,
+    "players": 52726,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/413150/header.jpg?t=1786554168",
     "price": {
      "US": {
@@ -1442,6 +2030,21 @@
      "TW": {
       "initial": 39800,
       "final": 23800,
+      "discount": 40
+     },
+     "JP": {
+      "initial": 148000,
+      "final": 88800,
+      "discount": 40
+     },
+     "DE": {
+      "initial": 1399,
+      "final": 839,
+      "discount": 40
+     },
+     "KR": {
+      "initial": 1600000,
+      "final": 960000,
       "discount": 40
      }
     },
@@ -1497,7 +2100,10 @@
    "store": {
     "name": {
      "en": "Sid Meier’s Civilization® VI",
-     "zh-TW": "Sid Meier’s Civilization® VI"
+     "zh-TW": "Sid Meier’s Civilization® VI",
+     "ja": "Sid Meier’s Civilization® VI",
+     "de": "Sid Meier’s Civilization® VI",
+     "ko": "Sid Meier’s Civilization® VI"
     },
     "released": "2016-10-20",
     "tags": [
@@ -1578,7 +2184,7 @@
     "reviews": 278665,
     "positive": 86,
     "score": 8,
-    "players": 23297,
+    "players": 23966,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/289070/45313f1ddb68c91c639ae4c9c6938e7dcf214b82/header.jpg?t=1797456354",
     "price": {
      "US": {
@@ -1589,6 +2195,21 @@
      "TW": {
       "initial": 179000,
       "final": 17900,
+      "discount": 90
+     },
+     "JP": {
+      "initial": 700000,
+      "final": 70000,
+      "discount": 90
+     },
+     "DE": {
+      "initial": 5999,
+      "final": 599,
+      "discount": 90
+     },
+     "KR": {
+      "initial": 6500000,
+      "final": 650000,
       "discount": 90
      }
     },
@@ -1629,7 +2250,10 @@
       "id": 2158250,
       "name": {
        "en": "Sid Meier’s Civilization® VI: Leader Pass",
-       "zh-TW": "《文明帝國VI》領袖Pass"
+       "zh-TW": "《文明帝國VI》領袖Pass",
+       "ja": "シヴィライゼーション VI』指導者パス",
+       "de": "Civilization VI Leader-Pass",
+       "ko": "문명 VI 지도자 패스"
       }
      },
      {
@@ -1745,7 +2369,10 @@
    "store": {
     "name": {
      "en": "Hollow Knight",
-     "zh-TW": "Hollow Knight"
+     "zh-TW": "Hollow Knight",
+     "ja": "Hollow Knight",
+     "de": "Hollow Knight",
+     "ko": "Hollow Knight"
     },
     "released": "2017-02-24",
     "tags": [
@@ -1799,7 +2426,7 @@
     "reviews": 514036,
     "positive": 96,
     "score": 9,
-    "players": 11693,
+    "players": 11633,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/367520/3c3489495136b26b34f8a9543c7f5645b99d388c/header.jpg?t=1776125684",
     "price": {
      "US": {
@@ -1810,6 +2437,21 @@
      "TW": {
       "initial": 26800,
       "final": 13400,
+      "discount": 50
+     },
+     "JP": {
+      "initial": 170000,
+      "final": 85000,
+      "discount": 50
+     },
+     "DE": {
+      "initial": 1479,
+      "final": 739,
+      "discount": 50
+     },
+     "KR": {
+      "initial": 1650000,
+      "final": 825000,
       "discount": 50
      }
     },
@@ -1858,16 +2500,25 @@
     "rating": 5,
     "text": {
      "en": "Try a magic build next",
-     "zh-TW": "下次試試法師流派"
+     "zh-TW": "下次試試法師流派",
+     "ja": "次は魔法ビルドを試す",
+     "de": "Als Nächstes einen Magie-Build probieren",
+     "ko": "다음에는 마법 빌드 해 보기"
     },
     "myTags": [
      {
       "en": "Controller",
-      "zh-TW": "適合手把"
+      "zh-TW": "適合手把",
+      "ja": "コントローラー向き",
+      "de": "Mit Controller",
+      "ko": "컨트롤러용"
      },
      {
       "en": "Long story",
-      "zh-TW": "長篇故事"
+      "zh-TW": "長篇故事",
+      "ja": "長編ストーリー",
+      "de": "Lange Geschichte",
+      "ko": "긴 이야기"
      }
     ]
    },
@@ -1880,7 +2531,10 @@
    "store": {
     "name": {
      "en": "ELDEN RING",
-     "zh-TW": "艾爾登法環"
+     "zh-TW": "艾爾登法環",
+     "ja": "ELDEN RING",
+     "de": "ELDEN RING",
+     "ko": "ELDEN RING"
     },
     "released": "2022-02-24",
     "tags": [
@@ -1943,10 +2597,10 @@
     ],
     "controller": "full",
     "deck": 3,
-    "reviews": 843923,
+    "reviews": 844858,
     "positive": 93,
     "score": 8,
-    "players": 22627,
+    "players": 25270,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/header.jpg?t=1790290043",
     "price": {
      "US": {
@@ -1958,9 +2612,30 @@
       "initial": 179000,
       "final": 116300,
       "discount": 35
+     },
+     "JP": {
+      "initial": 924000,
+      "final": 600600,
+      "discount": 35
+     },
+     "DE": {
+      "initial": 5999,
+      "final": 3899,
+      "discount": 35
+     },
+     "KR": {
+      "initial": 6480000,
+      "final": 4212000,
+      "discount": 35
      }
     },
     "news": [
+     {
+      "title": "Vote for ELDEN RING in the Steam Awards 2026!",
+      "date": 1797949365,
+      "feed": "Community Announcements",
+      "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1852363463751570"
+     },
      {
       "title": "Alexander, Warrior Jar Artisan Keycap has arrived!",
       "date": 1793353140,
@@ -1984,12 +2659,6 @@
       "date": 1788358231,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1842846814440454"
-     },
-     {
-      "title": "ELDEN RING - Tarnished Pack DLC is available now",
-      "date": 1787931582,
-      "feed": "Community Announcements",
-      "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1842212951303612"
      }
     ],
     "dlc": [
@@ -2003,14 +2672,16 @@
       "id": 2778590,
       "name": {
        "en": "ELDEN RING Shadow of the Erdtree Premium Bundle",
-       "zh-TW": "艾爾登法環 黃金樹幽影 數位典藏包"
+       "zh-TW": "艾爾登法環 黃金樹幽影 數位典藏包",
+       "ko": "ELDEN RING - 황금 나무의 그림자 프리미엄 번들"
       }
      },
      {
       "id": 2778580,
       "name": {
        "en": "ELDEN RING Shadow of the Erdtree",
-       "zh-TW": "艾爾登法環 黃金樹幽影"
+       "zh-TW": "艾爾登法環 黃金樹幽影",
+       "ko": "ELDEN RING - 황금 나무의 그림자"
       }
      }
     ]
@@ -2024,7 +2695,10 @@
    "store": {
     "name": {
      "en": "Valheim",
-     "zh-TW": "Valheim"
+     "zh-TW": "Valheim",
+     "ja": "Valheim",
+     "de": "Valheim",
+     "ko": "Valheim"
     },
     "released": "2026-09-09",
     "tags": [
@@ -2091,7 +2765,7 @@
     "reviews": 504246,
     "positive": 93,
     "score": 8,
-    "players": 11818,
+    "players": 15273,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/892970/df65cafab20dae97a243c7cc988e8bf959e4b906/header.jpg?t=1791544831",
     "price": {
      "US": {
@@ -2102,6 +2776,21 @@
      "TW": {
       "initial": 64800,
       "final": 51800,
+      "discount": 20
+     },
+     "JP": {
+      "initial": 340000,
+      "final": 272000,
+      "discount": 20
+     },
+     "DE": {
+      "initial": 2999,
+      "final": 2399,
+      "discount": 20
+     },
+     "KR": {
+      "initial": 3200000,
+      "final": 2560000,
       "discount": 20
      }
     },
@@ -2148,7 +2837,10 @@
    "store": {
     "name": {
      "en": "Portal 2",
-     "zh-TW": "Portal 2"
+     "zh-TW": "Portal 2",
+     "ja": "Portal 2",
+     "de": "Portal 2",
+     "ko": "Portal 2"
     },
     "released": "2011-04-18",
     "tags": [
@@ -2241,7 +2933,7 @@
     "reviews": 394119,
     "positive": 98,
     "score": 9,
-    "players": 1548,
+    "players": 1610,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/faffc0f560786e2f05104a8d2fac837c6969bf13/header.jpg?t=1790187113",
     "price": {
      "US": {
@@ -2252,6 +2944,21 @@
      "TW": {
       "initial": 19800,
       "final": 4000,
+      "discount": 80
+     },
+     "JP": {
+      "initial": 140000,
+      "final": 28000,
+      "discount": 80
+     },
+     "DE": {
+      "initial": 969,
+      "final": 193,
+      "discount": 80
+     },
+     "KR": {
+      "initial": 1100000,
+      "final": 220000,
       "discount": 80
      }
     },
@@ -2298,7 +3005,10 @@
    "store": {
     "name": {
      "en": "Celeste",
-     "zh-TW": "Celeste"
+     "zh-TW": "Celeste",
+     "ja": "Celeste",
+     "de": "Celeste",
+     "ko": "Celeste"
     },
     "released": "2018-01-25",
     "tags": [
@@ -2354,7 +3064,7 @@
     "reviews": 135783,
     "positive": 97,
     "score": 9,
-    "players": 1347,
+    "players": 1547,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/504230/header.jpg?t=1714089525",
     "price": {
      "US": {
@@ -2365,6 +3075,21 @@
      "TW": {
       "initial": 34900,
       "final": 8700,
+      "discount": 75
+     },
+     "JP": {
+      "initial": 230000,
+      "final": 57500,
+      "discount": 75
+     },
+     "DE": {
+      "initial": 1899,
+      "final": 474,
+      "discount": 75
+     },
+     "KR": {
+      "initial": 2150000,
+      "final": 537000,
       "discount": 75
      }
     },
@@ -2401,7 +3126,10 @@
    "store": {
     "name": {
      "en": "Baldur's Gate 3",
-     "zh-TW": "柏德之門3"
+     "zh-TW": "柏德之門3",
+     "ja": "Baldur's Gate 3",
+     "de": "Baldur's Gate 3",
+     "ko": "Baldur's Gate 3"
     },
     "released": "2023-08-03",
     "tags": [
@@ -2474,10 +3202,10 @@
     ],
     "controller": "full",
     "deck": 3,
-    "reviews": 772078,
+    "reviews": 772390,
     "positive": 96,
     "score": 9,
-    "players": 23177,
+    "players": 30755,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1086940/48a2fcbda8565bb45025e98fd8ebde8a7203f6a0/header.jpg?t=1797422384",
     "price": {
      "US": {
@@ -2488,6 +3216,21 @@
      "TW": {
       "initial": 159900,
       "final": 103900,
+      "discount": 35
+     },
+     "JP": {
+      "initial": 849900,
+      "final": 552400,
+      "discount": 35
+     },
+     "DE": {
+      "initial": 5999,
+      "final": 3899,
+      "discount": 35
+     },
+     "KR": {
+      "initial": 6600000,
+      "final": 4290000,
       "discount": 35
      }
     },
@@ -2549,19 +3292,28 @@
     "rating": null,
     "text": {
      "en": "For a rainy weekend",
-     "zh-TW": "留給下雨的週末"
+     "zh-TW": "留給下雨的週末",
+     "ja": "雨の週末に遊ぶ",
+     "de": "Für ein verregnetes Wochenende",
+     "ko": "비 오는 주말에 하기"
     },
     "myTags": [
      {
       "en": "Evenings",
-      "zh-TW": "睡前玩"
+      "zh-TW": "睡前玩",
+      "ja": "寝る前に",
+      "de": "Abends",
+      "ko": "자기 전에"
      }
     ]
    },
    "store": {
     "name": {
      "en": "Unpacking",
-     "zh-TW": "Unpacking"
+     "zh-TW": "Unpacking",
+     "ja": "Unpacking アンパッキング",
+     "de": "Unpacking",
+     "ko": "Unpacking 언패킹"
     },
     "released": "2021-11-01",
     "tags": [
@@ -2582,8 +3334,8 @@
      7208,
      5851,
      6276,
-     4305,
      5350,
+     4305,
      3871
     ],
     "categories": [
@@ -2629,7 +3381,7 @@
     "reviews": 35676,
     "positive": 93,
     "score": 8,
-    "players": 119,
+    "players": 155,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1135690/header.jpg?t=1789426289",
     "price": {
      "US": {
@@ -2640,6 +3392,21 @@
      "TW": {
       "initial": 31800,
       "final": 12700,
+      "discount": 60
+     },
+     "JP": {
+      "initial": 205000,
+      "final": 82000,
+      "discount": 60
+     },
+     "DE": {
+      "initial": 1999,
+      "final": 799,
+      "discount": 60
+     },
+     "KR": {
+      "initial": 2050000,
+      "final": 820000,
       "discount": 60
      }
     },
@@ -2686,7 +3453,10 @@
    "store": {
     "name": {
      "en": "Into the Breach",
-     "zh-TW": "Into the Breach"
+     "zh-TW": "Into the Breach",
+     "ja": "Into the Breach",
+     "de": "Into the Breach",
+     "ko": "Into the Breach"
     },
     "released": "2018-02-27",
     "tags": [
@@ -2746,7 +3516,7 @@
     "reviews": 19264,
     "positive": 93,
     "score": 8,
-    "players": 146,
+    "players": 176,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/590380/header.jpg?t=1755610784",
     "price": {
      "US": {
@@ -2757,6 +3527,21 @@
      "TW": {
       "initial": 26800,
       "final": 8300,
+      "discount": 69
+     },
+     "JP": {
+      "initial": 152000,
+      "final": 47100,
+      "discount": 69
+     },
+     "DE": {
+      "initial": 1499,
+      "final": 464,
+      "discount": 69
+     },
+     "KR": {
+      "initial": 1550000,
+      "final": 480000,
       "discount": 69
      }
     },
@@ -2803,7 +3588,10 @@
    "store": {
     "name": {
      "en": "Deep Rock Galactic",
-     "zh-TW": "Deep Rock Galactic"
+     "zh-TW": "Deep Rock Galactic",
+     "ja": "Deep Rock Galactic",
+     "de": "Deep Rock Galactic",
+     "ko": "Deep Rock Galactic"
     },
     "released": "2020-05-13",
     "tags": [
@@ -2873,7 +3661,7 @@
     "reviews": 308067,
     "positive": 97,
     "score": 9,
-    "players": 6635,
+    "players": 6744,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/548430/9de0aefcb4b03e71147d8b0b8c0085944fa4a27c/header_alt_assets_29.jpg?t=1797509141",
     "price": {
      "US": {
@@ -2884,6 +3672,21 @@
      "TW": {
       "initial": 48800,
       "final": 14600,
+      "discount": 70
+     },
+     "JP": {
+      "initial": 340000,
+      "final": 102000,
+      "discount": 70
+     },
+     "DE": {
+      "initial": 2999,
+      "final": 899,
+      "discount": 70
+     },
+     "KR": {
+      "initial": 3200000,
+      "final": 960000,
       "discount": 70
      }
     },
@@ -3015,7 +3818,10 @@
    "store": {
     "name": {
      "en": "Disco Elysium - The Final Cut",
-     "zh-TW": "Disco Elysium - The Final Cut"
+     "zh-TW": "Disco Elysium - The Final Cut",
+     "ja": "Disco Elysium - The Final Cut",
+     "de": "Disco Elysium - The Final Cut",
+     "ko": "Disco Elysium - The Final Cut"
     },
     "released": "2019-10-15",
     "tags": [
@@ -3070,10 +3876,10 @@
     ],
     "controller": "full",
     "deck": 3,
-    "reviews": 120211,
+    "reviews": 120333,
     "positive": 92,
     "score": 8,
-    "players": 1142,
+    "players": 1366,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/632470/816ea59d6d8ac525f79a07c3a7afa94eddb3437c/header.jpg?t=1780913406",
     "price": {
      "US": {
@@ -3084,6 +3890,21 @@
      "TW": {
       "initial": 68900,
       "final": 6800,
+      "discount": 90
+     },
+     "JP": {
+      "initial": 460000,
+      "final": 46000,
+      "discount": 90
+     },
+     "DE": {
+      "initial": 3799,
+      "final": 379,
+      "discount": 90
+     },
+     "KR": {
+      "initial": 4100000,
+      "final": 410000,
       "discount": 90
      }
     },
@@ -3139,13 +3960,19 @@
     "rating": 4,
     "text": {
      "en": "Try a harder storyteller next",
-     "zh-TW": "下次換更難的說書人"
+     "zh-TW": "下次換更難的說書人",
+     "ja": "次はもっと難しいストーリーテラーで",
+     "de": "Nächstes Mal einen schwierigeren Erzähler nehmen",
+     "ko": "다음에는 더 어려운 이야기꾼으로"
     }
    },
    "store": {
     "name": {
      "en": "RimWorld",
-     "zh-TW": "RimWorld"
+     "zh-TW": "RimWorld",
+     "ja": "RimWorld",
+     "de": "RimWorld",
+     "ko": "RimWorld"
     },
     "released": "2018-10-17",
     "tags": [
@@ -3213,10 +4040,10 @@
     ],
     "controller": "partial",
     "deck": 3,
-    "reviews": 213602,
+    "reviews": 213887,
     "positive": 97,
     "score": 9,
-    "players": 21510,
+    "players": 21782,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/294100/76e0613b8197327299d5dbabb0a7fd7828a689a2/header.jpg?t=1782756789",
     "price": {
      "US": {
@@ -3227,6 +4054,21 @@
      "TW": {
       "initial": 52900,
       "final": 42300,
+      "discount": 20
+     },
+     "JP": {
+      "initial": 390000,
+      "final": 312000,
+      "discount": 20
+     },
+     "DE": {
+      "initial": 3199,
+      "final": 2559,
+      "discount": 20
+     },
+     "KR": {
+      "initial": 3750000,
+      "final": 3000000,
       "discount": 20
      }
     },
@@ -3310,7 +4152,10 @@
    "store": {
     "name": {
      "en": "Slay the Spire",
-     "zh-TW": "Slay the Spire"
+     "zh-TW": "Slay the Spire",
+     "ja": "Slay the Spire",
+     "de": "Slay the Spire",
+     "ko": "Slay the Spire"
     },
     "released": "2019-01-23",
     "tags": [
@@ -3379,7 +4224,7 @@
     "reviews": 194331,
     "positive": 97,
     "score": 9,
-    "players": 6830,
+    "players": 6513,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/646570/header.jpg?t=1774015376",
     "price": {
      "US": {
@@ -3391,9 +4236,30 @@
       "initial": 49900,
       "final": 12400,
       "discount": 75
+     },
+     "JP": {
+      "initial": 280000,
+      "final": 70000,
+      "discount": 75
+     },
+     "DE": {
+      "initial": 2299,
+      "final": 574,
+      "discount": 75
+     },
+     "KR": {
+      "initial": 2700000,
+      "final": 675000,
+      "discount": 75
      }
     },
     "news": [
+     {
+      "title": "The Neowsletter - December 2026",
+      "date": 1797991664,
+      "feed": "Community Announcements",
+      "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1852363463753560"
+     },
      {
       "title": "The Neowsletter - October 2026",
       "date": 1793323504,
@@ -3417,12 +4283,6 @@
       "date": 1784318096,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1838407329260601"
-     },
-     {
-      "title": "The Neowsletter - June 2026",
-      "date": 1781917927,
-      "feed": "Community Announcements",
-      "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1835871199308517"
      }
     ],
     "dlc": []
@@ -3436,7 +4296,10 @@
    "store": {
     "name": {
      "en": "Don't Starve Together",
-     "zh-TW": "饑荒聯機版"
+     "zh-TW": "饑荒聯機版",
+     "ja": "Don't Starve Together",
+     "de": "Don't Starve Together",
+     "ko": "Don't Starve Together"
     },
     "released": "2016-04-21",
     "tags": [
@@ -3505,10 +4368,10 @@
     ],
     "controller": "full",
     "deck": 3,
-    "reviews": 383793,
+    "reviews": 383973,
     "positive": 94,
     "score": 8,
-    "players": 30019,
+    "players": 24570,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/322330/8f41bb4a25f7f77460894b82356e61e66541cf5b/header_alt_assets_48.jpg?t=1797535746",
     "price": {
      "US": {
@@ -3520,9 +4383,30 @@
       "initial": 26800,
       "final": 8800,
       "discount": 67
+     },
+     "JP": {
+      "initial": 148000,
+      "final": 48800,
+      "discount": 67
+     },
+     "DE": {
+      "initial": 1499,
+      "final": 494,
+      "discount": 67
+     },
+     "KR": {
+      "initial": 1550000,
+      "final": 511000,
+      "discount": 67
      }
     },
     "news": [
+     {
+      "title": "Hotfix 768999",
+      "date": 1797961945,
+      "feed": "Community Announcements",
+      "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1852363463752349"
+     },
      {
       "title": "Hotfix 768736",
       "date": 1797645451,
@@ -3546,12 +4430,6 @@
       "date": 1796150748,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1850460853004738"
-     },
-     {
-      "title": "[Game Hotfix] - 763928",
-      "date": 1795476464,
-      "feed": "Community Announcements",
-      "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1849827110444094"
      }
     ],
     "dlc": [
@@ -3871,7 +4749,10 @@
    "store": {
     "name": {
      "en": "Outer Wilds",
-     "zh-TW": "Outer Wilds"
+     "zh-TW": "Outer Wilds",
+     "ja": "Outer Wilds",
+     "de": "Outer Wilds",
+     "ko": "Outer Wilds"
     },
     "released": "2020-06-18",
     "tags": [
@@ -3940,7 +4821,7 @@
     "reviews": 92610,
     "positive": 95,
     "score": 9,
-    "players": 763,
+    "players": 925,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/753640/079ae4a7ff4b5875adc5c63c4c0b84e5a3e6966b/header.jpg?t=1785424341",
     "price": {
      "US": {
@@ -3951,6 +4832,21 @@
      "TW": {
       "initial": 45900,
       "final": 22900,
+      "discount": 50
+     },
+     "JP": {
+      "initial": 325000,
+      "final": 162500,
+      "discount": 50
+     },
+     "DE": {
+      "initial": 2299,
+      "final": 1149,
+      "discount": 50
+     },
+     "KR": {
+      "initial": 2950000,
+      "final": 1475000,
       "discount": 50
      }
     },
@@ -4004,7 +4900,10 @@
    "store": {
     "name": {
      "en": "Undertale",
-     "zh-TW": "Undertale"
+     "zh-TW": "Undertale",
+     "ja": "Undertale",
+     "de": "Undertale",
+     "ko": "Undertale"
     },
     "released": "2015-09-15",
     "tags": [
@@ -4045,7 +4944,7 @@
     "reviews": 316287,
     "positive": 96,
     "score": 9,
-    "players": 1090,
+    "players": 1146,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/391540/header.jpg?t=1757349115",
     "price": {
      "US": {
@@ -4056,6 +4955,21 @@
      "TW": {
       "initial": 27800,
       "final": 5500,
+      "discount": 80
+     },
+     "JP": {
+      "initial": 98000,
+      "final": 19600,
+      "discount": 80
+     },
+     "DE": {
+      "initial": 999,
+      "final": 199,
+      "discount": 80
+     },
+     "KR": {
+      "initial": 1050000,
+      "final": 210000,
       "discount": 80
      }
     },
@@ -4121,7 +5035,10 @@
    "store": {
     "name": {
      "en": "It Takes Two",
-     "zh-TW": "雙人成行"
+     "zh-TW": "雙人成行",
+     "ja": "It Takes Two",
+     "de": "It Takes Two",
+     "ko": "It Takes Two"
     },
     "released": "2021-03-25",
     "tags": [
@@ -4178,10 +5095,10 @@
     ],
     "controller": "full",
     "deck": 3,
-    "reviews": 224671,
+    "reviews": 225259,
     "positive": 95,
     "score": 9,
-    "players": 13498,
+    "players": 8943,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1426210/header.jpg?t=1796999535",
     "price": {
      "US": {
@@ -4193,6 +5110,21 @@
       "initial": 109900,
       "final": 21900,
       "discount": 80
+     },
+     "JP": {
+      "initial": 430000,
+      "final": 86000,
+      "discount": 80
+     },
+     "DE": {
+      "initial": 3999,
+      "final": 799,
+      "discount": 80
+     },
+     "KR": {
+      "initial": 4400000,
+      "final": 880000,
+      "discount": 80
      }
     },
     "achievements": [
@@ -4200,11 +5132,17 @@
       "id": "Achievement_GOSCC_1",
       "name": {
        "en": "It Took Two",
-       "zh-TW": "雙人行"
+       "zh-TW": "雙人行",
+       "ja": "2人のゴール",
+       "de": "Es brauchte zwei",
+       "ko": "하나된 힘으로"
       },
       "desc": {
        "en": "You did it! CO-LLA-BO-RATION!",
-       "zh-TW": "你成功了！合作無間！"
+       "zh-TW": "你成功了！合作無間！",
+       "ja": "やったね！ナイス協力プレイ！",
+       "de": "Ihr habt es geschafft! ZU-SAMMEN-AR-BEIT!",
+       "ko": "이런 게 바로 협동이죠!"
       },
       "hidden": false,
       "rate": "30.3"
@@ -4213,11 +5151,17 @@
       "id": "Achievement_GOSCC_2",
       "name": {
        "en": "Minigame Megalomania",
-       "zh-TW": "小遊戲大亨"
+       "zh-TW": "小遊戲大亨",
+       "ja": "ミニゲーム大好き",
+       "de": "Minispiel-Manie",
+       "ko": "미니게임 마니아"
       },
       "desc": {
        "en": "All minigames found!",
-       "zh-TW": "找到所有小遊戲！"
+       "zh-TW": "找到所有小遊戲！",
+       "ja": "全ミニゲームを発見！",
+       "de": "Alle Minispiele entdeckt!",
+       "ko": "모든 미니게임을 찾았습니다!"
       },
       "hidden": false,
       "rate": "3.0"
@@ -4226,11 +5170,17 @@
       "id": "Achievement_GOSCC_3",
       "name": {
        "en": "Fried Friendship",
-       "zh-TW": "焦燒友情"
+       "zh-TW": "焦燒友情",
+       "ja": "友情破綻",
+       "de": "Fragwürdige Freundschaft",
+       "ko": "우정 파괴"
       },
       "desc": {
        "en": "It takes two to… torture.",
-       "zh-TW": "兩人合作……實施酷刑。"
+       "zh-TW": "兩人合作……實施酷刑。",
+       "ja": "2人なら……拷問もできる",
+       "de": "Es braucht zwei ... zum Foltern.",
+       "ko": "괴롭힘에도… 상대가 필요하죠."
       },
       "hidden": false,
       "rate": "47.9"
@@ -4239,11 +5189,17 @@
       "id": "Achievement_GOSCC_4",
       "name": {
        "en": "Struck A Pose",
-       "zh-TW": "擺個姿勢"
+       "zh-TW": "擺個姿勢",
+       "ja": "自撮り",
+       "de": "Schicke Pose",
+       "ko": "포즈 취하기"
       },
       "desc": {
        "en": "Self-inflicted paparazzi.",
-       "zh-TW": "自己當一回狗仔。"
+       "zh-TW": "自己當一回狗仔。",
+       "ja": "セルフパパラッチ",
+       "de": "Sein eigener Paparazzi sein.",
+       "ko": "파파라치도 셀카는 찍어야죠."
       },
       "hidden": false,
       "rate": "48.6"
@@ -4252,11 +5208,17 @@
       "id": "Achievement_GOSCC_5",
       "name": {
        "en": "Plastic Prison Breakers",
-       "zh-TW": "逃出塑膠監獄"
+       "zh-TW": "逃出塑膠監獄",
+       "ja": "おもちゃの牢獄破り",
+       "de": "Plastik-Ausbrecher",
+       "ko": "플라스틱 감옥 탈옥수"
       },
       "desc": {
        "en": "They had no way out.",
-       "zh-TW": "他們無路可逃。"
+       "zh-TW": "他們無路可逃。",
+       "ja": "抜け穴なんてなかった",
+       "de": "Sie hatten keinen Ausweg.",
+       "ko": "빠져나갈 방법은 없었습니다."
       },
       "hidden": true,
       "rate": "10.7"
@@ -4265,11 +5227,17 @@
       "id": "Achievement_GOSCC_6",
       "name": {
        "en": "Faraway Frequencies",
-       "zh-TW": "遠方頻率"
+       "zh-TW": "遠方頻率",
+       "ja": "遠い周波数",
+       "de": "Ferne Frequenzen",
+       "ko": "머나먼 신호"
       },
       "desc": {
        "en": "The truth was out there all along!",
-       "zh-TW": "真相一直存在！"
+       "zh-TW": "真相一直存在！",
+       "ja": "真実はいつもそこにあった！",
+       "de": "Die Wahrheit war all die Zeit dort draußen!",
+       "ko": "진실은 언제나 먼 곳에 있는 법!"
       },
       "hidden": false,
       "rate": "4.2"
@@ -4278,11 +5246,17 @@
       "id": "Achievement_GOSCC_7",
       "name": {
        "en": "Look At Him Go",
-       "zh-TW": "飛天科迪"
+       "zh-TW": "飛天科迪",
+       "ja": "彼の背中を見送って",
+       "de": "Völlig losgelöst",
+       "ko": "날아라 코디"
       },
       "desc": {
        "en": "Shoot for the stars, literally.",
-       "zh-TW": "飛向宇宙，浩瀚無垠。"
+       "zh-TW": "飛向宇宙，浩瀚無垠。",
+       "ja": "文字通り、星の彼方まで飛んでいく",
+       "de": "Schieße nach den Sternen – buchstäblich.",
+       "ko": "별을 향해 발사해 보세요."
       },
       "hidden": false,
       "rate": "42.9"
@@ -4291,11 +5265,17 @@
       "id": "Achievement_GOSCC_8",
       "name": {
        "en": "Break the Bank",
-       "zh-TW": "大賺一筆"
+       "zh-TW": "大賺一筆",
+       "ja": "全財産を尽くして",
+       "de": "Ein-Bruch in die Bank",
+       "ko": "은행 털기"
       },
       "desc": {
        "en": "Guess it was time to cash out.",
-       "zh-TW": "該去領錢了。"
+       "zh-TW": "該去領錢了。",
+       "ja": "全額使う時が来たようだ",
+       "de": "Härte zahlt sich aus.",
+       "ko": "이제 계산 좀 해볼까요?"
       },
       "hidden": false,
       "rate": "25.7"
@@ -4304,11 +5284,17 @@
       "id": "Achievement_GOSCC_9",
       "name": {
        "en": "A Daring Devil",
-       "zh-TW": "大膽演出"
+       "zh-TW": "大膽演出",
+       "ja": "向こう見ず",
+       "de": "Knallharter Draufgänger",
+       "ko": "용감한 악동"
       },
       "desc": {
        "en": "Put on a show and die trying.",
-       "zh-TW": "為了表演，鞠躬盡瘁。"
+       "zh-TW": "為了表演，鞠躬盡瘁。",
+       "ja": "ショーを開いて死ぬほど頑張る",
+       "de": "Zieh eine Show ab und sterbe beim Versuch.",
+       "ko": "갈 때 가더라도, 쇼는 해야죠."
       },
       "hidden": false,
       "rate": "29.9"
@@ -4317,11 +5303,17 @@
       "id": "Achievement_GOSCC_10",
       "name": {
        "en": "Snackosaurus",
-       "zh-TW": "恐龍小吃"
+       "zh-TW": "恐龍小吃",
+       "ja": "お菓子の恐竜",
+       "de": "Snackosaurus",
+       "ko": "스내코사우루스"
       },
       "desc": {
        "en": "Now look who's extinct!",
-       "zh-TW": "我沒絕種！你才絕種，你全家都絕種！"
+       "zh-TW": "我沒絕種！你才絕種，你全家都絕種！",
+       "ja": "次に絶滅するのは誰かな！",
+       "de": "Na, wer ist jetzt ausgestorben?",
+       "ko": "이제 누가 멸종했지?"
       },
       "hidden": false,
       "rate": "5.5"
@@ -4330,11 +5322,17 @@
       "id": "Achievement_GOSCC_11",
       "name": {
        "en": "Realize Your Art",
-       "zh-TW": "藝術天賦"
+       "zh-TW": "藝術天賦",
+       "ja": "アートの才能",
+       "de": "Kunstverwirklichung",
+       "ko": "방구석 예술가"
       },
       "desc": {
        "en": "Isn't it pretty? That's going on the fridge.",
-       "zh-TW": "是不是很漂亮？把它貼在冰箱上。"
+       "zh-TW": "是不是很漂亮？把它貼在冰箱上。",
+       "ja": "きれいでしょ？冷蔵庫に貼ろう",
+       "de": "Ist das nicht schön? Das kommt an den Kühlschrank.",
+       "ko": "예쁘지 않나요? 냉장고에 붙이기 딱이네요."
       },
       "hidden": false,
       "rate": "10.4"
@@ -4343,11 +5341,17 @@
       "id": "Achievement_GOSCC_12",
       "name": {
        "en": "On Rails Experience",
-       "zh-TW": "鐵道之旅"
+       "zh-TW": "鐵道之旅",
+       "ja": "鉄道体験",
+       "de": "Keine Zeit für Entgleisungen",
+       "ko": "기차 여행"
       },
       "desc": {
        "en": "Choo Choo!",
-       "zh-TW": "嘟嘟！"
+       "zh-TW": "嘟嘟！",
+       "ja": "ポッポー！",
+       "de": "Tschu-tschuu!",
+       "ko": "칙칙폭폭!"
       },
       "hidden": false,
       "rate": "32.0"
@@ -4356,11 +5360,17 @@
       "id": "Achievement_GOSCC_13",
       "name": {
        "en": "Platforming Prodigy",
-       "zh-TW": "平台神童"
+       "zh-TW": "平台神童",
+       "ja": "足場作りの天才",
+       "de": "Profi-Plattformer",
+       "ko": "등반 전문가"
       },
       "desc": {
        "en": "Helltower? More like hello-from-up-here-tower!",
-       "zh-TW": "地獄塔？我倒覺得是一覽無遺的天空塔呢！"
+       "zh-TW": "地獄塔？我倒覺得是一覽無遺的天空塔呢！",
+       "ja": "ヘルタワー？これをクリアできない人いないでしょ！",
+       "de": "Höllenturm? Eher ein himmlisches Vergnügen!",
+       "ko": "지옥의 탑? 그 정도는 식은 죽 먹기죠!"
       },
       "hidden": false,
       "rate": "7.5"
@@ -4369,11 +5379,17 @@
       "id": "Achievement_GOSCC_14",
       "name": {
        "en": "Force Triangulated",
-       "zh-TW": "三角之力"
+       "zh-TW": "三角之力",
+       "ja": "三角形のフォース",
+       "de": "Forcierte Triangulation",
+       "ko": "삼각형의 힘"
       },
       "desc": {
        "en": "Breathe some wind into your ocarina, my skyward princess!",
-       "zh-TW": "隨風吹奏你的時之笛吧，我的天空公主！"
+       "zh-TW": "隨風吹奏你的時之笛吧，我的天空公主！",
+       "ja": "天空のプリンセスよ、そのオカリナに風を吹き込むのです！",
+       "de": "Erwecke den Wind in der Okarina, meine Prinzessin des Himmels!",
+       "ko": "공주님, 오카리나에 숨결을 불어넣어 주세요!"
       },
       "hidden": true,
       "rate": "7.9"
@@ -4382,24 +5398,36 @@
       "id": "Achievement_GOSCC_15",
       "name": {
        "en": "Lost And Found",
-       "zh-TW": "失物招領"
+       "zh-TW": "失物招領",
+       "ja": "落とし物",
+       "de": "Verloren und gefunden",
+       "ko": "미아보호소"
       },
       "desc": {
        "en": "Again? Keep track of your kids!",
-       "zh-TW": "又來了？別把孩子們弄丟！"
+       "zh-TW": "又來了？別把孩子們弄丟！",
+       "ja": "また？子供の世話はちゃんとしな！",
+       "de": "Schon wieder? Behalt deine Kinder im Auge!",
+       "ko": "또요? 어서 아이들을 찾으세요!"
       },
       "hidden": false,
-      "rate": "8.5"
+      "rate": "8.4"
      },
      {
       "id": "Achievement_GOSCC_16",
       "name": {
        "en": "Mood Swing",
-       "zh-TW": "情緒波動"
+       "zh-TW": "情緒波動",
+       "ja": "気分の振れ幅",
+       "de": "Aufgeschaukelt",
+       "ko": "흔들흔들"
       },
       "desc": {
        "en": "Took things a bit too far, didn't you?",
-       "zh-TW": "有點過頭了，不是嗎？"
+       "zh-TW": "有點過頭了，不是嗎？",
+       "ja": "ちょっと遠くに飛ばしすぎちゃったみたいだね？",
+       "de": "Da hast du es etwas zu weit getrieben, oder?",
+       "ko": "너무 빨리 흔든 걸까요?"
       },
       "hidden": false,
       "rate": "6.3"
@@ -4408,11 +5436,17 @@
       "id": "Achievement_GOSCC_17",
       "name": {
        "en": "Something Fishy",
-       "zh-TW": "魚來了"
+       "zh-TW": "魚來了",
+       "ja": "魚っぽい何か",
+       "de": "Fischige Angelegenheit",
+       "ko": "맛있는 물고기"
       },
       "desc": {
        "en": "Don't feed the animals! Or do, they're adorable.",
-       "zh-TW": "請勿拍打餵食！算了，牠們好可愛啊。"
+       "zh-TW": "請勿拍打餵食！算了，牠們好可愛啊。",
+       "ja": "動物に餌を与えないで！いや、やっぱりかわいいからあげよう",
+       "de": "Tiere füttern verboten! Oder auch nicht, die sind so niedlich!",
+       "ko": "동물에게 함부로 먹이를 주지 마세요! 먹는 모습이 너무 귀엽거든요."
       },
       "hidden": false,
       "rate": "7.0"
@@ -4421,11 +5455,17 @@
       "id": "Achievement_GOSCC_18",
       "name": {
        "en": "Terror Of The Seven Seas",
-       "zh-TW": "七海之懼"
+       "zh-TW": "七海之懼",
+       "ja": "七つの海の恐怖",
+       "de": "Schrecken der sieben Weltmeere",
+       "ko": "7대양의 공포"
       },
       "desc": {
        "en": "Scurvy! Ye look smashing, captain!",
-       "zh-TW": "唉呀！你真帥啊，船長！"
+       "zh-TW": "唉呀！你真帥啊，船長！",
+       "ja": "壊血病だ！キャプテン、超カッコいいよ！",
+       "de": "Beim Klabautermann! Ihr seht umwerfend aus, Käptn!",
+       "ko": "해적이다! 선장님, 아주 멋지십니다!"
       },
       "hidden": false,
       "rate": "9.8"
@@ -4434,11 +5474,17 @@
       "id": "Achievement_GOSCC_19",
       "name": {
        "en": "Bug Sized Relaxation",
-       "zh-TW": "迷你假期"
+       "zh-TW": "迷你假期",
+       "ja": "虫サイズのくつろぎ",
+       "de": "Entspannung in Käfergröße",
+       "ko": "잠깐의 휴식"
       },
       "desc": {
        "en": "Release that tension at the root level.",
-       "zh-TW": "徹底放鬆一下。"
+       "zh-TW": "徹底放鬆一下。",
+       "ja": "根元からリラックスしよう",
+       "de": "Große Entspannung im kleinen Stil.",
+       "ko": "잠깐이라도 쉬는 게 좋죠."
       },
       "hidden": false,
       "rate": "15.9"
@@ -4447,11 +5493,17 @@
       "id": "Achievement_GOSCC_20",
       "name": {
        "en": "Meditation Maestro",
-       "zh-TW": "冥想大師"
+       "zh-TW": "冥想大師",
+       "ja": "瞑想マスター",
+       "de": "Meditationsmeister",
+       "ko": "명상의 지휘자"
       },
       "desc": {
        "en": "You reached a higher state of mind. Or at least some peace and quiet.",
-       "zh-TW": "你超脫了塵囂，只為一絲平靜。"
+       "zh-TW": "你超脫了塵囂，只為一絲平靜。",
+       "ja": "思考が次のレベルへ昇華した。少なくとも、平和で静かな場所だ",
+       "de": "Du hast einen höheren Bewusstseinszustand erreicht. Oder zumindest etwas Ruhe und Frieden.",
+       "ko": "정신이 맑아진 것 같네요. 적어도 평정심은 되찾았으니까요."
       },
       "hidden": false,
       "rate": "9.7"
@@ -4500,7 +5552,10 @@
    "store": {
     "name": {
      "en": "PAYDAY 3",
-     "zh-TW": "PAYDAY 3"
+     "zh-TW": "PAYDAY 3",
+     "ja": "PAYDAY 3",
+     "de": "PAYDAY 3",
+     "ko": "PAYDAY 3"
     },
     "released": "2023-09-21",
     "tags": [
@@ -4565,10 +5620,10 @@
     ],
     "controller": "partial",
     "deck": 2,
-    "reviews": 51866,
+    "reviews": 52014,
     "positive": 47,
     "score": 5,
-    "players": 1177,
+    "players": 1247,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1272080/084d685595c32bd752e0a49d217d47a1c788ef7d/header_alt_assets_9.jpg?t=1797524403",
     "price": {
      "US": {
@@ -4580,9 +5635,30 @@
       "initial": 52400,
       "final": 26200,
       "discount": 50
+     },
+     "JP": {
+      "initial": 350000,
+      "final": 175000,
+      "discount": 50
+     },
+     "DE": {
+      "initial": 2849,
+      "final": 1424,
+      "discount": 50
+     },
+     "KR": {
+      "initial": 3040000,
+      "final": 1520000,
+      "discount": 50
      }
     },
     "news": [
+     {
+      "title": "Thank You for 2026!",
+      "date": 1797960633,
+      "feed": "Community Announcements",
+      "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1852363463752281"
+     },
      {
       "title": "New Seasonal Risk \"Sleigh and Spray\" is now live!",
       "date": 1797845145,
@@ -4606,12 +5682,6 @@
       "date": 1797438638,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1852363463725324"
-     },
-     {
-      "title": "PAYDAY 3: High-Tech Crimebond Now Available!",
-      "date": 1797334245,
-      "feed": "Community Announcements",
-      "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1851729137133161"
      }
     ],
     "dlc": [
@@ -4738,7 +5808,10 @@
    "store": {
     "name": {
      "en": "Euro Truck Simulator 2",
-     "zh-TW": "Euro Truck Simulator 2"
+     "zh-TW": "Euro Truck Simulator 2",
+     "ja": "Euro Truck Simulator 2",
+     "de": "Euro Truck Simulator 2",
+     "ko": "Euro Truck Simulator 2"
     },
     "released": "2012-10-12",
     "tags": [
@@ -4820,7 +5893,7 @@
     "reviews": 774121,
     "positive": 97,
     "score": 9,
-    "players": 19131,
+    "players": 13060,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/227300/9a81dc3126c56637297b654f9dcac057cfd79b77/header.jpg?t=1797325380",
     "price": {
      "US": {
@@ -4832,9 +5905,30 @@
       "initial": 45500,
       "final": 11300,
       "discount": 75
+     },
+     "JP": {
+      "initial": 299900,
+      "final": 74900,
+      "discount": 75
+     },
+     "DE": {
+      "initial": 1999,
+      "final": 499,
+      "discount": 75
+     },
+     "KR": {
+      "initial": 2700000,
+      "final": 675000,
+      "discount": 75
      }
     },
     "news": [
+     {
+      "title": "Happy Holidays 2026!",
+      "date": 1798041644,
+      "feed": "Community Announcements",
+      "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1852363463756021"
+     },
      {
       "title": "New Merch Store Powered by Xzone",
       "date": 1797696052,
@@ -4858,12 +5952,6 @@
       "date": 1796400017,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1851095567578763"
-     },
-     {
-      "title": "Community Spotlight: Coaches",
-      "date": 1796140834,
-      "feed": "Community Announcements",
-      "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1850460853004019"
      }
     ],
     "dlc": [
@@ -5537,7 +6625,10 @@
    "store": {
     "name": {
      "en": "The Witcher 3: Wild Hunt — Remastered",
-     "zh-TW": "巫師3：狂獵 — 重製版"
+     "zh-TW": "巫師3：狂獵 — 重製版",
+     "ja": "ウィッチャー３　ワイルドハント　リマスター",
+     "de": "The Witcher 3: Wild Hunt — Remastered",
+     "ko": "The Witcher 3: Wild Hunt — Remastered"
     },
     "released": "2015-05-18",
     "tags": [
@@ -5610,7 +6701,7 @@
     "reviews": 859800,
     "positive": 96,
     "score": 9,
-    "players": 13558,
+    "players": 11087,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/292030/4b5b1ba5061b8a992cc69ac58b4245434edb4296/header.jpg?t=1797005586",
     "price": {
      "US": {
@@ -5621,6 +6712,21 @@
      "TW": {
       "initial": 99900,
       "final": 39900,
+      "discount": 60
+     },
+     "JP": {
+      "initial": 649000,
+      "final": 259600,
+      "discount": 60
+     },
+     "DE": {
+      "initial": 4999,
+      "final": 1999,
+      "discount": 60
+     },
+     "KR": {
+      "initial": 5490000,
+      "final": 2196000,
       "discount": 60
      }
     },
@@ -5677,19 +6783,28 @@
     "rating": 2,
     "text": {
      "en": "Too hectic alone",
-     "zh-TW": "一個人玩太手忙腳亂"
+     "zh-TW": "一個人玩太手忙腳亂",
+     "ja": "一人だと忙しすぎる",
+     "de": "Allein zu hektisch",
+     "ko": "혼자 하기에는 너무 정신없음"
     },
     "myTags": [
      {
       "en": "With the family",
-      "zh-TW": "和家人玩"
+      "zh-TW": "和家人玩",
+      "ja": "家族と",
+      "de": "Mit der Familie",
+      "ko": "가족과 함께"
      }
     ]
    },
    "store": {
     "name": {
      "en": "Overcooked! 2",
-     "zh-TW": "Overcooked! 2"
+     "zh-TW": "Overcooked! 2",
+     "ja": "Overcooked! 2",
+     "de": "Overcooked! 2",
+     "ko": "Overcooked! 2"
     },
     "released": "2018-08-07",
     "tags": [
@@ -5750,11 +6865,11 @@
     ],
     "controller": "full",
     "deck": 3,
-    "reviews": 63191,
+    "reviews": 63292,
     "positive": 90,
     "score": 8,
-    "players": 6585,
-    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/728880/9305414f49b2f7aee7f7198dc507d6b66383fdd6/header.jpg?t=1797606594",
+    "players": 4271,
+    "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/728880/9305414f49b2f7aee7f7198dc507d6b66383fdd6/header.jpg?t=1797850430",
     "price": {
      "US": {
       "initial": 2499,
@@ -5764,6 +6879,21 @@
      "TW": {
       "initial": 67500,
       "final": 16800,
+      "discount": 75
+     },
+     "JP": {
+      "initial": 257000,
+      "final": 64200,
+      "discount": 75
+     },
+     "DE": {
+      "initial": 2299,
+      "final": 574,
+      "discount": 75
+     },
+     "KR": {
+      "initial": 2600000,
+      "final": 650000,
       "discount": 75
      }
     },
@@ -5849,13 +6979,19 @@
     "rating": null,
     "text": {
      "en": "Wait for a sale?",
-     "zh-TW": "等特價？"
+     "zh-TW": "等特價？",
+     "ja": "セールを待つ？",
+     "de": "Auf ein Angebot warten?",
+     "ko": "할인할 때까지 기다릴까?"
     }
    },
    "store": {
     "name": {
      "en": "Cities: Skylines II",
-     "zh-TW": "Cities: Skylines II"
+     "zh-TW": "Cities: Skylines II",
+     "ja": "Cities: Skylines II",
+     "de": "Cities: Skylines II",
+     "ko": "Cities: Skylines II"
     },
     "released": "2023-10-24",
     "tags": [
@@ -5903,10 +7039,10 @@
     ],
     "controller": "full",
     "deck": 1,
-    "reviews": 66124,
+    "reviews": 66292,
     "positive": 58,
     "score": 5,
-    "players": 7350,
+    "players": 7199,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/949230/header.jpg?t=1796220173",
     "price": {
      "US": {
@@ -5917,6 +7053,21 @@
      "TW": {
       "initial": 139800,
       "final": 97800,
+      "discount": 30
+     },
+     "JP": {
+      "initial": 699000,
+      "final": 489300,
+      "discount": 30
+     },
+     "DE": {
+      "initial": 4999,
+      "final": 3499,
+      "discount": 30
+     },
+     "KR": {
+      "initial": 5500000,
+      "final": 3850000,
       "discount": 30
      }
     },
@@ -6144,7 +7295,10 @@
    "store": {
     "name": {
      "en": "Forza Horizon 5",
-     "zh-TW": "Forza Horizon 5"
+     "zh-TW": "Forza Horizon 5",
+     "ja": "Forza Horizon 5",
+     "de": "Forza Horizon 5",
+     "ko": "Forza Horizon 5"
     },
     "released": "2021-11-08",
     "tags": [
@@ -6204,10 +7358,10 @@
     ],
     "controller": "full",
     "deck": 2,
-    "reviews": 264996,
+    "reviews": 265343,
     "positive": 89,
     "score": 8,
-    "players": 6548,
+    "players": 4835,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1551360/header.jpg?t=1788546569",
     "price": {
      "US": {
@@ -6218,6 +7372,21 @@
      "TW": {
       "initial": 168800,
       "final": 67500,
+      "discount": 60
+     },
+     "JP": {
+      "initial": 759000,
+      "final": 303600,
+      "discount": 60
+     },
+     "DE": {
+      "initial": 5999,
+      "final": 2399,
+      "discount": 60
+     },
+     "KR": {
+      "initial": 5990000,
+      "final": 2396000,
       "discount": 60
      }
     },
@@ -6534,35 +7703,50 @@
       "id": 1648020,
       "name": {
        "en": "Forza Horizon 5 Car Pass",
-       "zh-TW": "Forza Horizon 5 車輛 Pass"
+       "zh-TW": "Forza Horizon 5 車輛 Pass",
+       "ja": "Forza Horizon 5 カー パス",
+       "de": "Autopass für Forza Horizon 5",
+       "ko": "Forza Horizon 5 자동차 패스"
       }
      },
      {
       "id": 1613285,
       "name": {
        "en": "Forza Horizon 5 Treasure Map",
-       "zh-TW": "Forza Horizon 5 藏寶圖"
+       "zh-TW": "Forza Horizon 5 藏寶圖",
+       "ja": "Forza Horizon 5 宝の地図",
+       "de": "Schatzkarte für Forza Horizon 5",
+       "ko": "Forza Horizon 5 보물 지도"
       }
      },
      {
       "id": 1613284,
       "name": {
        "en": "Forza Horizon 5 Welcome Pack",
-       "zh-TW": "Forza Horizon 5 歡迎套件"
+       "zh-TW": "Forza Horizon 5 歡迎套件",
+       "ja": "Forza Horizon 5 ウェルカム パック",
+       "de": "Forza Horizon 5 Willkommenspaket",
+       "ko": "Forza Horizon 5 환영 팩"
       }
      },
      {
       "id": 1613283,
       "name": {
        "en": "Forza Horizon 5 VIP",
-       "zh-TW": "Forza Horizon 5 VIP 會員資格"
+       "zh-TW": "Forza Horizon 5 VIP 會員資格",
+       "ja": "Forza Horizon 5 VIP メンバーシップ",
+       "de": "Forza Horizon 5 VIP-Mitgliedschaft",
+       "ko": "Forza Horizon 5 VIP 멤버십"
       }
      },
      {
       "id": 1613282,
       "name": {
        "en": "Forza Horizon 5 Formula Drift Pack",
-       "zh-TW": "Forza Horizon 5 Formula Drift 套件"
+       "zh-TW": "Forza Horizon 5 Formula Drift 套件",
+       "ja": "Forza Horizon 5 Formula Drift パック",
+       "de": "Forza Horizon 5 – ''Formula Drift''-Paket",
+       "ko": "Forza Horizon 5 Formula Drift 팩"
       }
      },
      {
@@ -6588,7 +7772,10 @@
    "store": {
     "name": {
      "en": "Inscryption",
-     "zh-TW": "Inscryption"
+     "zh-TW": "Inscryption",
+     "ja": "Inscryption",
+     "de": "Inscryption",
+     "ko": "Inscryption"
     },
     "released": "2021-10-19",
     "tags": [
@@ -6639,7 +7826,7 @@
     "reviews": 137439,
     "positive": 96,
     "score": 9,
-    "players": 2759,
+    "players": 2181,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1092790/header.jpg?t=1777572925",
     "price": {
      "US": {
@@ -6650,6 +7837,21 @@
      "TW": {
       "initial": 37800,
       "final": 9400,
+      "discount": 75
+     },
+     "JP": {
+      "initial": 205000,
+      "final": 51200,
+      "discount": 75
+     },
+     "DE": {
+      "initial": 1999,
+      "final": 499,
+      "discount": 75
+     },
+     "KR": {
+      "initial": 2200000,
+      "final": 550000,
       "discount": 75
      }
     },
@@ -6698,23 +7900,35 @@
     "rating": 4,
     "text": {
      "en": "Unlock every character",
-     "zh-TW": "把角色全部解鎖"
+     "zh-TW": "把角色全部解鎖",
+     "ja": "全キャラクターを解放する",
+     "de": "Alle Charaktere freischalten",
+     "ko": "모든 캐릭터 해금하기"
     },
     "myTags": [
      {
       "en": "Evenings",
-      "zh-TW": "睡前玩"
+      "zh-TW": "睡前玩",
+      "ja": "寝る前に",
+      "de": "Abends",
+      "ko": "자기 전에"
      },
      {
       "en": "Controller",
-      "zh-TW": "適合手把"
+      "zh-TW": "適合手把",
+      "ja": "コントローラー向き",
+      "de": "Mit Controller",
+      "ko": "컨트롤러용"
      }
     ]
    },
    "store": {
     "name": {
      "en": "Vampire Survivors",
-     "zh-TW": "Vampire Survivors"
+     "zh-TW": "Vampire Survivors",
+     "ja": "Vampire Survivors",
+     "de": "Vampire Survivors",
+     "ko": "Vampire Survivors"
     },
     "released": "2022-10-20",
     "tags": [
@@ -6769,10 +7983,10 @@
     ],
     "controller": "full",
     "deck": 3,
-    "reviews": 254857,
+    "reviews": 254996,
     "positive": 98,
     "score": 9,
-    "players": 3021,
+    "players": 3516,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1794680/2ca07b690dde645771125ed9d9206c4c5fde4dd4/header.jpg?t=1797451797",
     "price": {
      "US": {
@@ -6783,6 +7997,21 @@
      "TW": {
       "initial": 11000,
       "final": 8200,
+      "discount": 25
+     },
+     "JP": {
+      "initial": 49900,
+      "final": 37400,
+      "discount": 25
+     },
+     "DE": {
+      "initial": 499,
+      "final": 374,
+      "discount": 25
+     },
+     "KR": {
+      "initial": 500000,
+      "final": 375000,
       "discount": 25
      }
     },
@@ -6884,7 +8113,10 @@
    "store": {
     "name": {
      "en": "Hades",
-     "zh-TW": "Hades"
+     "zh-TW": "Hades",
+     "ja": "Hades",
+     "de": "Hades",
+     "ko": "Hades"
     },
     "released": "2020-09-17",
     "tags": [
@@ -6939,7 +8171,7 @@
     "reviews": 289325,
     "positive": 97,
     "score": 9,
-    "players": 3366,
+    "players": 3696,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1145360/header.jpg?t=1758127023",
     "price": {
      "US": {
@@ -6950,6 +8182,21 @@
      "TW": {
       "initial": 40800,
       "final": 10200,
+      "discount": 75
+     },
+     "JP": {
+      "initial": 280000,
+      "final": 70000,
+      "discount": 75
+     },
+     "DE": {
+      "initial": 2450,
+      "final": 612,
+      "discount": 75
+     },
+     "KR": {
+      "initial": 2700000,
+      "final": 675000,
       "discount": 75
      }
     },
@@ -6996,7 +8243,10 @@
    "store": {
     "name": {
      "en": "Red Dead Redemption 2",
-     "zh-TW": "Red Dead Redemption 2"
+     "zh-TW": "Red Dead Redemption 2",
+     "ja": "Red Dead Redemption 2",
+     "de": "Red Dead Redemption 2",
+     "ko": "Red Dead Redemption 2"
     },
     "released": "2019-12-05",
     "tags": [
@@ -7054,7 +8304,7 @@
     "reviews": 894500,
     "positive": 92,
     "score": 8,
-    "players": 34020,
+    "players": 33686,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1174180/header.jpg?t=1759502961",
     "price": {
      "US": {
@@ -7065,6 +8315,21 @@
      "TW": {
       "initial": 179000,
       "final": 44700,
+      "discount": 75
+     },
+     "JP": {
+      "initial": 861800,
+      "final": 215400,
+      "discount": 75
+     },
+     "DE": {
+      "initial": 5999,
+      "final": 1499,
+      "discount": 75
+     },
+     "KR": {
+      "initial": 7300000,
+      "final": 1825000,
       "discount": 75
      }
     },
@@ -7111,7 +8376,10 @@
    "store": {
     "name": {
      "en": "A Short Hike",
-     "zh-TW": "A Short Hike"
+     "zh-TW": "A Short Hike",
+     "ja": "A Short Hike",
+     "de": "A Short Hike",
+     "ko": "A Short Hike"
     },
     "released": "2019-07-30",
     "tags": [
@@ -7132,8 +8400,8 @@
      5411,
      7208,
      15045,
-     5900,
      97376,
+     5900,
      4136
     ],
     "categories": [
@@ -7158,10 +8426,10 @@
     ],
     "controller": "full",
     "deck": 3,
-    "reviews": 19644,
+    "reviews": 19689,
     "positive": 99,
     "score": 9,
-    "players": 34,
+    "players": 40,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1055540/header.jpg?t=1797389488",
     "price": {
      "US": {
@@ -7172,6 +8440,21 @@
      "TW": {
       "initial": 15200,
       "final": 8300,
+      "discount": 45
+     },
+     "JP": {
+      "initial": 82000,
+      "final": 45100,
+      "discount": 45
+     },
+     "DE": {
+      "initial": 659,
+      "final": 362,
+      "discount": 45
+     },
+     "KR": {
+      "initial": 850000,
+      "final": 467000,
       "discount": 45
      }
     },
@@ -7223,7 +8506,10 @@
    "store": {
     "name": {
      "en": "Subnautica",
-     "zh-TW": "Subnautica"
+     "zh-TW": "Subnautica",
+     "ja": "サブノーティカ",
+     "de": "Subnautica",
+     "ko": "서브노티카"
     },
     "released": "2018-01-23",
     "tags": [
@@ -7291,7 +8577,7 @@
     "reviews": 345643,
     "positive": 97,
     "score": 9,
-    "players": 2711,
+    "players": 2652,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/264710/header.jpg?t=1797241335",
     "price": {
      "US": {
@@ -7302,6 +8588,21 @@
      "TW": {
       "initial": 89900,
       "final": 22400,
+      "discount": 75
+     },
+     "JP": {
+      "initial": 430000,
+      "final": 107500,
+      "discount": 75
+     },
+     "DE": {
+      "initial": 2999,
+      "final": 749,
+      "discount": 75
+     },
+     "KR": {
+      "initial": 3370000,
+      "final": 842000,
       "discount": 75
      }
     },
@@ -7348,7 +8649,10 @@
    "store": {
     "name": {
      "en": "DAVE THE DIVER",
-     "zh-TW": "潛水員戴夫 DAVE THE DIVER"
+     "zh-TW": "潛水員戴夫 DAVE THE DIVER",
+     "ja": "デイヴ・ザ・ダイバー",
+     "de": "DAVE THE DIVER",
+     "ko": "데이브 더 다이버"
     },
     "released": "2023-06-28",
     "tags": [
@@ -7403,10 +8707,10 @@
     ],
     "controller": "full",
     "deck": 3,
-    "reviews": 146625,
+    "reviews": 146733,
     "positive": 96,
     "score": 9,
-    "players": 6424,
+    "players": 6115,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1868140/81bdb3bce15d27ca1b4554a642d91096e89be229/header.jpg?t=1791478061",
     "price": {
      "US": {
@@ -7417,6 +8721,21 @@
      "TW": {
       "initial": 35000,
       "final": 17500,
+      "discount": 50
+     },
+     "JP": {
+      "initial": 240000,
+      "final": 120000,
+      "discount": 50
+     },
+     "DE": {
+      "initial": 1999,
+      "final": 999,
+      "discount": 50
+     },
+     "KR": {
+      "initial": 2400000,
+      "final": 1200000,
       "discount": 50
      }
     },
@@ -7457,49 +8776,63 @@
       "id": 5246570,
       "name": {
        "en": "DAVE THE DIVER - Subnautica 2 Content Pack",
-       "zh-TW": "潛水員戴夫 - 深海迷航 2 Content Pack"
+       "zh-TW": "潛水員戴夫 - 深海迷航 2 Content Pack",
+       "ja": "デイヴ・ザ・ダイバー サブノーティカ２ Content Pack",
+       "ko": "데이브 더 다이버 - 서브노티카 2 Content Pack"
       }
      },
      {
       "id": 4394810,
       "name": {
        "en": "DAVE THE DIVER - In the Jungle Content Pack",
-       "zh-TW": "潛水員戴夫－叢林 Content Pack"
+       "zh-TW": "潛水員戴夫－叢林 Content Pack",
+       "ja": "デイヴ・ザ・ダイバー イン・ザ・ジャングル Content Pack",
+       "ko": "데이브 더 다이버 - 인 더 정글 Content Pack"
       }
      },
      {
       "id": 4158580,
       "name": {
        "en": "DAVE THE DIVER - GGST Content Pack",
-       "zh-TW": "潛水員戴夫 - GGST Content Pack"
+       "zh-TW": "潛水員戴夫 - GGST Content Pack",
+       "ja": "デイヴ・ザ・ダイバー - GGST Content Pack",
+       "ko": "데이브 더 다이버 - GGST Content Pack"
       }
      },
      {
       "id": 3543180,
       "name": {
        "en": "DAVE THE DIVER - Ichiban's Holiday Content Pack",
-       "zh-TW": "潛水員戴夫：一番的休日"
+       "zh-TW": "潛水員戴夫：一番的休日",
+       "ja": "デイヴ・ザ・ダイバー 一番の休日 Content Pack",
+       "ko": "데이브 더 다이버 - 이치반의 휴일 Content Pack"
       }
      },
      {
       "id": 2841140,
       "name": {
        "en": "DAVE THE DIVER - Godzilla Content Pack",
-       "zh-TW": "潛水員戴夫 哥吉拉 Content Pack"
+       "zh-TW": "潛水員戴夫 哥吉拉 Content Pack",
+       "ja": "デイヴ・ザ・ダイバー ゴジラ Content Pack",
+       "ko": "데이브 더 다이버 - Godzilla Content Pack"
       }
      },
      {
       "id": 2677020,
       "name": {
        "en": "DAVE THE DIVER - DREDGE Content Pack",
-       "zh-TW": "潛水員戴夫 漁帆暗湧 Content Pack"
+       "zh-TW": "潛水員戴夫 漁帆暗湧 Content Pack",
+       "ja": "デイヴ・ザ・ダイバー ドレッジ Content Pack",
+       "ko": "데이브 더 다이버 - 드렛지 Content Pack"
       }
      },
      {
       "id": 2492320,
       "name": {
        "en": "DAVE THE DIVER Digital Extra",
-       "zh-TW": "潛水員戴夫 Digital Extra"
+       "zh-TW": "潛水員戴夫 Digital Extra",
+       "ja": "デイヴ・ザ・ダイバー Digital Extra",
+       "ko": "데이브 더 다이버 Digital Extra"
       }
      }
     ]
@@ -7513,7 +8846,10 @@
    "store": {
     "name": {
      "en": "Factorio",
-     "zh-TW": "Factorio"
+     "zh-TW": "Factorio",
+     "ja": "Factorio",
+     "de": "Factorio",
+     "ko": "Factorio"
     },
     "released": "2020-08-14",
     "tags": [
@@ -7593,10 +8929,10 @@
     ],
     "controller": "partial",
     "deck": 3,
-    "reviews": 194969,
+    "reviews": 195102,
     "positive": 97,
     "score": 9,
-    "players": 9597,
+    "players": 9657,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/427520/ab9a2df0a77caebde20dc45adc021de8cdcf7cc5/header.jpg?t=1792752343",
     "price": {
      "US": {
@@ -7607,6 +8943,21 @@
      "TW": {
       "initial": 60000,
       "final": 60000,
+      "discount": 0
+     },
+     "JP": {
+      "initial": 400000,
+      "final": 400000,
+      "discount": 0
+     },
+     "DE": {
+      "initial": 3200,
+      "final": 3200,
+      "discount": 0
+     },
+     "KR": {
+      "initial": 4000000,
+      "final": 4000000,
       "discount": 0
      }
     },
@@ -7662,23 +9013,35 @@
     "rating": 5,
     "text": {
      "en": "Co-op with the family",
-     "zh-TW": "和家人一起合作玩"
+     "zh-TW": "和家人一起合作玩",
+     "ja": "家族と協力プレイ",
+     "de": "Koop mit der Familie",
+     "ko": "가족과 협동 플레이"
     },
     "myTags": [
      {
       "en": "With the family",
-      "zh-TW": "和家人玩"
+      "zh-TW": "和家人玩",
+      "ja": "家族と",
+      "de": "Mit der Familie",
+      "ko": "가족과 함께"
      },
      {
       "en": "Controller",
-      "zh-TW": "適合手把"
+      "zh-TW": "適合手把",
+      "ja": "コントローラー向き",
+      "de": "Mit Controller",
+      "ko": "컨트롤러용"
      }
     ]
    },
    "store": {
     "name": {
      "en": "Terraria",
-     "zh-TW": "Terraria"
+     "zh-TW": "Terraria",
+     "ja": "Terraria",
+     "de": "Terraria",
+     "ko": "Terraria"
     },
     "released": "2011-05-16",
     "tags": [
@@ -7739,7 +9102,7 @@
     "reviews": 1255429,
     "positive": 97,
     "score": 9,
-    "players": 25196,
+    "players": 26994,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/105600/header.jpg?t=1792530636",
     "price": {
      "US": {
@@ -7750,6 +9113,21 @@
      "TW": {
       "initial": 18800,
       "final": 9400,
+      "discount": 50
+     },
+     "JP": {
+      "initial": 120000,
+      "final": 60000,
+      "discount": 50
+     },
+     "DE": {
+      "initial": 975,
+      "final": 487,
+      "discount": 50
+     },
+     "KR": {
+      "initial": 1100000,
+      "final": 550000,
       "discount": 50
      }
     },
@@ -7796,7 +9174,10 @@
    "store": {
     "name": {
      "en": "Dead Cells",
-     "zh-TW": "Dead Cells"
+     "zh-TW": "Dead Cells",
+     "ja": "Dead Cells",
+     "de": "Dead Cells",
+     "ko": "Dead Cells"
     },
     "released": "2018-08-06",
     "tags": [
@@ -7855,7 +9236,7 @@
     "reviews": 158232,
     "positive": 97,
     "score": 9,
-    "players": 2425,
+    "players": 2005,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/588650/header.jpg?t=1796953849",
     "price": {
      "US": {
@@ -7866,6 +9247,21 @@
      "TW": {
       "initial": 69800,
       "final": 34900,
+      "discount": 50
+     },
+     "JP": {
+      "initial": 248000,
+      "final": 124000,
+      "discount": 50
+     },
+     "DE": {
+      "initial": 2499,
+      "final": 1249,
+      "discount": 50
+     },
+     "KR": {
+      "initial": 2580000,
+      "final": 1290000,
       "discount": 50
      }
     },
@@ -7943,7 +9339,10 @@
    "store": {
     "name": {
      "en": "Cyberpunk 2077",
-     "zh-TW": "Cyberpunk 2077"
+     "zh-TW": "Cyberpunk 2077",
+     "ja": "サイバーパンク2077",
+     "de": "Cyberpunk 2077",
+     "ko": "Cyberpunk 2077"
     },
     "released": "2020-12-09",
     "tags": [
@@ -8016,7 +9415,7 @@
     "reviews": 920463,
     "positive": 87,
     "score": 8,
-    "players": 34848,
+    "players": 36269,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1091500/e9047d8ec47ae3d94bb8b464fb0fc9e9972b4ac7/header.jpg?t=1794474878",
     "price": {
      "US": {
@@ -8027,6 +9426,21 @@
      "TW": {
       "initial": 159900,
       "final": 47900,
+      "discount": 70
+     },
+     "JP": {
+      "initial": 877800,
+      "final": 263300,
+      "discount": 70
+     },
+     "DE": {
+      "initial": 5999,
+      "final": 1799,
+      "discount": 70
+     },
+     "KR": {
+      "initial": 6600000,
+      "final": 1980000,
       "discount": 70
      }
     },
@@ -8067,7 +9481,9 @@
       "id": 2138330,
       "name": {
        "en": "Cyberpunk 2077: Phantom Liberty",
-       "zh-TW": "《電馭叛客 2077：自由幻局》"
+       "zh-TW": "《電馭叛客 2077：自由幻局》",
+       "ja": "サイバーパンク2077：仮初めの自由",
+       "ko": "사이버펑크 2077: 팬텀 리버티"
       }
      },
      {
@@ -8093,7 +9509,10 @@
    "store": {
     "name": {
      "en": "No Man's Sky",
-     "zh-TW": "No Man's Sky 無人深空"
+     "zh-TW": "No Man's Sky 無人深空",
+     "ja": "No Man's Sky",
+     "de": "No Man's Sky",
+     "ko": "No Man's Sky"
     },
     "released": "2016-08-12",
     "tags": [
@@ -8174,7 +9593,7 @@
     "reviews": 325054,
     "positive": 84,
     "score": 8,
-    "players": 4836,
+    "players": 5757,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/275850/84d0df065c36eb8ded7bdf0d8fccd19d43b6c005/header.jpg?t=1795617043",
     "price": {
      "US": {
@@ -8186,9 +9605,30 @@
       "initial": 89800,
       "final": 35900,
       "discount": 60
+     },
+     "JP": {
+      "initial": 650000,
+      "final": 260000,
+      "discount": 60
+     },
+     "DE": {
+      "initial": 5899,
+      "final": 2359,
+      "discount": 60
+     },
+     "KR": {
+      "initial": 6300000,
+      "final": 2520000,
+      "discount": 60
      }
     },
     "news": [
+     {
+      "title": "Celebrating our 7th Labor of Love Nomination with Anniversary Expedition Redux",
+      "date": 1798024110,
+      "feed": "Community Announcements",
+      "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1852363463754882"
+     },
      {
       "title": "5 Labor of Love nominations without a win. Could our 10th year be the one?",
       "date": 1795616465,
@@ -8212,12 +9652,6 @@
       "date": 1789631316,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1844115010491191"
-     },
-     {
-      "title": "A complete overhaul to space arrives in the form of No Man's Sky COSMOS (7.0)",
-      "date": 1788958812,
-      "feed": "Community Announcements",
-      "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1843481262688949"
      }
     ],
     "dlc": [
@@ -8243,7 +9677,10 @@
    "store": {
     "name": {
      "en": "Starfield",
-     "zh-TW": "Starfield"
+     "zh-TW": "Starfield",
+     "ja": "Starfield",
+     "de": "Starfield",
+     "ko": "Starfield"
     },
     "released": "2023-09-05",
     "tags": [
@@ -8294,10 +9731,10 @@
     ],
     "controller": "full",
     "deck": 1,
-    "reviews": 116083,
+    "reviews": 116138,
     "positive": 58,
     "score": 5,
-    "players": 2092,
+    "players": 2603,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1716740/header.jpg?t=1786648030",
     "price": {
      "US": {
@@ -8308,6 +9745,21 @@
      "TW": {
       "initial": 149000,
       "final": 74500,
+      "discount": 50
+     },
+     "JP": {
+      "initial": 605000,
+      "final": 302500,
+      "discount": 50
+     },
+     "DE": {
+      "initial": 4999,
+      "final": 2499,
+      "discount": 50
+     },
+     "KR": {
+      "initial": 5430000,
+      "final": 2715000,
       "discount": 50
      }
     },
@@ -8354,7 +9806,8 @@
       "id": 2792440,
       "name": {
        "en": "Starfield - Creations",
-       "zh-TW": "Starfield：創作"
+       "zh-TW": "Starfield：創作",
+       "de": "Starfield – Creations"
       }
      },
      {
@@ -8367,7 +9820,9 @@
       "id": 2401180,
       "name": {
        "en": "STARFIELD DIGITAL PREMIUM EDITION UPGRADE",
-       "zh-TW": "《STARFIELD》數位高級版升級"
+       "zh-TW": "《STARFIELD》數位高級版升級",
+       "de": "STARFIELD DIGITALE PREMIUM EDITION (UPGRADE)",
+       "ko": "STARFIELD 디지털 PREMIUM EDITION 업그레이드"
       }
      }
     ]
@@ -8381,7 +9836,10 @@
    "store": {
     "name": {
      "en": "Sekiro™: Shadows Die Twice - GOTY Edition",
-     "zh-TW": "Sekiro™: Shadows Die Twice - GOTY Edition"
+     "zh-TW": "Sekiro™: Shadows Die Twice - GOTY Edition",
+     "ja": "Sekiro™: Shadows Die Twice - GOTY Edition",
+     "de": "Sekiro™: Shadows Die Twice - GOTY Edition",
+     "ko": "Sekiro™: Shadows Die Twice - GOTY Edition"
     },
     "released": "2019-03-21",
     "tags": [
@@ -8436,7 +9894,7 @@
     "reviews": 264897,
     "positive": 95,
     "score": 9,
-    "players": 4436,
+    "players": 4150,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/814380/header.jpg?t=1762888662",
     "price": {
      "US": {
@@ -8447,6 +9905,21 @@
      "TW": {
       "initial": 159000,
       "final": 79500,
+      "discount": 50
+     },
+     "JP": {
+      "initial": 836000,
+      "final": 418000,
+      "discount": 50
+     },
+     "DE": {
+      "initial": 5999,
+      "final": 2999,
+      "discount": 50
+     },
+     "KR": {
+      "initial": 7500000,
+      "final": 3750000,
       "discount": 50
      }
     },
@@ -8469,7 +9942,10 @@
    "store": {
     "name": {
      "en": "XCOM® 2",
-     "zh-TW": "XCOM® 2"
+     "zh-TW": "XCOM® 2",
+     "ja": "XCOM® 2",
+     "de": "XCOM® 2",
+     "ko": "XCOM® 2"
     },
     "released": "2016-02-04",
     "tags": [
@@ -8518,10 +9994,10 @@
     ],
     "controller": "none",
     "deck": 2,
-    "reviews": 80805,
+    "reviews": 80823,
     "positive": 84,
     "score": 8,
-    "players": 1709,
+    "players": 1997,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/268500/header.jpg?t=1797629754",
     "price": {
      "US": {
@@ -8532,6 +10008,21 @@
      "TW": {
       "initial": 59900,
       "final": 8900,
+      "discount": 85
+     },
+     "JP": {
+      "initial": 298000,
+      "final": 44700,
+      "discount": 85
+     },
+     "DE": {
+      "initial": 1999,
+      "final": 299,
+      "discount": 85
+     },
+     "KR": {
+      "initial": 2450000,
+      "final": 367000,
       "discount": 85
      }
     },
@@ -8609,7 +10100,10 @@
    "store": {
     "name": {
      "en": "Cities: Skylines",
-     "zh-TW": "Cities: Skylines"
+     "zh-TW": "Cities: Skylines",
+     "ja": "Cities: Skylines",
+     "de": "Cities: Skylines",
+     "ko": "Cities: Skylines"
     },
     "released": "2015-03-10",
     "tags": [
@@ -8661,7 +10155,7 @@
     "reviews": 220952,
     "positive": 92,
     "score": 8,
-    "players": 6197,
+    "players": 5732,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/255710/header.jpg?t=1797529722",
     "price": {
      "US": {
@@ -8672,6 +10166,21 @@
      "TW": {
       "initial": 76800,
       "final": 23000,
+      "discount": 70
+     },
+     "JP": {
+      "initial": 399000,
+      "final": 119700,
+      "discount": 70
+     },
+     "DE": {
+      "initial": 2799,
+      "final": 839,
+      "discount": 70
+     },
+     "KR": {
+      "initial": 3300000,
+      "final": 990000,
       "discount": 70
      }
     },
@@ -9193,7 +10702,10 @@
    "store": {
     "name": {
      "en": "Hollow Knight: Silksong",
-     "zh-TW": "Hollow Knight: Silksong"
+     "zh-TW": "Hollow Knight: Silksong",
+     "ja": "Hollow Knight: Silksong",
+     "de": "Hollow Knight: Silksong",
+     "ko": "Hollow Knight: Silksong"
     },
     "released": "2025-09-04",
     "tags": [
@@ -9252,10 +10764,10 @@
     ],
     "controller": "full",
     "deck": 3,
-    "reviews": 411564,
+    "reviews": 413583,
     "positive": 90,
     "score": 8,
-    "players": 25422,
+    "players": 23985,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1030300/825cc71ed73a41c2c172be2ed8c4d970838a4720/header.jpg?t=1797001238",
     "price": {
      "US": {
@@ -9267,9 +10779,30 @@
       "initial": 32800,
       "final": 24600,
       "discount": 25
+     },
+     "JP": {
+      "initial": 230000,
+      "final": 172500,
+      "discount": 25
+     },
+     "DE": {
+      "initial": 1950,
+      "final": 1462,
+      "discount": 25
+     },
+     "KR": {
+      "initial": 2150000,
+      "final": 1612000,
+      "discount": 25
      }
     },
     "news": [
+     {
+      "title": "Patch Version 1.1.33502 Now Live",
+      "date": 1797998215,
+      "feed": "Community Announcements",
+      "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1852363463753796"
+     },
      {
       "title": "Patch Version 1.1.33404 Now Live",
       "date": 1797237930,
@@ -9293,12 +10826,6 @@
       "date": 1773631445,
       "feed": "Community Announcements",
       "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1826992588600612"
-     },
-     {
-      "title": "Hollow Knight: Silksong - Sea of Sorrow is coming in 2026!",
-      "date": 1765856243,
-      "feed": "Community Announcements",
-      "url": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1818752592134652"
      }
     ],
     "dlc": []
@@ -9310,7 +10837,10 @@
    "store": {
     "name": {
      "en": "Balatro",
-     "zh-TW": "Balatro"
+     "zh-TW": "Balatro",
+     "ja": "Balatro",
+     "de": "Balatro",
+     "ko": "Balatro"
     },
     "released": "2024-02-20",
     "tags": [
@@ -9369,7 +10899,7 @@
     "reviews": 164309,
     "positive": 97,
     "score": 9,
-    "players": 5648,
+    "players": 6320,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2379780/7a85430784e4d613cdb0547414d8cf16ffa45747/header.jpg?t=1790693638",
     "price": {
      "US": {
@@ -9380,6 +10910,21 @@
      "TW": {
       "initial": 25800,
       "final": 20600,
+      "discount": 20
+     },
+     "JP": {
+      "initial": 170000,
+      "final": 136000,
+      "discount": 20
+     },
+     "DE": {
+      "initial": 1399,
+      "final": 1119,
+      "discount": 20
+     },
+     "KR": {
+      "initial": 1650000,
+      "final": 1320000,
       "discount": 20
      }
     },
@@ -9424,7 +10969,10 @@
    "store": {
     "name": {
      "en": "Black Myth: Wukong",
-     "zh-TW": "黑神話：悟空"
+     "zh-TW": "黑神話：悟空",
+     "ja": "黒神話：悟空",
+     "de": "Black Myth: Wukong",
+     "ko": "검은 신화: 오공"
     },
     "released": "2024-08-19",
     "tags": [
@@ -9485,7 +11033,7 @@
     "reviews": 886622,
     "positive": 96,
     "score": 9,
-    "players": 10601,
+    "players": 9086,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2358720/header.jpg?t=1760601605",
     "price": {
      "US": {
@@ -9496,6 +11044,21 @@
      "TW": {
       "initial": 128000,
       "final": 89600,
+      "discount": 30
+     },
+     "JP": {
+      "initial": 759000,
+      "final": 531300,
+      "discount": 30
+     },
+     "DE": {
+      "initial": 5999,
+      "final": 4199,
+      "discount": 30
+     },
+     "KR": {
+      "initial": 6480000,
+      "final": 4536000,
       "discount": 30
      }
     },
@@ -9536,7 +11099,9 @@
       "id": 2672610,
       "name": {
        "en": "Black Myth: Wukong Deluxe Edition Upgrade",
-       "zh-TW": "黑神話：悟空 豪華升級包"
+       "zh-TW": "黑神話：悟空 豪華升級包",
+       "ja": "黒神話：悟空 デラックスアップグレード",
+       "ko": "검은 신화: 오공 디럭스 업그레이드 패키지"
       }
      }
     ]
@@ -9548,7 +11113,10 @@
    "store": {
     "name": {
      "en": "Hades II",
-     "zh-TW": "Hades II"
+     "zh-TW": "Hades II",
+     "ja": "Hades II",
+     "de": "Hades II",
+     "ko": "Hades II"
     },
     "released": "2025-09-25",
     "tags": [
@@ -9605,10 +11173,10 @@
     ],
     "controller": "full",
     "deck": 3,
-    "reviews": 117469,
+    "reviews": 117593,
     "positive": 95,
     "score": 9,
-    "players": 3184,
+    "players": 3825,
     "header": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1145350/91ac334a2c137d08968ccc0bc474a02579602100/header.jpg?t=1779901265",
     "price": {
      "US": {
@@ -9619,6 +11187,21 @@
      "TW": {
       "initial": 48800,
       "final": 29200,
+      "discount": 40
+     },
+     "JP": {
+      "initial": 340000,
+      "final": 204000,
+      "discount": 40
+     },
+     "DE": {
+      "initial": 2899,
+      "final": 1739,
+      "discount": 40
+     },
+     "KR": {
+      "initial": 3200000,
+      "final": 1920000,
       "discount": 40
      }
     },
@@ -9692,7 +11275,10 @@
    "id": "favorite",
    "name": {
     "en": "favorite",
-    "zh-TW": "favorite"
+    "zh-TW": "favorite",
+    "ja": "favorite",
+    "de": "favorite",
+    "ko": "favorite"
    },
    "games": [
     1245620,
@@ -9705,7 +11291,10 @@
    "id": "uc-cozy",
    "name": {
     "en": "Cozy evenings",
-    "zh-TW": "悠閒夜晚"
+    "zh-TW": "悠閒夜晚",
+    "ja": "のんびり過ごす夜",
+    "de": "Gemütliche Abende",
+    "ko": "느긋한 저녁"
    },
    "games": [
     367520,
@@ -9724,7 +11313,10 @@
    "id": "uc-backlog",
    "name": {
     "en": "Backlog",
-    "zh-TW": "之後再玩"
+    "zh-TW": "之後再玩",
+    "ja": "積みゲー",
+    "de": "Noch zu spielen",
+    "ko": "나중에 할 게임"
    },
    "games": [
     892970,
@@ -9741,7 +11333,10 @@
    "id": "uc-indie-friends",
    "name": {
     "en": "Indie with friends",
-    "zh-TW": "和朋友玩獨立遊戲"
+    "zh-TW": "和朋友玩獨立遊戲",
+    "ja": "フレンドとインディー",
+    "de": "Indie mit Freunden",
+    "ko": "친구와 함께하는 인디"
    },
    "friends": [
     2,
@@ -9753,7 +11348,10 @@
    "id": "uc-rpg",
    "name": {
     "en": "RPGs",
-    "zh-TW": "角色扮演合集"
+    "zh-TW": "角色扮演合集",
+    "ja": "RPG コレクション",
+    "de": "Rollenspiel-Sammlung",
+    "ko": "RPG 모음"
    },
    "tag": 122
   }
