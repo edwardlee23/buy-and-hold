@@ -5,6 +5,9 @@
 //     a real public key for updates (not the placeholder).
 //   node scripts/latest-json.mjs config <tag>
 //     Prints the settings that every build of a release merges over tauri.conf.json (buildConfig).
+//   node scripts/latest-json.mjs files <tag>
+//     Prints the keys in FILES that the release of this tag has, as JSON (releaseKeys): the
+//     workflow builds nothing else.
 //   node scripts/latest-json.mjs asset <tag> <key in FILES>
 //     Prints the name of that file in the release.
 //   node scripts/latest-json.mjs take <tag> <folder> <release folder> <key in FILES>...
@@ -42,21 +45,49 @@ export const REPO = "edwardlee23/buy-and-hold";
  * keys of the files that the app updates itself with are what tauri-plugin-updater looks for:
  * <system>-<architecture>, where macOS is "darwin". macOS is experimental: when its build fails,
  * the release goes out without it, and the app finds no update there.
+ *
+ * prereleaseOnly keeps a file out of stable releases, which then neither build it nor wait for it.
+ * Remove it from the files of a system (for Linux both) once somebody has tried that system's
+ * prerelease on a real computer; the workflow follows.
  */
 const FILES = {
-    "windows-x86_64": { name: (v) => `Buy-and-Hold_${v}_x64-setup.exe`, required: true },
-    "linux-x86_64": { name: (v) => `Buy-and-Hold_${v}_x64.AppImage`, required: true },
-    "darwin-aarch64": { name: (v) => `Buy-and-Hold_${v}_aarch64.app.tar.gz`, required: false },
-    "darwin-x86_64": { name: (v) => `Buy-and-Hold_${v}_x64.app.tar.gz`, required: false },
+    "windows-x86_64": {
+        name: (v) => `Buy-and-Hold_${v}_x64-setup.exe`,
+        required: true,
+    },
+    "linux-x86_64": {
+        name: (v) => `Buy-and-Hold_${v}_x64.AppImage`,
+        required: true,
+        prereleaseOnly: true,
+    },
+    "darwin-aarch64": {
+        name: (v) => `Buy-and-Hold_${v}_aarch64.app.tar.gz`,
+        prereleaseOnly: true,
+    },
+    "darwin-x86_64": {
+        name: (v) => `Buy-and-Hold_${v}_x64.app.tar.gz`,
+        prereleaseOnly: true,
+    },
     // The command-line tool for Linux does not update itself, so it needs no signature.
-    "bnh-linux": { name: (v) => `bnh_${v}_linux_x64`, required: true, unsigned: true },
+    "bnh-linux": {
+        name: (v) => `bnh_${v}_linux_x64`,
+        required: true,
+        prereleaseOnly: true,
+        unsigned: true,
+    },
 };
 
-/** The name of one of FILES in the release of this tag. */
-export function assetName(tag, key) {
+/** The keys of FILES that the release of this tag has. A tag with "-" is a prerelease. */
+export function releaseKeys(tag) {
     if (!/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(tag))
         throw new Error(`not a version tag: ${tag}`);
-    if (!Object.hasOwn(FILES, key)) throw new Error(`not a file of a release: ${key}`);
+    return Object.keys(FILES).filter((key) => tag.includes("-") || !FILES[key].prereleaseOnly);
+}
+
+/** The name of one of FILES in the release of this tag, which must have it. */
+export function assetName(tag, key) {
+    if (!releaseKeys(tag).includes(key))
+        throw new Error(`not a file of the release ${tag}: ${key}`);
     return FILES[key].name(tag.slice(1));
 }
 
@@ -210,7 +241,8 @@ export function writeLatest({ tag, files, notes, pubkey, pubDate }) {
     const problems = [];
     const platforms = {};
     const expected = new Set();
-    for (const [key, { required, unsigned }] of Object.entries(FILES)) {
+    for (const key of releaseKeys(tag)) {
+        const { required, unsigned } = FILES[key];
         const name = assetName(tag, key);
         const names = unsigned ? [name] : [name, `${name}.sig`];
         for (const n of names) expected.add(n);
@@ -240,6 +272,10 @@ function main([command, tag, ...rest]) {
     }
     if (command === "config" && tag && rest.length === 0) {
         console.log(JSON.stringify(buildConfig(tag, read("tauri.conf.json"))));
+        return 0;
+    }
+    if (command === "files" && tag && rest.length === 0) {
+        console.log(JSON.stringify(releaseKeys(tag)));
         return 0;
     }
     if (command === "asset" && tag && rest.length === 1) {
@@ -272,7 +308,7 @@ function main([command, tag, ...rest]) {
         return 0;
     }
     console.error(
-        "usage: latest-json.mjs check <tag> | config <tag> | asset <tag> <file> | take <tag> <folder> <release folder> <file>... | write <tag> <folder> <notes file>",
+        "usage: latest-json.mjs check <tag> | config <tag> | files <tag> | asset <tag> <file> | take <tag> <folder> <release folder> <file>... | write <tag> <folder> <notes file>",
     );
     return 2;
 }

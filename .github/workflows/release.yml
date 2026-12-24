@@ -39,6 +39,9 @@ jobs:
     permissions:
       contents: read
     timeout-minutes: 10
+    # What this release has, as JSON: a stable one may have fewer files than a prerelease.
+    outputs:
+      files: ${{ steps.files.outputs.files }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,6 +51,11 @@ jobs:
           node-version: 24
       - name: Check the tag and the public key
         run: node scripts/latest-json.mjs check "$TAG"
+      - name: List the files of this release
+        id: files
+        run: |
+          files=$(node scripts/latest-json.mjs files "$TAG")
+          echo "files=$files" >> "$GITHUB_OUTPUT"
       # "publish" reads the notes; here a missing message stops the release before the long builds.
       - name: Check that the tag is annotated
         run: |
@@ -106,6 +114,7 @@ jobs:
   linux:
     name: linux
     needs: prepare
+    if: contains(fromJSON(needs.prepare.outputs.files), 'linux-x86_64')
     # The oldest system to support: what is built here also runs on newer ones.
     runs-on: ubuntu-22.04
     permissions:
@@ -164,6 +173,7 @@ jobs:
   macos-aarch64:
     name: macos-aarch64
     needs: prepare
+    if: contains(fromJSON(needs.prepare.outputs.files), 'darwin-aarch64')
     runs-on: macos-15
     continue-on-error: true
     permissions:
@@ -214,6 +224,7 @@ jobs:
   macos-x86_64:
     name: macos-x86_64
     needs: prepare
+    if: contains(fromJSON(needs.prepare.outputs.files), 'darwin-x86_64')
     runs-on: macos-15-intel
     continue-on-error: true
     permissions:
@@ -227,9 +238,12 @@ jobs:
 
   sign:
     name: sign
-    needs: [windows, linux, macos-aarch64, macos-x86_64]
-    # Not the default, which would skip this job when a macOS build fails.
-    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.linux.result == 'success' }}
+    needs: [prepare, windows, linux, macos-aarch64, macos-x86_64]
+    # Not the default, which would skip this job when a macOS build fails or a build is left out.
+    # Linux may be missing only when this release has no files for it.
+    if: >-
+      ${{ !cancelled() && needs.windows.result == 'success' && (needs.linux.result == 'success' ||
+      !contains(fromJSON(needs.prepare.outputs.files), 'linux-x86_64')) }}
     runs-on: ubuntu-latest
     # The signing key is a secret of this environment, which only v* tags may use.
     environment: release
@@ -254,6 +268,7 @@ jobs:
           artifact-ids: ${{ needs.windows.outputs.artifact }}
           path: ${{ runner.temp }}/windows
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.linux.outputs.artifact != ''
         with:
           artifact-ids: ${{ needs.linux.outputs.artifact }}
           path: ${{ runner.temp }}/linux
@@ -270,7 +285,9 @@ jobs:
       - name: Take the files of each build
         run: |
           node scripts/latest-json.mjs take "$TAG" "$RUNNER_TEMP/windows" dist windows-x86_64
-          node scripts/latest-json.mjs take "$TAG" "$RUNNER_TEMP/linux" dist linux-x86_64 bnh-linux
+          if [ -d "$RUNNER_TEMP/linux" ]; then
+            node scripts/latest-json.mjs take "$TAG" "$RUNNER_TEMP/linux" dist linux-x86_64 bnh-linux
+          fi
           for arch in aarch64 x86_64; do
             if [ -d "$RUNNER_TEMP/macos-$arch" ]; then
               node scripts/latest-json.mjs take "$TAG" "$RUNNER_TEMP/macos-$arch" dist "darwin-$arch"
@@ -297,7 +314,7 @@ jobs:
   publish:
     name: publish
     needs: sign
-    # The default would look at the macOS builds behind "sign" as well.
+    # The default would look at the builds behind "sign" as well.
     if: ${{ !cancelled() && needs.sign.result == 'success' }}
     runs-on: ubuntu-latest
     # The only job that can change the repository, and it has no signing key.
