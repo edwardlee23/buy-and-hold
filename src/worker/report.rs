@@ -3,6 +3,7 @@
 use std::fmt::Display;
 use std::time::{Duration, Instant};
 
+use super::batch::block_on;
 use super::{Event, Worker};
 use crate::fetch::FetchError;
 use crate::fetch::http::{host_of, redact_key};
@@ -121,7 +122,9 @@ impl Worker {
     /// This host (or GetItems, see batch.rs) answers again.
     pub(super) fn requeue_stuck_on(&mut self, host: &str) {
         self.down_hosts.remove(host);
-        let stuck = self.net_failed.extract_if(|_, h| h == host);
+        let stuck = self
+            .net_failed
+            .extract_if(|_, hosts| hosts.iter().any(|h| h == host));
         let mut ids: Vec<u32> = stuck.map(|(id, _)| id).collect();
         if ids.is_empty() {
             return;
@@ -138,10 +141,16 @@ impl Worker {
 
     /// Nothing more is asked of this host (or GetItems, see batch.rs), and these appids wait, until a probe.
     pub(super) fn wait_for_probe(&mut self, host: &str, appids: &[u32]) {
-        let stuck = appids.iter().map(|&id| (id, host.to_owned()));
-        self.net_failed.extend(stuck);
+        for &appid in appids {
+            self.stuck_on(host, appid);
+        }
         self.down_hosts.insert(host.to_owned());
         self.net_tried = Instant::now();
+    }
+
+    /// This appid waits until the host answers, or a probe.
+    pub(super) fn stuck_on(&mut self, host: &str, appid: u32) {
+        block_on(self.net_failed.entry(appid).or_default(), host);
     }
 
     /// When the host is known to be unreachable, records the appid and returns true: no request is sent, and it is tried again once the host recovers.
@@ -149,7 +158,7 @@ impl Worker {
         let host = host_of(url);
         let down = self.down_hosts.contains(&host);
         if down {
-            self.net_failed.insert(appid, host);
+            self.stuck_on(&host, appid);
         }
         down
     }

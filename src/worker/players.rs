@@ -86,8 +86,8 @@ impl Worker {
         let answer = self.ask_keyless(Asker::List, LISTS[i], appid);
         let list = &mut self.lists[i];
         match answer {
-            Answer::Known | Answer::Refused => {}
-            Answer::Kept => list.failed = 0,
+            Answer::Known => {}
+            Answer::Kept | Answer::Refused => list.failed = 0,
             Answer::Failed => list.failed += 1,
             // What cannot be kept would be asked for again and again: only a probe tries it.
             Answer::NotKept => list.failed = FAILURES_IN_A_ROW,
@@ -336,6 +336,23 @@ mod tests {
         }
     }
 
+    /// A refusal is an answer too: the host is there, so the failures around it are not in a row.
+    #[test]
+    fn a_refusal_ends_a_run_of_failures() {
+        for (refused, asked) in [(&[2, 4, 6, 8][..], 9), (&[2, 4], 7)] {
+            let mut r = Rig::new();
+            r.net.route(NEWS, reply(500, ""));
+            for &id in refused {
+                // Known news make the 403 a refusal; without them it says that there is none.
+                put(&r.w.cache, id, Source::News, SOME_NEWS, 0);
+                r.net.route(&http::news_url(id), reply(403, "{}"));
+            }
+            r.work_lists([Job::NewsOf((1..=9).collect())]);
+            assert_eq!(r.net.calls_to(NEWS), asked, "{refused:?} refused");
+            assert_eq!(r.w.needs_probe(), asked < 9);
+        }
+    }
+
     /// The probe of another host waits from net_tried: a single failure here does not put it off.
     #[test]
     fn only_a_run_of_failures_puts_the_probe_off() {
@@ -429,6 +446,8 @@ mod tests {
 
     const NEWS: &str = "GetNewsForApp";
     const NO_NEWS: &str = r#"{"appnews":{"newsitems":[]}}"#;
+    const SOME_NEWS: &str = r#"{"appnews":{"newsitems":[{"gid":"1","title":"T","url":"",
+        "feedname":"steam_community_announcements","date":1700000000}]}}"#;
 
     /// Neither a long list nor one whose requests fail holds up the other.
     #[test]
