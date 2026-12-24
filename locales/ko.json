@@ -448,6 +448,7 @@
     "condition.group.friends": "친구",
     "condition.group.language": "언어",
     "condition.group.accessibility": "접근성",
+    "condition.search_text": "검색어",
     "error.cause": "{error}: {cause}",
     "thumbs.not_saved": "이미지를 저장하지 못했습니다: {error}",
     "thumbs.not_updated": "이미지를 업데이트하지 못했습니다: {error}(이전 이미지를 계속 사용합니다)",

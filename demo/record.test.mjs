@@ -1,22 +1,22 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { test } from "node:test";
-import path from "node:path";
 import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
 import {
     appPage,
     CLIP_GAME,
     CLIP_SORT,
     CLIP_TAG,
-    checkDemo,
-    checkExe,
-    checkWork,
     COVER_GAP_MS,
     COVER_PAUSE_MS,
     COVER_TRIES,
+    checkDemo,
+    checkExe,
+    checkWork,
     coverUrl,
-    downloadCovers,
     DEMO_TARGET,
+    downloadCovers,
     ffmpegError,
     missingCovers,
 } from "./record.mjs";
@@ -29,7 +29,10 @@ test("only the app's page is driven", () => {
     const app = { type: "page", url: "http://tauri.localhost/", webSocketDebuggerUrl: "ws://b" };
     assert.equal(appPage([other, worker, app]), app);
     assert.equal(appPage([other, worker]), undefined);
-    assert.equal(appPage([{ type: "page", url: "http://tauri.localhost.example.com/" }]), undefined);
+    assert.equal(
+        appPage([{ type: "page", url: "http://tauri.localhost.example.com/" }]),
+        undefined,
+    );
 });
 
 test("only the demo's account may be recorded", () => {
@@ -62,7 +65,8 @@ test("only the demo build is started unless forced", () => {
 });
 
 test("covers come only from Steam's image server over HTTPS", () => {
-    const ok = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/header.jpg?t=1";
+    const ok =
+        "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/header.jpg?t=1";
     assert.equal(coverUrl(ok)?.href, ok);
     assert.equal(coverUrl("https://steamstatic.com/a.jpg")?.host, "steamstatic.com");
     assert.equal(coverUrl("http://shared.akamai.steamstatic.com/a.jpg"), null);
@@ -96,14 +100,19 @@ test("the clip's tag and game are in the demo", () => {
 test("the clip sorts by two columns that both recorded languages name", () => {
     assert.equal(new Set(CLIP_SORT).size, 2);
     for (const lang of ["en", "zh-TW"]) {
-        const locale = JSON.parse(fs.readFileSync(new URL(`../locales/${lang}.json`, import.meta.url), "utf8"));
+        const locale = JSON.parse(
+            fs.readFileSync(new URL(`../locales/${lang}.json`, import.meta.url), "utf8"),
+        );
         for (const id of CLIP_SORT) assert.ok(locale[`column.${id}`], `${lang}: column.${id}`);
     }
 });
 
 /** A library of three games with covers on two hosts, and a fake clock, sleep and fetch. */
 function coverRig(replies) {
-    const header = (host, id) => ({ appid: id, store: { header: `https://${host}.steamstatic.com/${id}.jpg` } });
+    const header = (host, id) => ({
+        appid: id,
+        store: { header: `https://${host}.steamstatic.com/${id}.jpg` },
+    });
     const library = { games: [header("a", 1), header("a", 2), header("b", 3)], wishlist: [] };
     let time = 5_000_000;
     const log = [];
@@ -117,7 +126,11 @@ function coverRig(replies) {
             log.push(["get", url.host, time, init.redirect]);
             const r = replies.shift() ?? { status: 200 };
             if (r.throws) throw new Error(r.throws);
-            return { ok: r.status === 200, status: r.status, arrayBuffer: async () => new TextEncoder().encode("jpg").buffer };
+            return {
+                ok: r.status === 200,
+                status: r.status,
+                arrayBuffer: async () => new TextEncoder().encode("jpg").buffer,
+            };
         },
     };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bah-dl-"));
@@ -129,7 +142,10 @@ test("covers keep one second between requests to a host, and refuse redirects", 
     try {
         await downloadCovers(library, dir, options);
         const gets = log.filter((e) => e[0] === "get");
-        assert.deepEqual(gets.map((g) => g[1]), ["a.steamstatic.com", "a.steamstatic.com", "b.steamstatic.com"]);
+        assert.deepEqual(
+            gets.map((g) => g[1]),
+            ["a.steamstatic.com", "a.steamstatic.com", "b.steamstatic.com"],
+        );
         assert.equal(gets[1][2] - gets[0][2], COVER_GAP_MS);
         assert.equal(gets[2][2], gets[1][2], "another host goes at once");
         assert.ok(gets.every((g) => g[3] === "error"));

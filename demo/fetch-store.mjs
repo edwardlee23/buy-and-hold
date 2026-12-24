@@ -101,7 +101,10 @@ export function languages(text) {
         plain = plain.replace(/<[^>]*>/g, "");
     }
     plain = plain.replace(/\*/g, "");
-    const names = plain.split(",").map((s) => LANGUAGE_NAMES[s.trim()]).filter(Boolean);
+    const names = plain
+        .split(",")
+        .map((s) => LANGUAGE_NAMES[s.trim()])
+        .filter(Boolean);
     return [...new Set(names)];
 }
 
@@ -133,7 +136,8 @@ export function facts(en, tw, item, inGame = null) {
     const reviews = item?.reviews;
     return {
         name: { en: en.name, "zh-TW": tw?.name ?? en.name },
-        released: isoDate(en.release_date?.date),
+        // Before the release the store may give the planned day.
+        released: en.release_date?.coming_soon ? null : isoDate(en.release_date?.date),
         tags: item?.tags ?? [],
         categories,
         languages: languages(en.supported_languages),
@@ -155,7 +159,11 @@ export function itemsUrl(appids) {
     const input = {
         ids: appids.map((appid) => ({ appid })),
         context: { language: "english", country_code: "US" },
-        data_request: { include_reviews: true, include_platforms: true, include_tag_count: TAG_COUNT },
+        data_request: {
+            include_reviews: true,
+            include_platforms: true,
+            include_tag_count: TAG_COUNT,
+        },
     };
     return `${API}/IStoreBrowseService/GetItems/v1/?input_json=${encodeURIComponent(JSON.stringify(input))}`;
 }
@@ -232,7 +240,9 @@ export function newsUrl(appid) {
 /** What the demo keeps of a GetNewsForApp reply: no article text, and only https addresses. */
 export function news(reply) {
     return (reply?.appnews?.newsitems ?? [])
-        .filter((n) => n.feedname === "steam_community_announcements" && n.url?.startsWith("https://"))
+        .filter(
+            (n) => n.feedname === "steam_community_announcements" && n.url?.startsWith("https://"),
+        )
         .map((n) => ({ title: n.title.trim(), date: n.date, feed: n.feedlabel, url: n.url }))
         .sort((a, b) => b.date - a.date);
 }
@@ -394,7 +404,11 @@ async function main() {
         entry.store.dlc = addOns.get(entry.appid);
         console.log(`${entry.appid} ${english.name}`);
     }
-    library.tags = tagList(entries.map((e) => e.store), en, zh);
+    library.tags = tagList(
+        entries.map((e) => e.store),
+        en,
+        zh,
+    );
     fs.writeFileSync(LIBRARY, `${JSON.stringify(library, null, 1)}\n`);
 }
 

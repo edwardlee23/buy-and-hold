@@ -448,6 +448,7 @@
     "condition.group.friends": "フレンド",
     "condition.group.language": "言語",
     "condition.group.accessibility": "アクセシビリティ",
+    "condition.search_text": "検索テキスト",
     "error.cause": "{error}：{cause}",
     "thumbs.not_saved": "画像を保存できませんでした：{error}",
     "thumbs.not_updated": "画像を更新できませんでした：{error}（以前の画像を使います）",

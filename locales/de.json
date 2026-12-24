@@ -468,6 +468,7 @@
     "condition.group.friends": "Freunde",
     "condition.group.language": "Sprache",
     "condition.group.accessibility": "Barrierefreiheit",
+    "condition.search_text": "Suchtext",
     "error.cause": "{error}: {cause}",
     "thumbs.not_saved": "Ein Bild konnte nicht gespeichert werden: {error}",
     "thumbs.not_updated": "Ein Bild konnte nicht aktualisiert werden: {error} (das alte wird weiter verwendet)",

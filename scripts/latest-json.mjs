@@ -13,7 +13,7 @@
 //     key would draft a release that every installed copy refuses as an update.
 
 import { createHash, createPublicKey, verify } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** The public key in tauri.conf.json until the real one exists (src/update.rs has the same). */
@@ -190,6 +190,10 @@ function main([command, tag, ...rest]) {
     return 2;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// The real paths: started through a junction the two differ, and a check that does nothing passes.
+if (
+    process.argv[1] &&
+    realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+) {
     process.exitCode = main(process.argv.slice(2));
 }

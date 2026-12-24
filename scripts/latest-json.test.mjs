@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -53,6 +53,22 @@ test("the command line check fails for a tag that is not the version", () => {
     assert.equal(out.status, 1);
     assert.match(out.stderr, /^Cannot release: the tag v0\.0\.0-none is not v/m);
     assert.equal(run("check").status, 2, "usage");
+});
+
+test("the command line check also runs when it is started through a junction", () => {
+    const dir = mkdtempSync(join(tmpdir(), "latest-json-link-"));
+    try {
+        const link = join(dir, "repo");
+        symlinkSync(fileURLToPath(new URL("..", import.meta.url)), link, "junction");
+        const script = join(link, "scripts", "latest-json.mjs");
+        const out = spawnSync(process.execPath, [script, "check", "v0.0.0-none"], {
+            encoding: "utf8",
+        });
+        assert.match(out.stderr, /^Cannot release: the tag v0\.0\.0-none is not v/m);
+        assert.equal(out.status, 1);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
 });
 
 test("latest.json points at the installer of the tag", () => {

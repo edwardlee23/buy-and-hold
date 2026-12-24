@@ -448,6 +448,7 @@
     "condition.group.friends": "好友",
     "condition.group.language": "語言",
     "condition.group.accessibility": "輔助功能",
+    "condition.search_text": "搜尋文字",
     "error.cause": "{error}：{cause}",
     "thumbs.not_saved": "縮圖寫入失敗：{error}",
     "thumbs.not_updated": "更新縮圖失敗：{error}（沿用舊圖）",

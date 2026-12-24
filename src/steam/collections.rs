@@ -162,7 +162,9 @@ pub enum Unsupported {
     Version(u64),
     NoVersion,
     NoGroups,
-    /// A group (its position) whose options cannot be read.
+    /// The search text.
+    UnreadableSearch,
+    /// A group (its position) that cannot be read, or whose options cannot.
     Unreadable(usize),
     /// The subscription services. The app has no data about them, so the options do not matter.
     Subscriptions,
@@ -180,6 +182,9 @@ impl Unsupported {
             Self::Version(version) => t!("condition.bad_version", version = version),
             Self::NoVersion => t!("condition.no_version"),
             Self::NoGroups => t!("condition.no_groups"),
+            Self::UnreadableSearch => {
+                t!("condition.unreadable", group = t!("condition.search_text"))
+            }
             Self::Unreadable(group) => t!("condition.unreadable", group = group_name(group)),
             Self::Subscriptions => group_name(SUBSCRIPTION_GROUP),
             Self::Option {
@@ -491,6 +496,7 @@ fn group_name(i: usize) -> String {
 }
 
 /// Parses filterSpec; parts not understood are recorded in unsupported, not taken as "no conditions".
+/// A missing or null part has its default: no text, no options.
 pub fn parse_filter_spec(spec: &serde_json::Value) -> DynamicFilter {
     use serde_json::Value as J;
     let mut f = DynamicFilter::default();
@@ -509,11 +515,14 @@ pub fn parse_filter_spec(spec: &serde_json::Value) -> DynamicFilter {
         f.unsupported.push(Unsupported::NoGroups);
         return f;
     };
-    f.search = spec
-        .get("strSearchText")
-        .and_then(J::as_str)
-        .unwrap_or_default()
-        .to_string();
+    f.search = match spec.get("strSearchText") {
+        None | Some(J::Null) => String::new(),
+        Some(J::String(text)) => text.clone(),
+        Some(_) => {
+            f.unsupported.push(Unsupported::UnreadableSearch);
+            String::new()
+        }
+    };
     f.nonempty = !f.search.is_empty();
     // Steam reads only the first 9 groups.
     for (i, g) in groups.iter().enumerate().take(GROUPS) {
@@ -522,7 +531,13 @@ pub fn parse_filter_spec(spec: &serde_json::Value) -> DynamicFilter {
             Some(J::Array(a)) => a.iter().map(J::as_u64).collect(),
             Some(_) => None,
         };
-        let Some(mut options) = options else {
+        let any = match g.get("bAcceptUnion") {
+            None | Some(J::Null) => Some(i == TYPE_GROUP),
+            Some(any) => any.as_bool(),
+        };
+        // A group of another type has no fields, which must not look like an empty group.
+        let (true, Some(mut options), Some(any)) = (g.is_object() || g.is_null(), options, any)
+        else {
             f.unsupported.push(Unsupported::Unreadable(i));
             continue;
         };
@@ -533,10 +548,6 @@ pub fn parse_filter_spec(spec: &serde_json::Value) -> DynamicFilter {
             continue;
         }
         f.nonempty = true;
-        let any = g
-            .get("bAcceptUnion")
-            .and_then(J::as_bool)
-            .unwrap_or(i == TYPE_GROUP);
         let mut conds = Vec::new();
         let as_u32 = |o: u64| u32::try_from(o).ok();
         for o in options {
@@ -1537,6 +1548,7 @@ mod tests {
                 Version(3),
                 NoVersion,
                 NoGroups,
+                UnreadableSearch,
                 Unreadable(0),
                 option(1, 2),
                 option(2, 26),
@@ -1549,7 +1561,7 @@ mod tests {
         assert_eq!(
             f.unsupported_text(),
             "filterSpec format version 3, filterSpec without a format version, \
-             filterSpec without filterGroups, Type: unreadable, Play state: Ready to play, \
+             filterSpec without filterGroups, Search text: unreadable, Type: unreadable, Play state: Ready to play, \
              Features and hardware: Non-VR games, Features and hardware: option 35, \
              Accessibility: option 1, Subscription services"
         );
@@ -1558,7 +1570,7 @@ mod tests {
                 f.unsupported_text(),
                 concat!(
                     "filterSpec 格式第 3 版、filterSpec 沒有格式版本、filterSpec 沒有 filterGroups、", // cjk-ok: zh-TW wording
-                    "類型（無法解析）、遊玩狀態：可立即遊玩、功能與硬體：非 VR 遊戲、", // cjk-ok: zh-TW wording
+                    "搜尋文字（無法解析）、類型（無法解析）、遊玩狀態：可立即遊玩、功能與硬體：非 VR 遊戲、", // cjk-ok: zh-TW wording
                     "功能與硬體：選項 35、輔助功能（選項 1）、訂閱服務" // cjk-ok: zh-TW wording
                 )
             );
@@ -1602,6 +1614,86 @@ mod tests {
             })),
             [Unsupported::Unreadable(1)]
         );
+    }
+
+    /// Steam may change the type of a field: that is not the same as a field that is not there.
+    #[test]
+    fn a_value_of_another_type_is_unsupported() {
+        use serde_json::{Value as J, json};
+        let unsupported = |search: J, groups: J| {
+            let spec = json!({
+                "nFormatVersion": 2,
+                "strSearchText": search,
+                "filterGroups": groups
+            });
+            parse_filter_spec(&spec).unsupported
+        };
+        for search in [json!(5), json!(true), json!(["a"]), json!({"a": "b"})] {
+            assert_eq!(
+                unsupported(search.clone(), json!([])),
+                [Unsupported::UnreadableSearch],
+                "{search}"
+            );
+        }
+        assert_eq!(
+            unsupported(json!(""), json!(["x", "y"])),
+            [Unsupported::Unreadable(0), Unsupported::Unreadable(1)]
+        );
+        for group in [json!(1), json!([]), json!({"rgOptions": 1})] {
+            assert_eq!(
+                unsupported(json!(""), json!([{}, group])),
+                [Unsupported::Unreadable(1)],
+                "{group}"
+            );
+        }
+        for options in [json!([]), json!([1])] {
+            let group = json!({"rgOptions": options, "bAcceptUnion": 1});
+            assert_eq!(
+                unsupported(json!(""), json!([{}, group])),
+                [Unsupported::Unreadable(1)],
+                "{group}"
+            );
+        }
+        // Each is told: the rest is still read.
+        assert_eq!(
+            unsupported(json!(5), json!(["x", {"rgOptions": [2]}])),
+            [
+                Unsupported::UnreadableSearch,
+                Unsupported::Unreadable(0),
+                Unsupported::Option {
+                    group: 1,
+                    option: 2
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn a_missing_or_null_value_keeps_its_meaning() {
+        use serde_json::json;
+        let parse = |spec| parse_filter_spec(&spec);
+        let null = parse(json!({
+            "nFormatVersion": 2,
+            "strSearchText": null,
+            "filterGroups": [
+                null,
+                {"rgOptions": [3, 4], "bAcceptUnion": null},
+                {"rgOptions": null}
+            ]
+        }));
+        let missing = parse(json!({
+            "nFormatVersion": 2,
+            "filterGroups": [{}, {"rgOptions": [3, 4]}, {}]
+        }));
+        assert_eq!(null, missing);
+        assert!(null.is_supported() && null.search.is_empty());
+        let group = CondGroup {
+            any: false,
+            conds: vec![Cond::Played, Cond::Unplayed],
+        };
+        assert_eq!(null.groups, [group]);
+        let spec = r#"[["user-collections.uc-n", {"value": "{\"id\":\"uc-n\",\"name\":\"N\",\"filterSpec\":null}"}]]"#;
+        assert!(!parse_collections(spec).unwrap()[0].is_dynamic());
     }
 
     #[test]

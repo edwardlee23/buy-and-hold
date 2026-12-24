@@ -448,11 +448,16 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_app::app;
+    use std::collections::HashMap;
+
+    use serde_json::json;
+
+    use super::super::test_app::{add_collection, app, col};
     use super::*;
     use crate::i18n::{Lang, with_lang};
     use crate::model::{Note, Review};
     use crate::state::{Reason, Source};
+    use crate::steam::collections::parse_filter_spec;
 
     fn ui(app: &App) -> serde_json::Value {
         serde_json::to_value(app.ui()).unwrap()
@@ -515,6 +520,36 @@ mod tests {
                 (&true.into(), &"Library".into())
             );
         });
+    }
+
+    /// While Steam's files are read, a collection that needs them is not called unavailable.
+    #[test]
+    fn collections_get_a_reason_only_once_the_local_data_is_read() {
+        let (mut app, _jobs, _ev) = app();
+        // Conditions on what is installed (group 1) and on store tags (group 4, from appinfo).
+        for (id, spec) in [
+            ("uc-i", json!([{}, {"rgOptions": [1]}])),
+            ("uc-t", json!([{}, {}, {}, {}, {"rgOptions": [19]}])),
+        ] {
+            let mut c = col(id, &[], false);
+            let spec = json!({"nFormatVersion": 2, "filterGroups": spec});
+            c.filter = Some(parse_filter_spec(&spec));
+            add_collection(&mut app, c);
+        }
+        app.owned = Source::Ready(HashMap::new());
+        app.installed = Source::NotLoaded;
+        app.app_meta = Source::NotLoaded;
+        let reasons = |app: &App| {
+            let json = ui(app);
+            let entries = json["collections"].as_array().unwrap().clone();
+            ["uc-i", "uc-t"].map(|id| {
+                let entry = entries.iter().find(|e| e["choice"]["One"] == id);
+                entry.unwrap()["reason"].is_string()
+            })
+        };
+        assert_eq!(reasons(&app), [true, true], "read, and not there");
+        app.collections.start_loading();
+        assert_eq!(reasons(&app), [false, false], "still being read");
     }
 
     #[test]
