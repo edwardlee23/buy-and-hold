@@ -63,6 +63,8 @@
     "columns.reset": "重設",
     "columns.reset_hint": "顯示所有欄位，並恢復原本的順序",
     "columns.hide": "隱藏此欄",
+    "columns.resize": "調整欄寬（← →）",
+    "columns.width": "「{column}」的欄寬",
     "view.title": "檢視：{name}",
     "view.title_modified": "檢視：{name}（已修改）",
     "view.title_unsaved": "檢視：（未儲存）",

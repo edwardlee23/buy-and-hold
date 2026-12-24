@@ -63,6 +63,8 @@
     "columns.reset": "リセット",
     "columns.reset_hint": "すべての列を元の順序で表示します",
     "columns.hide": "この列を非表示にする",
+    "columns.resize": "列幅を変更（← →）",
+    "columns.width": "「{column}」の列幅",
     "view.title": "ビュー：{name}",
     "view.title_modified": "ビュー：{name}（変更あり）",
     "view.title_unsaved": "ビュー：（未保存）",

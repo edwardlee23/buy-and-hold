@@ -103,7 +103,7 @@ test("a width belongs to its column: it moves along and comes back after hiding"
     await act(() => backend.changed(false));
     await waitFor(() => expect(width()).toBeUndefined());
     // Dragging another column sends the hidden one's width too.
-    const grip = screen.getByRole("columnheader", { name: "名稱 ↑2" }).querySelector(".grip"); // cjk-ok: zh-TW sample state
+    const grip = screen.getByRole("columnheader", { name: "名稱" }).querySelector(".grip"); // cjk-ok: zh-TW sample state
     fireEvent.pointerDown(grip as Element, { clientX: 100 });
     fireEvent.pointerMove(grip as Element, { clientX: 120 });
     const widths = { name: 280, tags: 333 };
@@ -171,6 +171,64 @@ test("a column is hidden from its title, and the focus goes to the list", async 
     expect(screen.queryByRole("menu")).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("grid"));
 
-    fireEvent.contextMenu(screen.getByRole("columnheader", { name: /^名稱/ })); // cjk-ok: zh-TW sample state
-    expect(screen.queryByRole("menu")).toBeNull();
+    // A column that is always shown can only change its width.
+    fireEvent.contextMenu(screen.getByRole("columnheader", { name: "名稱" })); // cjk-ok: zh-TW sample state
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["調整欄寬（← →）"]); // cjk-ok: zh-TW wording
+});
+
+test("a width changes with keys only: from the menu of the title to its grip and back", async () => {
+    const { backend, user } = await start();
+    const title = screen.getByRole("button", { name: "標籤" }); // cjk-ok: zh-TW sample state
+    act(() => title.focus());
+    fireEvent.contextMenu(title);
+    await user.keyboard("{ArrowDown}{Enter}");
+    const grip = screen.getByRole("separator", { name: "「標籤」的欄寬" }); // cjk-ok: zh-TW wording
+    expect(document.activeElement).toBe(grip);
+    expect(grip.getAttribute("aria-orientation")).toBe("vertical");
+    const value = () => ["now", "min", "max"].map((k) => grip.getAttribute(`aria-value${k}`));
+    expect(value()).toEqual(["240", "50", "2000"]);
+    await user.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowLeft}");
+    expect(value()[0]).toBe("260");
+    expect(byTitle().get("標籤")?.width).toBe("260px"); // cjk-ok: zh-TW sample state
+    // Saved like a dragged width: only what the user chose, once the keys pause.
+    const widths = { tags: 260 };
+    await waitFor(() => expect(backend.actions()).toEqual([{ type: "column_widths", widths }]));
+    // The keys of the webview and of the list still work.
+    expect(fireEvent.keyDown(grip, { key: "ArrowLeft", altKey: true })).toBe(true);
+    expect(value()[0]).toBe("260");
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(title);
+});
+
+test("the keys stop at the same widths as the pointer", async () => {
+    const ui = sampleUi();
+    const near: Record<string, number> = { tags: 55, name: 1995 };
+    ui.columns = ui.columns.map((c) => ({ ...c, width: near[c.id] ?? null }));
+    await start(ui);
+    const grip = (column: string) => screen.getByRole("separator", { name: `「${column}」的欄寬` }); // cjk-ok: zh-TW wording
+    const now = (column: string) => grip(column).getAttribute("aria-valuenow");
+    fireEvent.keyDown(grip("標籤"), { key: "ArrowLeft" }); // cjk-ok: zh-TW sample state
+    expect(now("標籤")).toBe("50"); // cjk-ok: zh-TW sample state
+    fireEvent.keyDown(grip("名稱"), { key: "ArrowRight" }); // cjk-ok: zh-TW sample state
+    expect(now("名稱")).toBe("2000"); // cjk-ok: zh-TW sample state
+    fireEvent.pointerDown(grip("名稱"), { clientX: 100 }); // cjk-ok: zh-TW sample state
+    fireEvent.pointerMove(grip("名稱"), { clientX: 900 }); // cjk-ok: zh-TW sample state
+    expect(now("名稱")).toBe("2000"); // cjk-ok: zh-TW sample state
+});
+
+test("Tab stops once per column, and a press on a grip leaves the focus on the list", async () => {
+    const { user } = await start();
+    const grid = screen.getByRole("grid");
+    act(() => grid.focus());
+    const stops: string[] = [];
+    for (const _ of sampleUi().columns) {
+        await user.tab();
+        stops.push(document.activeElement?.closest("[role=columnheader]")?.ariaLabel ?? "");
+    }
+    expect(stops).toEqual(sampleUi().columns.map((c) => c.title));
+    await user.pointer({
+        keys: "[MouseLeft]",
+        target: screen.getAllByRole("separator")[1] as Element,
+    });
+    expect(document.activeElement).toBe(grid);
 });

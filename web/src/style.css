@@ -746,6 +746,11 @@ dd,
     touch-action: none;
 }
 
+.grip:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
 .body {
     position: relative;
     height: var(--body-height);

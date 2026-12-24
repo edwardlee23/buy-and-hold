@@ -12,6 +12,7 @@
 
 import {
     type CSSProperties,
+    type KeyboardEvent,
     type MouseEvent,
     memo,
     type PointerEvent,
@@ -41,6 +42,10 @@ import { useDraft } from "./useDraft";
 /** The height of the header row, as .head in style.css. */
 const HEAD_HEIGHT = 28;
 const MIN_WIDTH = 50;
+/** Wider than any text; also the largest value that a screen reader hears for a width. */
+const MAX_WIDTH = 2000;
+/** How far one press of an arrow key moves the edge of a column. */
+const WIDTH_STEP = 10;
 /** Default widths by column id. */
 const WIDTHS: Record<string, number> = {
     thumbnail: 96,
@@ -77,7 +82,10 @@ export function defaultWidth(id: string, title: string) {
 export type Menu = { id: number; x: number; y: number };
 
 /** The menu of a column title. */
-type HeaderMenu = { column: string; x: number; y: number };
+type HeaderMenu = { column: Column; x: number; y: number };
+
+/** The id of a column's grip. */
+const gripId = (column: string) => `width-${column}`;
 
 /** A shown column and the place of its text in Row.c; null for the image. */
 type Cell = Pick<Column, "id" | "cell">;
@@ -126,6 +134,13 @@ export function Table({
         hiding.current = null;
         if (document.activeElement === document.body) focusList();
     }, [cells]);
+    // The grip that gets the focus once the menu is closed, which first gives it back to the title.
+    const resizing = useRef<string | null>(null);
+    useLayoutEffect(() => {
+        if (headerMenu || resizing.current === null) return;
+        document.getElementById(gripId(resizing.current))?.focus();
+        resizing.current = null;
+    }, [headerMenu]);
     const keys = useSelection(box, rows, selection, setMenu, { top: HEAD_HEIGHT });
 
     const [start, end] = visibleRange(view.top, view.height, rows.length);
@@ -161,7 +176,10 @@ export function Table({
                             resize={(delta, from) =>
                                 setChosen({
                                     ...chosen,
-                                    [c.id]: Math.max(MIN_WIDTH, Math.round(from + delta)),
+                                    [c.id]: Math.min(
+                                        MAX_WIDTH,
+                                        Math.max(MIN_WIDTH, Math.round(from + delta)),
+                                    ),
                                 })
                             }
                             width={widthOf(c)}
@@ -198,11 +216,21 @@ export function Table({
             )}
             {headerMenu && (
                 <PopupMenu x={headerMenu.x} y={headerMenu.y} close={() => setHeaderMenu(null)}>
+                    {headerMenu.column.can_hide && (
+                        <MenuItem
+                            label={t("columns.hide")}
+                            onClick={() => {
+                                const { id } = headerMenu.column;
+                                hiding.current = id;
+                                run({ type: "show_column", id, shown: false });
+                            }}
+                            close={() => setHeaderMenu(null)}
+                        />
+                    )}
                     <MenuItem
-                        label={t("columns.hide")}
+                        label={t("columns.resize")}
                         onClick={() => {
-                            hiding.current = headerMenu.column;
-                            run({ type: "show_column", id: headerMenu.column, shown: false });
+                            resizing.current = headerMenu.column.id;
                         }}
                         close={() => setHeaderMenu(null)}
                     />
@@ -230,7 +258,7 @@ function Header({
     const { title, field, hint } = column;
     const level = sort.findIndex((k) => k.field === field);
     const key = sort[level];
-    const drag = (e: PointerEvent<HTMLSpanElement>) => {
+    const drag = (e: PointerEvent<HTMLDivElement>) => {
         const x = e.clientX;
         const el = e.currentTarget;
         el.setPointerCapture(e.pointerId);
@@ -244,16 +272,31 @@ function Header({
             },
         );
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+        const step = { ArrowLeft: -WIDTH_STEP, ArrowRight: WIDTH_STEP }[e.key];
+        if (step === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
+        // The table would scroll.
+        e.preventDefault();
+        resize(step, width);
+    };
+    // The grip moves with the width: with the focus on it, it stays in sight.
+    const grip = useRef<HTMLDivElement>(null);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: as above
+    useLayoutEffect(() => {
+        if (document.activeElement === grip.current)
+            grip.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }, [width]);
     // Also from the keyboard (Shift+F10 or the menu key) with the focus on the title.
     const context = (e: MouseEvent) => {
         e.preventDefault();
-        if (column.can_hide) openMenu({ column: column.id, x: e.clientX, y: e.clientY });
+        openMenu({ column, x: e.clientX, y: e.clientY });
     };
     return (
         // biome-ignore lint/a11y/useSemanticElements: as in the table
         // biome-ignore lint/a11y/useFocusableInteractive: the button in the column title can take focus
         <div
             role="columnheader"
+            aria-label={title}
             aria-sort={key && (key.descending ? "descending" : "ascending")}
             onContextMenu={context}
         >
@@ -270,7 +313,28 @@ function Header({
             ) : (
                 title
             )}
-            <span className="grip" onPointerDown={drag} />
+            {/* Tab stops once per column: at the title, whose menu leads to the grip, or at the grip
+                of a column that has no button in its title. */}
+            {/* biome-ignore lint/a11y/useSemanticElements: an <hr> cannot be moved */}
+            <div
+                role="separator"
+                id={gripId(column.id)}
+                className="grip"
+                aria-label={t("columns.width", { column: title })}
+                aria-orientation="vertical"
+                aria-valuenow={width}
+                aria-valuemin={MIN_WIDTH}
+                aria-valuemax={MAX_WIDTH}
+                tabIndex={field ? -1 : 0}
+                ref={grip}
+                onPointerDown={drag}
+                onMouseDown={(e) => {
+                    // As on the rest of the table, a press leaves the keyboard with the list.
+                    e.preventDefault();
+                    focusList();
+                }}
+                onKeyDown={onKeyDown}
+            />
         </div>
     );
 }
