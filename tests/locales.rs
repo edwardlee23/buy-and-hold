@@ -59,6 +59,11 @@ const SAME_AS_ENGLISH: &[(&str, &str)] = &[
     ("ko", "note.text_mark"),
     ("ko", "settings.problem_and_backup"),
     ("ko", "settings.region_option"),
+    ("zh-TW", "condition.vr"),
+    ("zh-TW", "date.day_short"),
+    ("zh-TW", "game_action.dlc"),
+    ("zh-TW", "key.title"),
+    ("zh-TW", "toolbar.key"),
 ];
 
 #[derive(Deserialize)]
@@ -188,6 +193,30 @@ fn all_files_have_the_same_keys_and_parameters() {
     }
 }
 
+/// The texts with a {count} that are no plural: with 1 they would read "1 records".
+fn counts_without_plural(table: &Table) -> Vec<&str> {
+    let has_count = |text: &Text| params(text.other()).is_some_and(|p| p.contains("count"));
+    let found = table
+        .iter()
+        .filter(|(_, text)| matches!(text, Text::Plain(_)) && has_count(text));
+    found.map(|(key, _)| key.as_str()).collect()
+}
+
+#[test]
+fn texts_with_a_count_are_plurals() {
+    let sample = r#"{
+        "wrong": "{count} records",
+        "plural": {"one": "{count} record", "other": "{count} records"},
+        "no.count": "{total} records"
+    }"#;
+    let sample: Table = serde_json::from_str(sample).unwrap();
+    assert_eq!(counts_without_plural(&sample), ["wrong"]);
+    for lang in LANGS {
+        let none: [&str; 0] = [];
+        assert_eq!(counts_without_plural(&table(lang)), none, "{lang}");
+    }
+}
+
 #[test]
 fn english_and_german_have_no_cjk() {
     for lang in ["en", "de"] {
@@ -197,20 +226,38 @@ fn english_and_german_have_no_cjk() {
     }
 }
 
+/// The keys whose text is the same as in English; one untranslated form is enough.
+fn same_as_english<'a>(en: &Table, table: &'a Table) -> Vec<&'a str> {
+    let same = |(key, text): &(&String, &Text)| {
+        let source = &en[*key];
+        text.other() == source.other() || text.one().is_some_and(|one| Some(one) == source.one())
+    };
+    let found = table.iter().filter(same);
+    found.map(|(key, _)| key.as_str()).collect()
+}
+
+#[test]
+fn texts_equal_to_english_are_found() {
+    let parse = |json: &str| serde_json::from_str::<Table>(json).unwrap();
+    let en = parse(
+        r#"{"a": "Tags", "b": "Name", "c": {"one": "a day", "other": "days"},
+            "d": {"one": "a week", "other": "weeks"}, "e": {"one": "a year", "other": "years"}}"#,
+    );
+    let other = parse(
+        r#"{"a": "Tags", "b": "Titel", "c": {"one": "a day", "other": "Tage"},
+            "d": {"other": "weeks"}, "e": {"other": "Jahre"}}"#,
+    );
+    assert_eq!(same_as_english(&en, &other), ["a", "c", "d"]);
+}
+
 #[test]
 fn texts_equal_to_english_are_listed() {
     let en = table("en");
     let mut same = BTreeSet::new();
-    for lang in ["ja", "de", "ko"] {
-        for (key, text) in table(lang) {
-            let source = &en[&key];
-            // One untranslated form is enough.
-            if text.other() == source.other()
-                || text.one().is_some_and(|one| Some(one) == source.one())
-            {
-                same.insert((lang, key));
-            }
-        }
+    for lang in LANGS.into_iter().filter(|lang| *lang != "en") {
+        let table = table(lang);
+        let keys = same_as_english(&en, &table).into_iter();
+        same.extend(keys.map(|key| (lang, key.to_owned())));
     }
     let listed = SAME_AS_ENGLISH.iter().map(|(l, k)| (*l, k.to_string()));
     assert_eq!(same, listed.collect(), "left: found, right: listed");
@@ -415,6 +462,7 @@ fn is_test_file(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     path.starts_with("web/src/test/")
         || name.contains(".test.")
+        || name == "tests.rs"
         || (name.starts_with("test_") && name.ends_with(".rs"))
 }
 
@@ -498,12 +546,18 @@ fn test_code_is_recognized() {
     );
     for path in [
         "src/app/test_app.rs",
+        "src/cli/tests.rs",
         "web/src/A.test.tsx",
         "web/src/test/start.tsx",
     ] {
         assert!(is_test_file(path), "{path}");
     }
-    for path in ["src/app/mod.rs", "web/src/test.ts", "web/src/latest_a.ts"] {
+    for path in [
+        "src/app/mod.rs",
+        "src/latest_tests.rs",
+        "web/src/test.ts",
+        "web/src/latest_a.ts",
+    ] {
         assert!(!is_test_file(path), "{path}");
     }
 }
