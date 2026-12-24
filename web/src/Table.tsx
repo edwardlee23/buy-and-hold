@@ -61,10 +61,10 @@ const WIDTHS: Record<string, number> = {
     price: 190,
     discount: 70,
 };
-/** Estimates for a title in bold: one character, and the padding with the sort mark. */
+/** Estimates for a title in bold: one character, and the sort mark with the room beside the title. */
 const WIDE_CHAR = 14;
 const NARROW_CHAR = 8;
-const TITLE_REST = 32;
+const TITLE_REST = 44;
 
 /** The default width of a column, with room for its title in any language. */
 export function defaultWidth(id: string, title: string) {
@@ -264,11 +264,16 @@ function Header({
                     title={hint}
                     onClick={(e) => run({ type: "header", field, shift: e.shiftKey })}
                 >
-                    {title}
-                    {key && ` ${key.descending ? "↓" : "↑"}${level + 1}`}
+                    <span className="title">{title}</span>
+                    {key && (
+                        <>
+                            {" "}
+                            <span>{`${key.descending ? "↓" : "↑"}${level + 1}`}</span>
+                        </>
+                    )}
                 </button>
             ) : (
-                title
+                <span className="title">{title}</span>
             )}
             <span className="grip" onPointerDown={drag} />
         </div>
