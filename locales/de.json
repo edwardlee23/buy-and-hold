@@ -65,6 +65,8 @@
     "columns.reset": "Zurücksetzen",
     "columns.reset_hint": "Alle Spalten in der ursprünglichen Reihenfolge anzeigen",
     "columns.hide": "Diese Spalte ausblenden",
+    "columns.resize": "Breite ändern (← →)",
+    "columns.width": "Breite von „{column}“",
     "view.title": "Ansicht: {name}",
     "view.title_modified": "Ansicht: {name} (geändert)",
     "view.title_unsaved": "Ansicht: (nicht gespeichert)",

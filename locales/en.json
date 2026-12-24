@@ -65,6 +65,8 @@
     "columns.reset": "Reset",
     "columns.reset_hint": "Show all columns, in the original order",
     "columns.hide": "Hide this column",
+    "columns.resize": "Change the width (← →)",
+    "columns.width": "Width of {column}",
     "view.title": "View: {name}",
     "view.title_modified": "View: {name} (modified)",
     "view.title_unsaved": "View: (not saved)",

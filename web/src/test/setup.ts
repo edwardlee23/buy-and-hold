@@ -34,6 +34,7 @@ vi.stubGlobal(
     },
 );
 HTMLElement.prototype.setPointerCapture = () => {};
+Element.prototype.scrollIntoView = () => {};
 const openers = new WeakMap<HTMLDialogElement, Element | null>();
 HTMLDialogElement.prototype.showModal = function showModal() {
     openers.set(this, document.activeElement);

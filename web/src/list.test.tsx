@@ -122,8 +122,8 @@ test.each(["Table", "Cards"] as const)("Tab from the list skips the games: %s", 
     act(() => list.focus());
     await user.keyboard("{ArrowDown}{Enter}");
     const panel = await screen.findByRole("complementary");
-    // The number of column title buttons in the table is fixed.
-    const heads = list.querySelectorAll(".sort").length;
+    // The number of column titles in the table is fixed; the image's has a grip instead of a button.
+    const heads = list.querySelectorAll(".sort, .grip[tabindex='0']").length;
     for (let i = 0; i <= heads; i++) {
         expect(panel.contains(document.activeElement)).toBe(false);
         await user.tab();
@@ -183,7 +183,7 @@ test("when the current game is scrolled off screen, the menu key scrolls it back
     expect(menu.style.top).toBe("53px");
 });
 
-test("neither a right click on empty list space nor the menu key with focus on a column title opens the menu", async () => {
+test("neither a right click on empty list space nor the menu key with focus on a column title opens the menu of a game", async () => {
     const { user } = await start();
     const list = screen.getByRole("grid");
     act(() => list.focus());
@@ -191,7 +191,7 @@ test("neither a right click on empty list space nor the menu key with focus on a
     fireEvent.contextMenu(list, { button: 2 });
     menuKey(screen.getByRole("button", { name: /^名稱/ })); // cjk-ok: zh-TW wording
     await act(() => new Promise((done) => setTimeout(done, 50)));
-    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "編輯註記…" })).toBeNull(); // cjk-ok: zh-TW wording
 });
 
 test("the context menu moves back near the bottom right of the window", async () => {

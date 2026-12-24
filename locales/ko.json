@@ -63,6 +63,8 @@
     "columns.reset": "초기화",
     "columns.reset_hint": "모든 열을 원래 순서로 표시합니다",
     "columns.hide": "이 열 숨기기",
+    "columns.resize": "열 너비 변경(← →)",
+    "columns.width": "‘{column}’ 열 너비",
     "view.title": "보기: {name}",
     "view.title_modified": "보기: {name}(수정됨)",
     "view.title_unsaved": "보기: (저장 안 됨)",
