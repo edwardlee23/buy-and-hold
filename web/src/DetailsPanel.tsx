@@ -4,6 +4,7 @@ import { getDetails } from "./api";
 import { Dlc } from "./Dlc";
 import { History } from "./History";
 import { t, useLang } from "./i18n";
+import { focusList } from "./list";
 import { News } from "./News";
 import { NoteFields } from "./NoteDialog";
 import { GameActionItems, PopupMenu } from "./PopupMenu";
@@ -31,6 +32,12 @@ export function DetailsPanel({
     const [more, setMore] = useState<{ x: number; y: number } | null>(null);
     const moreButton = useRef<HTMLButtonElement>(null);
     const closeMore = useCallback(() => setMore(null), []);
+    const panel = useRef<HTMLElement>(null);
+    /** Closed by the user: focus goes back to the list, so the arrow keys keep working. */
+    const leave = useCallback(() => {
+        close();
+        focusList();
+    }, [close]);
 
     // biome-ignore lint/correctness/useExhaustiveDependencies: new rows can mean new data, and the backend words the details in lang
     useEffect(() => {
@@ -39,15 +46,18 @@ export function DetailsPanel({
             (d) => {
                 if (stopped) return;
                 setDetails(d);
-                // The collection or account changed, and the list no longer has this game.
-                if (!d) close();
+                if (d) return;
+                // The collection, the account or a filter changed, and the list no longer has this
+                // game. Focus elsewhere stays, such as in the search box that is being typed in.
+                if (panel.current?.contains(document.activeElement)) leave();
+                else close();
             },
             () => {},
         );
         return () => {
             stopped = true;
         };
-    }, [id, rows, close, lang]);
+    }, [id, rows, close, leave, lang]);
 
     // Capture phase: it must see the menu still open before the menu closes itself.
     useEffect(() => {
@@ -55,23 +65,27 @@ export function DetailsPanel({
             if (e.key !== "Escape" || e.isComposing) return;
             if ((e.target as Element).closest?.("header, dialog")) return;
             if (document.querySelector(".panel, .menu, dialog[open]")) return;
-            close();
+            leave();
         };
         document.addEventListener("keydown", onKey, true);
         return () => document.removeEventListener("keydown", onKey, true);
-    }, [close]);
+    }, [leave]);
 
     if (!details) return null;
     const { note } = details;
     return (
-        <aside className="details" aria-label={t("details.title", { game: details.name })}>
+        <aside
+            className="details"
+            aria-label={t("details.title", { game: details.name })}
+            ref={panel}
+        >
             <h2>
                 {details.name}
                 <button
                     type="button"
                     className="small"
                     aria-label={t("button.close")}
-                    onClick={close}
+                    onClick={leave}
                 >
                     ✕
                 </button>

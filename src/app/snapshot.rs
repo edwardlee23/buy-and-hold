@@ -182,6 +182,8 @@ pub struct Ui<'a> {
     /// current one when it was set in another (it is never converted); without a limit, in the
     /// currency of the current region.
     currency: Currency,
+    /// What a new price limit starts at. It will be one in the current region, so this is too.
+    price_start: u32,
     tag_text: String,
     tag_options: Vec<Item>,
     features: Vec<Item>,
@@ -381,6 +383,7 @@ impl App {
                 let (before, after) = region.around();
                 Currency { before, after }
             },
+            price_start: s.region.price_start(),
             tag_text: tag_filter_text(&s.filter, &self.tag_names),
             tag_options: tag_options(
                 &self.all_tags,
@@ -463,6 +466,30 @@ mod tests {
         assert!(!json.to_string().contains("test-key"));
         app.key = Source::Unavailable(Reason::NoKey);
         assert_eq!(ui(&app)["has_key"], false);
+    }
+
+    #[test]
+    fn a_new_price_limit_starts_at_an_amount_for_the_store_region() {
+        let (mut app, _jobs, _ev) = app();
+        let want = [
+            (Region::Tw, 300),
+            (Region::Us, 15),
+            (Region::Jp, 2_000),
+            (Region::Gb, 15),
+            (Region::De, 15),
+            (Region::Hk, 120),
+            (Region::Kr, 20_000),
+            (Region::Ca, 20),
+            (Region::Au, 25),
+        ];
+        assert_eq!(want.map(|(region, _)| region), Region::ALL);
+        // A new limit is one in the current region, whatever the old one was set in.
+        app.settings.filter.price_max = Some(400);
+        app.settings.filter.price_region = Some(Region::Tw);
+        for (region, amount) in want {
+            app.settings.region = region;
+            assert_eq!(ui(&app)["price_start"], amount, "{region:?}");
+        }
     }
 
     #[test]

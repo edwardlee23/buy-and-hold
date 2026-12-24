@@ -370,6 +370,63 @@ test("API key: a wrong format stays in the dialog, a saved key closes it", async
     expect(backend.args("set_key")).toEqual([{ key: "abc" }, { key: "abc" }]);
 });
 
+/** Presses Enter on a new key, and closes the dialog while the save is under way. */
+const closeDuringSave = async (save: () => void) => {
+    const { backend, user } = await start(sampleUi({ lang: "en" }));
+    let finish = () => {};
+    const saving = new Promise<void>((done) => {
+        finish = done;
+    });
+    backend.replies.set_key = () => saving.then(save);
+    const press = (name: string) => user.click(screen.getByRole("button", { name }));
+    await press("API key…");
+    await user.type(screen.getByLabelText("Enter a new key"), "abc{Enter}");
+    await press("Cancel");
+    return { backend, press, finish: () => act(async () => finish()) };
+};
+const refuse = () => {
+    throw "wrong format";
+};
+
+test.each([
+    ["Settings…", "Settings"],
+    ["API key…", "Steam Web API key"],
+])("a key saved late closes no other dialog: %s", async (button, name) => {
+    const { press, finish } = await closeDuringSave(() => undefined);
+    await press(button);
+    await finish();
+    expect(screen.getByRole("dialog", { name })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a key refused after its dialog was closed is reported until closed or a key is saved", async () => {
+    const { backend, press, finish } = await closeDuringSave(refuse);
+    await press("Settings…");
+    await finish();
+    const settings = screen.getByRole("dialog", { name: "Settings" });
+    const messages = within(screen.getByRole("region", { name: "Messages" }));
+    expect(messages.getByRole("alert").textContent).toContain("wrong format");
+    // The window that is open covers the message, so an action done there must not remove it.
+    await act(async () => fireEvent.click(within(settings).getByRole("checkbox")));
+    await waitFor(() => expect(backend.actions()).toHaveLength(1));
+    await act(() => backend.changed(false));
+    expect(messages.getByRole("alert").textContent).toContain("wrong format");
+    await press("Close");
+    await press("Close this message");
+    expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("saving a key removes the message about an earlier one", async () => {
+    const { backend, press, finish } = await closeDuringSave(refuse);
+    await finish();
+    expect(screen.getByRole("alert").textContent).toContain("wrong format");
+    backend.replies.set_key = () => undefined;
+    await press("API key…");
+    await press("Save");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
+});
+
 test("the error bar can be closed", async () => {
     const { backend, user } = await start(
         sampleUi({ errors: ["network error (×2)"], dropped: "1 earlier error left out" }),

@@ -344,3 +344,19 @@ test("Esc with focus in the toolbar or during composition does not cancel the mu
     fireEvent.keyDown(list(), { key: "Escape" });
     expect(picked()).toEqual([2]);
 });
+
+test("a change saved after its dialog was closed does not close the one opened since", async () => {
+    const { backend, user } = await start(sampleUi({ lang: "en" }), sampleRows(5));
+    ctrl(1);
+    ctrl(2);
+    const press = (name: string) => user.click(screen.getByRole("button", { name }));
+    await press("Set status and rating…");
+    await user.click(screen.getAllByRole("radio", { name: "Not set" })[0] as HTMLElement);
+    const release = backend.hold("act");
+    await press("Apply to 2 games");
+    await press("Cancel");
+    await press("Set status and rating…");
+    await act(async () => release());
+    expect(backend.actions()).toHaveLength(1);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+});

@@ -1,16 +1,33 @@
 import { type SubmitEvent, useState } from "react";
 import { deleteKey, setKey } from "./api";
-import { Dialog } from "./Dialog";
+import { Dialog, useShown } from "./Dialog";
 import { t } from "./i18n";
 
 /**
  * The key only goes to the backend, which never sends it back; once saved the dialog closes,
  * leaving nothing on screen.
  */
-export function KeyDialog({ hasKey, close }: { hasKey: boolean; close: () => void }) {
+export function KeyDialog({
+    hasKey,
+    late,
+    close,
+}: {
+    hasKey: boolean;
+    /** Told why a save failed after the dialog was closed; null once a save succeeds. */
+    late: (failure: string | null) => void;
+    close: () => void;
+}) {
     const [key, setInput] = useState("");
     const [error, setError] = useState<string | null>(null);
-    const finish = (p: Promise<void>) => p.then(close, (e) => setError(String(e)));
+    const shown = useShown();
+    const finish = (p: Promise<void>) =>
+        p.then(
+            () => {
+                late(null);
+                if (shown.current) close();
+            },
+            (e) => (shown.current ? setError : late)(String(e)),
+        );
     const submit = (e: SubmitEvent) => {
         e.preventDefault();
         finish(setKey(key));

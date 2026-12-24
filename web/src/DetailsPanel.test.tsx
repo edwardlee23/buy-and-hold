@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { menuGroups, sampleDetails, sampleGameActions } from "./test/backend";
+import { menuGroups, sampleDetails, sampleGameActions, sampleUi } from "./test/backend";
 import { enter, start } from "./test/start";
 import type { Note } from "./types";
 
@@ -317,4 +317,23 @@ test("with the panel and the notes dialog open at once, each has its own radio g
     expect(groups(panel).size).toBe(2);
     expect(groups(dialog).size).toBe(2);
     expect(new Set([...groups(panel), ...groups(dialog)]).size).toBe(4);
+});
+
+test.each([
+    ["the search box", false],
+    ["the panel", true],
+])("a game that leaves the list closes its panel; focus was in %s", async (_, inside) => {
+    const { backend, user } = await start(sampleUi({ lang: "en" }));
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    const panel = within(await screen.findByRole("complementary"));
+    const search = screen.getByRole<HTMLInputElement>("searchbox", { name: "Search by name" });
+    if (inside) act(() => panel.getByRole("button", { name: "Close" }).focus());
+    else await user.type(search, "por");
+    backend.replies.get_details = () => null;
+    await act(() => backend.changed(true));
+    await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+    expect(document.activeElement).toBe(inside ? screen.getByRole("grid") : search);
+    if (inside) return;
+    await user.keyboard("tal");
+    expect(search.value).toBe("portal");
 });

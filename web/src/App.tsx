@@ -7,7 +7,7 @@ import { DetailsPanel } from "./DetailsPanel";
 import { ErrorBar } from "./ErrorBar";
 import { LangContext, t } from "./i18n";
 import { KeyDialog } from "./KeyDialog";
-import { focusList, useSelected } from "./list";
+import { useSelected } from "./list";
 import { NoteDialog } from "./NoteDialog";
 import { ScoreDialog } from "./ScoreDialog";
 import { SettingsDialog } from "./SettingsDialog";
@@ -16,7 +16,7 @@ import { StatsDialog } from "./StatsDialog";
 import { Table } from "./Table";
 import { type DialogName, Toolbar } from "./Toolbar";
 import type { Action, NoteEdit } from "./types";
-import { UpdateBar } from "./UpdateBar";
+import { CloseButton, UpdateBar } from "./UpdateBar";
 import { useBackend } from "./useBackend";
 import { flushDrafts, saveDrafts, sendAll, track } from "./useDraft";
 import { useFileJob } from "./useFileJob";
@@ -38,6 +38,11 @@ export function App() {
     const [bulk, setBulk] = useState(false);
     const [showDetails, setShowDetails] = useState(false);
     const [actFailure, setActFailure] = useState<string | null>(null);
+    /**
+     * Why a key was not saved after its dialog was closed. Apart from actFailure, which the next
+     * action clears: that may come from a dialog that covers the message.
+     */
+    const [keyFailure, setKeyFailure] = useState<string | null>(null);
 
     // The backend handles commands in parallel, so the next one is sent only after one is done;
     // input not sent yet is sent first too, so it applies in the order of the actions.
@@ -123,11 +128,7 @@ export function App() {
     useEffect(() => {
         if (bulk && !many) setBulk(false);
     }, [bulk, many]);
-    const closeDetails = useCallback(() => {
-        setShowDetails(false);
-        // Focus goes back to the list, so the arrow keys keep working.
-        focusList();
-    }, []);
+    const closeDetails = useCallback(() => setShowDetails(false), []);
 
     if (!ui) {
         return <Waiting failure={failure} />;
@@ -147,6 +148,12 @@ export function App() {
                         {problem && (
                             <p className="error" role="alert">
                                 {t("app.action_failed", { error: problem })}
+                            </p>
+                        )}
+                        {keyFailure && (
+                            <p className="error" role="alert">
+                                {t("app.action_failed", { error: keyFailure })}
+                                <CloseButton close={() => setKeyFailure(null)} />
                             </p>
                         )}
                         {job.result && dialog !== "backup" && (
@@ -216,7 +223,11 @@ export function App() {
                     </main>
                 )}
                 {dialog === "key" && (
-                    <KeyDialog hasKey={ui.has_key} close={() => setDialog(null)} />
+                    <KeyDialog
+                        hasKey={ui.has_key}
+                        late={setKeyFailure}
+                        close={() => setDialog(null)}
+                    />
                 )}
                 {dialog === "score" && (
                     <ScoreDialog

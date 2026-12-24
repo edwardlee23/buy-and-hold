@@ -109,6 +109,8 @@ export type Ui = {
      * in, which may not be the current store region.
      */
     currency: { before: string; after: string };
+    /** What a new price limit starts at, in the currency of the current store region. */
+    price_start: number;
     tag_text: string;
     tag_options: Option[];
     features: Option[];

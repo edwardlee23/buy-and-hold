@@ -1,5 +1,20 @@
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { t } from "./i18n";
+
+/**
+ * Whether the component is still on screen, to ask after a wait: a dialog closed during its save
+ * must not close the one opened since.
+ */
+export function useShown() {
+    const shown = useRef(false);
+    useEffect(() => {
+        shown.current = true;
+        return () => {
+            shown.current = false;
+        };
+    }, []);
+    return shown;
+}
 
 /** A native dialog: focus stays inside it, and Esc closes it. */
 export function Dialog({

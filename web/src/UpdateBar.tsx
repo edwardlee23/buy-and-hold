@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getUpdate, installUpdate, onUpdate } from "./api";
-import { t } from "./i18n";
+import { t, useLang } from "./i18n";
 import type { Run, UpdateEvent } from "./types";
 
 const MIB = 1024 * 1024;
@@ -100,9 +100,14 @@ export function UpdateBar({ run }: { run: Run }) {
 }
 
 function Progress({ done, total }: { done: number; total?: number }) {
+    const lang = useLang();
+    const size = (done / MIB).toLocaleString(lang, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+    });
     const text = total
         ? t("update.progress", { percent: Math.floor((Math.min(done, total) * 100) / total) })
-        : t("update.progress_size", { size: (done / MIB).toFixed(1) });
+        : t("update.progress_size", { size });
     return (
         <p>
             <progress value={total ? Math.min(done, total) : undefined} max={total} />
@@ -139,7 +144,7 @@ function Installing() {
     );
 }
 
-function CloseButton({ close }: { close: () => void }) {
+export function CloseButton({ close }: { close: () => void }) {
     return (
         <button
             type="button"
