@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { sampleRows, sampleUi } from "./test/backend";
+import { cellOf, sampleRows, sampleUi } from "./test/backend";
 import { start } from "./test/start";
 
 test("a card shows its values without field labels, which stay in the tooltip and the accessible name", async () => {
@@ -39,8 +39,8 @@ test("a card colours its reviews value by the rating class, and leaves it plain 
 test("a wishlist card shows its price and the price's mark, not the discount", async () => {
     const rows = sampleRows(1);
     for (const r of rows) {
-        r.c[14] = "NT$ 80";
-        r.c[15] = "-70%";
+        r.c[cellOf("price")] = "NT$ 80";
+        r.c[cellOf("discount")] = "-70%";
         r.s = "史低"; // cjk-ok: zh-TW sample state
     }
     const shown = { choice: "Wishlist", label: "願望清單" } as const; // cjk-ok: zh-TW sample state
@@ -50,11 +50,33 @@ test("a wishlist card shows its price and the price's mark, not the discount", a
     expect(card.textContent).not.toContain("-70%");
 });
 
+test("a card finds its values wherever the back end puts them, also of hidden columns", async () => {
+    const shown = { choice: "Wishlist", label: "願望清單" } as const; // cjk-ok: zh-TW sample state
+    const ui = sampleUi({ layout: "Cards", shown });
+    const rows = sampleRows(1);
+    const last = ui.columns.length - 2;
+    // The texts in the opposite order, and only the columns that cannot be hidden are shown.
+    ui.columns = ui.columns
+        .map((c) => ({ ...c, cell: c.cell === null ? null : last - c.cell, shown: !c.can_hide }))
+        .reverse();
+    for (const r of rows) {
+        r.c[cellOf("price")] = "NT$ 80";
+        r.c.reverse();
+    }
+    await start(ui, rows);
+    const card = screen.getByRole("option", { name: /^Game 1/ });
+    expect(card.title).toBe("Game 1");
+    expect(card.querySelector("strong")?.textContent).toBe("Game 1");
+    expect(within(card).getByText("95% · 極度好評（1,234 則）")).toBeTruthy(); // cjk-ok: zh-TW sample state
+    expect(card.textContent).toContain("分數 72 · 想玩＊"); // cjk-ok: zh-TW wording
+    expect(card.lastElementChild?.textContent).toBe("NT$ 80");
+});
+
 test("a card without reviews or status shows neither, and no label", async () => {
     const rows = sampleRows(1);
     for (const r of rows) {
-        r.c[3] = "";
-        r.c[11] = "";
+        r.c[cellOf("rating")] = "";
+        r.c[cellOf("status")] = "";
     }
     await start(sampleUi({ layout: "Cards" }), rows);
     const card = screen.getByRole("option", { name: /Game 1/ });

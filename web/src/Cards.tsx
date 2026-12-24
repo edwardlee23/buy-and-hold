@@ -14,13 +14,6 @@ const TEXT_HEIGHT = 76;
 const PRICE_HEIGHT = 22;
 const OVERSCAN = 2;
 
-/** Positions in Row.c, which do not follow the order of the table's columns. */
-const NAME = 0;
-const SCORE = 1;
-const RATING = 3;
-const STATUS = 11;
-const PRICE = 14;
-
 /** Cards per row and card size from the container width; the image ratio is 460x215. */
 export function cardLayout(width: number, textHeight: number) {
     const columns = Math.max(1, Math.floor((width - GAP) / (MIN_WIDTH + GAP)));
@@ -55,6 +48,10 @@ export function Cards({
     );
     const keys = useSelection(box, rows, selection, setMenu, { columns, rowHeight, top: GAP });
 
+    // Every state has all columns, also those that the table hides.
+    const cellOf = new Map(ui.columns.map((c) => [c.id, c.cell]));
+    const text = (row: Row, id: string) => row.c[cellOf.get(id) ?? -1] ?? "";
+
     const lines = Math.ceil(rows.length / columns);
     const [first, last] = visibleRange(view.top, view.height, lines, rowHeight, OVERSCAN);
     const start = first * columns;
@@ -75,13 +72,17 @@ export function Cards({
                         <Card
                             key={r.id}
                             row={r}
+                            name={text(r, "name")}
+                            score={text(r, "score")}
+                            reviews={text(r, "rating")}
+                            status={text(r, "status")}
+                            price={priced ? text(r, "price") : null}
                             index={start + i}
                             count={rows.length}
                             left={GAP + ((start + i) % columns) * (cardWidth + GAP)}
                             top={GAP + Math.floor((start + i) / columns) * rowHeight}
                             width={cardWidth}
                             height={rowHeight - GAP}
-                            priced={priced}
                             selected={selection.ids.has(r.id)}
                             click={selection.click}
                             openMenu={setMenu}
@@ -107,36 +108,41 @@ export function Cards({
 
 const Card = memo(function Card({
     row,
+    name,
+    score,
+    reviews,
+    status,
+    price,
     index,
     count,
     left,
     top,
     width,
     height,
-    priced,
     selected,
     click,
     openMenu,
 }: {
     row: Row;
+    name: string;
+    score: string;
+    reviews: string;
+    status: string;
+    /** Null where the cards show no price. */
+    price: string | null;
     index: number;
     count: number;
     left: number;
     top: number;
     width: number;
     height: number;
-    priced: boolean;
     selected: boolean;
     click: Selection["click"];
     openMenu: (m: Menu) => void;
 }) {
     useLang();
-    const { c } = row;
     // The value alone, so it fits; the label stays in the tooltip and the accessible name.
-    const reviews = c[RATING] ?? "";
     const labelled = reviews ? t("card.reviews", { reviews }) : undefined;
-    const score = c[SCORE] ?? "";
-    const status = c[STATUS];
     const context = (e: MouseEvent) => {
         e.preventDefault();
         openMenu({ id: row.id, x: e.clientX, y: e.clientY });
@@ -151,7 +157,7 @@ const Card = memo(function Card({
             aria-selected={selected}
             aria-posinset={index + 1}
             aria-setsize={count}
-            title={c[NAME]}
+            title={name}
             style={{ transform: `translate(${left}px, ${top}px)`, width, height }}
             onMouseDown={modifiedDown}
             onClick={(e) => click(e, row.id)}
@@ -161,7 +167,7 @@ const Card = memo(function Card({
                 <Picture image={row} />
                 <ScoreBar share={row.p} />
             </div>
-            <strong>{c[NAME]}</strong>
+            <strong>{name}</strong>
             <span title={labelled}>
                 <span className="sr-only">{labelled}</span>
                 <span aria-hidden="true" className={row.r && `review-${row.r}`}>
@@ -173,10 +179,10 @@ const Card = memo(function Card({
                     ? t("card.score_and_status", { score, status })
                     : t("card.score", { score })}
             </span>
-            {priced && (
+            {price !== null && (
                 <span>
                     {row.s && <span className="mark">{row.s}</span>}
-                    {c[PRICE]}
+                    {price}
                 </span>
             )}
         </div>
