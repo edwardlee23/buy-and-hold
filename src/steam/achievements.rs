@@ -123,11 +123,14 @@ impl<'a> Node<'a> {
         (!s.is_empty()).then(|| s.to_string())
     }
 
-    /// Text of a "language to text" block: lang first, then the fallback order.
+    /// Text of a "language to text" block: lang first, then the fallback order. A plain string is
+    /// the text in every language.
     fn localized(&self, lang: Lang) -> Option<String> {
-        lang.fallbacks()
-            .iter()
-            .find_map(|lang| self.child(lang.steam().as_bytes())?.text())
+        self.text().or_else(|| {
+            lang.fallbacks()
+                .iter()
+                .find_map(|lang| self.child(lang.steam().as_bytes())?.text())
+        })
     }
 }
 
@@ -813,6 +816,36 @@ pub(crate) mod tests {
         assert_eq!(english.1, ("ACH_C".into(), String::new()));
         assert_eq!(names(Lang::Ja), english, "English stands in for Japanese");
         assert_eq!(names(Lang::ZhTw).2, english.2);
+    }
+
+    /// A text that is one string for all languages, instead of a block with one per language.
+    #[test]
+    fn list_takes_plain_texts() {
+        let ach = |bit, name, display| {
+            Kv::Obj(
+                bit,
+                vec![Kv::Str("name", name), Kv::Obj("display", display)],
+            )
+        };
+        let plain = |name, desc| vec![Kv::Str("name", name), Kv::Str("desc", desc)];
+        let bits = vec![
+            ach("0", "ACH_A", plain(" First win ", "Win once")),
+            ach("1", "ACH_B", plain(" ", "")),
+        ];
+        let stat = Kv::Obj("1", vec![Kv::Obj("bits", bits)]);
+        let schema = encode(&Kv::Obj("10", vec![Kv::Obj("stats", vec![stat])]));
+        let user = list_user();
+        for lang in [Lang::En, Lang::ZhTw] {
+            let list = achievement_list(
+                &parse_root(&schema).unwrap(),
+                &parse_root(&user).unwrap(),
+                lang,
+            );
+            let texts: Vec<(&str, &str)> = (list.iter())
+                .map(|a| (a.name.as_str(), a.desc.as_str()))
+                .collect();
+            assert_eq!(texts, [("First win", "Win once"), ("ACH_B", "")]);
+        }
     }
 
     #[test]
