@@ -4,14 +4,22 @@
 //! Past data cannot be fetched again; this is not a cache. All records are read into memory at
 //! startup, and afterwards only the changed parts are handed to a background thread to write, so
 //! the interface does not wait for the disk.
+//!
+//! Totals from Steam's local file are kept per computer, as a backup can bring those of another one.
+//! Each installation has a random id. `playtime` and `reads` hold what this computer read, in the
+//! form they always had, and what a backup says another one read goes into tables of its own, under
+//! that one's id. So an older file needs no conversion: its rows are this computer's and stay where
+//! they are, and version 1.2.0 reads and writes a file of this version as its own, without the other
+//! computers' rows, which it leaves alone.
 
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 
 use chrono::{Datelike, Days, Months, NaiveDate};
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use crate::model::Price;
@@ -53,7 +61,58 @@ CREATE TABLE IF NOT EXISTS prices (
     original_cents INTEGER NOT NULL,
     discount_pct INTEGER NOT NULL,
     PRIMARY KEY (appid, region, at)
+);
+CREATE TABLE IF NOT EXISTS computer (
+    one INTEGER PRIMARY KEY CHECK (one = 1),
+    id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS playtime_elsewhere (
+    accountid INTEGER NOT NULL,
+    computer TEXT NOT NULL,
+    appid INTEGER NOT NULL,
+    day TEXT NOT NULL,
+    minutes INTEGER NOT NULL,
+    PRIMARY KEY (accountid, computer, appid, day)
+);
+CREATE TABLE IF NOT EXISTS reads_elsewhere (
+    id INTEGER PRIMARY KEY,
+    accountid INTEGER NOT NULL,
+    computer TEXT NOT NULL,
+    day TEXT NOT NULL,
+    UNIQUE (accountid, computer, day)
 );";
+
+/// Gives this installation its random id when it has none yet, and returns it. The database has it
+/// beside the records it belongs to. A file next to it has it too, for when the database is lost or
+/// moved away and starts anew: a backup made before is then still known as this computer's. It is
+/// not in the settings, which people copy to other computers and which a restore replaces.
+fn give_id(conn: &Connection, path: &Path) -> rusqlite::Result<String> {
+    let file = path.with_file_name("computer-id");
+    let known = std::fs::read_to_string(&file).ok().filter(|id| {
+        let hex = |b| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+        id.len() == 32 && id.bytes().all(hex)
+    });
+    conn.execute(
+        "INSERT OR IGNORE INTO computer VALUES (1, COALESCE(?1, lower(hex(randomblob(16)))))",
+        [&known],
+    )?;
+    let id: String = conn.query_row("SELECT id FROM computer", [], |r| r.get(0))?;
+    if known.as_ref() != Some(&id) {
+        // Only the copy: without it everything works as long as the database is there.
+        let _ = std::fs::write(&file, &id);
+    }
+    Ok(id)
+}
+
+/// The id of the computer the file is from; None for a file that this version has not opened yet,
+/// which a reader meets as it is.
+fn read_id(conn: &Connection) -> rusqlite::Result<Option<String>> {
+    if !has_table(conn, "computer")? {
+        return Ok(None);
+    }
+    conn.query_row("SELECT id FROM computer", [], |r| r.get(0))
+        .optional()
+}
 
 /// Gives the prices table of a file from before there were store regions a region column, all
 /// its rows in Taiwan, where they are from. In one transaction: when any step fails, the old table
@@ -125,16 +184,50 @@ impl PlaySource {
 /// ascending.
 type Series = Vec<(NaiveDate, u32)>;
 
-/// Minutes added on the day of each record. The first record is the base and does not count as
-/// added. The total only grows; a smaller one means the source was reset, so only the part above
-/// the earlier highest value counts, and getting back to the old value adds no time.
-fn gains(series: &[(NaiveDate, u32)]) -> impl Iterator<Item = (NaiveDate, u32)> + '_ {
+/// The minutes added on the day of each record, as the part of the total they are: from 100 to 160
+/// is the 101st to the 160th minute. The first record is the base and does not count as added. The
+/// total only grows; a smaller one means the source was reset, so only the part above the earlier
+/// highest value counts, and getting back to the old value adds no time.
+fn gains(series: &[(NaiveDate, u32)]) -> impl Iterator<Item = (NaiveDate, Range<u32>)> + '_ {
     let mut max = series.first().map_or(0, |s| s.1);
     series.iter().map(move |&(day, minutes)| {
-        let gain = minutes.saturating_sub(max);
-        max = max.max(minutes);
+        let gain = max..minutes.max(max);
+        max = gain.end;
         (day, gain)
     })
+}
+
+/// Whether the records of two computers can be of one total. Steam may give both the same one, and
+/// the records of one computer can be here twice: from a backup without ids and from a later one.
+/// They share a record then, or at least a later total is never the smaller one.
+fn same_total(a: &[(NaiveDate, u32)], b: &[(NaiveDate, u32)]) -> bool {
+    // Both may have a new game at 0 on one day, which says nothing.
+    let shared = |r: &(NaiveDate, u32)| r.1 > 0 && b.binary_search(r).is_ok();
+    let never_smaller = |later: &[(NaiveDate, u32)], earlier: &[(NaiveDate, u32)]| {
+        later.iter().all(|r| {
+            let before = &earlier[..earlier.partition_point(|e| e.0 < r.0)];
+            before.last().is_none_or(|e| e.1 <= r.1)
+        })
+    };
+    a.iter().any(shared) || (never_smaller(a, b) && never_smaller(b, a))
+}
+
+/// Adds a part of a total to those counted and returns how many of its minutes were not counted
+/// yet. Parts that overlap or touch become one, so few are kept however long the records are.
+fn count_once(counted: &mut Vec<Range<u32>>, part: Range<u32>) -> u32 {
+    let mut minutes = part.end - part.start;
+    let mut joined = part.clone();
+    counted.retain(|c| {
+        let (from, to) = (c.start.max(part.start), c.end.min(part.end));
+        if from > to {
+            return true;
+        }
+        minutes -= to - from;
+        joined = joined.start.min(c.start)..joined.end.max(c.end);
+        false
+    });
+    counted.push(joined);
+    minutes
 }
 
 /// The first day of the last 30 days.
@@ -298,11 +391,22 @@ impl Reads {
     }
 }
 
+/// What another computer read from its local file, from a backup.
+#[derive(Debug, Default)]
+struct Elsewhere {
+    series: HashMap<u32, Series>,
+    days: BTreeSet<NaiveDate>,
+}
+
 /// The play records of one account.
 #[derive(Debug, Default)]
 pub struct PlayLog {
+    /// What was read on this computer. The owned list is the same everywhere, so it includes what
+    /// backups from other computers have of it.
     series: HashMap<(u32, PlaySource), Series>,
     reads: HashMap<PlaySource, Reads>,
+    /// The id of another computer → its records.
+    elsewhere: BTreeMap<String, Elsewhere>,
 }
 
 impl PlayLog {
@@ -353,22 +457,30 @@ impl PlayLog {
     /// How many minutes a newly listed game had already been played. One not played recently
     /// existed before and is only listed now (such as when unhidden); for one the other source has
     /// had all along, such as when first installed on this computer, it counts from the time there.
+    /// So it does for one another computer has had, unless its total is larger: it is another one
+    /// then, and says nothing about this one.
     fn base(&self, total: &Total, source: PlaySource, today: NaiveDate) -> u32 {
         if total.last_played.is_none_or(|d| d < window_start(today)) {
             return total.minutes;
         }
-        PlaySource::ALL
+        let before = |series: &Series| Some(series.iter().rev().find(|r| r.0 < today)?.1);
+        let here = PlaySource::ALL
             .into_iter()
             .filter(|s| *s != source)
             .filter_map(|s| self.series.get(&(total.appid, s)))
-            .filter_map(|series| series.iter().rev().find(|r| r.0 < today))
-            .map(|r| r.1.min(total.minutes))
-            .max()
-            .unwrap_or(0)
+            .filter_map(before)
+            .map(|minutes| minutes.min(total.minutes));
+        let elsewhere = (self.elsewhere.values())
+            .filter_map(|c| c.series.get(&total.appid))
+            .filter_map(before)
+            .filter(|minutes| *minutes <= total.minutes);
+        here.chain(elsewhere).max().unwrap_or(0)
     }
 
     /// Days with added time from start to today, and the time; None when this source has no record
-    /// of the game.
+    /// of the game. For the local file that is the time of all computers together: each is compared
+    /// only with itself, and minutes that two of them saw of one total count once, on the first day
+    /// one of them saw them.
     fn gains_from(
         &self,
         appid: u32,
@@ -376,23 +488,52 @@ impl PlayLog {
         start: NaiveDate,
         today: NaiveDate,
     ) -> Option<Vec<(NaiveDate, Recent)>> {
-        let series = until(self.series.get(&(appid, source))?, today);
-        series.first()?;
-        // The day before the period counts too: when reading every day, the time added on the first
-        // day of the period does not include earlier time.
-        let first_read = self
-            .reads
-            .get(&source)
-            .and_then(|r| r.days.range(start.pred_opt()?..).next().copied());
-        Some(
-            gains(series)
-                .filter(|&(day, gain)| day >= start && gain > 0)
-                .map(|(day, minutes)| {
-                    let earlier = Some(day) == first_read;
-                    (day, Recent { minutes, earlier })
-                })
-                .collect(),
-        )
+        let here = (self.series.get(&(appid, source)))
+            .map(|series| (series, self.reads.get(&source).map(|r| &r.days)));
+        let elsewhere = (self.elsewhere.values())
+            .filter(|_| source == PlaySource::Local)
+            .filter_map(|c| Some((c.series.get(&appid)?, Some(&c.days))));
+        // The computers whose records can be of one total are together.
+        let mut totals: Vec<Vec<_>> = Vec::new();
+        for (series, days) in here.into_iter().chain(elsewhere) {
+            let series = until(series, today);
+            if series.is_empty() {
+                continue;
+            }
+            let same = |t: &&mut Vec<(&[_], _)>| t.iter().any(|(s, _)| same_total(s, series));
+            match totals.iter_mut().find(same) {
+                Some(t) => t.push((series, days)),
+                None => totals.push(vec![(series, days)]),
+            }
+        }
+        if totals.is_empty() {
+            return None;
+        }
+        let mut out = Vec::new();
+        for computers in totals {
+            let mut parts = Vec::new();
+            for (series, days) in computers {
+                // The day before the period counts too: when reading every day, the time added on
+                // the first day of the period does not include earlier time.
+                let first_read = days.and_then(|d| d.range(start.pred_opt()?..).next().copied());
+                parts.extend(
+                    gains(series)
+                        .filter(|(_, part)| !part.is_empty())
+                        .map(|(day, part)| (day, Some(day) == first_read, part)),
+                );
+            }
+            // Of two that saw it on one day, the one sure to be within the period is used.
+            parts.sort_by_key(|(day, earlier, _)| (*day, *earlier));
+            // Also from before the period: what was counted then is not new in it.
+            let mut counted = Vec::new();
+            for (day, earlier, part) in parts {
+                let minutes = count_once(&mut counted, part);
+                if day >= start && minutes > 0 {
+                    out.push((day, Recent { minutes, earlier }));
+                }
+            }
+        }
+        Some(out)
     }
 
     /// The source with more added time from start to today. One game only uses one source, so the
@@ -445,8 +586,8 @@ impl PlayLog {
 
     /// The day of the earliest record.
     pub fn since(&self) -> Option<NaiveDate> {
-        self.series
-            .values()
+        (self.series.values())
+            .chain(self.elsewhere.values().flat_map(|c| c.series.values()))
             .filter_map(|s| s.first())
             .map(|s| s.0)
             .min()
@@ -456,7 +597,13 @@ impl PlayLog {
     pub fn stats(&self, period: Period, today: NaiveDate) -> PlayStats {
         let start = self.period_start(period, today);
         let (unit, mut bars) = empty_bars(start, today);
-        let mut apps: Vec<u32> = self.series.keys().map(|(appid, _)| *appid).collect();
+        let mut apps: Vec<u32> = (self.series.keys().map(|(appid, _)| *appid))
+            .chain(
+                self.elsewhere
+                    .values()
+                    .flat_map(|c| c.series.keys().copied()),
+            )
+            .collect();
         apps.sort_unstable();
         apps.dedup();
         let mut games = Vec::new();
@@ -585,6 +732,10 @@ pub struct PlayRow {
     #[serde(with = "day_text")]
     pub day: NaiveDate,
     pub minutes: u32,
+    /// The id of the computer whose local file it is from. The owned list has none, nor has a
+    /// file from before there were ids.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computer: Option<String>,
 }
 
 /// One read date in a backup file.
@@ -595,6 +746,9 @@ pub struct ReadRow {
     pub source: PlaySource,
     #[serde(with = "day_text")]
     pub day: NaiveDate,
+    /// As in PlayRow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computer: Option<String>,
 }
 
 /// One price in a backup file.
@@ -642,6 +796,8 @@ mod day_text {
 /// Reads all records a backup needs; unknown sources and dates are skipped (as in load_play).
 fn export_rows(conn: &Connection) -> rusqlite::Result<HistoryRows> {
     let mut out = HistoryRows::default();
+    let id = read_id(conn)?;
+    let here = |source| id.clone().filter(|_| source == PlaySource::Local);
     let mut stmt = conn.prepare(
         "SELECT accountid, source, day, appid, minutes FROM playtime
          ORDER BY accountid, appid, source, day",
@@ -655,6 +811,7 @@ fn export_rows(conn: &Connection) -> rusqlite::Result<HistoryRows> {
                 source,
                 day,
                 minutes: r.get(4)?,
+                computer: here(source),
             });
         }
     }
@@ -666,8 +823,12 @@ fn export_rows(conn: &Connection) -> rusqlite::Result<HistoryRows> {
                 account: r.get(0)?,
                 source,
                 day,
+                computer: here(source),
             });
         }
+    }
+    if id.is_some() {
+        export_elsewhere(conn, &mut out)?;
     }
     for ((appid, region), log) in load_prices(conn)? {
         out.prices.extend(log.0.into_iter().map(|p| PriceRow {
@@ -683,7 +844,43 @@ fn export_rows(conn: &Connection) -> rusqlite::Result<HistoryRows> {
     Ok(out)
 }
 
-/// Merges the read dates of a backup. The last one is "the last read", so the days not there yet go
+/// Adds what other computers read.
+fn export_elsewhere(conn: &Connection, out: &mut HistoryRows) -> rusqlite::Result<()> {
+    let local = PlaySource::Local.as_str();
+    let mut stmt = conn.prepare(
+        "SELECT accountid, computer, day, appid, minutes FROM playtime_elsewhere
+         ORDER BY accountid, computer, appid, day",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(r) = rows.next()? {
+        if let Some((source, day)) = parse_key(local, &r.get::<_, String>(2)?) {
+            out.playtime.push(PlayRow {
+                account: r.get(0)?,
+                appid: r.get(3)?,
+                source,
+                day,
+                minutes: r.get(4)?,
+                computer: r.get(1)?,
+            });
+        }
+    }
+    let mut stmt =
+        conn.prepare("SELECT accountid, computer, day FROM reads_elsewhere ORDER BY id")?;
+    let mut rows = stmt.query([])?;
+    while let Some(r) = rows.next()? {
+        if let Some((source, day)) = parse_key(local, &r.get::<_, String>(2)?) {
+            out.reads.push(ReadRow {
+                account: r.get(0)?,
+                source,
+                day,
+                computer: r.get(1)?,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Merges the read dates of this computer from a backup. The last one is "the last read", so the days not there yet go
 /// before the existing ones.
 fn merge_reads(conn: &Connection, reads: &[ReadRow]) -> rusqlite::Result<()> {
     let existing = load_play(conn)?;
@@ -706,6 +903,7 @@ fn merge_reads(conn: &Connection, reads: &[ReadRow]) -> rusqlite::Result<()> {
                     account,
                     source,
                     day,
+                    computer: None,
                 }),
         );
     }
@@ -731,20 +929,43 @@ fn load(conn: &Connection) -> rusqlite::Result<Loaded> {
 }
 
 /// Merges a backup in one transaction and returns all records after the merge. It only adds records
-/// or raises times, and never deletes.
+/// or raises times, and never deletes. What another computer read of its local file goes under
+/// that computer's id, never to this one's records.
 fn merge_rows(conn: &mut Connection, rows: &HistoryRows) -> rusqlite::Result<Loaded> {
     let tx = conn.transaction()?;
-    merge_reads(&tx, &rows.reads)?;
+    let id = read_id(&tx)?;
+    let is_here =
+        |source, computer: &Option<String>| source == PlaySource::Owned || *computer == id;
+    let (here, elsewhere): (Vec<ReadRow>, Vec<ReadRow>) =
+        (rows.reads.iter().cloned()).partition(|r| is_here(r.source, &r.computer));
+    merge_reads(&tx, &here)?;
+    let mut stmt = tx.prepare(
+        "INSERT OR IGNORE INTO reads_elsewhere (accountid, computer, day) VALUES (?1, ?2, ?3)",
+    )?;
+    for r in &elsewhere {
+        stmt.execute((r.account, &r.computer, r.day.to_string()))?;
+    }
+    drop(stmt);
     let mut stmt = tx.prepare(
         "INSERT INTO playtime (accountid, appid, source, day, minutes)
          VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT DO UPDATE SET minutes = MAX(minutes, excluded.minutes)",
     )?;
+    let mut stmt_elsewhere = tx.prepare(
+        "INSERT INTO playtime_elsewhere (accountid, appid, computer, day, minutes)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT DO UPDATE SET minutes = MAX(minutes, excluded.minutes)",
+    )?;
     for r in &rows.playtime {
         let day = r.day.to_string();
-        stmt.execute((r.account, r.appid, r.source.as_str(), day, r.minutes))?;
+        if is_here(r.source, &r.computer) {
+            stmt.execute((r.account, r.appid, r.source.as_str(), day, r.minutes))?;
+        } else {
+            stmt_elsewhere.execute((r.account, r.appid, &r.computer, day, r.minutes))?;
+        }
     }
     drop(stmt);
+    drop(stmt_elsewhere);
     let prices = rows.prices.iter().map(|p| {
         let point = PricePoint {
             at: p.at,
@@ -949,7 +1170,38 @@ fn load_play(conn: &Connection) -> rusqlite::Result<HashMap<u32, PlayLog>> {
             log.reads.entry(source).or_default().add(day);
         }
     }
+    drop(rows);
+    if has_table(conn, "reads_elsewhere")? {
+        load_elsewhere(conn, &mut out)?;
+    }
     Ok(out)
+}
+
+/// Reads what backups from other computers brought.
+fn load_elsewhere(conn: &Connection, out: &mut HashMap<u32, PlayLog>) -> rusqlite::Result<()> {
+    let mut stmt = conn.prepare(
+        "SELECT accountid, computer, day, appid, minutes FROM playtime_elsewhere ORDER BY day",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(r) = rows.next()? {
+        if let Ok(day) = r.get::<_, String>(2)?.parse() {
+            let log = out.entry(r.get(0)?).or_default();
+            let computer = log.elsewhere.entry(r.get(1)?).or_default();
+            let series = computer.series.entry(r.get(3)?).or_default();
+            series.push((day, r.get(4)?));
+            // As above: a day with records was read.
+            computer.days.insert(day);
+        }
+    }
+    let mut stmt = conn.prepare("SELECT accountid, computer, day FROM reads_elsewhere")?;
+    let mut rows = stmt.query([])?;
+    while let Some(r) = rows.next()? {
+        if let Ok(day) = r.get::<_, String>(2)?.parse() {
+            let log = out.entry(r.get(0)?).or_default();
+            log.elsewhere.entry(r.get(1)?).or_default().days.insert(day);
+        }
+    }
+    Ok(())
 }
 
 /// Reads all price records; unknown regions are skipped.
@@ -1034,7 +1286,8 @@ impl History {
             problems.push(t!("history.not_converted", error = e));
             return (Self::default(), problems);
         }
-        let (play, prices) = match load(&conn) {
+        let loaded = give_id(&conn, path).and_then(|_| load(&conn));
+        let (play, prices) = match loaded {
             Ok(v) => v,
             Err(e) => {
                 // Without the old records nothing is written, so the base is not recorded wrongly.
@@ -1274,7 +1527,9 @@ impl History {
         let (Some(_), Some((path, notify))) = (&self.held, &self.reopen) else {
             return Ok(());
         };
-        let conn = userdb::open(path, SCHEMA).map_err(|e| UserData::History.not_opened(&e))?;
+        let not_opened = |e| UserData::History.not_opened(&e);
+        let conn = userdb::open(path, SCHEMA).map_err(not_opened)?;
+        give_id(&conn, path).map_err(not_opened)?;
         let writer =
             spawn_writer(conn, notify.clone()).map_err(|e| t!("history.no_writer", error = e))?;
         self.writer = Some(writer);
@@ -2164,13 +2419,14 @@ mod tests {
         );
         h.close();
         assert_eq!(std::fs::read(&path).unwrap(), before);
-        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
+        let files = || std::fs::read_dir(&dir.0).unwrap().count();
+        assert_eq!(files(), 2, "the records and the id");
 
         std::fs::write(&path, b"not a database, just text that is long enough").unwrap();
         let (h, problems) = History::open_read_only(&path);
         assert!(h.play.is_empty() && problems.len() == 1, "{problems:?}");
         assert!(h.export().is_err(), "no backup without the records");
-        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1, "no backup");
+        assert_eq!(files(), 2, "no backup");
     }
 
     /// A file from before there were store regions (and reads) cannot be converted by a reader:
@@ -2197,6 +2453,366 @@ mod tests {
             refused.starts_with("The price records are still"),
             "{refused}"
         );
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
+    }
+
+    /// Another computer's records of game appid, as a backup has them; each day was also read.
+    fn from_computer(id: &str, appid: u32, records: &[(&str, u32)]) -> HistoryRows {
+        let computer = Some(id.to_string());
+        let (account, source) = (7, PlaySource::Local);
+        let mut rows = HistoryRows::default();
+        for (d, minutes) in records {
+            rows.playtime.push(PlayRow {
+                account,
+                appid,
+                source,
+                day: day(d),
+                minutes: *minutes,
+                computer: computer.clone(),
+            });
+            rows.reads.push(ReadRow {
+                account,
+                source,
+                day: day(d),
+                computer: computer.clone(),
+            });
+        }
+        rows
+    }
+
+    /// The rows of the tables that were there before computers had ids.
+    fn rows_of_1_2_0(path: &Path) -> Vec<String> {
+        let conn = Connection::open(path).unwrap();
+        let mut out = Vec::new();
+        for table in ["playtime", "reads", "prices"] {
+            let mut stmt = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
+            let columns = stmt.column_count();
+            let mut rows = stmt.query([]).unwrap();
+            while let Some(r) = rows.next().unwrap() {
+                let row: Vec<rusqlite::types::Value> =
+                    (0..columns).map(|i| r.get(i).unwrap()).collect();
+                out.push(format!("{table} {row:?}"));
+            }
+        }
+        out
+    }
+
+    /// A file as version 1.2.0 leaves it: game 1 of account 7, read twice.
+    fn write_1_2_0(path: &Path) {
+        let (mut h, _) = open(path);
+        for (d, minutes) in [("2026-12-01", 100), ("2026-12-10", 160)] {
+            h.record_play(7, PlaySource::Local, totals([(1, minutes)]), day(d));
+        }
+        h.record_prices([(1, price(10, 1000))], 10);
+        h.close();
+        Connection::open(path)
+            .unwrap()
+            .execute_batch(
+                "DROP TABLE computer; DROP TABLE playtime_elsewhere; DROP TABLE reads_elsewhere",
+            )
+            .unwrap();
+        std::fs::remove_file(path.with_file_name("computer-id")).unwrap();
+    }
+
+    /// The rows from before there were ids are this computer's and stay as they are; the next
+    /// record goes on from them. The id is given once.
+    #[test]
+    fn an_older_file_gets_an_id_and_keeps_its_rows() {
+        let dir = TempDir::new("id-old-file");
+        let path = dir.0.join("history.sqlite");
+        write_1_2_0(&path);
+        let before = rows_of_1_2_0(&path);
+        assert_eq!(before.len(), 5);
+        let (mut h, problems) = open(&path);
+        assert!(problems.is_empty(), "{problems:?}");
+        let id = h.export().unwrap().playtime[0].computer.clone().unwrap();
+        assert_eq!(id.len(), 32);
+        h.close();
+        assert_eq!(rows_of_1_2_0(&path), before);
+        let (mut h, _) = open(&path);
+        h.record_play(7, PlaySource::Local, totals([(1, 190)]), day(TODAY));
+        assert_eq!(minutes(h.play(7).unwrap(), 1, TODAY), Some(90));
+        let rows = h.export().unwrap();
+        assert!(
+            rows.playtime
+                .iter()
+                .all(|r| r.computer.as_ref() == Some(&id))
+        );
+        assert!(rows.reads.iter().all(|r| r.computer.as_ref() == Some(&id)));
+        assert_eq!((rows.playtime.len(), rows.reads.len()), (3, 3));
+    }
+
+    /// What version 1.2.0 writes to a file of this version: its tables have the form it knows, and
+    /// it does not touch the others.
+    #[test]
+    fn records_1_2_0_adds_go_on_in_this_version() {
+        let dir = TempDir::new("id-downgrade");
+        let path = dir.0.join("history.sqlite");
+        let (mut h, _) = open(&path);
+        h.record_play(7, PlaySource::Local, totals([(1, 100)]), day("2026-12-01"));
+        h.merge(from_computer(
+            "b",
+            1,
+            &[("2026-12-02", 7), ("2026-12-03", 9)],
+        ))
+        .unwrap();
+        h.close();
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO playtime (accountid, appid, source, day, minutes)
+                     VALUES (7, 1, 'local', '2026-12-10', 160)
+                     ON CONFLICT DO UPDATE SET minutes = excluded.minutes;
+                 INSERT OR IGNORE INTO reads (accountid, source, day)
+                     VALUES (7, 'local', '2026-12-10')",
+            )
+            .unwrap();
+        let (h, problems) = open(&path);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(minutes(h.play(7).unwrap(), 1, TODAY), Some(62));
+    }
+
+    #[test]
+    fn the_id_outlives_the_records_and_the_records_decide() {
+        let dir = TempDir::new("id-file");
+        let path = dir.0.join("history.sqlite");
+        let file = dir.0.join("computer-id");
+        let id = || {
+            let (mut h, problems) = open(&path);
+            assert!(problems.is_empty(), "{problems:?}");
+            h.close();
+            read_id(&Connection::open(&path).unwrap()).unwrap().unwrap()
+        };
+        let first = id();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), first);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(id(), first, "a new file of records");
+        // Half written, or changed by hand.
+        for bad in [&first[1..], "", "G0dbbe4e1880ed1d719b8b16877be8f6"] {
+            std::fs::write(&file, bad).unwrap();
+            assert_eq!(id(), first);
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), first);
+        }
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&file, "G0dbbe4e1880ed1d719b8b16877be8f6").unwrap();
+        let second = id();
+        assert!(second != first && !second.starts_with('G'), "{second}");
+    }
+
+    /// Steam may give two computers one total: a minute both saw counts once, on the day it was
+    /// first seen, which can be before the period.
+    #[test]
+    fn a_total_two_computers_share_counts_once() {
+        let dir = TempDir::new("shared-total");
+        let (mut h, _) = open(&dir.0.join("history.sqlite"));
+        let mut read = |d, minutes| {
+            h.record_play(7, PlaySource::Local, totals([(1, minutes)]), day(d));
+        };
+        read("2026-11-01", 100);
+        read("2026-12-10", 160);
+        read("2026-12-14", 200);
+        h.merge(from_computer(
+            "b",
+            1,
+            &[
+                ("2026-11-01", 90),
+                ("2026-11-10", 120),
+                ("2026-12-05", 130),
+                ("2026-12-12", 170),
+            ],
+        ))
+        .unwrap();
+        let log = h.play(7).unwrap();
+        let PlayStats { bars, games, .. } = log.stats(Period::Days30, day(TODAY));
+        let row = |d: &str, minutes| (d.to_string(), d.to_string(), minutes);
+        assert_eq!(
+            played_bars(&bars),
+            [
+                row("2026-12-05", 10),
+                row("2026-12-10", 30),
+                row("2026-12-12", 10),
+                row("2026-12-14", 30),
+            ]
+        );
+        assert_eq!(games[0].1.minutes, 80);
+        assert_eq!(minutes(log, 1, TODAY), Some(80));
+    }
+
+    /// This computer was not read for long, so its time may be from before the period; the other
+    /// one saw all of it inside, which leaves no doubt.
+    #[test]
+    fn time_another_computer_is_sure_of_is_not_doubted() {
+        let dir = TempDir::new("shared-sure");
+        let (mut h, _) = open(&dir.0.join("history.sqlite"));
+        for (d, minutes) in [("2026-10-01", 100), ("2026-12-10", 160)] {
+            h.record_play(7, PlaySource::Local, totals([(1, minutes)]), day(d));
+        }
+        assert!(h.play(7).unwrap().recent(1, day(TODAY)).unwrap().earlier);
+        h.merge(from_computer(
+            "b",
+            1,
+            &[("2026-12-01", 100), ("2026-12-05", 160)],
+        ))
+        .unwrap();
+        let sure = Recent {
+            minutes: 60,
+            earlier: false,
+        };
+        assert_eq!(h.play(7).unwrap().recent(1, day(TODAY)), Some(sure));
+    }
+
+    #[test]
+    fn records_of_one_total_are_told_from_those_of_two() {
+        let series = |records: &[(&str, u32)]| -> Series {
+            records
+                .iter()
+                .map(|(d, minutes)| (day(d), *minutes))
+                .collect()
+        };
+        let a = series(&[("2026-12-01", 100), ("2026-12-10", 160)]);
+        for (b, want) in [
+            (vec![("2026-12-05", 130)], true),
+            (vec![("2026-12-05", 100), ("2026-12-11", 160)], true),
+            (vec![("2026-12-05", 99)], false),
+            (vec![("2026-12-05", 161)], false),
+            // The same day: which was read first is not known.
+            (vec![("2026-12-01", 99), ("2026-12-10", 170)], true),
+            // Reset on one of them, but a record is the same.
+            (vec![("2026-12-01", 100), ("2026-12-05", 20)], true),
+            (vec![("2026-12-02", 100), ("2026-12-05", 20)], false),
+        ] {
+            let b = series(&b);
+            assert_eq!(same_total(&a, &b), want, "{b:?}");
+            assert_eq!(same_total(&b, &a), want, "{b:?}");
+        }
+        // Both had the new game at 0 on one day, and one was played more.
+        let new = [("2026-12-01", 0), ("2026-12-02", 50)];
+        let other = [("2026-12-01", 0), ("2026-12-03", 20)];
+        assert!(!same_total(&series(&new), &series(&other)));
+    }
+
+    #[test]
+    fn parts_of_a_total_are_counted_once() {
+        let mut counted = Vec::new();
+        for (part, new, all) in [
+            (10..20, 10, &[(10, 20)][..]),
+            (30..40, 10, &[(10, 20), (30, 40)]),
+            (20..30, 10, &[(10, 40)]),
+            (50..60, 10, &[(10, 40), (50, 60)]),
+            (35..55, 10, &[(10, 60)]),
+            (0..100, 50, &[(0, 100)]),
+            (5..90, 0, &[(0, 100)]),
+        ] {
+            assert_eq!(count_once(&mut counted, part.clone()), new, "{part:?}");
+            let kept: Vec<_> = counted.iter().map(|c| (c.start, c.end)).collect();
+            assert_eq!(kept, all, "{part:?}");
+        }
+    }
+
+    /// A game only another computer has, its days and its doubts are shown too.
+    #[test]
+    fn games_of_another_computer_are_listed() {
+        let dir = TempDir::new("only-elsewhere");
+        let path = dir.0.join("history.sqlite");
+        let (mut h, _) = open(&path);
+        h.record_play(7, PlaySource::Local, totals([(1, 5)]), day("2026-12-01"));
+        h.merge(from_computer(
+            "b",
+            2,
+            &[("2026-10-01", 0), ("2026-12-10", 30)],
+        ))
+        .unwrap();
+        let check = |log: &PlayLog| {
+            let gap = Recent {
+                minutes: 30,
+                earlier: true,
+            };
+            assert_eq!(log.recent(2, day(TODAY)), Some(gap));
+            assert_eq!(log.stats(Period::Days30, day(TODAY)).games, [(2, gap)]);
+            assert_eq!(log.since(), Some(day("2026-10-01")));
+            assert_eq!(minutes(log, 1, TODAY), Some(0));
+            assert_eq!(log.recent(3, day(TODAY)), None);
+        };
+        check(h.play(7).unwrap());
+        // Read the day before the period, without a change: now it is sure.
+        let mut read = from_computer("b", 2, &[("2026-11-16", 0)]);
+        read.playtime.clear();
+        h.merge(read).unwrap();
+        let rows = h.export().unwrap();
+        h.close();
+        let (h, problems) = History::open_read_only(&path);
+        assert!(problems.is_empty(), "{problems:?}");
+        let sure = Recent {
+            minutes: 30,
+            earlier: false,
+        };
+        assert_eq!(h.play(7).unwrap().recent(2, day(TODAY)), Some(sure));
+        assert_eq!(h.export().unwrap(), rows);
+        assert_eq!((rows.playtime.len(), rows.reads.len()), (3, 4));
+    }
+
+    /// First listed here: time another computer had it for is not new, unless its total shows that
+    /// it is a different one.
+    #[test]
+    fn a_new_game_starts_from_another_computer_if_known_there() {
+        let dir = TempDir::new("base-elsewhere");
+        let (mut h, _) = open(&dir.0.join("history.sqlite"));
+        h.record_play(7, PlaySource::Local, totals([(9, 5)]), day("2026-12-01"));
+        for appid in [1, 2, 3] {
+            h.merge(from_computer("b", appid, &[("2026-12-01", 840)]))
+                .unwrap();
+        }
+        for (appid, total, new) in [(1, 900, 60), (2, 45, 45), (3, 840, 0)] {
+            h.record_play(
+                7,
+                PlaySource::Local,
+                played(appid, total, TODAY),
+                day(TODAY),
+            );
+            assert_eq!(minutes(h.play(7).unwrap(), appid, TODAY), Some(new));
+        }
+    }
+
+    /// A restore that fails on another computer's records leaves this one's as they were too.
+    #[test]
+    fn a_merge_that_fails_halfway_changes_nothing() {
+        let dir = TempDir::new("merge-fails");
+        let path = dir.0.join("history.sqlite");
+        let (mut h, _) = open(&path);
+        h.record_play(7, PlaySource::Local, totals([(1, 100)]), day("2026-12-01"));
+        let before = h.export().unwrap();
+        let other = block(&path, "playtime_elsewhere");
+        let mut rows = from_computer("b", 1, &[("2026-12-05", 5000)]);
+        rows.playtime.insert(
+            0,
+            PlayRow {
+                day: day("2026-12-02"),
+                ..before.playtime[0].clone()
+            },
+        );
+        assert!(h.merge(rows.clone()).unwrap_err().contains("disk full"));
+        assert_eq!(h.export().unwrap(), before);
+        other.execute_batch("DROP TRIGGER no").unwrap();
+        h.merge(rows).unwrap();
+        assert_eq!(h.export().unwrap().playtime.len(), 3);
+    }
+
+    /// A reader leaves a file of version 1.2.0 as it is; its backup has no ids, as one of that
+    /// version.
+    #[test]
+    fn read_only_reads_a_file_without_ids() {
+        let dir = TempDir::new("read-only-no-id");
+        let path = dir.0.join("history.sqlite");
+        write_1_2_0(&path);
+        let before = std::fs::read(&path).unwrap();
+        let (h, problems) = History::open_read_only(&path);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(minutes(h.play(7).unwrap(), 1, TODAY), Some(60));
+        let rows = h.export().unwrap();
+        assert_eq!((rows.playtime.len(), rows.reads.len()), (2, 2));
+        assert!(rows.playtime.iter().all(|r| r.computer.is_none()));
+        assert!(rows.reads.iter().all(|r| r.computer.is_none()));
         assert_eq!(std::fs::read(&path).unwrap(), before);
         assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
     }

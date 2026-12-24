@@ -2,6 +2,7 @@
 //!
 //! Restoring merges (except the settings) and deletes no existing record. See crate::backup for the format and checks. When both sides have the same entry:
 //! - Notes keep the newer `updated_at`, the existing one when equal; play time keeps the larger number of minutes.
+//! - Play time another computer read from its local file is no such entry: it is kept under that computer's id.
 //! - Read days and prices are combined (union); for a price at the same time with different content the existing one stays.
 //! - The settings are replaced as a whole by the backup.
 //!
@@ -276,7 +277,7 @@ mod tests {
     use super::*;
     use crate::cache::Source as CacheSource;
     use crate::fetch::parse::WishlistItem;
-    use crate::history::{History, PlaySource, Total};
+    use crate::history::{History, Period, PlaySource, Total};
     use crate::i18n::{Lang, LangChoice, with_lang};
     use crate::model::Price;
     use crate::notes::{Note, NoteStatus};
@@ -304,9 +305,22 @@ mod tests {
 
     impl Pc {
         fn new(tag: &str) -> Pc {
+            Pc::with_id(tag, None)
+        }
+
+        /// The computer of pc once more, with its id and no data.
+        fn again(tag: &str, pc: &Pc) -> Pc {
+            let id = std::fs::read_to_string(pc.file("computer-id")).unwrap();
+            Pc::with_id(tag, Some(&id))
+        }
+
+        fn with_id(tag: &str, id: Option<&str>) -> Pc {
             let dir = std::env::temp_dir().join(format!("scs-backup-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
+            if let Some(id) = id {
+                std::fs::write(dir.join("computer-id"), id).unwrap();
+            }
             let (mut app, jobs, _ev) = app();
             app.paths.settings = dir.join("settings.json");
             app.note_store = Some(NotesStore::open(&dir.join("notes.sqlite")).unwrap());
@@ -475,6 +489,122 @@ mod tests {
         });
     }
 
+    /// Time of game 1 in the last 30 days as the column shows it, which the statistics repeat.
+    fn recent(pc: &Pc) -> u32 {
+        let today = "2026-12-16".parse().unwrap();
+        let log = pc.app.history.play(1).unwrap();
+        let recent = log.recent(1, today).unwrap();
+        let stats = log.stats(Period::Days30, today);
+        let games: Vec<_> = stats.games.iter().map(|g| g.1.minutes).collect();
+        let bars: u32 = stats.bars.iter().map(|b| b.gain.minutes).sum();
+        assert_eq!(games.iter().sum::<u32>(), recent.minutes);
+        assert_eq!(bars, recent.minutes);
+        recent.minutes
+    }
+
+    /// The totals of two computers have nothing to do with each other: the difference between them
+    /// was not played.
+    #[test]
+    fn a_backup_from_another_computer_adds_no_time_that_was_not_played() {
+        let mut a = Pc::new("computers-a");
+        a.play(1, "2026-12-01", 100);
+        a.play(1, "2026-12-10", 160);
+        let mut b = Pc::new("computers-b");
+        b.play(1, "2026-12-05", 5000);
+        assert_eq!(recent(&a), 60);
+        a.restore(&b.back_up("backup.json")).unwrap();
+        assert_eq!(recent(&a), 60);
+    }
+
+    /// The old computer's larger total does not hide what is played on the new one, whether the
+    /// backup is restored before or after the new one was read for the first time.
+    #[test]
+    fn a_backup_from_another_computer_hides_no_new_time() {
+        // 0 as the first total: the old computer has counted all the minutes the new one is at.
+        for (i, first) in [5100, 0].into_iter().enumerate() {
+            let mut old = Pc::new(&format!("computers-old-{i}"));
+            old.play(1, "2026-12-01", first);
+            old.play(1, "2026-12-10", 5160);
+            let file = old.back_up("backup.json");
+            for before in [false, true] {
+                let mut new = Pc::new(&format!("computers-new-{i}-{before}"));
+                if before {
+                    new.restore(&file).unwrap();
+                }
+                new.play(1, "2026-12-11", 0);
+                if !before {
+                    new.restore(&file).unwrap();
+                }
+                new.play(1, "2026-12-12", 300);
+                new.play(1, "2026-12-13", 600);
+                assert_eq!(recent(&new), 5160 - first + 600);
+            }
+        }
+    }
+
+    /// The backup in file as version 2 of the format has it, made at created_at.
+    fn as_version_2(file: &Path, created_at: i64) {
+        let text = std::fs::read_to_string(file).unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        v["version"] = 2.into();
+        v["created_at"] = created_at.into();
+        for part in ["playtime", "reads"] {
+            for row in v["data"][part].as_array_mut().unwrap() {
+                row.as_object_mut().unwrap().remove("computer").unwrap();
+            }
+        }
+        std::fs::write(file, v.to_string()).unwrap();
+    }
+
+    /// The records were lost, and the app has recorded since: the time in between counts, as the
+    /// backup is known to be from this computer.
+    #[test]
+    fn a_backup_from_this_computer_goes_on_where_it_ended() {
+        let mut old = Pc::new("same-old");
+        old.play(1, "2026-12-01", 100);
+        old.play(1, "2026-12-10", 160);
+        let mut new = Pc::again("same-new", &old);
+        new.play(1, "2026-12-12", 300);
+        new.restore(&old.back_up("backup.json")).unwrap();
+        assert_eq!(recent(&new), 200);
+        new.play(1, "2026-12-13", 330);
+        assert_eq!(recent(&new), 230);
+    }
+
+    /// A version 2 backup does not say which computer it is from. Where it was made, its records
+    /// are there already and count once, also when the total was once reset. Elsewhere they are
+    /// another computer's, and each such backup is one of its own.
+    #[test]
+    fn version_2_backups_invent_and_hide_nothing() {
+        let mut pc = Pc::new("v2-pc");
+        for (day, minutes) in [("2026-12-01", 500), ("2026-12-02", 20), ("2026-12-05", 560)] {
+            pc.play(1, day, minutes);
+        }
+        let own = pc.back_up("own.json");
+        as_version_2(&own, 1);
+        pc.play(1, "2026-12-10", 600);
+        assert_eq!(recent(&pc), 100);
+        pc.restore(&own).unwrap();
+        assert_eq!(recent(&pc), 100);
+
+        let mut other = Pc::new("v2-other");
+        other.play(1, "2026-12-03", 5000);
+        other.play(1, "2026-12-04", 5007);
+        let from_other = other.back_up("other.json");
+        as_version_2(&from_other, 2);
+        pc.restore(&from_other).unwrap();
+        assert_eq!(recent(&pc), 107);
+        let after = pc.content();
+        pc.restore(&own).unwrap();
+        pc.restore(&from_other).unwrap();
+        assert_eq!(pc.content(), after, "restoring again changes nothing");
+        // The same records once more, with the id of the other computer this time.
+        pc.restore(&other.back_up("later.json")).unwrap();
+        assert_eq!(recent(&pc), 107);
+        pc.play(1, "2026-12-11", 610);
+        assert_eq!(recent(&pc), 117);
+    }
+
     #[test]
     fn default_path_names_a_backup_file() {
         let path = default_backup_path();
@@ -538,7 +668,7 @@ mod tests {
     fn merging_keeps_what_both_sides_have() {
         with_lang(Lang::ZhTw, || {
             let mut old = Pc::new("merge-old");
-            let mut new = Pc::new("merge-new");
+            let mut new = Pc::again("merge-new", &old);
             // Notes: older, newer, same time, only on one side.
             for (pc, text, times) in [
                 (&mut old, "backup", [1, 9, 5]),
@@ -772,7 +902,7 @@ mod tests {
         new.play(1, "2026-12-10", 100);
         new.app.history.export().unwrap();
         new.sabotage("history.sqlite", "DELETE FROM reads");
-        let mut old = Pc::new("old-reads-old");
+        let mut old = Pc::again("old-reads-old", &new);
         old.play(1, "2026-12-20", 100);
         new.restore(&old.back_up("backup.json")).unwrap();
         let days: Vec<String> = (new.app.history.export().unwrap().reads.iter())
@@ -792,7 +922,7 @@ mod tests {
                 ("half.json", text[..text.len() / 2].to_string()),
                 (
                     "newer.json",
-                    text.replacen("\"version\":2", "\"version\":3", 1),
+                    text.replacen("\"version\":3", "\"version\":4", 1),
                 ),
                 (
                     "row.json",

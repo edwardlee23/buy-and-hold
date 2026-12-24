@@ -103,6 +103,7 @@ Bei diesem Weg sehen danach gestartete Programme die Änderung erst, wenn du dic
   - `cache.sqlite` und `thumbs\` sind ein Cache: Wenn du sie löschst, ruft die App die Daten neu ab.
   - `notes.sqlite` enthält die Notizen, die du geschrieben hast (Status, eigene Wertung, Text). **Lösche diese Datei nicht zusammen mit dem Cache**: Sie lässt sich nicht neu abrufen.
   - `history.sqlite` enthält die tägliche Spielzeit und die für deine Wunschliste erfassten Preise. Auch vergangene Tage lassen sich nicht neu abrufen, also **lösche auch diese Datei nicht zusammen mit dem Cache**.
+  - `computer-id` enthält eine Zufallszahl, an der die App erkennt, welche Spielzeit-Aufzeichnungen in einer Sicherung von diesem Computer stammen. Sie sagt nichts über dich oder den Computer aus; lass die Datei an ihrem Platz, wenn du die anderen Dateien verschiebst.
   - `settings.json` enthält die Einstellungen und Ansichten; ohne diese Datei startet die App mit den Standardeinstellungen.
   - `before-restore-<Datum-Uhrzeit>.json` ist die Kopie deiner Daten, die vor jeder Wiederherstellung gespeichert wird; lösche sie selbst, wenn du sie nicht mehr brauchst.
 - Die Dateien von WebView2 liegen in `%LOCALAPPDATA%\buy-and-hold\webview\` und können gelöscht werden.
@@ -115,6 +116,7 @@ Bei diesem Weg sehen danach gestartete Programme die Änderung erst, wenn du dic
 Zum Wiederherstellen wähle „Datei prüfen“, um zu sehen, was die Sicherung enthält, und dann „Wiederherstellen“:
 
 - Notizen und Aufzeichnungen werden zusammengeführt: Auf diesem Computer wird nichts gelöscht. Gibt es zu einem Spiel auf beiden Seiten eine Notiz, bleibt die neuere erhalten, und eine gelöschte Notiz kommt zurück, wenn sie in der Sicherung steht.
+- Die Spielzeit eines anderen Computers wird getrennt von der dieses Computers geführt: Der Unterschied zwischen den Gesamtzeiten zählt nicht als gespielt.
 - Die Einstellungen und Ansichten werden durch die aus der Sicherung ersetzt.
 
 So kehrst du zum Stand vor einer Wiederherstellung zurück:
