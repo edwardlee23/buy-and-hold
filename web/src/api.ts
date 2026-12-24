@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
     Achievement,
@@ -66,9 +66,9 @@ export const installUpdate = () => invoke<void>("install_update");
 export const onUpdate = (f: (e: UpdateEvent) => void) =>
     listen<UpdateEvent>("update", (e) => f(e.payload));
 
-/** The thumbnail URL (the custom protocol of src/shell/thumb.rs). */
+/** The thumbnail URL (the custom protocol of src/shell/thumb.rs), whose form depends on the system. */
 export const thumbUrl = (id: number, version: number) =>
-    `http://thumb.localhost/${id}?v=${version}`;
+    `${convertFileSrc(String(id), "thumb")}?v=${version}`;
 
 /** null when not in the current list. */
 export const getDetails = (id: number) => invoke<Details | null>("get_details", { id });

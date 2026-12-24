@@ -1,4 +1,4 @@
-import { clearMocks } from "@tauri-apps/api/mocks";
+import { clearMocks, mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { setLang } from "../i18n";
@@ -8,6 +8,9 @@ configure({ asyncUtilTimeout: 5000 });
 
 // The same language as in the sample state (backend.ts).
 beforeEach(() => setLang("zh-TW"));
+
+// The addresses of images as on Windows; api.test.ts has those of the other systems.
+beforeEach(() => mockConvertFileSrc("windows"));
 
 // Unmount first (which unsubscribes from events), then remove the fake IPC.
 afterEach(async () => {

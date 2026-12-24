@@ -14,10 +14,10 @@ permissions:
   contents: read
 
 jobs:
-  check: # the required status check on main
+  check: # a required status check on main
     name: check
-    # The app runs on Windows, and its tests use the registry, share modes and the Credential Manager's
-    # library.
+    # The released app is the one for Windows, and its tests use the registry, share modes and the
+    # Credential Manager's library.
     runs-on: windows-latest
     # A hung job otherwise runs to GitHub's default of 360 minutes.
     timeout-minutes: 45
@@ -52,7 +52,7 @@ jobs:
       - run: npm ci
       - run: npm run check
 
-  check-linux:
+  check-linux: # the other required status check on main
     name: check-linux
     # The oldest system to support: what is built here also runs on newer ones.
     runs-on: ubuntu-22.04
@@ -66,11 +66,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # It is one package, so the library is built together with Tauri, which needs WebKitGTK.
+      # Tauri needs WebKitGTK.
       - name: Install the development packages
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libssl-dev libdbus-1-dev
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
       - name: Set up Rust
         id: rust
         run: |
@@ -86,12 +90,21 @@ jobs:
             target
           key: cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-
+      # The app embeds the front end. Its own tests ran on Windows (check).
+      - run: npm ci
+      - run: npm run build
       - run: cargo fmt --check
-      # The library and bnh only: the app itself does not build here yet. In the test profile the
-      # tests are checked too.
-      - run: cargo clippy --lib --bin bnh --profile test -- -D warnings
-      - run: cargo clippy --lib --features demo --profile test -- -D warnings
-      - run: cargo test --lib
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --all-targets --features demo -- -D warnings
+      - run: cargo test
       # Quoted, as YAML takes a colon and a space for a key.
       - run: "cargo test --lib --features demo -- demo:: process_list"
-      - run: cargo run --bin bnh -- --version
+      # Not the AppImage: Tauri downloads tools for it at every build, some of them without a fixed
+      # version, and a required check should not depend on those.
+      - run: npm run tauri -- build --debug --no-bundle
+      # bnh is to be a file of its own, for computers without WebKitGTK too.
+      - name: bnh starts without WebKitGTK
+        run: |
+          ldd target/debug/bnh | tee bnh-libraries.txt
+          if grep -Ei 'webkit|javascriptcore|gtk|not found' bnh-libraries.txt; then exit 1; fi
+          target/debug/bnh --version

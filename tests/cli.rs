@@ -11,6 +11,7 @@ fn the_executable_passes_on_the_exit_code() {
         std::process::Command::new(env!("CARGO_BIN_EXE_bnh"))
             .args(args)
             .env("LOCALAPPDATA", &local)
+            .env("XDG_DATA_HOME", &local)
             .output()
             .unwrap()
     };

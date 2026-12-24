@@ -11,8 +11,8 @@
     "app": {
         "windows": [],
         "security": {
-            "csp": "default-src 'self'; img-src 'self' http://thumb.localhost; connect-src ipc: http://ipc.localhost",
-            "devCsp": "default-src 'self' 'unsafe-inline' ws://localhost:1420; img-src 'self' http://thumb.localhost; connect-src 'self' ws://localhost:1420 ipc: http://ipc.localhost"
+            "csp": "default-src 'self'; img-src 'self' http://thumb.localhost thumb:; connect-src ipc: http://ipc.localhost",
+            "devCsp": "default-src 'self' 'unsafe-inline' ws://localhost:1420; img-src 'self' http://thumb.localhost thumb:; connect-src 'self' ws://localhost:1420 ipc: http://ipc.localhost"
         }
     },
     "bundle": {

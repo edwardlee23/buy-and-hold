@@ -706,7 +706,7 @@ impl App {
         }
     }
 
-    /// Called before an update is installed, which ends the program without close: saves unsaved settings and closes the notes and
+    /// Called before an update is installed, which on Windows ends the program without close: saves unsaved settings and closes the notes and
     /// records databases, so nothing is lost and nothing is left in their -wal files. Unlike close it reports failure; then nothing is
     /// closed and the program goes on as before. After success notes cannot be saved and new records wait in memory, until
     /// resume_after_update_failure. The front end sends its unsaved input before this.

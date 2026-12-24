@@ -3,8 +3,6 @@
 //! folder, the format of a desktop shortcut, and what is safe to do with a database that another
 //! program may have open. The rest of the app calls them here and does not know the system; what
 //! they mean (which language a tag is, what an error is called) stays with the caller.
-//!
-//! On Linux only the library and bnh are built and tested so far; there is no app for it yet.
 
 #[cfg(windows)]
 mod windows;

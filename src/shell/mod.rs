@@ -236,7 +236,7 @@ pub fn run() {
             let (env, problems) = buy_and_hold::demo::environment();
             let webview_dir = env.webview_dir();
             tauri_app.manage(Shell::new(env, problems, notify, wake));
-            // WebView2's data goes next to the program's own folder, not in the default folder
+            // The web view's data goes next to the program's own folder, not in the default folder
             // named by the identifier.
             WebviewWindowBuilder::new(tauri_app, "main", WebviewUrl::default())
                 .title(APP_NAME)
@@ -420,6 +420,32 @@ mod tests {
         assert_eq!(handler, build, "src/shell/mod.rs and build.rs");
         assert_eq!(granted, build, "capabilities/main.json and build.rs");
         assert_eq!(called, build, "web/src/api.ts and build.rs");
+    }
+
+    /// Both forms of the thumbnail address (thumbUrl in web/src/api.ts), as the policy is the same
+    /// on every system. A thumbnail it does not allow only looks like a missing one.
+    #[test]
+    fn both_policies_allow_the_thumbnails_of_every_system() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        for policy in ["csp", "devCsp"] {
+            let text = config["app"]["security"][policy].as_str().unwrap();
+            let images = between(text, "img-src ", ";");
+            assert_eq!(images, "'self' http://thumb.localhost thumb:", "{policy}");
+        }
+    }
+
+    /// Settings for Linux are merged over the main file, so one that is not only about the bundle
+    /// could make the two apps differ unnoticed.
+    #[test]
+    fn linux_changes_only_the_bundle() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.linux.conf.json")).unwrap();
+        let want = serde_json::json!({
+            "$schema": "https://schema.tauri.app/config/2",
+            "bundle": {"targets": ["appimage"], "icon": ["assets/icon-256.png"]},
+        });
+        assert_eq!(config, want);
     }
 
     #[test]
