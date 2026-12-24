@@ -75,8 +75,19 @@ export function scanText(text, path) {
     });
 }
 
-/** Hits in a file's bytes. A binary file (one with a zero byte) is skipped. */
+/**
+ * Hits in a file's bytes. UTF-16 text is known by its byte order mark; any other file with a zero
+ * byte is binary and is skipped.
+ */
 export function scanBuffer(bytes, path) {
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+        return scanText(bytes.toString("utf16le"), path);
+    }
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+        // Swapped in a copy, without an odd byte at the end, which swap16 refuses.
+        const swapped = Buffer.from(bytes.subarray(0, bytes.length & ~1)).swap16();
+        return scanText(swapped.toString("utf16le"), path);
+    }
     if (bytes.includes(0)) return [];
     return scanText(bytes.toString("utf8"), path);
 }

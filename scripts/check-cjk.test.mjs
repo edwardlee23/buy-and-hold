@@ -119,6 +119,21 @@ test("binary files are skipped", () => {
     assert.deepEqual(scanBuffer(Buffer.from(HAN), "a.txt"), [{ line: 1, rule: "chinese" }]);
 });
 
+test("UTF-16 text is read, in both byte orders", () => {
+    const le = Buffer.from(`\u{feff}ok\r\n${HAN}\r\n${KANA}`, "utf16le");
+    const want = [
+        { line: 2, rule: "chinese" },
+        { line: 3, rule: "kana" },
+    ];
+    assert.deepEqual(scanBuffer(le, "a.txt"), want);
+    const be = Buffer.from(le).swap16();
+    assert.deepEqual(scanBuffer(be, "a.txt"), want);
+    // Half a character at the end is no reason to stop.
+    assert.deepEqual(scanBuffer(Buffer.concat([be, Buffer.from([0])]), "a.txt"), want);
+    assert.deepEqual(scanBuffer(le, "README.ja.md"), [], "an allowed file");
+    assert.deepEqual(scanBuffer(Buffer.from("\u{feff}plain", "utf16le"), "a.txt"), []);
+});
+
 test("the command scans tracked files or the paths given and reports file:line: rule", () => {
     const dir = mkdtempSync(join(tmpdir(), "check-cjk-"));
     const git = (...args) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });

@@ -18,7 +18,7 @@
         "check:readmes": "node --test scripts/readmes.test.mjs",
         "check:release": "node --test scripts/latest-json.test.mjs",
         "check:tauri": "node --test scripts/tauri-versions.test.mjs",
-        "check:demo": "node --test demo/record.test.mjs demo/fetch-store.test.mjs",
+        "check:demo": "biome check demo && node --test demo/record.test.mjs demo/fetch-store.test.mjs",
         "check:web": "npm run lint && npm run build && npm test",
         "check:rust": "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo clippy --all-targets --features demo -- -D warnings && cargo test && cargo test --lib --features demo demo::",
         "check": "npm run check:privacy && npm run check:cjk && npm run check:readmes && npm run check:release && npm run check:tauri && npm run check:demo && npm run check:web && npm run check:rust",

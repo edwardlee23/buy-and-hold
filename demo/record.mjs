@@ -352,7 +352,9 @@ async function screencast(cdp, dir) {
 // metadata.
 function gif(frames, end, dir, out, width, fps) {
     const entry = (f) => `file '${f.file.replaceAll("\\", "/")}'`;
-    const list = frames.map((f, i) => `${entry(f)}\nduration ${((frames[i + 1]?.time ?? end) - f.time).toFixed(3)}`);
+    const list = frames.map(
+        (f, i) => `${entry(f)}\nduration ${((frames[i + 1]?.time ?? end) - f.time).toFixed(3)}`,
+    );
     // The concat demuxer uses the last duration only when the last file is listed once more.
     const listFile = path.join(dir, "frames.txt");
     fs.writeFileSync(listFile, `${list.join("\n")}\n${entry(frames.at(-1))}\n`);
@@ -364,8 +366,28 @@ function gif(frames, end, dir, out, width, fps) {
     ].join(";");
     const r = spawnSync(
         "ffmpeg",
-        ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-vf", filter,
-            "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact", "-loop", "0", out],
+        [
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            listFile,
+            "-vf",
+            filter,
+            "-map_metadata",
+            "-1",
+            "-fflags",
+            "+bitexact",
+            "-flags:v",
+            "+bitexact",
+            "-loop",
+            "0",
+            out,
+        ],
         { stdio: "inherit" },
     );
     const error = ffmpegError(r);
@@ -447,7 +469,9 @@ async function main() {
         cdp.close();
         gif(shots, end, frames, o.out, o.width, o.fps);
         const size = (fs.statSync(o.out).size / 1e6).toFixed(2);
-        console.log(`${o.out}: ${size} MB, ${(end - shots[0].time).toFixed(1)} s, ${shots.length} frames`);
+        console.log(
+            `${o.out}: ${size} MB, ${(end - shots[0].time).toFixed(1)} s, ${shots.length} frames`,
+        );
     } finally {
         spawnSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "ignore" });
     }
