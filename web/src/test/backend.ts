@@ -33,6 +33,7 @@ const COLUMNS: [string, string, string | null][] = [
     ["achievements", "成就", "Achievements"], // cjk-ok: zh-TW sample state
     ["status", "狀態", "Status"], // cjk-ok: zh-TW sample state
     ["my_rating", "自評", "MyRating"], // cjk-ok: zh-TW sample state
+    ["my_tags", "自訂標籤", "MyTag"], // cjk-ok: zh-TW sample state
     ["price", "價格", "Price"], // cjk-ok: zh-TW sample state
     ["discount", "折扣", "Discount"], // cjk-ok: zh-TW sample state
 ];
@@ -103,6 +104,9 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
             tag_ids: [],
             tags_all: false,
             tag_excluded: [],
+            my_tags: [],
+            my_tags_all: false,
+            my_tags_excluded: [],
             installed_only: false,
             features: [],
             languages: [],
@@ -129,6 +133,11 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
         price_start: 300,
         tag_text: "標籤：全部", // cjk-ok: zh-TW sample state
         tag_options: [{ id: 19, name: "動作" }], // cjk-ok: Steam tag sample
+        my_tag_text: "自訂標籤：全部", // cjk-ok: zh-TW sample state
+        my_tags: [
+            { name: "Deck", games: 1, included: false, excluded: false },
+            { name: "Short", games: 2, included: false, excluded: false },
+        ],
         features: [{ id: 7, name: "單人" }], // cjk-ok: Steam sample in Traditional Chinese
         languages: [{ id: 7, name: "繁體中文" }], // cjk-ok: Steam sample in Traditional Chinese
         statuses: [
@@ -262,6 +271,7 @@ export function sampleDetails(id: number): Details {
             id,
             name: `Game ${id}`,
             note: { status: null, rating: null, text: "" },
+            tags: [],
         },
         note_problem: null,
         actions: sampleGameActions(),
@@ -325,6 +335,7 @@ export function sampleRows(count: number): Row[] {
             "12/40（30%）", // cjk-ok: zh-TW sample state
             "想玩＊", // cjk-ok: zh-TW sample state
             "★★★",
+            "Deck",
             "",
             "",
         ],
@@ -344,6 +355,18 @@ function apply(ui: Ui, action: Action) {
             break;
         case "filter_item": {
             const [[key, item] = []] = Object.entries(action.item);
+            if (key === "my_tags" || key === "my_tags_excluded") {
+                ui.my_tags = ui.my_tags.map((tag) =>
+                    tag.name === item
+                        ? {
+                              ...tag,
+                              included: action.on && key === "my_tags",
+                              excluded: action.on && key === "my_tags_excluded",
+                          }
+                        : tag,
+                );
+                break;
+            }
             const list = filter[key as "tag_ids"].filter((x) => x !== item);
             if (key === "tag_ids" || key === "tag_excluded") {
                 filter.tag_ids = filter.tag_ids.filter((x) => x !== item);
@@ -453,6 +476,7 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
             id,
             name: `Game ${id}`,
             note: { status: null, rating: null, text: "" },
+            tags: [],
         }),
         get_stats: () => sampleStats(),
         get_details: ({ id }) => ({ ...sampleDetails(id), version: version() }),

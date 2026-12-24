@@ -112,6 +112,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         notice: None,
         handoff: None,
         notes: Source::NotLoaded,
+        my_tags: Default::default(),
         note_store: Some(crate::notes::NotesStore::open_in_memory().expect("in-memory notes")),
         history: crate::history::History::default(),
         notes_closed_for_update: false,

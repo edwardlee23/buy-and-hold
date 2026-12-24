@@ -10,6 +10,7 @@ use serde::Serialize;
 use super::App;
 use super::data::now_secs;
 use crate::env::APP_ID;
+use crate::my_tags::TagMap;
 use crate::notes::{Note, NoteChange, NoteMap, NotesStore, RATING_MAX};
 use crate::state::{Reason, Source};
 use crate::t;
@@ -22,6 +23,16 @@ pub struct NoteEdit {
     pub id: u32,
     pub name: String,
     pub note: Note,
+    /// The user's own tags, in display order.
+    pub tags: Vec<String>,
+}
+
+/// The result of an export or import, with how many games have own tags in the file.
+fn with_tags(result: String, games: usize) -> String {
+    match games {
+        0 => result,
+        _ => t!("notes.with_tags", result = result, count = games),
+    }
 }
 
 /// Default export path: `buy-and-hold-notes-<date>.json` in the "Documents" folder (the current folder when not found);
@@ -168,8 +179,14 @@ impl App {
         self.current_account().map(|a| a.account_id)
     }
 
-    /// Reads the current account's notes (called when switching accounts).
+    /// A game's own tags, in display order.
+    pub(super) fn my_tags_of(&self, appid: u32) -> Vec<String> {
+        self.my_tags.get(&appid).cloned().unwrap_or_default()
+    }
+
+    /// Reads the current account's notes and own tags (called when switching accounts).
     pub(super) fn load_notes(&mut self) {
+        self.my_tags = TagMap::new();
         let Some(account) = self.current_account_id() else {
             self.notes = Source::Unavailable(Reason::NoAccount);
             return;
@@ -181,7 +198,10 @@ impl App {
             return;
         };
         let mut notes = Source::NotLoaded;
-        notes.apply(store.load(account));
+        notes.apply(store.load(account).and_then(|notes| {
+            self.my_tags = store.tags(account)?;
+            Ok(notes)
+        }));
         if let Some(e) = notes.error() {
             self.push_error(t!("notes.not_read", error = e));
         }
@@ -203,11 +223,12 @@ impl App {
             id: appid,
             name,
             note: self.note_of(appid),
+            tags: self.my_tags_of(appid),
         })
     }
 
     /// The notes database for writing to account; it cannot write without that account, or when the current account's notes were not read.
-    fn store_for(&mut self, account: u32) -> Result<&mut NotesStore, String> {
+    pub(super) fn store_for(&mut self, account: u32) -> Result<&mut NotesStore, String> {
         let current = self.current_account_id() == Some(account);
         let known = self.accounts.iter().any(|a| a.account_id == account);
         let usable = known && (!current || matches!(self.notes, Source::Ready(_)));
@@ -235,8 +256,8 @@ impl App {
                     n => t!("notes.bulk_save_failed", games = n, error = e),
                 })
         });
-        let notes = match result {
-            Ok(notes) => notes,
+        let (notes, tags) = match result {
+            Ok(saved) => saved,
             Err(e) => {
                 self.push_error(e);
                 return false;
@@ -244,6 +265,7 @@ impl App {
         };
         if self.current_account_id() == Some(account) {
             self.notes = Source::Ready(notes);
+            self.my_tags = tags;
             self.update_rows(&ids.iter().copied().collect());
         }
         true
@@ -256,6 +278,7 @@ impl App {
             status: Some(note.status),
             rating: Some(note.rating),
             text: Some(Some(note.text)),
+            ..NoteChange::default()
         };
         self.change_notes(account, &[appid], change)
     }
@@ -275,7 +298,8 @@ impl App {
             store.export_json(account)
         })?;
         let count = self.notes.value().map_or(0, NoteMap::len);
-        Ok(t!("notes.exported", count = count, path = path.display()))
+        let done = t!("notes.exported", count = count, path = path.display());
+        Ok(with_tags(done, self.my_tags.len()))
     }
 
     /// Imports from a file into the current account, then reads the notes again and rebuilds the list.
@@ -287,10 +311,10 @@ impl App {
             .current_account_id()
             .ok_or_else(|| t!("notes.no_account"))?;
         let store = (self.note_store.as_mut()).ok_or_else(|| t!("notes.file_not_open"))?;
-        let n = store.import_json(account, &json, now_secs())?;
+        let (n, tagged) = store.import_json(account, &json, now_secs())?;
         self.load_notes();
         self.rebuild_all(false);
-        Ok(t!("notes.imported", count = n))
+        Ok(with_tags(t!("notes.imported", count = n), tagged))
     }
 }
 

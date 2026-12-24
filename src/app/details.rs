@@ -86,7 +86,11 @@ impl App {
             match column.field {
                 // Shown separately in the panel, or edited in the note section.
                 Some(
-                    SortField::Name | SortField::Tag | SortField::Status | SortField::MyRating,
+                    SortField::Name
+                    | SortField::Tag
+                    | SortField::Status
+                    | SortField::MyRating
+                    | SortField::MyTag,
                 ) => {
                     continue;
                 }

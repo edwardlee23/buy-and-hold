@@ -23,7 +23,7 @@ Buy and Hold reads your Steam collections and play time from the Steam folder on
 - see your collections, dynamic ones included, the whole library and the wishlist, with its prices and discounts;
 - open a game's details: every column, its achievements and how rare they are, its developer's latest announcements, its DLC with those you are known to have marked, its hours over the last year and the prices recorded;
 - choose which columns the table shows, and in what order;
-- keep your own notes per game (status, rating, remark), score the library with weights you choose, and save views;
+- keep your own notes and tags per game (status, rating, remark, and tags you name yourself), score the library with weights you choose, and save views;
 - follow your play time over time: the app records it every day it runs.
 
 It never changes anything in Steam: Steam's files are only read, and your collections stay as they are.
@@ -58,6 +58,7 @@ It sends at most one request per second to each of them, keeps what it fetched i
 ```
 bnh list                                  # as the app shows it now
 bnh list --view Backlog --tag Indie --limit 10
+bnh list --my-tag "short evenings"        # a tag of your own
 bnh list --wishlist --sort discount --csv --out wishlist.csv
 bnh show 620                              # one game: data, note, price records
 bnh stats --period year
@@ -101,7 +102,7 @@ Programs started after that see the change once you sign out and in again; the d
 - The Steam Web API key is in the Windows Credential Manager, under `steam-web-api-key.buy-and-hold`. You can delete it in "API key…".
 - Everything else is in `%LOCALAPPDATA%\buy-and-hold\data\`:
   - `cache.sqlite` and `thumbs\` are a cache: delete them and the app fetches them again.
-  - `notes.sqlite` holds the notes you wrote (status, rating, remark). **Do not delete it with the cache**: it cannot be fetched again.
+  - `notes.sqlite` holds the notes you wrote (status, rating, remark) and your own tags. **Do not delete it with the cache**: it cannot be fetched again.
   - `history.sqlite` holds the daily play time and the prices recorded for your wishlist. Past days cannot be fetched again either, so **do not delete it with the cache** either.
   - `computer-id` holds a random number that says which play time records in a backup are from this computer. It says nothing about you or the computer; leave it where it is when you move the other files.
   - `settings.json` holds the settings and views; without it the app starts with the defaults.
@@ -111,11 +112,11 @@ Programs started after that see the change once you sign out and in again; the d
 
 ### Backup and restore
 
-"Backup…" saves the notes, the play time and price records of every account, the settings and the views in one file. The file has no API key, but it has the Steam account IDs and every remark you wrote: do not share it publicly. Do not copy the `.sqlite` files while the app runs, as data written a moment ago could be missing.
+"Backup…" saves the notes, your own tags, the play time and price records of every account, the settings and the views in one file. The file has no API key, but it has the Steam account IDs and every remark you wrote: do not share it publicly. Do not copy the `.sqlite` files while the app runs, as data written a moment ago could be missing.
 
 To restore, choose "Check file" to see what the backup holds, then "Restore":
 
-- Notes and records are merged: nothing on this computer is deleted. For a game with a note on both sides the newer one is kept, and a note you deleted comes back if the backup has it.
+- Notes and records are merged: nothing on this computer is deleted. For a game with a note on both sides the newer one is kept, and your own tags of both sides are kept. A note or tag you deleted comes back if the backup has it.
 - Play time from another computer is kept apart from this computer's: the difference between their totals does not count as played.
 - The settings and views are replaced by those in the backup.
 

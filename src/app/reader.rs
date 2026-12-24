@@ -2,6 +2,7 @@
 //! records as the app, chosen with the same settings, so there is one implementation of the
 //! sorting, filtering and score. Nothing here fetches, and only `write_output` writes.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use chrono::NaiveDate;
@@ -15,6 +16,7 @@ use crate::filter::unavailable_note;
 use crate::history::{GamePlay, Period, PlayStats, PricePoint};
 use crate::i18n::{Lang, set_lang};
 use crate::model::GameRow;
+use crate::my_tags::key;
 use crate::score::score;
 use crate::settings::{CollectionChoice, Settings, ViewAction};
 use crate::state::{Reason, Source};
@@ -78,6 +80,11 @@ impl App {
     /// The ID of a tag by its name in any language.
     pub(crate) fn tag_id(&self, name: &str) -> Option<u32> {
         self.tag_names.find(name)
+    }
+
+    /// The keys of the user's own tags in the current account.
+    pub(crate) fn my_tag_keys(&self) -> HashSet<String> {
+        self.my_tags.values().flatten().map(|n| key(n)).collect()
     }
 
     /// Builds the list again from the current settings.

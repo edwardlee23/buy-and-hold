@@ -244,6 +244,8 @@ impl Settings {
             ] {
                 ids.sort_unstable();
             }
+            f.my_tags.sort_unstable();
+            f.my_tags_excluded.sort_unstable();
             f.hidden_statuses.sort_unstable_by_key(|s| *s as u8);
             // A limit from before there were regions is from Taiwan, as one set there now.
             f.price_region = f.price_max_region();
@@ -609,7 +611,7 @@ const OLD_COLUMN_TITLES: [(&str, &str); 15] = [
 ];
 
 /// Columns added since widths are saved under ids; they never had an old title.
-const NEWER_COLUMNS: [&str; 1] = ["players"];
+const NEWER_COLUMNS: [&str; 2] = ["players", "my_tags"];
 
 /// Converts widths saved under the old column titles to column ids. Ids stay, and win over
 /// the old title of the same column; unknown keys are dropped.
@@ -1426,6 +1428,7 @@ mod tests {
                 last_played: None,
                 achievements: None,
                 note: Default::default(),
+                my_tags: Vec::new(),
                 price_wanted: false,
                 price: None,
                 wishlist_added: None,
@@ -1534,6 +1537,18 @@ mod tests {
             assert_eq!(s.view_action(ViewAction::Revert), Ok(true));
             assert!(!s.view_modified());
         }
+        for change in [
+            |f: &mut Filter| f.my_tags = vec!["b".into(), "a".into()],
+            |f: &mut Filter| f.my_tags_all = true,
+            |f: &mut Filter| f.my_tags_excluded = vec!["d".into(), "c".into()],
+        ] {
+            change(&mut s.filter);
+            assert!(s.view_modified(), "own tags count too");
+            assert_eq!(s.view_action(ViewAction::Save), Ok(false));
+        }
+        s.filter.my_tags.reverse();
+        s.filter.my_tags_excluded.reverse();
+        assert!(!s.view_modified(), "in any order");
         s.score.weights.tags = 9;
         assert!(s.view_modified(), "score weights count too");
         assert_eq!(s.view_action(ViewAction::Save), Ok(false));

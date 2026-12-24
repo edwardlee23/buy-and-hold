@@ -19,7 +19,7 @@ const NAME = 0;
 const SCORE = 1;
 const RATING = 3;
 const STATUS = 11;
-const PRICE = 13;
+const PRICE = 14;
 
 /** Cards per row and card size from the container width; the image ratio is 460x215. */
 export function cardLayout(width: number, textHeight: number) {

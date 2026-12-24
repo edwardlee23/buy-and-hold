@@ -12,8 +12,9 @@ use super::format::{
 };
 use super::menus::{
     CollectionEntry, CollectionView, account_label, choice_label, collection_entries, count_text,
-    shown_choice, tag_filter_text, tag_options, view_title,
+    my_tag_filter_text, shown_choice, tag_filter_text, tag_options, view_title,
 };
+use super::my_tags::MyTag;
 use super::score_options::{addable_tags, preset_id, preset_label};
 use crate::filter::{FEATURE_OPTIONS, FilterContext, LANGUAGE_OPTIONS, Label, unavailable_note};
 use crate::i18n::{self, Lang, LangChoice};
@@ -186,6 +187,9 @@ pub struct Ui<'a> {
     price_start: u32,
     tag_text: String,
     tag_options: Vec<Item>,
+    /// The filter by the user's own tags, and those tags.
+    my_tag_text: String,
+    my_tags: Vec<MyTag>,
     features: Vec<Item>,
     languages: Vec<Item>,
     statuses: Vec<Status>,
@@ -208,8 +212,8 @@ pub struct Ui<'a> {
 #[derive(Serialize)]
 pub struct Row<'a> {
     id: u32,
-    /// The text of the 15 columns other than the thumbnail, always in the order of COLUMNS.
-    c: [String; 15],
+    /// The text of the 16 columns other than the thumbnail, always in the order of COLUMNS.
+    c: [String; 16],
     /// Thumbnail version; goes up by one after a new download.
     t: u32,
     /// The thumbnail download failed.
@@ -393,6 +397,8 @@ impl App {
             .iter()
             .map(Item::of)
             .collect(),
+            my_tag_text: my_tag_filter_text(&s.filter),
+            my_tags: self.my_tag_list(),
             features: Item::all(&FEATURE_OPTIONS),
             languages: Item::all(&LANGUAGE_OPTIONS),
             statuses: NoteStatus::ALL
@@ -580,6 +586,7 @@ mod tests {
                     ("achievements", "成就"),  // cjk-ok: zh-TW wording
                     ("status", "狀態"),        // cjk-ok: zh-TW wording
                     ("my_rating", "自評"),     // cjk-ok: zh-TW wording
+                    ("my_tags", "自訂標籤"),   // cjk-ok: zh-TW wording
                     ("price", "價格"),         // cjk-ok: zh-TW wording
                     ("discount", "折扣"),      // cjk-ok: zh-TW wording
                 ]
@@ -600,7 +607,7 @@ mod tests {
         assert_eq!(rows(&app), before);
         let json = ui(&app);
         let columns = json["columns"].as_array().unwrap();
-        assert_eq!(columns.len(), 16);
+        assert_eq!(columns.len(), 17);
         let about = |i: usize| {
             let c = &columns[i];
             let can = ["can_hide", "can_move_up", "can_move_down"].map(|k| c[k] == true);
@@ -615,9 +622,9 @@ mod tests {
         let null = serde_json::Value::Null;
         assert_eq!(about(0), ("thumbnail", &null, true, [false; 3]));
         assert_eq!(about(1), ("name", &cell(0), true, [false; 3]));
-        assert_eq!(about(2), ("discount", &cell(14), true, [true, false, true]));
+        assert_eq!(about(2), ("discount", &cell(15), true, [true, false, true]));
         assert_eq!(about(3), ("score", &cell(1), false, [true; 3]));
-        assert_eq!(about(15), ("price", &cell(13), true, [true, true, false]));
+        assert_eq!(about(16), ("price", &cell(14), true, [true, true, false]));
     }
 
     #[test]

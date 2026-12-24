@@ -1,7 +1,8 @@
-//! Backup and restore: one file holds the notes, records and settings of every account.
+//! Backup and restore: one file holds the notes, own tags, records and settings of every account.
 //!
 //! Restoring merges (except the settings) and deletes no existing record. See crate::backup for the format and checks. When both sides have the same entry:
 //! - Notes keep the newer `updated_at`, the existing one when equal; play time keeps the larger number of minutes.
+//! - The user's own tags are combined: one that was removed here but is in the backup comes back, as a deleted note does.
 //! - Play time another computer read from its local file is no such entry: it is kept under that computer's id.
 //! - Read days and prices are combined (union); for a price at the same time with different content the existing one stays.
 //! - The settings are replaced as a whole by the backup.
@@ -25,6 +26,7 @@ use super::notes::{default_path, export_file, free_path, in_steam, write_new};
 use super::views::Unusable;
 use crate::backup::Backup;
 use crate::i18n;
+use crate::my_tags::{self, TagRow};
 use crate::notes::NotesStore;
 use crate::settings::{Settings, SettingsLoss};
 use crate::t;
@@ -43,6 +45,7 @@ impl App {
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             created_at: now_secs(),
             notes: (store.all()).map_err(|e| t!("notes.not_read", error = e))?,
+            my_tags: (store.all_tags()).map_err(|e| t!("notes.not_read", error = e))?,
             history: self.history.export()?,
             settings: self.settings.clone(),
         })
@@ -117,7 +120,16 @@ impl App {
                 Some(_) => {}
             }
         }
+        let tag = |t: &TagRow| (t.account, t.appid, my_tags::key(&t.name));
+        let tags = store
+            .all_tags()
+            .map_err(|e| t!("notes.not_read", error = e))?;
+        let tags: HashSet<_> = tags.iter().map(tag).collect();
+        let tags_added = (b.my_tags.iter())
+            .filter(|t| !tags.contains(&tag(t)))
+            .count();
         let accounts: HashSet<u32> = (b.notes.iter().map(|n| n.account))
+            .chain(b.my_tags.iter().map(|t| t.account))
             .chain(b.history.playtime.iter().map(|p| p.account))
             .chain(b.history.reads.iter().map(|r| r.account))
             .collect();
@@ -133,6 +145,11 @@ impl App {
                 count = b.notes.len(),
                 added = added,
                 replaced = replaced
+            ),
+            t!(
+                "restore.summary.my_tags",
+                number = b.my_tags.len(),
+                added = tags_added
             ),
             t!(
                 "restore.summary.play_records",
@@ -189,7 +206,7 @@ impl App {
         let unchanged = |e: String| t!("restore.nothing_changed", error = e);
         let store = (self.note_store.as_mut()).ok_or_else(|| t!("notes.file_not_open"))?;
         let notes = store
-            .merge(&backup.notes)
+            .merge(&backup.notes, &backup.my_tags)
             .map_err(|e| unchanged(t!("restore.notes_not_merged", error = e)))?;
         self.history
             .merge(backup.history.clone())
@@ -280,7 +297,7 @@ mod tests {
     use crate::history::{History, Period, PlaySource, Total};
     use crate::i18n::{Lang, LangChoice, with_lang};
     use crate::model::Price;
-    use crate::notes::{Note, NoteStatus};
+    use crate::notes::{Note, NoteChange, NoteStatus};
     use crate::region::Region;
     use crate::settings::{
         CollectionChoice, backup_path, hold_for_test, load_settings, load_settings_report,
@@ -344,6 +361,16 @@ mod tests {
             };
             let store = self.app.note_store.as_mut().unwrap();
             store.set(account, appid, &note, at).unwrap();
+        }
+
+        fn tag(&mut self, account: u32, ids: &[u32], name: &str) {
+            let change = NoteChange {
+                add_tags: vec![name.into()],
+                ..NoteChange::default()
+            };
+            let store = self.app.note_store.as_mut().unwrap();
+            store.change(account, ids, &change, 100).unwrap();
+            self.app.load_notes();
         }
 
         fn play(&mut self, account: u32, day: &str, minutes: u32) {
@@ -427,6 +454,8 @@ mod tests {
             },
         );
         pc.note(2, 1, "Another account", 100);
+        pc.tag(1, &[1, 2], "Short");
+        pc.tag(2, &[1], "Deck");
         pc.play(1, "2026-12-01", 100);
         pc.play(1, "2027-12-16", 110);
         pc.play(2, "2026-12-02", 50);
@@ -450,6 +479,7 @@ mod tests {
             for want in [
                 "帳號：2 個",                         // cjk-ok: zh-TW wording
                 "註記：3 款（新增 3 款，覆寫 0 款）", // cjk-ok: zh-TW wording
+                "自訂標籤：3 筆（新增 3 筆）",        // cjk-ok: zh-TW wording
                 "遊玩紀錄：4 筆",                     // cjk-ok: zh-TW wording
                 "價格紀錄：2 筆",                     // cjk-ok: zh-TW wording
                 "含 1 個檢視",                        // cjk-ok: zh-TW wording
@@ -466,6 +496,9 @@ mod tests {
                 new.app.note_of(1).text,
                 "  Great ending \u{e9}\u{2713}\nsecond line "
             );
+            assert_eq!(new.app.my_tags_of(2), ["Short"], "of account 1");
+            let store = new.app.note_store.as_ref().unwrap();
+            assert_eq!(store.tags(2).unwrap(), [(1, vec!["Deck".into()])].into());
             assert!(new.app.play_log().unwrap().since().is_some());
             let lowest = Price {
                 region: Region::Tw,
@@ -487,6 +520,38 @@ mod tests {
                 "each restore needs a check first"
             );
         });
+    }
+
+    /// The tags of both are there afterwards, whichever is restored into which. One that was removed
+    /// here comes back, as a deleted note does.
+    #[test]
+    fn own_tags_are_combined_in_both_directions() {
+        let mut a = Pc::new("tags-a");
+        let mut b = Pc::new("tags-b");
+        a.tag(1, &[1], "Short");
+        a.tag(1, &[1], "removed");
+        b.tag(1, &[1, 2], "SHORT");
+        b.tag(1, &[2], "Deck");
+        // An account with tags only counts as one of the backup's.
+        b.tag(2, &[1], "other");
+        let (from_a, from_b) = (a.back_up("backup.json"), b.back_up("backup.json"));
+        let store = a.app.note_store.as_mut().unwrap();
+        store.delete_tag(1, "removed").unwrap();
+        let summary = a.app.check_backup(&from_b, None).unwrap();
+        assert!(summary.contains(&"Accounts: 2".to_string()), "{summary:?}");
+        assert!(
+            summary.contains(&"My tags: 4 (3 new)".to_string()),
+            "{summary:?}"
+        );
+        a.app.restore_backup().unwrap();
+        a.restore(&from_a).unwrap();
+        b.restore(&from_a).unwrap();
+        for (pc, spelling) in [(&a, "Short"), (&b, "SHORT")] {
+            assert_eq!(pc.app.my_tags_of(1), ["removed", spelling]);
+            assert_eq!(pc.app.my_tags_of(2), ["Deck", spelling]);
+            let store = pc.app.note_store.as_ref().unwrap();
+            assert_eq!(store.tags(2).unwrap()[&1], ["other"]);
+        }
     }
 
     /// Time of game 1 in the last 30 days as the column shows it, which the statistics repeat.
@@ -1451,7 +1516,7 @@ mod tests {
     fn summary_in_both_languages() {
         let mut old = Pc::new("summary-old");
         let mut new = Pc::new("summary-new");
-        let round = |new: &mut Pc, file: &Path, want: [&str; 6]| {
+        let round = |new: &mut Pc, file: &Path, want: [&str; 7]| {
             let summary = new.app.check_backup(file, None).unwrap();
             let want = want.map(|text| {
                 text.replace("<date>", &format_date(now_secs()))
@@ -1468,12 +1533,14 @@ mod tests {
                 "Backup date: <date> (version <version>)",
                 "Accounts: 0",
                 "Notes: 0 games (0 new, 0 overwritten)",
+                "My tags: 0 (0 new)",
                 "Playtime records: 0",
                 "Price records: 0",
                 "Settings: all current ones are replaced (includes 0 views)",
             ],
         );
         new.note(1, 1, "x", 1);
+        old.tag(1, &[1], "Short");
         for (n, notes, views) in [
             (1, "1 game (0 new, 1 overwritten)", "1 view"),
             (2, "2 games (1 new, 1 overwritten)", "2 views"),
@@ -1491,6 +1558,7 @@ mod tests {
                     "Backup date: <date> (version <version>)",
                     "Accounts: 1",
                     &format!("Notes: {notes}"),
+                    "My tags: 1 (1 new)",
                     &format!("Playtime records: {n}"),
                     &format!("Price records: {n}"),
                     &format!("Settings: all current ones are replaced (includes {views})"),
@@ -1505,6 +1573,7 @@ mod tests {
                     "備份日期：<date>（<version> 版）",   // cjk-ok: zh-TW wording
                     "帳號：1 個",                         // cjk-ok: zh-TW wording
                     "註記：2 款（新增 1 款，覆寫 1 款）", // cjk-ok: zh-TW wording
+                    "自訂標籤：1 筆（新增 1 筆）",        // cjk-ok: zh-TW wording
                     "遊玩紀錄：2 筆",                     // cjk-ok: zh-TW wording
                     "價格紀錄：2 筆",                     // cjk-ok: zh-TW wording
                     "設定：整份取代現有的，含 2 個檢視",  // cjk-ok: zh-TW wording

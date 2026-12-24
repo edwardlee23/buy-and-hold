@@ -13,6 +13,7 @@ pub mod filter;
 pub mod history;
 pub mod i18n;
 pub mod model;
+pub mod my_tags;
 pub mod notes;
 pub mod region;
 pub mod score;

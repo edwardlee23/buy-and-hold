@@ -27,7 +27,13 @@ async function open() {
         if (details.note) details.note.note = { ...note };
         return details;
     };
-    backend.replies.get_note = () => ({ account: 1, id: 1, name: "Game 1", note: { ...note } });
+    backend.replies.get_note = () => ({
+        account: 1,
+        id: 1,
+        name: "Game 1",
+        note: { ...note },
+        tags: [],
+    });
     /** Waits until the nth action is sent; refresh then makes the panel fetch its data again. */
     const sent = (n: number) => waitFor(() => expect(backend.actions()).toHaveLength(n));
     const refresh = async () => {
@@ -45,7 +51,7 @@ async function open() {
     const bulk = async (name: string) => {
         act(() => screen.getByRole("grid").focus());
         await user.keyboard("{Control>}a{/Control}");
-        await user.click(screen.getByRole("button", { name: "設定狀態與自評…" })); // cjk-ok: zh-TW wording
+        await user.click(screen.getByRole("button", { name: "設定狀態、自評與標籤…" })); // cjk-ok: zh-TW wording
         await user.click(dialog().getByRole("radio", { name }));
         await user.click(dialog().getByRole("button", { name: "套用到 2 款" })); // cjk-ok: zh-TW wording
     };

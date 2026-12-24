@@ -1,4 +1,4 @@
-//! Backup file: the notes, history records and settings of every account, without the API key.
+//! Backup file: the notes, own tags, history records and settings of every account, without the API key.
 //!
 //! Only the format and the checks are here; reading and writing the file and restoring are in
 //! src/app/backup.rs. When the format changes so that the old program cannot read it, or would read
@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::history::{FIRST_DAY, HistoryRows, PlayRow, PlaySource, PriceRow, ReadRow};
+use crate::my_tags::{self, TagRow};
 use crate::notes::{NoteRow, RATING_MAX};
 use crate::settings::Settings;
 use crate::t;
@@ -35,6 +36,7 @@ pub struct Backup {
     /// When the backup was made (Unix seconds).
     pub created_at: i64,
     pub notes: Vec<NoteRow>,
+    pub my_tags: Vec<TagRow>,
     pub history: HistoryRows,
     pub settings: Settings,
 }
@@ -54,6 +56,7 @@ struct BackupFile<D> {
 #[derive(Serialize)]
 struct DataOut<'a> {
     notes: &'a [NoteRow],
+    my_tags: &'a [TagRow],
     playtime: &'a [PlayRow],
     reads: &'a [ReadRow],
     prices: &'a [PriceRow],
@@ -65,6 +68,8 @@ struct DataOut<'a> {
 #[serde(deny_unknown_fields)]
 struct DataIn {
     notes: Vec<Value>,
+    #[serde(default)]
+    my_tags: Vec<Value>,
     playtime: Vec<Value>,
     reads: Vec<Value>,
     prices: Vec<Value>,
@@ -143,6 +148,7 @@ impl Backup {
             created_at: self.created_at,
             data: DataOut {
                 notes: &self.notes,
+                my_tags: &self.my_tags,
                 playtime: &self.history.playtime,
                 reads: &self.history.reads,
                 prices: &self.history.prices,
@@ -174,6 +180,7 @@ impl Backup {
             serde_json::from_value(value).map_err(|e| t!("backup.bad_format", error = e))?;
         let DataIn {
             notes,
+            my_tags,
             playtime,
             reads,
             prices,
@@ -193,6 +200,12 @@ impl Backup {
                     _ if n.is_empty() => Err(t!("backup.empty_note")),
                     _ => Ok(()),
                 },
+            )?,
+            my_tags: rows(
+                |number, e| t!("backup.bad_my_tag", number = number, error = e),
+                my_tags,
+                |t: &TagRow| (t.account, t.appid, my_tags::key(&t.name)),
+                |t| my_tags::clean(&t.name).map(drop),
             )?,
             history: HistoryRows {
                 playtime: rows(
@@ -288,6 +301,39 @@ mod tests {
             assert_eq!(again["data"][part], sample()["data"][part], "{part}");
         }
         assert_eq!(parse(&again).unwrap().to_json(), b.to_json());
+    }
+
+    #[test]
+    fn own_tags_are_carried_and_checked() {
+        assert!(parse(&sample()).unwrap().my_tags.is_empty(), "none in it");
+        let tag = |account: u32, appid: u32, name: &str| json!({"account": account, "appid": appid, "name": name, "updated_at": 7});
+        let with = |tags: Value| {
+            let mut v = sample();
+            v["data"]["my_tags"] = tags;
+            v
+        };
+        let tags = json!([
+            tag(1, 620, "short"),
+            tag(1, 620, "Deck"),
+            tag(2, 620, "short")
+        ]);
+        let b = parse(&with(tags.clone())).unwrap();
+        let again: Value = serde_json::from_str(&b.to_json().unwrap()).unwrap();
+        assert_eq!(again["data"]["my_tags"], tags);
+        for (bad, why) in [
+            (
+                json!([tag(1, 620, "short"), tag(1, 620, "a\nb")]),
+                "Own tag 2 is not valid",
+            ),
+            (json!([tag(1, 620, "short"), tag(1, 620, " SHORT")]), "2"),
+            (
+                json!([{"account": 1, "appid": 620, "name": "a"}]),
+                "Own tag 1 ",
+            ),
+        ] {
+            let e = parse(&with(bad)).err().unwrap();
+            assert!(e.contains(why), "{e}");
+        }
     }
 
     /// Version 2 has no computer ids: what is from a local file gets one name for the whole backup,

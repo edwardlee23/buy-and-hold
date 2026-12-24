@@ -1,4 +1,5 @@
-//! Personal notes: the status, rating and remark of each game, stored per account in notes.sqlite.
+//! Personal notes: the status, rating and remark of each game, stored per account in notes.sqlite,
+//! and the store of that file, which also has the user's own tags (my_tags.rs).
 //!
 //! Separate from cache.sqlite: the cache can be deleted, but the notes are the only copy of the
 //! user's data. Every write is in a transaction; a damaged file is renamed as a backup before a new
@@ -10,6 +11,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::my_tags::{self, TagMap, TagRow};
 use crate::t;
 use crate::userdb::{self, UserData};
 
@@ -96,6 +98,8 @@ impl Note {
 
 /// The fields to change; None leaves a field alone, Some(None) clears it.
 /// A field missing from the JSON is left alone, `null` clears it.
+/// The user's own tags are added and removed one by one, not replaced as a list: a tag that the
+/// sender did not know of stays.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct NoteChange {
     #[serde(default, deserialize_with = "present")]
@@ -104,6 +108,10 @@ pub struct NoteChange {
     pub rating: Option<Option<u8>>,
     #[serde(default, deserialize_with = "present")]
     pub text: Option<Option<String>>,
+    #[serde(default)]
+    pub add_tags: Vec<String>,
+    #[serde(default)]
+    pub remove_tags: Vec<String>,
 }
 
 /// Some when the field is present (`null` included); by default serde takes both `null` and a
@@ -140,6 +148,18 @@ const EXPORT_VERSION: u32 = 1;
 struct ExportFile {
     version: u32,
     notes: Vec<ExportEntry>,
+    /// Not in the entries of notes: versions up to 1.2.0 ignore this list, but would read an entry
+    /// with only tags as an empty note and delete the one that the game has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    my_tags: Vec<ExportTag>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ExportTag {
+    appid: u32,
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    updated_at: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -213,6 +233,8 @@ impl NoteRow {
     }
 }
 
+/// A version of the app only makes the tables it knows and leaves the others alone, so new data gets
+/// a table of its own: the versions before it still open the file and keep that data.
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS notes (
     accountid INTEGER NOT NULL,
     appid INTEGER NOT NULL,
@@ -221,7 +243,20 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS notes (
     note TEXT NULL,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (accountid, appid)
+);
+CREATE TABLE IF NOT EXISTS my_tags (
+    accountid INTEGER NOT NULL,
+    appid INTEGER NOT NULL,
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (accountid, appid, key)
 );";
+
+/// The error of a write to the file as a message.
+fn text(e: rusqlite::Error) -> String {
+    e.to_string()
+}
 
 /// The notes database.
 pub struct NotesStore {
@@ -338,17 +373,17 @@ impl NotesStore {
     /// Only the given fields are written, so a status this version does not know stays until the
     /// user picks another or clears it.
     /// Rows whose content did not change are not written; the others get a later time than before.
-    /// The caller checks that a rating is within 1–5. Returns all notes of this account after the
-    /// change.
+    /// The caller checks that a rating is within 1–5. Returns all notes and tags of this account
+    /// after the change.
     pub fn change(
         &mut self,
         accountid: u32,
         ids: &[u32],
         change: &NoteChange,
         now: i64,
-    ) -> rusqlite::Result<NoteMap> {
-        let tx = self.conn.transaction()?;
-        let mut rows = stored(&tx, accountid)?;
+    ) -> Result<(NoteMap, TagMap), String> {
+        let tx = self.conn.transaction().map_err(text)?;
+        let mut rows = stored(&tx, accountid).map_err(text)?;
         for &appid in ids {
             let old = rows.remove(&appid).unwrap_or_default();
             let mut new = old.clone();
@@ -362,19 +397,55 @@ impl NotesStore {
                 new.text = text.as_deref().and_then(some_text);
             }
             if new != old {
-                let at = edit_time(&tx, accountid, appid, now)?;
-                put(&tx, accountid, appid, &new, at)?;
+                edit_time(&tx, accountid, appid, now)
+                    .and_then(|at| put(&tx, accountid, appid, &new, at))
+                    .map_err(text)?;
             }
             rows.insert(appid, new);
         }
-        tx.commit()?;
-        Ok(known(rows))
+        let (add, remove) = (&change.add_tags, &change.remove_tags);
+        my_tags::edit(&tx, accountid, ids, add, remove, now)?;
+        let tags = my_tags::load(&tx, accountid).map_err(text)?;
+        tx.commit().map_err(text)?;
+        Ok((known(rows), tags))
     }
 
-    /// Exports the notes of one account that are not empty (JSON, without accountid), sorted by
-    /// appid.
+    /// The user's own tags of one account.
+    pub fn tags(&self, accountid: u32) -> rusqlite::Result<TagMap> {
+        my_tags::load(&self.conn, accountid)
+    }
+
+    /// Renames a tag on every game of the account.
+    pub fn rename_tag(
+        &mut self,
+        accountid: u32,
+        from: &str,
+        to: &str,
+        now: i64,
+    ) -> Result<(), String> {
+        let tx = self.conn.transaction().map_err(text)?;
+        my_tags::rename(&tx, accountid, from, to, now)?;
+        tx.commit().map_err(text)
+    }
+
+    /// Takes a tag off every game of the account.
+    pub fn delete_tag(&mut self, accountid: u32, name: &str) -> rusqlite::Result<()> {
+        my_tags::delete(&self.conn, accountid, name)
+    }
+
+    /// Exports the notes of one account that are not empty and its tags (JSON, without accountid),
+    /// sorted by appid.
     pub fn export_json(&self, accountid: u32) -> Result<String, String> {
-        let notes = (self.all().map_err(|e| e.to_string())?.into_iter())
+        let my_tags = (my_tags::rows(&self.conn, Some(accountid))
+            .map_err(text)?
+            .into_iter())
+        .map(|t| ExportTag {
+            appid: t.appid,
+            name: t.name,
+            updated_at: Some(t.updated_at),
+        })
+        .collect();
+        let notes = (self.all().map_err(text)?.into_iter())
             .filter(|n| n.account == accountid)
             .map(|n| ExportEntry {
                 appid: n.appid,
@@ -387,14 +458,22 @@ impl NotesStore {
         serde_json::to_string_pretty(&ExportFile {
             version: EXPORT_VERSION,
             notes,
+            my_tags,
         })
         .map_err(|e| e.to_string())
     }
 
     /// Imports into one account: the games in the file are overwritten, the others left alone. The
     /// whole batch is one transaction; if any row is wrong or a game is there twice, nothing is
-    /// imported. Returns the number of notes imported, without the entries that have no content.
-    pub fn import_json(&mut self, accountid: u32, json: &str, now: i64) -> Result<usize, String> {
+    /// imported. Its tags are added and none is removed.
+    /// Returns the number of notes imported, without the entries that have no content, and the
+    /// number of games with tags in the file.
+    pub fn import_json(
+        &mut self,
+        accountid: u32,
+        json: &str,
+        now: i64,
+    ) -> Result<(usize, usize), String> {
         let file: ExportFile =
             serde_json::from_str(json).map_err(|e| t!("notes.import.bad_format", error = e))?;
         if file.version != EXPORT_VERSION {
@@ -415,8 +494,21 @@ impl NotesStore {
         if let Some(repeated) = file.notes.iter().find(|n| !seen.insert(n.appid)) {
             return Err(t!("notes.import.repeated", appid = repeated.appid));
         }
+        let mut tagged = HashSet::new();
+        let mut tags = Vec::new();
+        for t in &file.my_tags {
+            my_tags::clean(&t.name)
+                .map_err(|e| t!("notes.import.bad_tag", appid = t.appid, error = e))?;
+            tagged.insert(t.appid);
+            tags.push(TagRow {
+                account: accountid,
+                appid: t.appid,
+                name: t.name.clone(),
+                updated_at: t.updated_at.unwrap_or(now),
+            });
+        }
         let mut imported = 0;
-        let tx = self.conn.transaction().map_err(|e| e.to_string())?;
+        let tx = self.conn.transaction().map_err(text)?;
         for n in &file.notes {
             let note = Note {
                 status: n.status,
@@ -429,10 +521,11 @@ impl NotesStore {
                 None => edit_time(&tx, accountid, n.appid, now),
             };
             at.and_then(|at| put(&tx, accountid, n.appid, &(&note).into(), at))
-                .map_err(|e| e.to_string())?;
+                .map_err(text)?;
         }
-        tx.commit().map_err(|e| e.to_string())?;
-        Ok(imported)
+        my_tags::merge(&tx, &tags).map_err(text)?;
+        tx.commit().map_err(text)?;
+        Ok((imported, tagged.len()))
     }
 }
 
@@ -459,10 +552,19 @@ impl NotesStore {
             .collect()
     }
 
-    /// Merges the notes of a backup: for the same game the one with the newer updated_at wins, and
-    /// on a tie the existing one stays.
+    /// The user's own tags of all accounts, sorted by account and appid.
+    pub fn all_tags(&self) -> rusqlite::Result<Vec<TagRow>> {
+        my_tags::rows(&self.conn, None)
+    }
+
+    /// Merges the notes and tags of a backup: for the same game the note with the newer updated_at
+    /// wins, and on a tie the existing one stays. Tags that are missing are added.
     /// Returns the transaction before it is committed; without a commit, everything is rolled back.
-    pub fn merge(&mut self, rows: &[NoteRow]) -> rusqlite::Result<Transaction<'_>> {
+    pub fn merge(
+        &mut self,
+        rows: &[NoteRow],
+        tags: &[TagRow],
+    ) -> rusqlite::Result<Transaction<'_>> {
         let tx = self.conn.transaction()?;
         let mut stmt = tx.prepare(
             "INSERT INTO notes (accountid, appid, status, rating, note, updated_at)
@@ -483,6 +585,7 @@ impl NotesStore {
             ))?;
         }
         drop(stmt);
+        my_tags::merge(&tx, tags)?;
         Ok(tx)
     }
 }
@@ -618,7 +721,7 @@ mod tests {
         s.change(1, &[10], &set_text("old"), 2000).unwrap();
         let backup = s.all().unwrap();
         s.change(1, &[10], &set_text("new"), 1000).unwrap();
-        s.merge(&backup).unwrap().commit().unwrap();
+        s.merge(&backup, &[]).unwrap().commit().unwrap();
         assert_eq!(s.load(1).unwrap()[&10].text, "new");
         assert_eq!(s.all().unwrap()[0].updated_at, 2001);
         // With a normal clock it is the current time.
@@ -687,14 +790,14 @@ mod tests {
             rating: Some(rating),
             ..NoteChange::default()
         };
-        let notes = s.change(1, &[10, 11], &rate(Some(3)), 2).unwrap();
+        let (notes, _) = s.change(1, &[10, 11], &rate(Some(3)), 2).unwrap();
         assert_eq!(notes[&10], note(None, Some(3), ""));
         assert_eq!(notes[&11], note(None, Some(3), "n"));
         assert_eq!(notes, s.load(1).unwrap());
         assert_eq!(stored_status(&s, 10), someday);
         assert_eq!(stored_status(&s, 11), someday);
         // Without anything this version can show, the row still holds the status.
-        let notes = s.change(1, &[10], &rate(None), 3).unwrap();
+        let (notes, _) = s.change(1, &[10], &rate(None), 3).unwrap();
         assert!(!notes.contains_key(&10));
         assert_eq!(notes, s.load(1).unwrap());
         assert_eq!(stored_status(&s, 10), someday);
@@ -903,7 +1006,7 @@ mod tests {
             .unwrap();
         s.set(2, 30, &note(Some(NoteStatus::Finished), None, ""), 1)
             .unwrap();
-        assert_eq!(s.import_json(2, &json, 99).unwrap(), 2);
+        assert_eq!(s.import_json(2, &json, 99).unwrap(), (2, 0));
         let got = s.load(2).unwrap();
         assert_eq!(got[&10], note(Some(NoteStatus::Playing), Some(5), "第二章")); // cjk-ok: a note that is not ASCII
         assert_eq!(got[&20], note(None, Some(2), ""));
@@ -936,9 +1039,12 @@ mod tests {
             r#"{"version":1,"notes":[{"appid":10,"status":"finished"},{"appid":11,"rating":6}]}"#,
             r#"{"version":1,"notes":[{"appid":10,"status":"someday"}]}"#,
             r#"{"version":1,"notes":[{"appid":10,"note":"first"},{"appid":10,"note":"second"}]}"#,
+            r#"{"version":1,"notes":[{"appid":10}],
+                "my_tags":[{"appid":10,"name":"a"},{"appid":10,"name":"b\nc"}]}"#,
         ] {
             assert!(s.import_json(1, bad, 2).is_err(), "{bad}");
             assert_eq!(s.load(1).unwrap(), before, "{bad}");
+            assert!(s.tags(1).unwrap().is_empty(), "{bad}");
         }
     }
 
@@ -949,7 +1055,7 @@ mod tests {
         s.set(1, 11, &note(None, Some(1), ""), 1).unwrap();
         let file = r#"{"version":1,"notes":[{"appid":10,"note":"n"},{"appid":11},
             {"appid":12,"note":" "},{"appid":13,"rating":2},{"appid":14,"status":"want"}]}"#;
-        assert_eq!(s.import_json(1, file, 2).unwrap(), 3);
+        assert_eq!(s.import_json(1, file, 2).unwrap(), (3, 0));
         let mut ids: Vec<u32> = s.load(1).unwrap().into_keys().collect();
         ids.sort_unstable();
         assert_eq!(ids, [10, 13, 14]);
@@ -1001,6 +1107,7 @@ mod tests {
                 r#"{"version": 2, "notes": []}"#,
                 r#"{"version": 1, "notes": [{"appid": 10, "rating": 6}]}"#,
                 r#"{"version": 1, "notes": [{"appid": 10}, {"appid": 11}, {"appid": 10}]}"#,
+                r#"{"version": 1, "notes": [], "my_tags": [{"appid": 10, "name": " "}]}"#,
             ]
             .map(|json| s.import_json(1, json, 2).unwrap_err())
         };
@@ -1014,5 +1121,9 @@ mod tests {
         assert_eq!(en[1], "Unsupported version of the import file: 2");
         assert_eq!(en[2], "The rating of appid 10 is not between 1 and 5");
         assert_eq!(en[3], "appid 10 is in the import file more than once");
+        assert_eq!(
+            en[4],
+            "A tag of appid 10 cannot be used: a tag needs a name"
+        );
     }
 }

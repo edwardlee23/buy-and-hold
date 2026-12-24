@@ -1355,7 +1355,17 @@
     "text": {
      "en": "Finish the community center",
      "zh-TW": "把社區中心修完"
-    }
+    },
+    "myTags": [
+     {
+      "en": "Evenings",
+      "zh-TW": "睡前玩"
+     },
+     {
+      "en": "With the family",
+      "zh-TW": "和家人玩"
+     }
+    ]
    },
    "store": {
     "name": {
@@ -1849,7 +1859,17 @@
     "text": {
      "en": "Try a magic build next",
      "zh-TW": "下次試試法師流派"
-    }
+    },
+    "myTags": [
+     {
+      "en": "Controller",
+      "zh-TW": "適合手把"
+     },
+     {
+      "en": "Long story",
+      "zh-TW": "長篇故事"
+     }
+    ]
    },
    "dlcOwned": [
     2778580
@@ -2530,7 +2550,13 @@
     "text": {
      "en": "For a rainy weekend",
      "zh-TW": "留給下雨的週末"
-    }
+    },
+    "myTags": [
+     {
+      "en": "Evenings",
+      "zh-TW": "睡前玩"
+     }
+    ]
    },
    "store": {
     "name": {
@@ -5652,7 +5678,13 @@
     "text": {
      "en": "Too hectic alone",
      "zh-TW": "一個人玩太手忙腳亂"
-    }
+    },
+    "myTags": [
+     {
+      "en": "With the family",
+      "zh-TW": "和家人玩"
+     }
+    ]
    },
    "store": {
     "name": {
@@ -6667,7 +6699,17 @@
     "text": {
      "en": "Unlock every character",
      "zh-TW": "把角色全部解鎖"
-    }
+    },
+    "myTags": [
+     {
+      "en": "Evenings",
+      "zh-TW": "睡前玩"
+     },
+     {
+      "en": "Controller",
+      "zh-TW": "適合手把"
+     }
+    ]
    },
    "store": {
     "name": {
@@ -7621,7 +7663,17 @@
     "text": {
      "en": "Co-op with the family",
      "zh-TW": "和家人一起合作玩"
-    }
+    },
+    "myTags": [
+     {
+      "en": "With the family",
+      "zh-TW": "和家人玩"
+     },
+     {
+      "en": "Controller",
+      "zh-TW": "適合手把"
+     }
+    ]
    },
    "store": {
     "name": {

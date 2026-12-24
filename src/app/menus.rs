@@ -101,6 +101,30 @@ pub fn tag_filter_text(f: &Filter, names: &TagNames) -> String {
     }
 }
 
+/// The same for the filter by the user's own tags.
+pub fn my_tag_filter_text(f: &Filter) -> String {
+    let (tags, excluded) = (join(&f.my_tags), join(&f.my_tags_excluded));
+    let all = f.my_tags_all && f.my_tags.len() > 1;
+    match (f.my_tags.is_empty(), f.my_tags_excluded.is_empty()) {
+        (true, true) => t!("my_tag_filter.none"),
+        (true, false) => t!("my_tag_filter.excluded", excluded = excluded),
+        (false, true) if all => t!("my_tag_filter.all", tags = tags),
+        (false, true) => t!("my_tag_filter.any", tags = tags),
+        (false, false) if all => {
+            t!(
+                "my_tag_filter.all_excluded",
+                tags = tags,
+                excluded = excluded
+            )
+        }
+        (false, false) => t!(
+            "my_tag_filter.any_excluded",
+            tags = tags,
+            excluded = excluded
+        ),
+    }
+}
+
 /// Options of the tag drop-down: the tags of the current list, plus selected or excluded ones the current list lacks (so they can be unselected),
 /// sorted by name, then by ID for equal names.
 pub fn tag_options(all_tags: &[Tag], selected: &[u32], names: &TagNames) -> Vec<Tag> {
@@ -601,6 +625,33 @@ mod tests {
             (text(&[], false, &[1, 7]), "Tags: not A, Tag #7"),
             (text(&[1], true, &[2]), "Tags: A; not B"),
             (text(&[1, 2], true, &[7]), "Tags: all of A, B; not Tag #7"),
+        ] {
+            assert_eq!(shown, want);
+        }
+    }
+
+    #[test]
+    fn own_tag_filter_in_english() {
+        let owned = |names: &[&str]| names.iter().map(|n| n.to_string()).collect();
+        let text = |my_tags: &[&str], my_tags_all, excluded: &[&str]| {
+            my_tag_filter_text(&Filter {
+                my_tags: owned(my_tags),
+                my_tags_all,
+                my_tags_excluded: owned(excluded),
+                ..Filter::default()
+            })
+        };
+        for (shown, want) in [
+            (text(&[], true, &[]), "My tags: any"),
+            (text(&["A", "B"], false, &[]), "My tags: A, B"),
+            (text(&["A", "B"], true, &[]), "My tags: all of A, B"),
+            (text(&["A"], true, &[]), "My tags: A"),
+            (text(&[], false, &["A", "C"]), "My tags: not A, C"),
+            (text(&["A"], true, &["B"]), "My tags: A; not B"),
+            (
+                text(&["A", "B"], true, &["C"]),
+                "My tags: all of A, B; not C",
+            ),
         ] {
             assert_eq!(shown, want);
         }

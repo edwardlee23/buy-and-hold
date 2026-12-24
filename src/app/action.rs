@@ -128,6 +128,18 @@ pub enum Action {
         ids: Vec<u32>,
         change: NoteChange,
     },
+    /// Rename one of the user's own tags on every game of the account, and in the filter and the
+    /// views.
+    RenameMyTag {
+        account: u32,
+        from: String,
+        to: String,
+    },
+    /// Take one of the user's own tags off every game of the account.
+    DeleteMyTag {
+        account: u32,
+        name: String,
+    },
     /// Force an update of this game.
     Force {
         id: u32,
@@ -177,6 +189,9 @@ pub enum FilterItem {
     /// A tag is on one side only: adding it replaces the other side, and removing either side unselects it.
     TagIds(u32),
     TagExcluded(u32),
+    /// The same for the user's own tags.
+    MyTags(String),
+    MyTagsExcluded(String),
     Features(u32),
     Languages(u32),
     HiddenStatuses(NoteStatus),
@@ -319,6 +334,12 @@ impl App {
                         set_item(&mut f.tag_excluded, id, on);
                         set_item(&mut f.tag_ids, id, false);
                     }
+                    FilterItem::MyTags(name) => {
+                        f.set_my_tag(&name, on, false);
+                    }
+                    FilterItem::MyTagsExcluded(name) => {
+                        f.set_my_tag(&name, false, on);
+                    }
                     FilterItem::Features(id) => set_item(&mut f.features, id, on),
                     FilterItem::Languages(id) => set_item(&mut f.languages, id, on),
                     FilterItem::HiddenStatuses(s) => set_item(&mut f.hidden_statuses, s, on),
@@ -394,6 +415,10 @@ impl App {
                 ids,
                 change,
             } => ok = self.change_notes(account, &ids, change),
+            Action::RenameMyTag { account, from, to } => {
+                ok = self.rename_my_tag(account, &from, &to);
+            }
+            Action::DeleteMyTag { account, name } => ok = self.delete_my_tag(account, &name),
             Action::Force { id } => {
                 self.thumbs.retry(id);
                 self.touch(true);

@@ -28,7 +28,7 @@ cargo is usually in `%USERPROFILE%\.cargo\bin\cargo.exe` and may not be on PATH:
 ## Rules
 
 - Commit messages, code, comments, tests and documents are in English; commits follow Conventional Commits. Interface texts live in `locales/`, one JSON file per language (en, zh-TW, ja, de, ko): a new text goes into all five. The README is in the same five languages: a change to one goes into all five, and an interface text quoted there reads as in `locales/`. Chinese, Japanese and Korean text appears only where `npm run check:cjk` allows it.
-- The app's own data lives in `%LOCALAPPDATA%\buy-and-hold\data\` (`cache.sqlite`, `thumbs\`, `settings.json`, `notes.sqlite`, `history.sqlite`, `computer-id`). `notes.sqlite` holds the user's personal notes and `history.sqlite` the play time and price records built up over time: neither can be fetched again, neither is a cache, and neither may be treated as data that can be deleted. WebView2's files are in `webview\` next to it. Only `AppEnv` in `src/env.rs` decides these locations; for manual testing set the environment variable `LOCALAPPDATA` to a temporary folder (an absolute path), so the real data is not used (the API key is still in the Credential Manager).
+- The app's own data lives in `%LOCALAPPDATA%\buy-and-hold\data\` (`cache.sqlite`, `thumbs\`, `settings.json`, `notes.sqlite`, `history.sqlite`, `computer-id`). `notes.sqlite` holds the user's personal notes and own tags and `history.sqlite` the play time and price records built up over time: neither can be fetched again, neither is a cache, and neither may be treated as data that can be deleted. WebView2's files are in `webview\` next to it. Only `AppEnv` in `src/env.rs` decides these locations; for manual testing set the environment variable `LOCALAPPDATA` to a temporary folder (an absolute path), so the real data is not used (the API key is still in the Credential Manager).
 - The app may write one file outside its own data folder without the user choosing the place: a game's desktop shortcut, only when the user picks that action (`src/app/shortcut.rs`). It asks Windows for the desktop folder, uses the next free name (" (2)"), writes nothing when the desktop is inside the Steam folder, and says where it wrote. Tests write it only in a temporary folder, and the demo writes none. (Notes and backups are exported to a path the user gives.)
 - What an action opens or writes for the user (`src/app/handoff.rs`) runs on a thread of its own without the App lock: it can block for long. The program waits for it a short time before it ends or installs an update.
 - The version number is written only in `Cargo.toml`; `package.json` and `tauri.conf.json` do not have one.
@@ -105,7 +105,8 @@ web/src/useBackend.ts      Fetches the state again on a changed event
 web/src/useDraft.ts        Text being typed, sent once typing stops
 web/src/useNoteDraft.ts    Note input; records per field whether it was saved
 web/src/useFileJob.ts      The backup window's busy state and result, kept when the window closes
-web/src/useTagPick.ts      A tag's state in the filter (included, excluded, not picked)
+web/src/useTagPick.ts      The state of a tag, Steam's or the user's own, in the filter (included, excluded, not picked)
+web/src/MyTags.tsx         The user's own tags: adding to and removing from a game, the window that renames and deletes them
 web/src/i18n.ts            Front-end texts: t(), reads locales/, same rules as src/i18n.rs
 web/src/Columns.tsx        The table's "Columns" menu: which columns are shown, and their order
 web/src/Dlc.tsx            A game's DLC in the details panel; reads the list again when Details.dlc says that it changed
@@ -134,8 +135,9 @@ src/region.rs              Steam store region (Region, the Windows region as the
 src/model.rs               GameRow, sorting, filtering
 src/filter.rs              Extra conditions of the custom filter (installed, features, languages, value thresholds)
 src/score.rs               The "what to play next" score (weighted average with user-set weights)
-src/notes.rs               Personal notes (status, rating, remark): notes.sqlite access and JSON export and import
-src/backup.rs              Backup file format and checks (notes, history records and settings of every account; no API key)
+src/notes.rs               Personal notes (status, rating, remark): notes.sqlite access and JSON export and import, own tags included
+src/my_tags.rs             The user's own tags: names and limits, their table in notes.sqlite, merging, renaming
+src/backup.rs              Backup file format and checks (notes, own tags, history records and settings of every account; no API key)
 src/history.rs             Daily play time, read dates and price records (history.sqlite), statistics per period and lowest prices
 src/userdb.rs              Opening checks and backups of damaged files for the user databases (shared by notes and records)
 src/cache.rs               SQLite cache (a source with texts is kept once per language)
@@ -187,7 +189,8 @@ src/app/thumbs.rs          Thumbnail reads, versions and failure records
 src/app/key.rs             Saving and deleting the API key
 src/app/score_options.rs   Score setting presets and the tags that can be added
 src/app/backup.rs          Backup, the summary before a restore, merging and replacing settings
-src/app/notes.rs           Saving notes, export and import, reloading on account switch
+src/app/notes.rs           Saving notes and own tags, export and import, reloading on account switch
+src/app/my_tags.rs         Renaming and deleting an own tag, in the filter and the views too, and the list for the filter menu
 src/app/stats.rs           Contents of the statistics window
 src/app/details.rs         Contents of the details panel
 src/app/game_actions.rs    Steam's own actions for a game (play, install, uninstall, verify, back up, its pages) as steam:// addresses, its install folder and its desktop shortcut; which ones a game has

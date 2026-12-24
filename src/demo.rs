@@ -188,6 +188,9 @@ struct NoteDef {
     status: Option<String>,
     rating: Option<u8>,
     text: Option<Text>,
+    /// The player's own tags.
+    #[serde(default, rename = "myTags")]
+    my_tags: Vec<Text>,
 }
 
 /// A game on the demo player's wishlist.
@@ -906,10 +909,12 @@ fn write_notes(path: &Path, lib: &Library, lang: Lang, now: i64) -> Result<(), S
             status: Some(status),
             rating: Some(note.rating),
             text: Some(note.text.as_ref().map(|t| t.get(lang).to_string())),
+            add_tags: (note.my_tags.iter())
+                .map(|t| t.get(lang).to_string())
+                .collect(),
+            remove_tags: Vec::new(),
         };
-        store
-            .change(ACCOUNT_ID, &[g.appid], &change, now)
-            .map_err(|e| e.to_string())?;
+        store.change(ACCOUNT_ID, &[g.appid], &change, now)?;
     }
     Ok(())
 }
@@ -1487,6 +1492,11 @@ mod tests {
             for want in [name, tag, note] {
                 assert!(text.contains(want), "{lang:?}: {want}");
             }
+            let own: Vec<&str> = (ui["my_tags"].as_array().unwrap().iter())
+                .map(|t| t["name"].as_str().unwrap())
+                .collect();
+            assert_eq!(own.len(), 4, "{lang:?}: {own:?}");
+            assert_eq!(own[0].is_ascii(), lang == Lang::En, "{lang:?}: {own:?}");
             let thumbs = app.thumb_dirs();
             for g in &library().games {
                 assert!(thumbs.read(g.appid).is_some(), "{lang:?}: {}", g.appid);

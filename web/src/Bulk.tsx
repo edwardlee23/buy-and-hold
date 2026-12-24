@@ -2,8 +2,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Dialog, useShown } from "./Dialog";
 import { t } from "./i18n";
 import { focusList } from "./list";
+import { TagInput } from "./MyTags";
 import { RATINGS, Radio } from "./NoteDialog";
-import type { NoteChange, Ui } from "./types";
+import type { MyTag, NoteChange, TagChange, Ui } from "./types";
 
 /** The game count and actions when two or more games are selected. */
 export function BulkBar({
@@ -63,16 +64,26 @@ function BulkButtons({ edit, clear }: { edit: () => void; clear: () => void }) {
 export function BulkDialog({
     count,
     statuses,
+    known,
     apply,
     close,
 }: {
     count: number;
     statuses: Ui["statuses"];
+    known: MyTag[];
     /** null when it was not saved. */
-    apply: (change: NoteChange) => Promise<number | null>;
+    apply: (change: NoteChange & TagChange) => Promise<number | null>;
     close: () => void;
 }) {
     const [change, setChange] = useState<NoteChange>({});
+    const [add, setAdd] = useState("");
+    const [remove, setRemove] = useState("");
+    const tags: TagChange = {
+        ...(add.trim() && { add_tags: [add] }),
+        ...(remove && { remove_tags: [remove] }),
+    };
+    const nothing =
+        change.status === undefined && change.rating === undefined && !add.trim() && !remove;
     const [busy, setBusy] = useState(false);
     const shown = useShown();
     return (
@@ -89,16 +100,32 @@ export function BulkDialog({
                 value={change.rating}
                 pick={(rating) => setChange({ ...change, rating })}
             />
+            <fieldset>
+                <legend>{t("column.my_tags")}</legend>
+                <TagInput value={add} change={setAdd} known={known.map((tag) => tag.name)} />
+                <label>
+                    {t("bulk.remove_tag")}
+                    <select value={remove} onChange={(e) => setRemove(e.target.value)}>
+                        <option value="">{t("bulk.unchanged")}</option>
+                        {known
+                            .filter((tag) => tag.games > 0)
+                            .map((tag) => (
+                                <option key={tag.name}>{tag.name}</option>
+                            ))}
+                    </select>
+                </label>
+            </fieldset>
             <p>{t("bulk.warning", { count })}</p>
             <div className="inline">
                 <button
                     type="button"
-                    disabled={busy || (change.status === undefined && change.rating === undefined)}
+                    disabled={busy || nothing}
                     onClick={async () => {
                         setBusy(true);
                         // When not saved, the dialog stays so it can be pressed again; the reason
                         // is in the error bar.
-                        if ((await apply(change)) !== null && shown.current) close();
+                        if ((await apply({ ...change, ...tags })) !== null && shown.current)
+                            close();
                         setBusy(false);
                     }}
                 >

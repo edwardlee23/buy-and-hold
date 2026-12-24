@@ -22,6 +22,10 @@ export type Filter = {
     tag_ids: number[];
     tags_all: boolean;
     tag_excluded: number[];
+    /** The same for the user's own tags, by name. */
+    my_tags: string[];
+    my_tags_all: boolean;
+    my_tags_excluded: string[];
     installed_only: boolean;
     features: number[];
     languages: number[];
@@ -51,6 +55,8 @@ export type FilterItem =
     /** A tag is only ever on one side; removing it from either side unpicks it. */
     | { tag_ids: number }
     | { tag_excluded: number }
+    | { my_tags: string }
+    | { my_tags_excluded: string }
     | { features: number }
     | { languages: number }
     | { hidden_statuses: NoteStatus };
@@ -72,6 +78,15 @@ export type Column = {
     can_hide: boolean;
     can_move_up: boolean;
     can_move_down: boolean;
+};
+
+/** One of the user's own tags in the filter menu (MyTag in src/app/my_tags.rs). */
+export type MyTag = {
+    name: string;
+    /** How many games of the account have it; 0 when only the filter names it. */
+    games: number;
+    included: boolean;
+    excluded: boolean;
 };
 
 export type Ui = {
@@ -113,6 +128,8 @@ export type Ui = {
     price_start: number;
     tag_text: string;
     tag_options: Option[];
+    my_tag_text: string;
+    my_tags: MyTag[];
     features: Option[];
     languages: Option[];
     statuses: { value: NoteStatus; label: string }[];
@@ -146,7 +163,7 @@ export type Ui = {
 /** One table row; field names are short to cut the transfer size. */
 export type Row = {
     id: number;
-    /** The text of the 15 columns other than the thumbnail. */
+    /** The text of the 16 columns other than the thumbnail. */
     c: string[];
     /** Thumbnail version; goes up by one after a new download. */
     t: number;
@@ -176,7 +193,11 @@ export type Note = { status: NoteStatus | null; rating: number | null; text: str
  */
 export type NoteChange = { status?: NoteStatus | null; rating?: number | null; text?: string };
 
-export type NoteEdit = { account: number; id: number; name: string; note: Note };
+/** The user's own tags to add and remove, in the same change as a note. */
+export type TagChange = { add_tags?: string[]; remove_tags?: string[] };
+
+/** tags are the user's own, in display order. */
+export type NoteEdit = { account: number; id: number; name: string; note: Note; tags: string[] };
 
 /** One of Steam's own actions for a game, its install folder or a desktop shortcut (GameAction in src/app/game_actions.rs). */
 export type GameAction =
@@ -376,8 +397,11 @@ export type Action =
     | { type: "weight"; index: number; value: number }
     | { type: "preset"; index: number }
     | { type: "tag_pref"; id: number; pref: number | null }
-    | { type: "save_note"; account: number; id: number; change: NoteChange }
-    | { type: "bulk_note"; account: number; ids: number[]; change: NoteChange }
+    | { type: "save_note"; account: number; id: number; change: NoteChange & TagChange }
+    | { type: "bulk_note"; account: number; ids: number[]; change: NoteChange & TagChange }
+    /** Everywhere in the account, and in the filter and the views. */
+    | { type: "rename_my_tag"; account: number; from: string; to: string }
+    | { type: "delete_my_tag"; account: number; name: string }
     | { type: "force"; id: number }
     | { type: "open_steam"; id: number }
     /** A click on the table thumbnail; the back end decides between library and store page. */
