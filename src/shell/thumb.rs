@@ -1,5 +1,6 @@
-//! Thumbnail protocol `http://thumb.localhost/<appid>?v=<version>`: only a numeric appid is
-//! accepted; Rust finds the file, read-only.
+//! Thumbnail protocol `http://thumb.localhost/<appid>?v=<version>`, on Linux
+//! `thumb://localhost/<appid>?v=<version>`: only a numeric appid is accepted; Rust finds the file,
+//! read-only.
 
 use buy_and_hold::app::ThumbDirs;
 use tauri::http::{Response, StatusCode, header};

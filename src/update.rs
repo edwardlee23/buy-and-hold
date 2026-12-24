@@ -1,7 +1,9 @@
 //! When to look for a new version, whether to offer the one found, what the front end is told, and
 //! the order of the installation steps. The updater itself and the App are used by the shell.
 
+use std::ffi::OsStr;
 use std::panic::AssertUnwindSafe;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -55,6 +57,15 @@ pub const PLACEHOLDER_PUBKEY: &str = "UPDATE-SIGNING-KEY-NOT-SET-YET";
 /// Whether this build can update itself: it has a real public key to check the download with.
 pub fn can_update(pubkey: Option<&str>) -> bool {
     pubkey.is_some_and(|key| !key.trim().is_empty() && key != PLACEHOLDER_PUBKEY)
+}
+
+/// Whether the program runs from the AppImage that `image` names (the variable APPIMAGE), mounted at
+/// `mounted` (APPDIR). On Linux only that file can be replaced: without the variable the updater
+/// would overwrite the running program itself, and a program started from another AppImage inherits
+/// that one's variables.
+pub fn runs_as_appimage(image: Option<&OsStr>, mounted: Option<&Path>, exe: &Path) -> bool {
+    image.is_some_and(|i| !i.is_empty())
+        && mounted.is_some_and(|m| !m.as_os_str().is_empty() && exe.starts_with(m))
 }
 
 /// How long the front end has to save its input before an update is installed.
@@ -188,8 +199,11 @@ pub trait InstallSteps {
     fn flush(&mut self) -> Flushed;
     /// App::prepare_update.
     fn prepare(&mut self) -> Result<(), String>;
-    /// Starts the installer, which ends the program; returns only when that failed.
+    /// On Windows, starts the installer, which ends the program and starts it again: returns only
+    /// when that failed. On Linux, replaces the AppImage and returns.
     fn install(&mut self, bytes: &[u8]) -> Result<(), String>;
+    /// Ends the program and starts the version just installed.
+    fn restart(&mut self);
     /// App::resume_after_update_failure.
     fn resume(&mut self);
 }
@@ -218,8 +232,8 @@ pub fn install_once(
     true
 }
 
-/// Downloads, has the front end save its input, gets the App ready and installs, in this order.
-/// When a step fails the app goes on as before and the offer is shown again with the reason.
+/// Downloads, has the front end save its input, gets the App ready, installs and restarts, in this
+/// order. When a step fails the app goes on as before and the offer is shown again with the reason.
 pub fn install(offer: &Offer, steps: &mut impl InstallSteps, emit: &dyn Fn(UpdateEvent)) {
     let fail = |message: String| {
         emit(UpdateEvent::Failed {
@@ -249,8 +263,9 @@ pub fn install(offer: &Offer, steps: &mut impl InstallSteps, emit: &dyn Fn(Updat
     }
     if let Err(e) = steps.install(&bytes) {
         steps.resume();
-        fail(t!("update.install_failed", error = e));
+        return fail(t!("update.install_failed", error = e));
     }
+    steps.restart();
 }
 
 /// Download progress; tells when it is worth showing, so the front end is not flooded with
@@ -397,6 +412,23 @@ mod tests {
         assert!(!can_update(Some("  ")));
         assert!(!can_update(Some(PLACEHOLDER_PUBKEY)));
         assert!(can_update(Some("dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWdu")));
+    }
+
+    #[test]
+    fn only_the_running_appimage_is_replaced() {
+        let (image, mounted) = ("/home/a/App.AppImage", "/tmp/.mount_AppX");
+        let exe = Path::new("/tmp/.mount_AppX/usr/bin/buy-and-hold");
+        let runs = |image: Option<&str>, mounted: Option<&str>| {
+            runs_as_appimage(image.map(OsStr::new), mounted.map(Path::new), exe)
+        };
+        assert!(runs(Some(image), Some(mounted)));
+        assert!(!runs(None, None), "the plain executable");
+        assert!(!runs(None, Some(mounted)));
+        assert!(!runs(Some(image), None));
+        assert!(!runs(Some(""), Some(mounted)));
+        assert!(!runs(Some(image), Some("")));
+        // Started from a program that is an AppImage itself: the variables are that one's.
+        assert!(!runs(Some(image), Some("/tmp/.mount_Other")));
     }
 
     #[test]
@@ -579,6 +611,10 @@ mod tests {
         );
     }
 
+    /// An installation without a failure. The restart comes last: what it starts reads the data
+    /// that prepare saved, from the file that install replaced.
+    const ALL_STEPS: [&str; 5] = ["download", "flush", "prepare", "install", "restart"];
+
     /// Records the steps; each answers as set.
     #[derive(Default)]
     struct Fake {
@@ -629,6 +665,9 @@ mod tests {
             self.step("install");
             self.install.clone().map_or(Ok(()), Err)
         }
+        fn restart(&mut self) {
+            self.step("restart");
+        }
         fn resume(&mut self) {
             self.steps.push("resume");
         }
@@ -665,7 +704,7 @@ mod tests {
             },
         );
         assert!(ran);
-        assert_eq!(fake.steps, ["download", "flush", "prepare", "install"]);
+        assert_eq!(fake.steps, ALL_STEPS);
         assert_eq!(fake.busy_seen, [true], "busy while it runs");
         assert_eq!(events.last(), Some(&UpdateEvent::Installing(offer())));
         assert!(!BUSY.running(), "free again afterwards");
@@ -680,7 +719,7 @@ mod tests {
 
     #[test]
     fn a_step_that_panics_shows_the_offer_again() {
-        for step in ["download", "flush", "prepare", "install"] {
+        for step in ALL_STEPS {
             let busy = Busy::default();
             let (ran, fake, events) = run_once(
                 &busy,
@@ -723,7 +762,7 @@ mod tests {
             chunks: vec![(50, Some(100)), (50, Some(100))],
             ..Fake::default()
         });
-        assert_eq!(steps, ["download", "flush", "prepare", "install"]);
+        assert_eq!(steps, ALL_STEPS);
         assert_eq!(
             events,
             [

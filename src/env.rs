@@ -86,7 +86,7 @@ impl AppEnv {
         self.root.join("data")
     }
 
-    /// WebView2's own files.
+    /// The web view's own files (WebView2, on Linux WebKitGTK).
     pub fn webview_dir(&self) -> PathBuf {
         self.root.join("webview")
     }

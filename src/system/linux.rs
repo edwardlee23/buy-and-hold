@@ -2,7 +2,7 @@
 //! the folders its packages use, the language and the region come from the environment variables of
 //! the locale, and the desktop opens things through xdg-open.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::{DirBuilder, File};
 use std::hash::{BuildHasher, Hasher};
 use std::io;
@@ -157,7 +157,37 @@ const OPENER: &str = "buy-and-hold-test-no-such-program";
 const OPENER_WAIT: Duration = Duration::from_secs(5);
 
 pub(crate) fn open(url: impl AsRef<OsStr>) -> io::Result<()> {
-    run_opener(Command::new(OPENER).arg(url), OPENER_WAIT)
+    let mut opener = Command::new(OPENER);
+    leave_appimage(&mut opener, std::env::vars_os().collect());
+    run_opener(opener.arg(url), OPENER_WAIT)
+}
+
+/// What the start of an AppImage sets besides its own folders.
+const APPIMAGE_VARIABLES: [&str; 4] = ["APPIMAGE", "ARGV0", "OWD", "GTK_THEME"];
+
+/// An AppImage points the libraries, Python and GTK of what runs in it to its own files, which a
+/// browser or Steam started from here would load instead of the system's. So the program gets the
+/// environment, `vars`, without them: APPDIR names the folder they are in. Elsewhere it is not set.
+fn leave_appimage(program: &mut Command, vars: Vec<(OsString, OsString)>) {
+    let mounted = vars.iter().find(|(name, _)| name == "APPDIR");
+    let Some(mounted) = mounted.map(|(_, dir)| PathBuf::from(dir)) else {
+        return;
+    };
+    for (name, value) in &vars {
+        let outside = |entry: &PathBuf| !entry.starts_with(&mounted);
+        if APPIMAGE_VARIABLES.iter().any(|own| name == own) {
+            program.env_remove(name);
+        } else if !std::env::split_paths(value).all(|entry| outside(&entry)) {
+            // What the user had in a list is still there, after the AppImage's entries. An empty
+            // entry would mean the current folder.
+            let kept = std::env::split_paths(value).filter(outside);
+            let kept = std::env::join_paths(kept.filter(|entry| !entry.as_os_str().is_empty()));
+            match kept {
+                Ok(kept) if !kept.is_empty() => program.env(name, kept),
+                _ => program.env_remove(name),
+            };
+        }
+    }
 }
 
 /// Opens a folder in the file manager. Anything else is refused: xdg-open would open a file with
@@ -538,6 +568,46 @@ mod tests {
         }
         let missing = open("steam://store/620").unwrap_err();
         assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+    }
+
+    /// The variables are those of a real AppImage of the app; "-" is one that is removed.
+    #[test]
+    fn an_opened_program_does_not_get_the_files_of_the_appimage() {
+        let changes = |vars: &[(&str, &str)]| {
+            let mut program = Command::new("a");
+            let vars = vars.iter().map(|(n, v)| (n.into(), v.into())).collect();
+            leave_appimage(&mut program, vars);
+            let text = |t: &OsStr| t.to_str().unwrap().to_string();
+            let set = program.get_envs();
+            set.map(|(n, v)| (text(n), v.map_or("-".into(), text)))
+                .collect::<Vec<_>>()
+        };
+        let user = [
+            ("HOME", "/home/a"),
+            ("LD_LIBRARY_PATH", "/opt/lib:"),
+            ("GTK_THEME", "Adwaita:dark"),
+        ];
+        assert!(changes(&user).is_empty(), "not an AppImage");
+        let got = changes(&[
+            ("APPDIR", "/tmp/.mount_A"),
+            ("APPIMAGE", "/home/a/A.AppImage"),
+            ("GTK_PATH", "/tmp/.mount_A//usr/lib/gtk-3.0"),
+            ("GTK_THEME", "Adwaita:light"),
+            ("HOME", "/home/a"),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_A/usr/lib/:"),
+            ("PATH", "/tmp/.mount_A/bin/:/usr/bin:/tmp/.mount_AB:/bin"),
+            ("XDG_DATA_DIRS", "/tmp/.mount_A/usr/share:/usr/share:"),
+        ]);
+        let want = [
+            ("APPDIR", "-"),
+            ("APPIMAGE", "-"),
+            ("GTK_PATH", "-"),
+            ("GTK_THEME", "-"),
+            ("LD_LIBRARY_PATH", "-"),
+            ("PATH", "/usr/bin:/tmp/.mount_AB:/bin"),
+            ("XDG_DATA_DIRS", "/usr/share"),
+        ];
+        assert_eq!(got, want.map(|(n, v)| (n.to_string(), v.to_string())));
     }
 
     /// One that runs on with the browser is not waited for, and leaves no process behind.

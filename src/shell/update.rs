@@ -13,7 +13,7 @@ use buy_and_hold::update::{
     self, Busy, Checked, FLUSH_WAIT, Flushed, Hold, InstallSteps, Offer, UpdateEvent,
 };
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
 use super::{HANDOFF_WAIT, Shell};
 
@@ -58,10 +58,27 @@ pub fn shown(handle: &AppHandle) -> Option<UpdateEvent> {
     app.update_shown_again(last.as_ref())
 }
 
+/// Whether there is a file that an update can replace: always the installed app on Windows, only
+/// an AppImage on Linux.
+#[cfg(not(target_os = "linux"))]
+fn replaceable(_handle: &AppHandle) -> bool {
+    true
+}
+
+#[cfg(target_os = "linux")]
+fn replaceable(handle: &AppHandle) -> bool {
+    let env = handle.env();
+    // The real paths: the temporary folder it is mounted in can be a link.
+    let mounted = env.appdir.and_then(|dir| std::fs::canonicalize(dir).ok());
+    std::env::current_exe().is_ok_and(|exe| {
+        update::runs_as_appimage(env.appimage.as_deref(), mounted.as_deref(), &exe)
+    })
+}
+
 /// Whether this build has a real public key; while it has the placeholder nothing is checked. The
 /// demo never checks: it has no network access.
 fn can_update(handle: &AppHandle) -> bool {
-    if cfg!(feature = "demo") {
+    if cfg!(feature = "demo") || !replaceable(handle) {
         return false;
     }
     let config = handle.config();
@@ -127,11 +144,7 @@ fn spawn_check(handle: AppHandle, manual: bool) {
             Ok(updater) => updater.check().await,
             Err(e) => Err(e),
         };
-        let checked = match &result {
-            Ok(Some(u)) => Checked::Found(offer_of(u)),
-            Ok(None) => Checked::Latest,
-            Err(e) => Checked::Failed(e.to_string()),
-        };
+        let checked = checked(&result);
         let updates = handle.state::<Updates>();
         let held = locked(&updates.found).as_ref().map(offer_of);
         let answer =
@@ -161,6 +174,16 @@ fn spawn_check(handle: AppHandle, manual: bool) {
     });
 }
 
+/// A release without a file for this system, which has none before the first one for Linux or when
+/// its build failed, is no update for it rather than a failure.
+fn checked(result: &Result<Option<Update>, Error>) -> Checked {
+    match result {
+        Ok(Some(u)) => Checked::Found(offer_of(u)),
+        Ok(None) | Err(Error::TargetNotFound(_) | Error::TargetsNotFound(_)) => Checked::Latest,
+        Err(e) => Checked::Failed(e.to_string()),
+    }
+}
+
 fn offer_of(u: &Update) -> Offer {
     Offer {
         version: u.version.clone(),
@@ -169,7 +192,7 @@ fn offer_of(u: &Update) -> Offer {
 }
 
 /// Installs the version offered; a second press while one runs does nothing. The program ends
-/// when the installer starts; otherwise the offer is shown again with the reason.
+/// when the installer starts, or on Linux when the AppImage is replaced; otherwise the offer is shown again with the reason.
 pub fn install(handle: &AppHandle) -> Result<(), String> {
     // The download has no whole-request limit (the plugin leaves Update::timeout as None);
     // STALL_TIMEOUT applies.
@@ -242,6 +265,11 @@ impl InstallSteps for Steps<'_> {
         self.update.install(bytes).map_err(|e| e.to_string())
     }
 
+    /// Goes through RunEvent::Exit, as closing the window does, and only then starts the new one.
+    fn restart(&mut self) {
+        self.handle.restart();
+    }
+
     fn resume(&mut self) {
         self.handle
             .state::<Shell>()
@@ -260,6 +288,8 @@ impl InstallSteps for Steps<'_> {
 mod tests {
     use buy_and_hold::update::{PLACEHOLDER_PUBKEY, can_update};
 
+    use super::*;
+
     /// The only place the endpoint is written; the release workflow changes it only for rc.1.
     const ENDPOINT: &str =
         "https://github.com/edwardlee23/buy-and-hold/releases/latest/download/latest.json";
@@ -277,6 +307,19 @@ mod tests {
         assert_eq!(updater["requireSignedVersion"], true);
         assert!(updater.get("dangerousInsecureTransportProtocol").is_none());
         assert!(updater.get("allowDowngrades").is_none());
+    }
+
+    #[test]
+    fn a_release_without_this_system_is_no_update() {
+        for error in [
+            Error::TargetsNotFound(vec!["linux-x86_64".into()]),
+            Error::TargetNotFound("linux-x86_64".into()),
+        ] {
+            assert_eq!(checked(&Err(error)), Checked::Latest);
+        }
+        assert_eq!(checked(&Ok(None)), Checked::Latest);
+        let failed = checked(&Err(Error::ReleaseNotFound));
+        assert!(matches!(failed, Checked::Failed(_)), "{failed:?}");
     }
 
     /// The release workflow refuses to build with the placeholder, through the same text.
