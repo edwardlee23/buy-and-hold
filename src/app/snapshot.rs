@@ -7,9 +7,7 @@ use super::columns::{
     ALL_FIELDS, can_hide, can_move, cell_index, column_label, direction_label, field_label,
     header_hint, in_order,
 };
-use super::format::{
-    ReviewClass, cell_texts, price_mark, price_record_hint, review_class, score_share,
-};
+use super::format::{ReviewClass, cell_texts, price_hint, review_class, row_mark, score_share};
 use super::menus::{
     CollectionEntry, CollectionView, account_label, choice_label, collection_entries, count_text,
     my_tag_filter_text, shown_choice, tag_filter_text, tag_options, view_title,
@@ -201,6 +199,9 @@ pub struct Ui<'a> {
     /// A message that is not an error.
     notice: Option<&'a str>,
     count: String,
+    /// How many games on the wishlist reached the user's target price since the last start; None
+    /// when none did.
+    reached: Option<String>,
     /// Conditions not applied for now because their data cannot be read.
     note: Option<String>,
     has_key: bool,
@@ -220,7 +221,7 @@ pub struct Row<'a> {
     x: bool,
     /// The full note text.
     m: &'a str,
-    /// The price mark (historical low, price drop).
+    /// The price mark (target reached, historical low, price drop).
     #[serde(skip_serializing_if = "String::is_empty")]
     s: String,
     /// Tooltip of the price column.
@@ -417,6 +418,7 @@ impl App {
             dropped: self.errors.dropped_note(),
             notice: self.notice.as_deref(),
             count: count_text(visible.len(), self.rows.len()),
+            reached: self.reached_text(),
             note: unavailable_note(&s.filter, &self.filter_context()),
             has_key: self.key.value().is_some(),
             version: self.version,
@@ -433,8 +435,8 @@ impl App {
                 t: self.thumbs.version(r.appid),
                 x: self.no_thumb_coming(r.appid),
                 m: r.note.text.trim(),
-                s: r.price_trend.as_ref().map(price_mark).unwrap_or_default(),
-                h: r.price_trend.as_ref().map(price_record_hint),
+                s: row_mark(r),
+                h: price_hint(r),
                 p: r.score.map(score_share),
                 r: r.review.as_ref().and_then(review_class),
                 w: !self.has_library_page(r.appid),

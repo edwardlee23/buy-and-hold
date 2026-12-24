@@ -266,6 +266,11 @@ header + .center {
     color: var(--text);
 }
 
+.reached {
+    margin-left: 8px;
+    color: var(--accent);
+}
+
 .warn {
     margin-left: 8px;
     color: var(--error);
@@ -981,6 +986,14 @@ form {
     stroke-width: 2px;
     stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
+}
+
+/* The user's target price; the pointer passes through to the steps. */
+.prices .target {
+    position: absolute;
+    width: 100%;
+    border-top: 1px dashed var(--text);
+    pointer-events: none;
 }
 
 /* The dot of the lowest price; its outer ring parts it from the line with the background color. */

@@ -264,6 +264,13 @@ function MoreFilters({ ui, run }: Props) {
                 label={t("filter.at_low")}
                 title={t("filter.at_low_hint")}
             />
+            <Flag
+                ui={ui}
+                run={run}
+                name="at_target_only"
+                label={t("filter.at_target")}
+                title={t("filter.at_target_hint")}
+            />
             {number(
                 "price_max",
                 t("filter.price_max", { value: ui.currency.before + SLOT + ui.currency.after }),
@@ -349,7 +356,7 @@ function Items({
  * value before editing began, shown once the field loses focus. With whenLeft nothing is sent while
  * typing: only a new valid number, on Enter or when the field is left.
  */
-function OptionalNumber({
+export function OptionalNumber({
     text,
     value,
     version,

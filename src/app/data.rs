@@ -613,6 +613,7 @@ impl App {
                     recent_earlier: false,
                     players: None,
                     price_trend: None,
+                    target: None,
                     score: None,
                 },
                 Pending::default(),
@@ -639,6 +640,7 @@ impl App {
         self.rows = rows;
         self.pending = pending;
         self.record_prices();
+        self.follow_targets();
         sort_rows(&mut self.rows, &self.settings.sort);
         self.update_tags();
         self.touch(true);
@@ -671,6 +673,7 @@ impl App {
         }
         if changed {
             self.record_prices();
+            self.follow_targets();
             self.resort();
         }
         if tags_changed {
@@ -742,6 +745,7 @@ mod tests {
             recent_earlier: false,
             players: None,
             price_trend: None,
+            target: None,
         };
         let rows = [
             row(1, vec![tag(19, "動作"), tag(492, "獨立")]), // cjk-ok: zh-TW sample tags

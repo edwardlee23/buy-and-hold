@@ -14,6 +14,7 @@ use crate::my_tags::TagMap;
 use crate::notes::{Note, NoteChange, NoteMap, NotesStore, RATING_MAX};
 use crate::state::{Reason, Source};
 use crate::t;
+use crate::targets::TargetMap;
 
 /// Data for the edit window: the account, game and note when the window opened.
 #[derive(Debug, PartialEq, Serialize)]
@@ -184,9 +185,10 @@ impl App {
         self.my_tags.get(&appid).cloned().unwrap_or_default()
     }
 
-    /// Reads the current account's notes and own tags (called when switching accounts).
+    /// Reads the current account's notes, own tags and target prices (called when switching accounts).
     pub(super) fn load_notes(&mut self) {
         self.my_tags = TagMap::new();
+        self.targets = TargetMap::new();
         let Some(account) = self.current_account_id() else {
             self.notes = Source::Unavailable(Reason::NoAccount);
             return;
@@ -200,6 +202,7 @@ impl App {
         let mut notes = Source::NotLoaded;
         notes.apply(store.load(account).and_then(|notes| {
             self.my_tags = store.tags(account)?;
+            self.targets = store.targets(account)?;
             Ok(notes)
         }));
         if let Some(e) = notes.error() {

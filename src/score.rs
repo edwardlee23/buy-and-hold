@@ -337,6 +337,7 @@ mod tests {
             recent_earlier: false,
             players: None,
             price_trend: None,
+            target: None,
             score: None,
         }
     }

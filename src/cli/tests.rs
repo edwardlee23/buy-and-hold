@@ -639,6 +639,7 @@ fn json_is_the_same_in_every_language() {
         "region",
         "recent_earlier",
         "my_tags",
+        "target_price_cents",
     ];
     expected.sort_unstable();
     assert_eq!(fields, expected);
@@ -677,9 +678,9 @@ fn csv_quotes_and_defuses_formulas() {
         "appid,name,score,tags,rating_percent,review_count,updated_at,release_date,released_at,\
          playtime_minutes,recent_minutes,last_played_at,achievements_unlocked,achievements_total,\
          status,my_rating,note,price_cents,original_price_cents,discount_percent,region,players,\
-         recent_earlier,my_tags"
+         recent_earlier,my_tags,target_price_cents"
     );
-    assert!(lines[3].ends_with(",'=short;Deck"), "{}", lines[3]);
+    assert!(lines[3].ends_with(",'=short;Deck,"), "{}", lines[3]);
     assert!(
         lines[1].starts_with(&format!("40,{WIDE_NAME},")),
         "{}",
@@ -924,6 +925,11 @@ fn a_saved_list_the_account_cannot_show_is_said_to_be_replaced() {
     let run = pc.bnh(&["list", "--json"]);
     assert_eq!(run.ids(), [30, 10, 20, 40]);
     assert!(run.err.contains("is not in this account"), "{}", run.err);
+    for args in [&["--at-target"][..], &["--view", "Played"]] {
+        let run = pc.bnh(&[&["list"][..], args].concat());
+        assert_eq!(run.code, 0, "{}", run.err);
+        assert!(!run.err.contains("is not in this account"), "{}", run.err);
+    }
     saved(&pc, one("uc-odd"));
     let run = pc.bnh(&["list", "--json"]);
     assert_eq!(run.ids(), [30, 10, 20, 40]);
@@ -1206,6 +1212,71 @@ fn own_tags_choose_games_and_are_shown() {
     assert_eq!(shown("30"), "Not set");
 }
 
+/// Only a price that is recent enough counts; an old one is said to be missing.
+#[test]
+fn targets_choose_wishlist_games_and_are_shown() {
+    let pc = Pc::new("targets");
+    let path = pc.data().join("notes.sqlite");
+    let target = |cents| {
+        let mut notes = NotesStore::open(&path).unwrap();
+        notes
+            .set_target(ACCOUNT, 70, Region::Tw, Some(cents), NOW)
+            .unwrap();
+    };
+    let list = ["list", "--at-target", "--json"];
+    let old = "no price from the last 6 hours for 1 game with a target price";
+    let run = pc.bnh(&list);
+    assert_eq!((run.code, run.ids()), (0, vec![]), "no target");
+    assert!(!run.err.contains("6 hours"), "{}", run.err);
+    target(8_000);
+    // The price of the sample is from the future, so not a recent one.
+    let run = pc.bnh(&list);
+    assert_eq!((run.code, run.ids()), (0, vec![]));
+    assert!(run.err.contains(old), "{}", run.err);
+    let cache = pc.cache();
+    let put = |cents: &str| {
+        let body = json!({"success": 1, "best_purchase_option": {"final_price_in_cents": cents}});
+        let now = chrono::Utc::now().timestamp();
+        cache
+            .put_ok(70, Source::Price(Region::Tw), &body.to_string(), now)
+            .unwrap();
+    };
+    put("8000");
+    let run = pc.bnh(&list);
+    assert_eq!(run.ids(), [70]);
+    assert!(!run.err.contains("6 hours"), "{}", run.err);
+    let game = &run.json()["games"][0];
+    assert_eq!(game["target_price_cents"], 8_000);
+    assert_eq!(
+        pc.bnh(&["list", "--at-target", "--library"]).code,
+        1,
+        "asked for"
+    );
+    assert_eq!(
+        pc.bnh(&["list", "--at-target", "--view", "Played", "--json"])
+            .ids(),
+        [] as [u64; 0],
+        "the list of the view"
+    );
+    let csv = pc.bnh(&["list", "--at-target", "--csv"]).out;
+    let row = csv.lines().nth(1).unwrap();
+    assert!(row.starts_with("70,") && row.ends_with(",8000"), "{row}");
+    put("8001");
+    assert_eq!(pc.bnh(&list).ids(), [] as [u64; 0]);
+    // Shown whatever the list is, with the region also when there is no price.
+    let shown = pc.bnh(&["show", "70"]).out;
+    let line = shown.lines().find(|l| l.starts_with("Target price"));
+    assert!(line.unwrap().ends_with("NT$ 80"), "{shown}");
+    assert!(!pc.bnh(&["show", "10"]).out.contains("Target price"));
+    cache.remove(70, Source::Price(Region::Tw)).unwrap();
+    let game = &pc.bnh(&["show", "70", "--json"]).json()["game"];
+    assert_eq!(game["price_cents"], Value::Null);
+    assert_eq!(
+        (&game["target_price_cents"], &game["region"]),
+        (&json!(8_000), &json!("TW"))
+    );
+}
+
 /// Data that a version before the user's own tags wrote: read-only, the table cannot be made.
 #[test]
 fn notes_from_before_own_tags_are_read() {
@@ -1321,7 +1392,7 @@ fn time_that_may_be_from_before_the_period_is_marked() {
     for args in [&["list", "--csv"][..], &["show", "10", "--csv"]] {
         let csv = pc.bnh(args).out;
         let line = csv.lines().find(|l| l.starts_with("10,")).unwrap();
-        assert!(line.ends_with(",true,'=short;Deck"), "{args:?}: {line}");
+        assert!(line.ends_with(",true,'=short;Deck,"), "{args:?}: {line}");
     }
 }
 
@@ -1609,6 +1680,7 @@ fn nothing_is_written_to_the_data_folder() {
     for args in [
         &["list", "--view", "Played", "--sort", "name"][..],
         &["show", "70"],
+        &["list", "--at-target"],
         &["stats"],
         &["accounts", "--csv"],
         &["list", "--account", "1"],

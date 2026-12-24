@@ -125,6 +125,7 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
             hidden_statuses: [],
             on_sale_only: false,
             at_low_only: false,
+            at_target_only: false,
             price_max: null,
             price_region: null,
         },
@@ -162,6 +163,7 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
         dropped: null,
         notice: null,
         count: "共 2 款", // cjk-ok: zh-TW sample state
+        reached: null,
         note: null,
         has_key: false,
         version: 0,
@@ -242,6 +244,7 @@ export function sampleHistory(): GameHistory {
             until: 72 * day,
             until_date: "2026-12-16",
             low: "NT$ 80（2026-12-04）", // cjk-ok: zh-TW sample state
+            target: null,
         },
     };
 }
@@ -274,6 +277,7 @@ export function sampleDetails(id: number): Details {
             tags: [],
         },
         note_problem: null,
+        target: null,
         actions: sampleGameActions(),
         version: 0,
     };

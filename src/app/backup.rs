@@ -1,7 +1,7 @@
-//! Backup and restore: one file holds the notes, own tags, records and settings of every account.
+//! Backup and restore: one file holds the notes, own tags, target prices, records and settings of every account.
 //!
 //! Restoring merges (except the settings) and deletes no existing record. See crate::backup for the format and checks. When both sides have the same entry:
-//! - Notes keep the newer `updated_at`, the existing one when equal; play time keeps the larger number of minutes.
+//! - Notes and target prices keep the newer `updated_at`, the existing one when equal; play time keeps the larger number of minutes.
 //! - The user's own tags are combined: one that was removed here but is in the backup comes back, as a deleted note does.
 //! - Play time another computer read from its local file is no such entry: it is kept under that computer's id.
 //! - Read days and prices are combined (union); for a price at the same time with different content the existing one stays.
@@ -16,6 +16,7 @@
 //! Restoring again gives the same result, so a second restore completes it.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -30,11 +31,29 @@ use crate::my_tags::{self, TagRow};
 use crate::notes::NotesStore;
 use crate::settings::{Settings, SettingsLoss};
 use crate::t;
+use crate::targets;
 use crate::worker::Job;
 
 /// Default path of a backup file, in the "Documents" folder.
 pub fn default_backup_path() -> PathBuf {
     default_path("backup")
+}
+
+/// How many entries of a backup are new here, and how many replace an older one; both sides by key
+/// with the time of the last change.
+fn changes<K: Hash + Eq>(
+    current: &HashMap<K, i64>,
+    backup: impl Iterator<Item = (K, i64)>,
+) -> (usize, usize) {
+    let (mut added, mut replaced) = (0, 0);
+    for (key, at) in backup {
+        match current.get(&key) {
+            None => added += 1,
+            Some(here) if at > *here => replaced += 1,
+            Some(_) => {}
+        }
+    }
+    (added, replaced)
 }
 
 impl App {
@@ -46,6 +65,7 @@ impl App {
             created_at: now_secs(),
             notes: (store.all()).map_err(|e| t!("notes.not_read", error = e))?,
             my_tags: (store.all_tags()).map_err(|e| t!("notes.not_read", error = e))?,
+            targets: (store.all_targets()).map_err(|e| t!("notes.not_read", error = e))?,
             history: self.history.export()?,
             settings: self.settings.clone(),
         })
@@ -106,20 +126,26 @@ impl App {
 
     fn summary(&self, b: &Backup) -> Result<Vec<String>, String> {
         let store = (self.note_store.as_ref()).ok_or_else(|| t!("notes.file_not_open"))?;
-        let current: HashMap<(u32, u32), i64> = store
+        let current: HashMap<_, _> = store
             .all()
             .map_err(|e| t!("notes.not_read", error = e))?
             .into_iter()
             .map(|n| ((n.account, n.appid), n.updated_at))
             .collect();
-        let (mut added, mut replaced) = (0, 0);
-        for n in &b.notes {
-            match current.get(&(n.account, n.appid)) {
-                None => added += 1,
-                Some(at) if n.updated_at > *at => replaced += 1,
-                Some(_) => {}
-            }
-        }
+        let (added, replaced) = changes(
+            &current,
+            (b.notes.iter()).map(|n| ((n.account, n.appid), n.updated_at)),
+        );
+        let current: HashMap<_, _> = store
+            .all_targets()
+            .map_err(|e| t!("notes.not_read", error = e))?
+            .into_iter()
+            .map(|t| ((t.account, t.appid, t.region), t.updated_at))
+            .collect();
+        let (targets_added, targets_replaced) = changes(
+            &current,
+            (b.targets.iter()).map(|t| ((t.account, t.appid, t.region), t.updated_at)),
+        );
         let tag = |t: &TagRow| (t.account, t.appid, my_tags::key(&t.name));
         let tags = store
             .all_tags()
@@ -130,6 +156,7 @@ impl App {
             .count();
         let accounts: HashSet<u32> = (b.notes.iter().map(|n| n.account))
             .chain(b.my_tags.iter().map(|t| t.account))
+            .chain(b.targets.iter().map(|t| t.account))
             .chain(b.history.playtime.iter().map(|p| p.account))
             .chain(b.history.reads.iter().map(|r| r.account))
             .collect();
@@ -150,6 +177,12 @@ impl App {
                 "restore.summary.my_tags",
                 number = b.my_tags.len(),
                 added = tags_added
+            ),
+            t!(
+                "restore.summary.targets",
+                number = b.targets.len(),
+                added = targets_added,
+                replaced = targets_replaced
             ),
             t!(
                 "restore.summary.play_records",
@@ -207,6 +240,7 @@ impl App {
         let store = (self.note_store.as_mut()).ok_or_else(|| t!("notes.file_not_open"))?;
         let notes = store
             .merge(&backup.notes, &backup.my_tags)
+            .and_then(|tx| targets::merge(&tx, &backup.targets).map(|()| tx))
             .map_err(|e| unchanged(t!("restore.notes_not_merged", error = e)))?;
         self.history
             .merge(backup.history.clone())
@@ -551,6 +585,68 @@ mod tests {
             assert_eq!(pc.app.my_tags_of(2), ["Deck", spelling]);
             let store = pc.app.note_store.as_ref().unwrap();
             assert_eq!(store.tags(2).unwrap()[&1], ["other"]);
+        }
+    }
+
+    /// The newer target of a game in a region wins, whichever side has it, and one that was cleared
+    /// here comes back, as a deleted note does. A failed restore changes none.
+    #[test]
+    fn targets_are_merged_by_time_and_survive_a_new_computer() {
+        use Region::{Tw, Us};
+        let set = |pc: &mut Pc, account, appid, region, cents, at| {
+            let store = pc.app.note_store.as_mut().unwrap();
+            store.set_target(account, appid, region, cents, at).unwrap();
+        };
+        let cents = |pc: &Pc| -> Vec<(u32, u32, Region, u32)> {
+            let store = pc.app.note_store.as_ref().unwrap();
+            (store.all_targets().unwrap().into_iter())
+                .map(|t| (t.account, t.appid, t.region, t.cents))
+                .collect()
+        };
+        let mut old = Pc::new("targets-old");
+        for (appid, at) in [(1, 9), (2, 5), (3, 1)] {
+            set(&mut old, 1, appid, Tw, Some(100), at);
+        }
+        set(&mut old, 1, 1, Us, Some(300), 1);
+        set(&mut old, 2, 1, Tw, Some(400), 1);
+        let file = old.back_up("backup.json");
+
+        let mut empty = Pc::new("targets-empty");
+        empty.restore(&file).unwrap();
+        assert_eq!(empty.content(), old.content());
+        assert_eq!(empty.app.targets.len(), 4, "shown at once");
+
+        let mut new = Pc::new("targets-new");
+        for appid in [1, 2, 3] {
+            set(&mut new, 1, appid, Tw, Some(200), 5);
+        }
+        set(&mut new, 1, 1, Us, Some(5), 7);
+        set(&mut new, 1, 1, Us, None, 8);
+        let before = cents(&new);
+        let summary = new.app.check_backup(&file, None).unwrap();
+        for line in ["Accounts: 2", "Target prices: 5 (2 new, 1 overwritten)"] {
+            assert!(summary.contains(&line.to_string()), "{summary:?}");
+        }
+        new.sabotage(
+            "notes.sqlite",
+            "CREATE TRIGGER t BEFORE INSERT ON price_targets WHEN NEW.accountid = 2
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+        );
+        assert!(new.app.restore_backup().unwrap_err().contains("disk full"));
+        assert_eq!(cents(&new), before);
+        new.sabotage("notes.sqlite", "DROP TRIGGER t");
+        for _ in 0..2 {
+            new.restore(&file).unwrap();
+            assert_eq!(
+                cents(&new),
+                [
+                    (1, 1, Tw, 100),
+                    (1, 1, Us, 300),
+                    (1, 2, Tw, 200),
+                    (1, 3, Tw, 200),
+                    (2, 1, Tw, 400),
+                ]
+            );
         }
     }
 
@@ -1516,7 +1612,7 @@ mod tests {
     fn summary_in_both_languages() {
         let mut old = Pc::new("summary-old");
         let mut new = Pc::new("summary-new");
-        let round = |new: &mut Pc, file: &Path, want: [&str; 7]| {
+        let round = |new: &mut Pc, file: &Path, want: [&str; 8]| {
             let summary = new.app.check_backup(file, None).unwrap();
             let want = want.map(|text| {
                 text.replace("<date>", &format_date(now_secs()))
@@ -1534,6 +1630,7 @@ mod tests {
                 "Accounts: 0",
                 "Notes: 0 games (0 new, 0 overwritten)",
                 "My tags: 0 (0 new)",
+                "Target prices: 0 (0 new, 0 overwritten)",
                 "Playtime records: 0",
                 "Price records: 0",
                 "Settings: all current ones are replaced (includes 0 views)",
@@ -1559,6 +1656,7 @@ mod tests {
                     "Accounts: 1",
                     &format!("Notes: {notes}"),
                     "My tags: 1 (1 new)",
+                    "Target prices: 0 (0 new, 0 overwritten)",
                     &format!("Playtime records: {n}"),
                     &format!("Price records: {n}"),
                     &format!("Settings: all current ones are replaced (includes {views})"),
@@ -1570,13 +1668,14 @@ mod tests {
                 &mut new,
                 &old.file("2.json"),
                 [
-                    "備份日期：<date>（<version> 版）",   // cjk-ok: zh-TW wording
-                    "帳號：1 個",                         // cjk-ok: zh-TW wording
-                    "註記：2 款（新增 1 款，覆寫 1 款）", // cjk-ok: zh-TW wording
-                    "自訂標籤：1 筆（新增 1 筆）",        // cjk-ok: zh-TW wording
-                    "遊玩紀錄：2 筆",                     // cjk-ok: zh-TW wording
-                    "價格紀錄：2 筆",                     // cjk-ok: zh-TW wording
-                    "設定：整份取代現有的，含 2 個檢視",  // cjk-ok: zh-TW wording
+                    "備份日期：<date>（<version> 版）",     // cjk-ok: zh-TW wording
+                    "帳號：1 個",                           // cjk-ok: zh-TW wording
+                    "註記：2 款（新增 1 款，覆寫 1 款）",   // cjk-ok: zh-TW wording
+                    "自訂標籤：1 筆（新增 1 筆）",          // cjk-ok: zh-TW wording
+                    "目標價：0 筆（新增 0 筆，覆寫 0 筆）", // cjk-ok: zh-TW wording
+                    "遊玩紀錄：2 筆",                       // cjk-ok: zh-TW wording
+                    "價格紀錄：2 筆",                       // cjk-ok: zh-TW wording
+                    "設定：整份取代現有的，含 2 個檢視",    // cjk-ok: zh-TW wording
                 ],
             );
         });

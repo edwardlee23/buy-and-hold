@@ -1,5 +1,6 @@
 //! Personal notes: the status, rating and remark of each game, stored per account in notes.sqlite,
-//! and the store of that file, which also has the user's own tags (my_tags.rs).
+//! and the store of that file, which also has the user's own tags (my_tags.rs) and target prices
+//! (targets.rs).
 //!
 //! Separate from cache.sqlite: the cache can be deleted, but the notes are the only copy of the
 //! user's data. Every write is in a transaction; a damaged file is renamed as a backup before a new
@@ -12,7 +13,9 @@ use rusqlite::{Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::my_tags::{self, TagMap, TagRow};
+use crate::region::Region;
 use crate::t;
+use crate::targets::{self, Reached, TargetMap, TargetRow};
 use crate::userdb::{self, UserData};
 
 /// Status: four fixed values.
@@ -251,6 +254,15 @@ CREATE TABLE IF NOT EXISTS my_tags (
     name TEXT NOT NULL,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (accountid, appid, key)
+);
+CREATE TABLE IF NOT EXISTS price_targets (
+    accountid INTEGER NOT NULL,
+    appid INTEGER NOT NULL,
+    region TEXT NOT NULL,
+    cents INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    told INTEGER NOT NULL,
+    PRIMARY KEY (accountid, appid, region)
 );";
 
 /// The error of a write to the file as a message.
@@ -433,8 +445,33 @@ impl NotesStore {
         my_tags::delete(&self.conn, accountid, name)
     }
 
+    /// The target prices of one account.
+    pub fn targets(&self, accountid: u32) -> rusqlite::Result<TargetMap> {
+        targets::load(&self.conn, accountid)
+    }
+
+    /// Sets or clears the target price of a game in a store region.
+    pub fn set_target(
+        &mut self,
+        accountid: u32,
+        appid: u32,
+        region: Region,
+        cents: Option<u32>,
+        now: i64,
+    ) -> rusqlite::Result<()> {
+        targets::set(&self.conn, accountid, appid, region, cents, now)
+    }
+
+    /// Records whether the user was told that these targets were reached.
+    pub fn tell_targets(&mut self, reached: &[Reached], told: bool) -> rusqlite::Result<()> {
+        let tx = self.conn.transaction()?;
+        targets::tell(&tx, reached, told)?;
+        tx.commit()
+    }
+
     /// Exports the notes of one account that are not empty and its tags (JSON, without accountid),
-    /// sorted by appid.
+    /// sorted by appid. Not the target prices: they are about buying a game in one store region,
+    /// not notes on it, and the backup has them.
     pub fn export_json(&self, accountid: u32) -> Result<String, String> {
         let my_tags = (my_tags::rows(&self.conn, Some(accountid))
             .map_err(text)?
@@ -557,9 +594,15 @@ impl NotesStore {
         my_tags::rows(&self.conn, None)
     }
 
+    /// The target prices of all accounts, sorted by account and appid.
+    pub fn all_targets(&self) -> rusqlite::Result<Vec<TargetRow>> {
+        targets::rows(&self.conn)
+    }
+
     /// Merges the notes and tags of a backup: for the same game the note with the newer updated_at
     /// wins, and on a tie the existing one stays. Tags that are missing are added.
-    /// Returns the transaction before it is committed; without a commit, everything is rolled back.
+    /// Returns the transaction before it is committed, so more can be merged in it; without a commit,
+    /// everything is rolled back.
     pub fn merge(
         &mut self,
         rows: &[NoteRow],

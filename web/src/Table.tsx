@@ -77,6 +77,7 @@ export function Table({
     run,
     editNote,
     editMany,
+    editTarget,
 }: {
     ui: Ui;
     rows: Row[];
@@ -84,6 +85,7 @@ export function Table({
     run: Run;
     editNote: (id: number) => void;
     editMany: () => void;
+    editTarget: (id: number) => void;
 }) {
     const box = useRef<HTMLDivElement>(null);
     const view = useViewport(box);
@@ -178,6 +180,7 @@ export function Table({
                     run={run}
                     editNote={editNote}
                     editMany={editMany}
+                    editTarget={rows.find((r) => r.id === menu.id)?.w ? editTarget : undefined}
                     close={() => setMenu(null)}
                 />
             )}

@@ -155,8 +155,30 @@ pub fn format_price(p: &Price) -> String {
     }
 }
 
+/// The mark of a row's price: at the user's target, else what price_mark says.
+pub fn row_mark(r: &GameRow) -> String {
+    if r.at_target() {
+        t!("price.at_target")
+    } else {
+        r.price_trend.as_ref().map(price_mark).unwrap_or_default()
+    }
+}
+
+/// Tooltip of the price column: the price records and the user's target, as far as there are any.
+pub fn price_hint(r: &GameRow) -> Option<String> {
+    let record = r.price_trend.as_ref().map(price_record_hint);
+    let target = (r.target).map(|t| {
+        t!(
+            "target.hint",
+            price = format_cents(t.region, t.cents.into())
+        )
+    });
+    let lines: Vec<String> = record.into_iter().chain(target).collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
 /// Price mark: the lowest since recording started, or cheaper than last time; an empty string when neither.
-pub fn price_mark(t: &PriceTrend) -> String {
+fn price_mark(t: &PriceTrend) -> String {
     if t.at_low {
         t!("price.at_low")
     } else if t.dropped {
@@ -166,7 +188,7 @@ pub fn price_mark(t: &PriceTrend) -> String {
     }
 }
 
-/// Tooltip of the price column: the lowest price since recording started and the date recording started.
+/// The lowest price since recording started and the date recording started.
 pub fn price_record_hint(t: &PriceTrend) -> String {
     t!(
         "price.record",
@@ -429,6 +451,7 @@ mod tests {
             recent_earlier: false,
             players: None,
             price_trend: None,
+            target: None,
             score: None,
         }
     }

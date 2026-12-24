@@ -109,14 +109,14 @@ function PriceTable({ items }: { items: PriceItem[] }) {
  * a price was fetched.
  */
 function PriceChart({ price }: { price: NonNullable<GameHistory["price"]> }) {
-    const { points, until, low } = price;
+    const { points, until, low, target } = price;
     const [shown, setShown] = useState<number | null>(null);
     const hover = (i: number) => ({
         onPointerEnter: () => setShown(i),
         onPointerLeave: () => setShown(null),
     });
     const start = points[0]?.at ?? 0;
-    const max = Math.max(1, ...points.map((p) => p.cents));
+    const max = Math.max(1, target?.cents ?? 0, ...points.map((p) => p.cents));
     const steps = points.map((p, i) => {
         const left = ((p.at - start) / (until - start)) * 100;
         const right = (((points[i + 1]?.at ?? until) - start) / (until - start)) * 100;
@@ -157,6 +157,9 @@ function PriceChart({ price }: { price: NonNullable<GameHistory["price"]> }) {
                             {...s.point}
                         />
                     ))}
+                {target && (
+                    <div className="target" style={{ bottom: `${(target.cents / max) * 100}%` }} />
+                )}
                 <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                     <path d={line} />
                 </svg>
@@ -174,6 +177,7 @@ function PriceChart({ price }: { price: NonNullable<GameHistory["price"]> }) {
                 <span>{points[0]?.date}</span>
                 <span>{price.until_date}</span>
             </div>
+            {target && <p className="hint">{t("game_history.target", { price: target.price })}</p>}
         </div>
     );
 }

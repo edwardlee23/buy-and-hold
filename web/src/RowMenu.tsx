@@ -16,6 +16,7 @@ export function RowMenu({
     run,
     editNote,
     editMany,
+    editTarget,
     close,
 }: {
     menu: Menu;
@@ -24,6 +25,8 @@ export function RowMenu({
     run: (a: Action) => void;
     editNote: (id: number) => void;
     editMany: () => void;
+    /** Only for a game on the wishlist: the others have no price. */
+    editTarget: ((id: number) => void) | undefined;
     close: () => void;
 }) {
     const { id } = menu;
@@ -50,6 +53,7 @@ export function RowMenu({
         <PopupMenu x={menu.x} y={menu.y} close={close}>
             {many > 1 && item(t("menu.edit_many", { count: many }), editMany)}
             {item(many > 1 ? t("menu.edit_this_note") : t("menu.edit_note"), () => editNote(id))}
+            {many === 1 && editTarget && item(t("menu.target"), () => editTarget(id))}
             {item(t("menu.force"), () => run({ type: "force", id }))}
             {item(many > 1 ? t("menu.open_this_steam") : t("menu.open_steam"), () =>
                 run({ type: "open_steam", id }),

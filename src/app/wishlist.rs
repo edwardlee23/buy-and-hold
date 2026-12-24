@@ -6,7 +6,7 @@ use super::format::Pending;
 use crate::cache::{Cached, Source as CacheSource};
 use crate::fetch::parse::{WishlistItem, parse_price, parse_wishlist};
 use crate::i18n::lang;
-use crate::model::{GameRow, Price};
+use crate::model::{GameRow, Price, PriceTarget};
 use crate::settings::CollectionChoice;
 use crate::state::{Reason, Source};
 use crate::t;
@@ -131,14 +131,34 @@ impl App {
         row.wishlist_added = item.date_added;
         row.price_wanted =
             self.settings.collection == CollectionChoice::Wishlist && !self.owns(row.appid);
-        let Some(c) = self.cache.as_ref().filter(|_| row.price_wanted) else {
-            return;
+        if row.price_wanted {
+            pending.price = self.fill_price(row, now);
+        }
+    }
+
+    /// Fills in the price and the user's target for it; returns whether the price was never fetched.
+    pub(super) fn fill_price(&self, row: &mut GameRow, now: i64) -> bool {
+        let Some(c) = &self.cache else {
+            return false;
         };
+        let region = self.settings.region;
+        let state = c.get(row.appid, CacheSource::Price(region), now);
         row.price = self.cached_price(row.appid);
-        pending.price = matches!(
-            c.get(row.appid, CacheSource::Price(self.settings.region), now),
-            Ok(Cached::Missing)
-        );
+        row.target = (self.targets.get(&(row.appid, region))).map(|t| PriceTarget {
+            region,
+            cents: t.cents,
+            recent: matches!(state, Ok(Cached::Fresh(_))),
+        });
+        matches!(state, Ok(Cached::Missing))
+    }
+
+    /// Whether the last fetched price is recent enough to say what the game costs now: as long as the
+    /// worker would not fetch it again (6 hours). One from the future or marked for a forced update
+    /// is not.
+    pub(super) fn price_recent(&self, appid: u32, now: i64) -> bool {
+        let src = CacheSource::Price(self.settings.region);
+        (self.cache.as_ref())
+            .is_some_and(|c| matches!(c.get(appid, src, now), Ok(Cached::Fresh(_))))
     }
 
     /// The last fetched price, with the fetch time; None when never fetched or that fetch had no price.

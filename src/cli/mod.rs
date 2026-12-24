@@ -19,13 +19,14 @@ use serde_json::Value;
 
 use crate::app::App;
 use crate::app::columns::{COLUMNS, column_label, default_key};
-use crate::app::format::{Pending, cell_texts};
+use crate::app::format::{Pending, cell_texts, format_cents};
 use crate::env::{AppEnv, EnvProblem};
 use crate::history::{Bar, Period, PricePoint};
 use crate::i18n::{Lang, join, set_lang};
 use crate::model::{Filter, GameRow, SortField, SortKey};
 use crate::my_tags::key;
 use crate::notes::stars;
+use crate::region::Region;
 use crate::settings::CollectionChoice;
 use crate::steam::paths::Account;
 use crate::t;
@@ -84,7 +85,7 @@ const PRINTED: &[Command] = &[
     Command::Accounts,
 ];
 
-const OPTIONS: [Spec; 21] = [
+const OPTIONS: [Spec; 22] = [
     spec("view", true, LIST),
     spec("collection", true, LIST),
     spec("wishlist", false, LIST),
@@ -96,6 +97,7 @@ const OPTIONS: [Spec; 21] = [
     spec("all-tags", false, LIST),
     spec("unplayed", false, LIST),
     spec("installed", false, LIST),
+    spec("at-target", false, LIST),
     spec("min-rating", true, LIST),
     spec("limit", true, LIST),
     spec("period", true, &[Command::Stats]),
@@ -139,6 +141,7 @@ struct Options {
     all_tags: bool,
     unplayed: bool,
     installed: bool,
+    at_target: bool,
     min_rating: Option<u8>,
     limit: Option<usize>,
     period: Option<Period>,
@@ -289,6 +292,7 @@ fn set_option(o: &mut Options, name: &str, value: OsString, shown: &str) -> Resu
         "all-tags" => o.all_tags = true,
         "unplayed" => o.unplayed = true,
         "installed" => o.installed = true,
+        "at-target" => o.at_target = true,
         "min-rating" => {
             let n = text.trim().parse::<u8>().ok().filter(|n| *n <= 100);
             o.min_rating = Some(n.ok_or_else(bad)?);
@@ -574,6 +578,8 @@ fn apply_options(app: &mut App, o: &Options) -> Result<(), Failure> {
         Some(name) => Some(CollectionChoice::One(collection_id(app, name)?)),
         None if o.library => Some(CollectionChoice::Library),
         None if o.wishlist => Some(CollectionChoice::Wishlist),
+        // Only games on the wishlist have prices; any other list would be empty.
+        None if o.at_target && o.view.is_none() => Some(CollectionChoice::Wishlist),
         None => None,
     };
     let mut tag_ids = Vec::new();
@@ -629,6 +635,7 @@ fn apply_options(app: &mut App, o: &Options) -> Result<(), Failure> {
     }
     f.unplayed_only |= o.unplayed;
     f.installed_only |= o.installed;
+    f.at_target_only |= o.at_target;
     if let Some(n) = o.min_rating {
         f.min_rating = Some(n);
     }
@@ -647,12 +654,13 @@ fn list(
         return Err(Failure::Run(why));
     }
     // A list asked for is not the saved one, so what became of that does not matter.
-    let asked = o.view.is_some() || CHOICES.iter().any(|c| o.given.contains(c));
+    let asked = o.view.is_some() || o.at_target || CHOICES.iter().any(|c| o.given.contains(c));
     let notes = [
         (!asked).then(|| app.replaced_choice_note()).flatten(),
         app.filter_note(),
         app.players_note(),
         app.updates_note(),
+        app.targets_note(),
     ];
     let notes = notes.into_iter().flatten();
     warn(err, app.problems().into_iter().chain(notes));
@@ -756,6 +764,8 @@ struct Game<'a> {
     recent_earlier: Option<bool>,
     /// The user's own tags.
     my_tags: &'a [String],
+    /// The user's target price in the current store region, which region names too.
+    target_price_cents: Option<u32>,
 }
 
 impl<'a> Game<'a> {
@@ -782,10 +792,13 @@ impl<'a> Game<'a> {
             price_cents: r.price.map(|p| p.final_cents),
             original_price_cents: r.price.map(|p| p.original_cents),
             discount_percent: r.price.map(|p| p.discount_pct),
-            region: r.price.map(|p| p.region.code()),
+            region: (r.price.map(|p| p.region))
+                .or(r.target.map(|t| t.region))
+                .map(Region::code),
             players: r.players,
             recent_earlier: r.recent_min.map(|_| r.recent_earlier),
             my_tags: &r.my_tags,
+            target_price_cents: r.target.map(|t| t.cents),
         }
     }
 
@@ -817,12 +830,13 @@ impl<'a> Game<'a> {
             Cell::opt(self.players),
             Cell::opt(self.recent_earlier),
             Cell::text(self.my_tags.join(";")),
+            Cell::opt(self.target_price_cents),
         ]
     }
 }
 
 /// The CSV header: the field names of Game, in its order (a test holds them together).
-const GAME_FIELDS: [&str; 24] = [
+const GAME_FIELDS: [&str; 25] = [
     "appid",
     "name",
     "score",
@@ -847,6 +861,7 @@ const GAME_FIELDS: [&str; 24] = [
     "players",
     "recent_earlier",
     "my_tags",
+    "target_price_cents",
 ];
 
 fn write_json(out: &mut dyn Write, value: &impl Serialize) -> Result<(), Failure> {
@@ -964,6 +979,10 @@ fn show(
     let mut field = |label: String, value: String| fields.push(vec![label, value]);
     for f in details["fields"].as_array().into_iter().flatten() {
         field(text(&f["label"]), text(&f["value"]));
+    }
+    if let Some(target) = row.target {
+        let price = format_cents(target.region, target.cents.into());
+        field(t!("target.title"), price);
     }
     let tags: Vec<String> = row.tags.iter().map(|t| t.name.clone()).collect();
     let no_data = || t!("value.no_data");

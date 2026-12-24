@@ -140,6 +140,14 @@ pub enum Action {
         account: u32,
         name: String,
     },
+    /// Set the target price of a game on the wishlist in a store region, in whole main units of its
+    /// currency; None clears it.
+    SetTarget {
+        account: u32,
+        id: u32,
+        region: Region,
+        amount: Option<u32>,
+    },
     /// Force an update of this game.
     Force {
         id: u32,
@@ -419,6 +427,12 @@ impl App {
                 ok = self.rename_my_tag(account, &from, &to);
             }
             Action::DeleteMyTag { account, name } => ok = self.delete_my_tag(account, &name),
+            Action::SetTarget {
+                account,
+                id,
+                region,
+                amount,
+            } => ok = self.set_target(account, id, region, amount),
             Action::Force { id } => {
                 self.thumbs.retry(id);
                 self.touch(true);

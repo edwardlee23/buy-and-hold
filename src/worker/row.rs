@@ -105,6 +105,7 @@ pub fn row_from_cache(
         recent_earlier: false,
         players: None,
         price_trend: None,
+        target: None,
         score: None,
     }
 }
