@@ -92,5 +92,6 @@ jobs:
       - run: cargo clippy --lib --bin bnh --profile test -- -D warnings
       - run: cargo clippy --lib --features demo --profile test -- -D warnings
       - run: cargo test --lib
-      - run: cargo test --lib --features demo -- demo:: process_list
+      # Quoted, as YAML takes a colon and a space for a key.
+      - run: "cargo test --lib --features demo -- demo:: process_list"
       - run: cargo run --bin bnh -- --version
