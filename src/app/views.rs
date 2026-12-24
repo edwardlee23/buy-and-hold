@@ -108,6 +108,22 @@ mod tests {
         assert!(app.settings_dirty.is_some(), "saves");
     }
 
+    /// The games shown can only become fewer: there is nothing new to fetch.
+    #[test]
+    fn switching_between_views_of_one_collection_fetches_nothing() {
+        let (mut app, jobs, _ev) = app();
+        let mut filtered = view("B", "uc-a");
+        filtered.filter.unplayed_only = true;
+        app.settings.views = vec![view("A", "uc-a"), filtered];
+        for (name, asked) in [("A", vec![vec![1, 2]]), ("B", vec![]), ("A", vec![])] {
+            app.act(Action::View {
+                action: ViewAction::Switch(name.into()),
+            });
+            assert_eq!(app.settings.active_view.as_deref(), Some(name));
+            assert_eq!(refreshed(&jobs), asked, "{name}");
+        }
+    }
+
     #[test]
     fn view_with_deleted_collection_falls_back_without_rewriting_view() {
         with_lang(Lang::ZhTw, || {

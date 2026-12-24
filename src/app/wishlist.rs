@@ -245,6 +245,10 @@ mod tests {
         assert!(!row(2).price_wanted && row(7).price_wanted);
         assert_eq!(row(7).wishlist_added, Some(200));
         assert!(app.pending[&7].price, "no price fetched yet");
+        app.act(Action::Refresh);
+        let mut again = self::prices(&jobs);
+        again.iter_mut().for_each(|ids| ids.sort_unstable());
+        assert_eq!(again, [p], "asked for again: a price may have expired");
     }
 
     #[test]

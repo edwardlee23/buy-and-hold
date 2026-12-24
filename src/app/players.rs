@@ -357,6 +357,17 @@ mod tests {
         assert_eq!(asked(&mut app, &jobs), [[1]], "2 is not due");
     }
 
+    /// "Fetch again" does not wait for the next look at what is due.
+    #[test]
+    fn a_refresh_asks_for_the_counts_that_are_due() {
+        let (mut app, jobs, _ev) = app();
+        app.rebuild_all(true);
+        assert_eq!(asked(&mut app, &jobs), [[1, 2]]);
+        assert!(asked(&mut app, &jobs).is_empty(), "nothing changed");
+        send(&mut app, json!({"type": "refresh"}));
+        assert_eq!(asked(&mut app, &jobs), [[1, 2]]);
+    }
+
     /// An App and a worker with one cache between them.
     fn app_and_worker() -> (App, Receiver<Job>, Sender<Event>, Rig) {
         let location = CacheLocation::new_shared_memory();
