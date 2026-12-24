@@ -103,6 +103,7 @@ Programs started after that see the change once you sign out and in again; the d
   - `cache.sqlite` and `thumbs\` are a cache: delete them and the app fetches them again.
   - `notes.sqlite` holds the notes you wrote (status, rating, remark). **Do not delete it with the cache**: it cannot be fetched again.
   - `history.sqlite` holds the daily play time and the prices recorded for your wishlist. Past days cannot be fetched again either, so **do not delete it with the cache** either.
+  - `computer-id` holds a random number that says which play time records in a backup are from this computer. It says nothing about you or the computer; leave it where it is when you move the other files.
   - `settings.json` holds the settings and views; without it the app starts with the defaults.
   - `before-restore-<date-time>.json` is the copy of your data saved before each restore; delete it yourself once you no longer need it.
 - WebView2's files are in `%LOCALAPPDATA%\buy-and-hold\webview\` and can be deleted.
@@ -115,6 +116,7 @@ Programs started after that see the change once you sign out and in again; the d
 To restore, choose "Check file" to see what the backup holds, then "Restore":
 
 - Notes and records are merged: nothing on this computer is deleted. For a game with a note on both sides the newer one is kept, and a note you deleted comes back if the backup has it.
+- Play time from another computer is kept apart from this computer's: the difference between their totals does not count as played.
 - The settings and views are replaced by those in the backup.
 
 To go back to how it was before a restore:

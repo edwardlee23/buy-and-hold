@@ -12,14 +12,18 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::history::{FIRST_DAY, HistoryRows, PlayRow, PriceRow, ReadRow};
+use crate::history::{FIRST_DAY, HistoryRows, PlayRow, PlaySource, PriceRow, ReadRow};
 use crate::notes::{NoteRow, RATING_MAX};
 use crate::settings::Settings;
 use crate::t;
 
 const FORMAT: &str = "buy-and-hold-backup";
+/// 3: what was read from Steam's local file has the id of the computer that read it. Version 2,
+/// which has no ids, is still read. New data is a new field of DataOut and DataIn, with
+/// #[serde(default)] in the latter for the files from before it.
+const VERSION: u32 = 3;
 /// Price records and settings may have a store region; without one they are from Taiwan.
-const VERSION: u32 = 2;
+const OLDEST_VERSION: u32 = 2;
 
 /// The end of the year 9999 (Unix seconds); any later time is surely wrong.
 const MAX_TIME: i64 = 253_402_300_799;
@@ -155,7 +159,9 @@ impl Backup {
         // The version first: only then can it say why a newer format cannot be parsed.
         let version = value["version"].as_u64();
         match value["format"].as_str() {
-            Some(FORMAT) if version == Some(VERSION.into()) => {}
+            Some(FORMAT)
+                if version
+                    .is_some_and(|v| (OLDEST_VERSION.into()..=VERSION.into()).contains(&v)) => {}
             Some(FORMAT) if version > Some(VERSION.into()) => {
                 return Err(t!("backup.too_new", version = version.unwrap_or_default()));
             }
@@ -173,7 +179,7 @@ impl Backup {
             prices,
             settings,
         } = file.data;
-        Ok(Backup {
+        let mut backup = Backup {
             app_version: file.app_version,
             created_at: file.created_at,
             notes: rows(
@@ -192,13 +198,13 @@ impl Backup {
                 playtime: rows(
                     |number, e| t!("backup.bad_play_record", number = number, error = e),
                     playtime,
-                    |p: &PlayRow| (p.account, p.appid, p.source, p.day),
+                    |p: &PlayRow| (p.account, p.appid, p.source, p.day, p.computer.clone()),
                     |p| recorded_day(p.day),
                 )?,
                 reads: rows(
                     |number, e| t!("backup.bad_read_day", number = number, error = e),
                     reads,
-                    |r: &ReadRow| (r.account, r.source, r.day),
+                    |r: &ReadRow| (r.account, r.source, r.day, r.computer.clone()),
                     |r| recorded_day(r.day),
                 )?,
                 prices: rows(
@@ -220,7 +226,26 @@ impl Backup {
                 )?,
             },
             settings: parse_settings(settings)?,
-        })
+        };
+        backup.name_computer();
+        Ok(backup)
+    }
+
+    /// Records without an id are all of one computer, but it is not known which: they get a name
+    /// after the backup. Two such backups can be from two computers, so they do not share one, and
+    /// restoring one of them again finds the records it brought before.
+    fn name_computer(&mut self) {
+        let name = format!("backup-{}", self.created_at);
+        let play = self.history.playtime.iter_mut();
+        let reads = self.history.reads.iter_mut();
+        for (source, computer) in play
+            .map(|p| (p.source, &mut p.computer))
+            .chain(reads.map(|r| (r.source, &mut r.computer)))
+        {
+            if source == PlaySource::Local && computer.is_none() {
+                *computer = Some(name.clone());
+            }
+        }
     }
 }
 
@@ -234,13 +259,14 @@ mod tests {
     /// A self-made backup with one row of each kind of data.
     fn sample() -> Value {
         json!({
-            "format": "buy-and-hold-backup", "version": 2, "app_version": "0.6.0", "created_at": 1_700_000_000,
+            "format": "buy-and-hold-backup", "version": 3, "app_version": "0.6.0", "created_at": 1_700_000_000,
             "data": {
                 "notes": [{"account": 1, "appid": 620, "status": "finished", "rating": 4,
                            "note": "good", "updated_at": 5}],
                 "playtime": [{"account": 1, "appid": 620, "source": "local",
-                              "day": "2026-12-16", "minutes": 90}],
-                "reads": [{"account": 1, "source": "local", "day": "2026-12-16"}],
+                              "day": "2026-12-16", "minutes": 90, "computer": "a1"}],
+                "reads": [{"account": 1, "source": "local", "day": "2026-12-16",
+                           "computer": "a1"}],
                 "prices": [{"appid": 620, "region": "US", "at": 5, "final_cents": 8000,
                             "original_cents": 26800, "discount_pct": 70}],
                 "settings": {"account_id": 1, "views": [{"name": "我的檢視"}], "region": "JP", // cjk-ok: a view name that is not ASCII
@@ -262,6 +288,40 @@ mod tests {
             assert_eq!(again["data"][part], sample()["data"][part], "{part}");
         }
         assert_eq!(parse(&again).unwrap().to_json(), b.to_json());
+    }
+
+    /// Version 2 has no computer ids: what is from a local file gets one name for the whole backup,
+    /// the owned list none.
+    #[test]
+    fn version_2_is_read_as_the_records_of_one_computer() {
+        let mut v = sample();
+        v["version"] = json!(2);
+        for part in ["playtime", "reads"] {
+            let rows = v["data"][part].as_array_mut().unwrap();
+            rows[0].as_object_mut().unwrap().remove("computer");
+            let mut owned = rows[0].clone();
+            owned["source"] = json!("owned");
+            rows.push(owned);
+        }
+        let b = parse(&v).unwrap();
+        let name = Some("backup-1700000000".to_string());
+        let play: Vec<_> = b.history.playtime.iter().map(|p| &p.computer).collect();
+        let reads: Vec<_> = b.history.reads.iter().map(|r| &r.computer).collect();
+        assert_eq!(play, [&name, &None]);
+        assert_eq!(reads, [&name, &None]);
+    }
+
+    #[test]
+    fn one_day_on_two_computers_is_not_a_repeat() {
+        let mut v = sample();
+        for part in ["playtime", "reads"] {
+            let mut other = v["data"][part][0].clone();
+            other["computer"] = json!("b2");
+            v["data"][part].as_array_mut().unwrap().push(other);
+        }
+        let h = parse(&v).unwrap().history;
+        assert_eq!((h.playtime.len(), h.reads.len()), (2, 2));
+        assert_eq!(h.reads[1].computer.as_deref(), Some("b2"));
     }
 
     #[test]
@@ -328,7 +388,7 @@ mod tests {
         assert_eq!(b.settings.column_widths, want.into());
         let again: Value = serde_json::from_str(&b.to_json().unwrap()).unwrap();
         assert_eq!(again["format"], "buy-and-hold-backup");
-        assert_eq!(again["version"], 2);
+        assert_eq!(again["version"], 3);
         for part in ["notes", "playtime", "reads"] {
             assert_eq!(again["data"][part], v["data"][part], "{part}");
         }
@@ -356,7 +416,7 @@ mod tests {
     fn format_name_and_version_belong_together() {
         with_lang(Lang::ZhTw, || {
             for (format, version, want) in [
-                ("buy-and-hold-backup", 3, "請先更新程式"), // cjk-ok: zh-TW wording
+                ("buy-and-hold-backup", 4, "請先更新程式"), // cjk-ok: zh-TW wording
                 ("buy-and-hold-backup", 1, "不是有效的備份檔"), // cjk-ok: zh-TW wording
                 ("buy-and-hold-backup", 0, "不是有效的備份檔"), // cjk-ok: zh-TW wording
                 ("another-backup", 2, "不是本程式的備份檔"), // cjk-ok: zh-TW wording
@@ -448,8 +508,10 @@ mod tests {
                 for name in first.as_object().unwrap().keys() {
                     let mut v = sample();
                     v["data"][part][0].as_object_mut().unwrap().remove(name);
-                    // A price without a region is from Taiwan (from before there were regions).
-                    let optional = (part, name.as_str()) == ("prices", "region");
+                    // A price without a region is from Taiwan (from before there were regions), and
+                    // a record without a computer from before there were ids.
+                    let optional =
+                        (part, name.as_str()) == ("prices", "region") || name == "computer";
                     assert_eq!(parse(&v).is_err(), !optional, "{part} without {name}");
                 }
                 let mut v = sample();
@@ -491,7 +553,7 @@ mod tests {
         let problems = [
             ("/format", json!("x")),
             ("/version", json!(1)),
-            ("/version", json!(3)),
+            ("/version", json!(4)),
             ("/data/notes/0/rating", json!(6)),
             (
                 "/data/notes/0",
@@ -533,7 +595,7 @@ mod tests {
                 [
                     "This is not a backup file of this app",
                     "This is not a valid backup file: the format name and the version do not match",
-                    "The backup is from a newer version (format 3). Update the app before restoring it",
+                    "The backup is from a newer version (format 4). Update the app before restoring it",
                     "Note 1 is not valid: the rating is not between 1 and 5",
                     "Note 1 is not valid: it is empty",
                     "Price record 1 is not valid: the time is out of range",
@@ -553,7 +615,7 @@ mod tests {
                 [
                     "這不是本程式的備份檔",                               // cjk-ok: zh-TW wording
                     "這不是有效的備份檔：格式名稱和版本不符",             // cjk-ok: zh-TW wording
-                    "備份檔來自較新的版本（格式 3），請先更新程式再還原", // cjk-ok: zh-TW wording
+                    "備份檔來自較新的版本（格式 4），請先更新程式再還原", // cjk-ok: zh-TW wording
                     "註記第 1 筆不對：自評不在 1–5 之間",                 // cjk-ok: zh-TW wording
                     "註記第 1 筆不對：沒有內容",                          // cjk-ok: zh-TW wording
                     "價格紀錄第 1 筆不對：時間超出範圍",                  // cjk-ok: zh-TW wording
