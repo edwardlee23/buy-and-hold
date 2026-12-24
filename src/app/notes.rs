@@ -10,6 +10,7 @@ use serde::Serialize;
 use super::App;
 use super::data::now_secs;
 use crate::env::APP_ID;
+use crate::files::{self, is_taken};
 use crate::my_tags::TagMap;
 use crate::notes::{Note, NoteChange, NoteMap, NotesStore, RATING_MAX};
 use crate::state::{Reason, Source};
@@ -53,11 +54,6 @@ pub(super) fn default_path(kind: &str) -> PathBuf {
     )))
 }
 
-/// Whether something is already at the path (a link to a missing target too).
-pub(super) fn is_taken(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok()
-}
-
 /// A path without a file yet: path itself, else `-2`, `-3`… added before the extension in turn.
 pub(super) fn free_path(path: &Path) -> PathBuf {
     if !is_taken(path) {
@@ -72,33 +68,6 @@ pub(super) fn free_path(path: &Path) -> PathBuf {
         .map(|n| path.with_file_name(format!("{stem}-{n}{ext}")))
         .find(|p| !is_taken(p))
         .unwrap_or_else(|| path.to_path_buf())
-}
-
-/// Creates the new file target: fill first writes a temporary file in the same folder, which is renamed when done.
-/// Returns AlreadyExists without overwriting when target exists; deletes the temporary file on failure.
-pub(super) fn write_new(
-    target: &Path,
-    fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
-) -> std::io::Result<()> {
-    let mut tmp = target.as_os_str().to_owned();
-    tmp.push(format!(".{}.tmp", std::process::id()));
-    let tmp = PathBuf::from(tmp);
-    // create_new: never touch someone else's file of the same name; when creating fails there is no temporary file to delete.
-    let mut file = std::fs::File::create_new(&tmp)?;
-    let written = fill(&mut file).and_then(|()| file.sync_all());
-    // On Windows a file must be closed before it can be renamed or deleted.
-    drop(file);
-    let result = written.and_then(|()| {
-        // rename overwrites an existing file, so look again before renaming.
-        if is_taken(target) {
-            return Err(std::io::ErrorKind::AlreadyExists.into());
-        }
-        std::fs::rename(&tmp, target)
-    });
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
 }
 
 /// Whether path is under dir (Windows paths ignore case and slash direction).
@@ -162,7 +131,7 @@ pub(super) fn export_file(
     }
     let content = content()?;
     // The temporary file is in the same folder as target, which was checked above to be outside the Steam folders.
-    write_new(&target, |f| f.write_all(content.as_bytes())).map_err(|e| match e.kind() {
+    files::create(&target, |f| f.write_all(content.as_bytes())).map_err(|e| match e.kind() {
         std::io::ErrorKind::AlreadyExists => exists(),
         _ => t!("export.failed", error = e),
     })
@@ -847,31 +816,6 @@ pub(super) mod tests {
         assert_eq!(free_path(&base), second);
         std::fs::write(&second, "2").unwrap();
         assert_eq!(free_path(&base), dir.0.join("notes-2026-01-02-3.json"));
-    }
-
-    #[test]
-    fn failed_write_leaves_no_file() {
-        let dir = TempDir::new("partial");
-        let file = dir.0.join("notes.json");
-        let r = write_new(&file, |f| {
-            f.write_all(b"{\"notes\":")?;
-            Err(std::io::Error::other("disk full"))
-        });
-        assert_eq!(r.unwrap_err().to_string(), "disk full");
-        assert!(dir.names().is_empty(), "{:?}", dir.names());
-    }
-
-    #[test]
-    fn file_created_while_writing_is_kept() {
-        let dir = TempDir::new("race");
-        let file = dir.0.join("notes.json");
-        let r = write_new(&file, |f| {
-            std::fs::write(&file, "someone else's")?;
-            f.write_all(b"new")
-        });
-        assert_eq!(r.unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "someone else's");
-        assert_eq!(dir.names(), ["notes.json"]);
     }
 
     #[test]

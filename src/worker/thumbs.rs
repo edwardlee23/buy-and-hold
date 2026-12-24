@@ -8,11 +8,12 @@ use super::{Event, Worker, now_secs};
 use crate::fetch::FetchError;
 use crate::fetch::http::host_of;
 use crate::fetch::parse::BadReply;
+use crate::files;
 use crate::i18n::Lang;
 use crate::t;
 use crate::thumbs::{Picture, Thumb, find_thumb};
 
-/// Writes the file of this picture under dir (Picture::file_name): writes `.tmp` first and then renames it, so there is never half a file.
+/// Writes the file of this picture under dir (Picture::file_name), as a whole: half a picture would stay, as it is only downloaded once.
 pub(super) fn save_thumb(
     dir: &Path,
     appid: u32,
@@ -21,10 +22,8 @@ pub(super) fn save_thumb(
 ) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let name = picture.file_name(appid);
-    let tmp = dir.join(format!("{name}.tmp"));
     let path = dir.join(name);
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, &path)?;
+    files::replace(&path, bytes)?;
     Ok(path)
 }
 
