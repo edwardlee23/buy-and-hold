@@ -21,7 +21,7 @@ use crate::app::App;
 use crate::app::columns::{COLUMNS, column_label, default_key};
 use crate::app::format::{Pending, cell_texts};
 use crate::env::{AppEnv, EnvProblem};
-use crate::history::{Period, PricePoint};
+use crate::history::{Bar, Period, PricePoint};
 use crate::i18n::{Lang, join, set_lang};
 use crate::model::{Filter, GameRow, SortField, SortKey};
 use crate::notes::stars;
@@ -652,7 +652,7 @@ fn list(
         return write_csv(out, &rows);
     }
     let mut lines = game_table(&rows);
-    lines.push(app.count());
+    lines.push(app.count(rows.len()));
     write_lines(out, &lines)
 }
 
@@ -728,6 +728,8 @@ struct Game<'a> {
     discount_percent: Option<u8>,
     region: Option<&'static str>,
     players: Option<u32>,
+    /// Some of recent_minutes may be from before its 30 days.
+    recent_earlier: Option<bool>,
 }
 
 impl<'a> Game<'a> {
@@ -756,6 +758,7 @@ impl<'a> Game<'a> {
             discount_percent: r.price.map(|p| p.discount_pct),
             region: r.price.map(|p| p.region.code()),
             players: r.players,
+            recent_earlier: r.recent_min.map(|_| r.recent_earlier),
         }
     }
 
@@ -785,12 +788,13 @@ impl<'a> Game<'a> {
             Cell::opt(self.discount_percent),
             Cell::opt_text(self.region),
             Cell::opt(self.players),
+            Cell::opt(self.recent_earlier),
         ]
     }
 }
 
 /// The CSV header: the field names of Game, in its order (a test holds them together).
-const GAME_FIELDS: [&str; 22] = [
+const GAME_FIELDS: [&str; 23] = [
     "appid",
     "name",
     "score",
@@ -813,6 +817,7 @@ const GAME_FIELDS: [&str; 22] = [
     "discount_percent",
     "region",
     "players",
+    "recent_earlier",
 ];
 
 fn write_json(out: &mut dyn Write, value: &impl Serialize) -> Result<(), Failure> {
@@ -877,6 +882,19 @@ struct PlayOut {
     first: String,
     last: String,
     minutes: u32,
+    /// Some of the time may be from before the period.
+    earlier: bool,
+}
+
+impl From<Bar> for PlayOut {
+    fn from(b: Bar) -> Self {
+        PlayOut {
+            first: b.first.to_string(),
+            last: b.last.to_string(),
+            minutes: b.gain.minutes,
+            earlier: b.gain.earlier,
+        }
+    }
 }
 
 fn show(
@@ -901,11 +919,7 @@ fn show(
                 .map(PriceOut::from)
                 .collect(),
             play: (play.unwrap_or_default().into_iter())
-                .map(|b| PlayOut {
-                    first: b.first.to_string(),
-                    last: b.last.to_string(),
-                    minutes: b.gain.minutes,
-                })
+                .map(PlayOut::from)
                 .collect(),
         };
         return write_json(out, &value);
@@ -1008,12 +1022,13 @@ fn stats(app: &App, o: &Options, out: &mut dyn Write, err: &mut dyn Write) -> Re
             })
             .collect();
         if o.csv {
-            let header = ["appid", "name", "minutes"].map(Cell::text);
+            let header = ["appid", "name", "minutes", "earlier"].map(Cell::text);
             let rows = games.iter().map(|g| {
                 csv_line(&[
                     Cell::number(g.appid),
                     Cell::text(g.name.clone()),
                     Cell::number(g.minutes),
+                    Cell::number(g.earlier),
                 ])
             });
             return csv_out(out, std::iter::once(csv_line(&header)).chain(rows));
@@ -1025,13 +1040,7 @@ fn stats(app: &App, o: &Options, out: &mut dyn Write, err: &mut dyn Write) -> Re
             total_minutes: games.iter().map(|g| g.minutes).fold(0, u32::saturating_add),
             earlier: games.iter().any(|g| g.earlier),
             games,
-            bars: (bars.into_iter())
-                .map(|b| PlayOut {
-                    first: b.first.to_string(),
-                    last: b.last.to_string(),
-                    minutes: b.gain.minutes,
-                })
-                .collect(),
+            bars: bars.into_iter().map(PlayOut::from).collect(),
         };
         return write_json(out, &value);
     }
