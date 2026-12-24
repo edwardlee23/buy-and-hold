@@ -11,7 +11,7 @@ npm ci
 npm run check
 ```
 
-`npm run check` is what CI runs on Windows, and a pull request needs it to pass. CI also builds the app and runs the Rust tests on Linux, which must pass too; no version for Linux is released (see [AGENTS.md](AGENTS.md)). It includes `npm run check:privacy` and `npm run check:cjk`, which you can also run on their own. If you change the rules in `src/`, also run `npm run check:mutants` (see [AGENTS.md](AGENTS.md)).
+`npm run check` is what CI runs on Windows, and a pull request needs it to pass. CI also builds the app and runs the Rust tests on Linux, which must pass too, and on macOS as an experiment, which need not pass. No stable release has files for either (see [AGENTS.md](AGENTS.md)). It includes `npm run check:privacy` and `npm run check:cjk`, which you can also run on their own. If you change the rules in `src/`, also run `npm run check:mutants` (see [AGENTS.md](AGENTS.md)).
 
 ## Rules
 

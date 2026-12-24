@@ -179,7 +179,7 @@ fn spawn_check(handle: AppHandle, manual: bool) {
     });
 }
 
-/// A release without a file for this system, which has none before the first one for Linux or when
+/// A release without a file for this system, as stable ones have none for Linux and macOS, or when
 /// its build failed, is no update for it rather than a failure.
 fn checked(result: &Result<Option<Update>, Error>) -> Checked {
     match result {
