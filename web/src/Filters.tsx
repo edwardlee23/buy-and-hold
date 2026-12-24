@@ -3,13 +3,13 @@ import { around, SLOT, t } from "./i18n";
 import { Popover } from "./Popover";
 import type { Filter, FilterItem, Option, Run, Ui } from "./types";
 import { useDraft } from "./useDraft";
-import { useTagPick } from "./useTagPick";
+import { type TagPick, useMyTagPick, useTagPick } from "./useTagPick";
 
 type KeysOf<T> = { [K in keyof Filter]: T extends Filter[K] ? K : never }[keyof Filter];
 
 type Props = { ui: Ui; run: Run };
 
-export function Filters({ ui, run }: Props) {
+export function Filters({ ui, run, manageTags }: Props & { manageTags: () => void }) {
     const [name, setName] = useDraft(ui.filter.name_query, ui.version, (name_query) =>
         run({ type: "filter", filter: { name_query } }),
     );
@@ -28,6 +28,19 @@ export function Filters({ ui, run }: Props) {
             <Popover label={ui.tag_text} className="wide">
                 {() => <TagFilters ui={ui} run={run} />}
             </Popover>
+            <Popover label={ui.my_tag_text} className="wide">
+                {(close) => (
+                    <MyTagFilters
+                        ui={ui}
+                        run={run}
+                        manage={() => {
+                            // First, so that focus comes back to its button after the dialog.
+                            close();
+                            manageTags();
+                        }}
+                    />
+                )}
+            </Popover>
             <Popover
                 label={
                     ui.extra_count
@@ -42,14 +55,59 @@ export function Filters({ ui, run }: Props) {
 }
 
 function TagFilters({ ui, run }: Props) {
-    const [all, setAll] = useDraft(ui.filter.tags_all, ui.version, (tags_all) =>
-        run({ type: "filter", filter: { tags_all } }),
+    return (
+        <>
+            <TagMode
+                ui={ui}
+                run={run}
+                name="tags_all"
+                none={{ tag_ids: [], tags_all: false, tag_excluded: [] }}
+            />
+            {ui.tag_options.map((tag) => (
+                <SteamTag key={tag.id} tag={tag} ui={ui} run={run} />
+            ))}
+        </>
+    );
+}
+
+/** The filter by the user's own tags, and the way to rename and delete them. */
+function MyTagFilters({ ui, run, manage }: Props & { manage: () => void }) {
+    if (ui.my_tags.length === 0) return <p>{t("my_tags.none")}</p>;
+    return (
+        <>
+            <TagMode
+                ui={ui}
+                run={run}
+                name="my_tags_all"
+                none={{ my_tags: [], my_tags_all: false, my_tags_excluded: [] }}
+            />
+            {ui.my_tags.map((tag) => (
+                <MyTag key={tag.name} name={tag.name} ui={ui} run={run} />
+            ))}
+            {ui.my_tags.some((tag) => tag.games > 0) && (
+                <button type="button" onClick={manage}>
+                    {t("my_tags.manage")}
+                </button>
+            )}
+        </>
+    );
+}
+
+/** Above a list of tags: clears it (none), and whether any or all of the checked ones must match. */
+function TagMode({
+    ui,
+    run,
+    name,
+    none,
+}: Props & { name: "tags_all" | "my_tags_all"; none: Partial<Filter> }) {
+    const [all, setAll] = useDraft(ui.filter[name], ui.version, (on) =>
+        run({ type: "filter", filter: { [name]: on } }),
     );
     const mode = (value: boolean, label: string) => (
         <label>
             <input
                 type="radio"
-                name="tags_all"
+                name={name}
                 checked={all === value}
                 onChange={() => setAll(value)}
             />
@@ -58,15 +116,7 @@ function TagFilters({ ui, run }: Props) {
     );
     return (
         <>
-            <button
-                type="button"
-                onClick={() =>
-                    run({
-                        type: "filter",
-                        filter: { tag_ids: [], tags_all: false, tag_excluded: [] },
-                    })
-                }
-            >
+            <button type="button" onClick={() => run({ type: "filter", filter: none })}>
                 {t("filter.clear_tags")}
             </button>
             <fieldset>
@@ -74,33 +124,43 @@ function TagFilters({ ui, run }: Props) {
                 {mode(false, t("filter.any"))}
                 {mode(true, t("filter.all"))}
             </fieldset>
-            {ui.tag_options.map((tag) => (
-                <TagFilter key={tag.id} tag={tag} ui={ui} run={run} />
-            ))}
         </>
     );
 }
 
+function SteamTag({ tag, ui, run }: Props & { tag: Option }) {
+    return <TagFilter name={tag.name} state={useTagPick(tag.id, ui, run)} />;
+}
+
+function MyTag({ name, ui, run }: Props & { name: string }) {
+    return <TagFilter name={name} state={useMyTagPick(name, ui, run)} />;
+}
+
 /** One tag: checked includes it; "exclude" hides the games that have it. */
-function TagFilter({ tag, ui, run }: Props & { tag: Option }) {
-    const [pick, setPick] = useTagPick(tag.id, ui, run);
-    const excluded = pick === "tag_excluded";
+function TagFilter({
+    name,
+    state: [pick, setPick],
+}: {
+    name: string;
+    state: [TagPick, (to: TagPick) => void];
+}) {
+    const excluded = pick === "excluded";
     return (
         <div className="tag-filter">
             <label className={excluded ? "excluded" : undefined}>
                 <input
                     type="checkbox"
-                    checked={pick === "tag_ids"}
-                    onChange={(e) => setPick(e.target.checked ? "tag_ids" : null)}
+                    checked={pick === "included"}
+                    onChange={(e) => setPick(e.target.checked ? "included" : null)}
                 />
-                {tag.name}
+                {name}
             </label>
             <button
                 type="button"
                 className="tag"
-                aria-label={t("filter.exclude_tag", { tag: tag.name })}
+                aria-label={t("filter.exclude_tag", { tag: name })}
                 aria-pressed={excluded}
-                onClick={() => setPick(excluded ? null : "tag_excluded")}
+                onClick={() => setPick(excluded ? null : "excluded")}
             >
                 {t("filter.exclude")}
             </button>

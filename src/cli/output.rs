@@ -126,14 +126,31 @@ pub fn escape_json_controls(json: &str) -> String {
     out
 }
 
+/// The text with a ' in front of what a spreadsheet would run as a formula: at its start, and after
+/// each ";" and line break, where a spreadsheet that separates cells with ";" (Excel in German, for
+/// example) starts a new one, such as at the second of a game's tags or the second line of a note. A
+/// quote there counts too, as the formula could follow it. The quotes of csv_line are no help: they
+/// are only read at the start of a cell. A list in a note ("- one") gets the ' as well.
+fn defused(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut before = None;
+    for c in s.chars() {
+        let starts = matches!(before, None | Some(';' | '\n' | '\r'));
+        if starts && (FORMULA_START.contains(&c) || (c == '"' && before.is_some())) {
+            out.push('\'');
+        }
+        out.push(c);
+        before = Some(c);
+    }
+    no_controls(&out)
+}
+
 /// One CSV line, without its line end: a cell with a comma, a quote or a line break is put in
-/// quotes, and a text that starts like a formula gets a ' in front, so a spreadsheet shows it as
-/// text and runs nothing.
+/// quotes, and a text is defused, so a spreadsheet shows it as text and runs nothing.
 pub fn csv_line(cells: &[Cell]) -> String {
     let cells = cells.iter().map(|cell| {
         let text = match cell {
-            Cell::Text(s) if s.starts_with(FORMULA_START) => format!("'{}", no_controls(s)),
-            Cell::Text(s) => no_controls(s),
+            Cell::Text(s) => defused(s),
             Cell::Number(s) => s.clone(),
             Cell::Empty => String::new(),
         };
@@ -208,6 +225,32 @@ mod tests {
         assert!(!json.chars().any(char::is_control));
         let back: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(back, value, "the value is kept");
+    }
+
+    /// Where ";" separates the cells, as in Excel in German, a text is split at each one, and the
+    /// quotes around it, which then stand inside a cell, do not hold it together.
+    #[test]
+    fn csv_defuses_formulas_after_semicolons_and_line_breaks() {
+        for (text, want) in [
+            ("Deck;=1+1", "Deck;'=1+1"),
+            ("=a;+b;-c;@d;\te", "'=a;'+b;'-c;'@d;'\te"),
+            ("a;=b,c", "\"a;'=b,c\""),
+            // A doubled quote at the start is read as nothing, and the formula follows.
+            ("a;\"=1+1", "\"a;'\"\"=1+1\""),
+            // There, a line break in a note starts a new row.
+            ("a\n=1+1", "\"a\n'=1+1\""),
+            ("a\r\n=1+1", "\"a\r\n'=1+1\""),
+            ("a\r=1+1", "\"a\r'=1+1\""),
+            ("a\n\"=1+1", "\"a\n'\"\"=1+1\""),
+            (
+                "To do:\n- boss\n- 2=b\nend",
+                "\"To do:\n'- boss\n'- 2=b\nend\"",
+            ),
+            ("Steins;Gate; =a;b=c", "Steins;Gate; =a;b=c"),
+            ("a;", "a;"),
+        ] {
+            assert_eq!(csv_line(&[Cell::text(text)]), want);
+        }
     }
 
     #[test]

@@ -245,6 +245,8 @@ impl Pc {
             status: Some(Some(NoteStatus::Playing)),
             rating: Some(Some(4)),
             text: Some(Some("line one, \"two\"".into())),
+            add_tags: vec!["=short".into(), "Deck".into()],
+            ..NoteChange::default()
         };
         notes.change(ACCOUNT, &[10], &change, NOW).unwrap();
         drop(notes);
@@ -636,6 +638,7 @@ fn json_is_the_same_in_every_language() {
         "discount_percent",
         "region",
         "recent_earlier",
+        "my_tags",
     ];
     expected.sort_unstable();
     assert_eq!(fields, expected);
@@ -652,6 +655,7 @@ fn json_is_the_same_in_every_language() {
     assert_eq!(owned["status"], "playing");
     assert_eq!(owned["my_rating"], 4);
     assert_eq!(owned["note"], "line one, \"two\"");
+    assert_eq!(owned["my_tags"], json!(["=short", "Deck"]));
     assert_eq!(owned["playtime_minutes"], 1200);
     assert_eq!(owned["last_played_at"], 1_700_000_200);
     assert_eq!(
@@ -673,8 +677,9 @@ fn csv_quotes_and_defuses_formulas() {
         "appid,name,score,tags,rating_percent,review_count,updated_at,release_date,released_at,\
          playtime_minutes,recent_minutes,last_played_at,achievements_unlocked,achievements_total,\
          status,my_rating,note,price_cents,original_price_cents,discount_percent,region,players,\
-         recent_earlier"
+         recent_earlier,my_tags"
     );
+    assert!(lines[3].ends_with(",'=short;Deck"), "{}", lines[3]);
     assert!(
         lines[1].starts_with(&format!("40,{WIDE_NAME},")),
         "{}",
@@ -1142,6 +1147,81 @@ fn excluded_tags_stay_excluded_unless_asked_for() {
     );
 }
 
+/// --my-tag works as --tag does, on the user's own tags.
+#[test]
+fn own_tags_choose_games_and_are_shown() {
+    let pc = Pc::new("own-tags");
+    let mut notes = NotesStore::open(&pc.data().join("notes.sqlite")).unwrap();
+    let change = NoteChange {
+        add_tags: vec!["deck".into()],
+        ..NoteChange::default()
+    };
+    notes.change(ACCOUNT, &[20], &change, NOW).unwrap();
+    drop(notes);
+    let list = |args: &[&str]| {
+        let mut all = vec!["list", "--json", "--sort", "name"];
+        all.extend(args);
+        let mut ids = pc.bnh(&all).ids();
+        ids.sort_unstable();
+        ids
+    };
+    assert_eq!(list(&["--my-tag", "DECK"]), [10, 20]);
+    let both = ["--my-tag", "deck", "--my-tag", "=short"];
+    assert_eq!(list(&both), [10, 20]);
+    assert_eq!(list(&[&both[..], &["--all-tags"]].concat()), [10]);
+    assert_eq!(list(&["--my-tag", "deck", "--tag", "indie"]), [10]);
+    pc.settings(|s| {
+        s.filter.my_tags_excluded = vec!["Deck".into()];
+        s.filter.my_tags_all = true;
+    });
+    assert_eq!(list(&["--my-tag", "=short"]), [] as [u64; 0]);
+    assert_eq!(
+        list(&both),
+        [10, 20],
+        "asked for, so not excluded; any of them"
+    );
+    pc.settings(|s| {
+        s.filter = Default::default();
+        s.filter.my_tags = vec!["deck".into(), "=short".into()];
+    });
+    assert_eq!(list(&[]), [10, 20]);
+    assert_eq!(list(&["--all-tags"]), [10], "about the saved ones");
+
+    let run = pc.bnh(&["list", "--my-tag", "nope", "--my-tag", "deck"]);
+    assert_eq!(run.code, 1);
+    assert_eq!(run.err, "None of your own tags has this name: nope\n");
+
+    let table = pc.bnh(&["list"]).out;
+    assert!(table.lines().next().unwrap().contains("My tags"), "{table}");
+    assert!(table.contains("=short, Deck"), "{table}");
+    let none = pc.bnh(&["list", "--no-filter", "--tag", "Indie", "--unplayed"]);
+    assert_eq!(none.code, 0, "{}", none.err);
+    assert!(!none.out.contains("My tags"), "{}", none.out);
+    let shown = |id| {
+        let out = pc.bnh(&["show", id]).out;
+        let line = out.lines().find(|l| l.contains("My tags")).unwrap();
+        line.trim().trim_start_matches("My tags").trim().to_string()
+    };
+    assert_eq!(shown("10"), "=short, Deck");
+    assert_eq!(shown("30"), "Not set");
+}
+
+/// Data that a version before the user's own tags wrote: read-only, the table cannot be made.
+#[test]
+fn notes_from_before_own_tags_are_read() {
+    let pc = Pc::new("no-tags-table");
+    let path = pc.data().join("notes.sqlite");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("DROP TABLE my_tags").unwrap();
+    drop(conn);
+    let run = pc.bnh(&["show", "10", "--json"]);
+    assert_eq!(run.code, 0, "{}", run.err);
+    assert!(!run.err.contains("notes"), "{}", run.err);
+    let game: Value = serde_json::from_str(&run.out).unwrap();
+    assert_eq!(game["game"]["my_rating"], 4);
+    assert_eq!(game["game"]["my_tags"], json!([]));
+}
+
 #[test]
 fn long_names_and_tags_are_cut_in_the_table() {
     let pc = Pc::new("long");
@@ -1241,7 +1321,7 @@ fn time_that_may_be_from_before_the_period_is_marked() {
     for args in [&["list", "--csv"][..], &["show", "10", "--csv"]] {
         let csv = pc.bnh(args).out;
         let line = csv.lines().find(|l| l.starts_with("10,")).unwrap();
-        assert!(line.ends_with(",true"), "{args:?}: {line}");
+        assert!(line.ends_with(",true,'=short;Deck"), "{args:?}: {line}");
     }
 }
 

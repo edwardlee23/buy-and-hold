@@ -5,12 +5,13 @@ import { Dlc } from "./Dlc";
 import { History } from "./History";
 import { t, useLang } from "./i18n";
 import { focusList } from "./list";
+import { TagsField } from "./MyTags";
 import { News } from "./News";
 import { NoteFields } from "./NoteDialog";
 import { GameActionItems, PopupMenu } from "./PopupMenu";
 import { Picture } from "./Thumb";
 import type { Details, Option, Row, Run, Ui } from "./types";
-import { useTagPick } from "./useTagPick";
+import { type TagPick, useMyTagPick, useTagPick } from "./useTagPick";
 
 /** The details panel of one game; fetched again when the row changes. */
 export function DetailsPanel({
@@ -149,9 +150,29 @@ export function DetailsPanel({
             <div className="inline">
                 {details.tags.length === 0 && t("value.no_data")}
                 {details.tags.map((tag) => (
-                    <Tag key={tag.id} tag={tag} ui={ui} run={run} />
+                    <SteamTag key={tag.id} tag={tag} ui={ui} run={run} />
                 ))}
             </div>
+            {/* Without the notes the tags were not read either; why is said below. */}
+            {note && (
+                <>
+                    <h3>{t("details.my_tags")}</h3>
+                    <TagsField
+                        key={`tags-${note.account}-${note.id}`}
+                        tags={note.tags}
+                        known={ui.my_tags}
+                        save={(change) =>
+                            run({
+                                type: "save_note",
+                                account: note.account,
+                                id: note.id,
+                                change,
+                            })
+                        }
+                        chip={(name) => <OwnTag name={name} ui={ui} run={run} />}
+                    />
+                </>
+            )}
             <dl>
                 {details.fields.map((f) => (
                     <div key={f.id}>
@@ -194,17 +215,31 @@ export function DetailsPanel({
     );
 }
 
-function Tag({ tag, ui, run }: { tag: Option; ui: Ui; run: Run }) {
-    const [pick, setPick] = useTagPick(tag.id, ui, run);
-    const on = pick === "tag_ids";
+function SteamTag({ tag, ui, run }: { tag: Option; ui: Ui; run: Run }) {
+    return <Tag name={tag.name} state={useTagPick(tag.id, ui, run)} />;
+}
+
+function OwnTag({ name, ui, run }: { name: string; ui: Ui; run: Run }) {
+    return <Tag name={name} state={useMyTagPick(name, ui, run)} />;
+}
+
+/** A tag that a click adds to the filter or takes out of it. */
+function Tag({
+    name,
+    state: [pick, setPick],
+}: {
+    name: string;
+    state: [TagPick, (to: TagPick) => void];
+}) {
+    const on = pick === "included";
     return (
         <button
             type="button"
             className="tag"
             aria-pressed={on}
-            onClick={() => setPick(on ? null : "tag_ids")}
+            onClick={() => setPick(on ? null : "included")}
         >
-            {pick === "tag_excluded" ? t("details.tag_excluded", { tag: tag.name }) : tag.name}
+            {pick === "excluded" ? t("details.tag_excluded", { tag: name }) : name}
         </button>
     );
 }

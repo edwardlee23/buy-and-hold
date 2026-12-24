@@ -267,7 +267,7 @@ test("after a comment fails to save, a status changed elsewhere still shows and 
     // Change the status through the multi-selection.
     act(() => screen.getByRole("grid").focus());
     await user.keyboard("{Control>}a{/Control}");
-    await user.click(screen.getByRole("button", { name: "設定狀態與自評…" })); // cjk-ok: zh-TW wording
+    await user.click(screen.getByRole("button", { name: "設定狀態、自評與標籤…" })); // cjk-ok: zh-TW wording
     const dialog = within(screen.getByRole("dialog"));
     await user.click(dialog.getByRole("radio", { name: "玩到一半" })); // cjk-ok: zh-TW wording
     await user.click(dialog.getByRole("button", { name: "套用到 2 款" })); // cjk-ok: zh-TW wording

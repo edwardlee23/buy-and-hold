@@ -8,6 +8,7 @@ import { ErrorBar } from "./ErrorBar";
 import { LangContext, t } from "./i18n";
 import { KeyDialog } from "./KeyDialog";
 import { useSelected } from "./list";
+import { MyTagsDialog } from "./MyTags";
 import { NoteDialog } from "./NoteDialog";
 import { ScoreDialog } from "./ScoreDialog";
 import { SettingsDialog } from "./SettingsDialog";
@@ -256,10 +257,20 @@ export function App() {
                 {dialog === "stats" && (
                     <StatsDialog key={ui.account} close={() => setDialog(null)} />
                 )}
+                {dialog === "my_tags" && ui.account !== null && (
+                    <MyTagsDialog
+                        key={ui.account}
+                        account={ui.account}
+                        tags={ui.my_tags}
+                        run={run}
+                        close={() => setDialog(null)}
+                    />
+                )}
                 {bulk && many && account != null && (
                     <BulkDialog
                         count={selected.ids.size}
                         statuses={ui.statuses}
+                        known={ui.my_tags}
                         apply={(change) =>
                             run({ type: "bulk_note", account, ids: [...selected.ids], change })
                         }
@@ -271,6 +282,7 @@ export function App() {
                         key={note.id}
                         edit={note}
                         statuses={ui.statuses}
+                        known={ui.my_tags}
                         run={run}
                         close={() => setNote(null)}
                     />

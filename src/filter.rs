@@ -10,6 +10,7 @@ use std::ops::Range;
 use chrono::{Datelike, Local, Months, NaiveDate, NaiveTime, TimeZone};
 
 use crate::model::{Filter, GameRow};
+use crate::my_tags::key;
 use crate::region::Region;
 use crate::steam::appinfo::AppMetaMap;
 use crate::steam::collections::{Cond, GameFacts};
@@ -119,10 +120,43 @@ impl Filter {
             tag_ids: std::mem::take(&mut self.tag_ids),
             tags_all: self.tags_all,
             tag_excluded: std::mem::take(&mut self.tag_excluded),
+            my_tags: std::mem::take(&mut self.my_tags),
+            my_tags_all: self.my_tags_all,
+            my_tags_excluded: std::mem::take(&mut self.my_tags_excluded),
             legacy_tags: std::mem::take(&mut self.legacy_tags),
             name_query: std::mem::take(&mut self.name_query),
             ..Filter::default()
         };
+    }
+
+    /// Puts one of the user's own tags on one side of the filter, or on none.
+    pub fn set_my_tag(&mut self, name: &str, included: bool, excluded: bool) {
+        let wanted = key(name);
+        for (list, on) in [
+            (&mut self.my_tags, included),
+            (&mut self.my_tags_excluded, excluded),
+        ] {
+            list.retain(|name| key(name) != wanted);
+            if on {
+                list.push(name.to_string());
+            }
+        }
+    }
+
+    /// Follows the new name of one of the user's own tags; returns whether the old one was in the
+    /// filter. If the filter had the new name too, no game had that tag: it is taken only once.
+    pub fn rename_my_tag(&mut self, from: &str, to: &str) -> bool {
+        let (from, new) = (key(from), key(to));
+        let mut found = false;
+        for list in [&mut self.my_tags, &mut self.my_tags_excluded] {
+            if let Some(i) = list.iter().position(|name| key(name) == from) {
+                list[i] = to.trim().to_string();
+                let mut index = 0..;
+                list.retain(|name| index.next() == Some(i) || key(name) != new);
+                found = true;
+            }
+        }
+        found
     }
 }
 
@@ -340,6 +374,7 @@ mod tests {
             last_played: None,
             achievements: None,
             note: Default::default(),
+            my_tags: Vec::new(),
             price_wanted: false,
             price: None,
             wishlist_added: None,
@@ -1315,6 +1350,9 @@ mod tests {
             tag_ids: vec![19],
             tags_all: true,
             tag_excluded: vec![492],
+            my_tags: vec!["short".into()],
+            my_tags_all: true,
+            my_tags_excluded: vec!["Deck".into()],
             legacy_tags: vec!["Indie".into()],
             name_query: "mag".into(),
             ..Filter::default()
@@ -1346,6 +1384,37 @@ mod tests {
             assert_eq!(f.extra_count(), 1, "condition {i}: {f:?}");
             f.clear_extra();
             assert_eq!(f, base, "condition {i}");
+        }
+    }
+
+    #[test]
+    fn a_renamed_tag_keeps_its_place_and_is_there_once() {
+        let owned =
+            |names: &[&str]| -> Vec<String> { names.iter().map(|n| n.to_string()).collect() };
+        for (list, from, to, want) in [
+            (&["a", "B", "c"][..], "b", " D ", Some(&["a", "D", "c"][..])),
+            (&["d", "B", "c"], "b", "D", Some(&["D", "c"])),
+            (&["B", "x", "d"], "b", "D", Some(&["D", "x"])),
+            (&["b"], "B", "B", Some(&["B"])),
+            (&["a"], "b", "D", None),
+        ] {
+            for excluded in [false, true] {
+                let mut f = Filter::default();
+                let side = if excluded {
+                    &mut f.my_tags_excluded
+                } else {
+                    &mut f.my_tags
+                };
+                *side = owned(list);
+                assert_eq!(f.rename_my_tag(from, to), want.is_some(), "{list:?}");
+                let (this, other) = if excluded {
+                    (f.my_tags_excluded, f.my_tags)
+                } else {
+                    (f.my_tags, f.my_tags_excluded)
+                };
+                assert_eq!(this, owned(want.unwrap_or(list)));
+                assert!(other.is_empty());
+            }
         }
     }
 

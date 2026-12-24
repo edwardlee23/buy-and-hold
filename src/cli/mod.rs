@@ -24,6 +24,7 @@ use crate::env::{AppEnv, EnvProblem};
 use crate::history::{Bar, Period, PricePoint};
 use crate::i18n::{Lang, join, set_lang};
 use crate::model::{Filter, GameRow, SortField, SortKey};
+use crate::my_tags::key;
 use crate::notes::stars;
 use crate::settings::CollectionChoice;
 use crate::steam::paths::Account;
@@ -83,7 +84,7 @@ const PRINTED: &[Command] = &[
     Command::Accounts,
 ];
 
-const OPTIONS: [Spec; 20] = [
+const OPTIONS: [Spec; 21] = [
     spec("view", true, LIST),
     spec("collection", true, LIST),
     spec("wishlist", false, LIST),
@@ -91,6 +92,7 @@ const OPTIONS: [Spec; 20] = [
     spec("no-filter", false, LIST),
     spec("sort", true, LIST),
     spec("tag", true, LIST),
+    spec("my-tag", true, LIST),
     spec("all-tags", false, LIST),
     spec("unplayed", false, LIST),
     spec("installed", false, LIST),
@@ -115,7 +117,7 @@ const fn spec(name: &'static str, value: bool, commands: &'static [Command]) -> 
 }
 
 /// The options that may be given more than once: their values are collected.
-const REPEATABLE: [&str; 2] = ["sort", "tag"];
+const REPEATABLE: [&str; 3] = ["sort", "tag", "my-tag"];
 
 /// Only one of these chooses the list.
 const CHOICES: [&str; 3] = ["collection", "library", "wishlist"];
@@ -133,6 +135,7 @@ struct Options {
     no_filter: bool,
     sort: Vec<SortKey>,
     tags: Vec<String>,
+    my_tags: Vec<String>,
     all_tags: bool,
     unplayed: bool,
     installed: bool,
@@ -282,6 +285,7 @@ fn set_option(o: &mut Options, name: &str, value: OsString, shown: &str) -> Resu
             o.sort.push(key);
         }
         "tag" => o.tags.push(text.clone()),
+        "my-tag" => o.my_tags.push(text.clone()),
         "all-tags" => o.all_tags = true,
         "unplayed" => o.unplayed = true,
         "installed" => o.installed = true,
@@ -589,6 +593,12 @@ fn apply_options(app: &mut App, o: &Options) -> Result<(), Failure> {
             tags = join(&unknown)
         )));
     }
+    let own = app.my_tag_keys();
+    let mut my_tags = o.my_tags.clone();
+    my_tags.retain(|name| !own.contains(&key(name)));
+    if !my_tags.is_empty() {
+        return Err(Failure::Run(t!("my_tags.not_found", tags = join(&my_tags))));
+    }
     let s = app.settings_mut();
     if o.no_filter {
         s.filter = Filter::default();
@@ -604,8 +614,18 @@ fn apply_options(app: &mut App, o: &Options) -> Result<(), Failure> {
         f.tag_excluded.retain(|id| !tag_ids.contains(id));
         f.tag_ids = tag_ids;
         f.tags_all = o.all_tags;
-    } else if o.all_tags {
+    }
+    if !o.my_tags.is_empty() {
+        let wanted: Vec<String> = o.my_tags.iter().map(|name| key(name)).collect();
+        f.my_tags_excluded
+            .retain(|name| !wanted.contains(&key(name)));
+        f.my_tags.clone_from(&o.my_tags);
+        f.my_tags_all = o.all_tags;
+    }
+    // Without any tag given, it is about those of the view.
+    if o.all_tags && o.tags.is_empty() && o.my_tags.is_empty() {
         f.tags_all = true;
+        f.my_tags_all = true;
     }
     f.unplayed_only |= o.unplayed;
     f.installed_only |= o.installed;
@@ -657,13 +677,17 @@ fn list(
 }
 
 /// The columns of the table, by their ids in the app; price and discount only for a list with
-/// prices, players only when the app has fetched some within a day.
+/// prices, players only when the app has fetched some within a day, the user's own tags only when a
+/// game has one.
 fn game_table(rows: &[&GameRow]) -> Vec<String> {
     let mut ids = vec!["name", "score", "tags", "rating"];
     if rows.iter().any(|r| r.players.is_some()) {
         ids.push("players");
     }
     ids.extend(["released", "playtime", "last_played", "status"]);
+    if rows.iter().any(|r| !r.my_tags.is_empty()) {
+        ids.push("my_tags");
+    }
     if rows.iter().any(|r| r.price_wanted) {
         ids.extend(["price", "discount"]);
     }
@@ -681,7 +705,7 @@ fn game_table(rows: &[&GameRow]) -> Vec<String> {
                 let text = &texts[index(id) - 1];
                 line.push(match *id {
                     "name" => fit(text, NAME_WIDTH),
-                    "tags" => fit(text, TAGS_WIDTH),
+                    "tags" | "my_tags" => fit(text, TAGS_WIDTH),
                     _ => text.clone(),
                 });
             }
@@ -730,6 +754,8 @@ struct Game<'a> {
     players: Option<u32>,
     /// Some of recent_minutes may be from before its 30 days.
     recent_earlier: Option<bool>,
+    /// The user's own tags.
+    my_tags: &'a [String],
 }
 
 impl<'a> Game<'a> {
@@ -759,11 +785,12 @@ impl<'a> Game<'a> {
             region: r.price.map(|p| p.region.code()),
             players: r.players,
             recent_earlier: r.recent_min.map(|_| r.recent_earlier),
+            my_tags: &r.my_tags,
         }
     }
 
-    /// The same fields as in JSON, in the same order; tags joined with ";". A new field goes last,
-    /// for scripts that read the CSV by position.
+    /// The same fields as in JSON, in the same order; tags joined with ";" (a name may have one too:
+    /// JSON keeps the names apart). A new field goes last, for scripts that read the CSV by position.
     fn cells(&self) -> Vec<Cell> {
         vec![
             Cell::number(self.appid),
@@ -789,12 +816,13 @@ impl<'a> Game<'a> {
             Cell::opt_text(self.region),
             Cell::opt(self.players),
             Cell::opt(self.recent_earlier),
+            Cell::text(self.my_tags.join(";")),
         ]
     }
 }
 
 /// The CSV header: the field names of Game, in its order (a test holds them together).
-const GAME_FIELDS: [&str; 23] = [
+const GAME_FIELDS: [&str; 24] = [
     "appid",
     "name",
     "score",
@@ -818,6 +846,7 @@ const GAME_FIELDS: [&str; 23] = [
     "region",
     "players",
     "recent_earlier",
+    "my_tags",
 ];
 
 fn write_json(out: &mut dyn Write, value: &impl Serialize) -> Result<(), Failure> {
@@ -949,6 +978,11 @@ fn show(
     field(
         column_label("my_rating"),
         rating.unwrap_or_else(|| t!("note.not_set")),
+    );
+    let my_tags = (!row.my_tags.is_empty()).then(|| join(&row.my_tags));
+    field(
+        column_label("my_tags"),
+        my_tags.unwrap_or_else(|| t!("note.not_set")),
     );
     field(
         t!("note.text_label"),

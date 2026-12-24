@@ -1,7 +1,8 @@
 import { useId } from "react";
 import { Dialog } from "./Dialog";
 import { t } from "./i18n";
-import type { NoteEdit, Run, Ui } from "./types";
+import { NoteTags } from "./MyTags";
+import type { MyTag, NoteEdit, Run, Ui } from "./types";
 import { useNoteDraft } from "./useNoteDraft";
 
 export const RATINGS = [1, 2, 3, 4, 5];
@@ -12,11 +13,16 @@ type Props = {
     run: Run;
 };
 
-export function NoteDialog({ close, ...props }: Props & { close: () => void }) {
+export function NoteDialog({
+    close,
+    known,
+    ...props
+}: Props & { known: MyTag[]; close: () => void }) {
     return (
         <Dialog title={t("note.edit_title", { game: props.edit.name })} close={close}>
             {/* Fetched when the dialog opened and never updated, so the typed text always shows. */}
             <NoteFields {...props} version={0} />
+            <NoteTags edit={props.edit} known={known} run={props.run} />
         </Dialog>
     );
 }

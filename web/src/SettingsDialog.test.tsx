@@ -209,7 +209,7 @@ test("the number of selected games in English and German", async () => {
     await user.click(screen.getByRole("gridcell", { name: "Game 2" }));
     await user.keyboard("{/Control}");
     expect(screen.getByText("2 games selected")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Set status and rating…" }));
+    await user.click(screen.getByRole("button", { name: "Set status, rating and tags…" }));
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByText(/^What was set before for these 2 games is replaced/)).toBeTruthy();
     expect(dialog.getByRole("button", { name: "Apply to 2 games" })).toBeTruthy();

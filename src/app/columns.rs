@@ -14,7 +14,7 @@ use crate::region::Region;
 use crate::t;
 
 /// Sortable columns, in the order of the "+ add level" menu.
-pub const ALL_FIELDS: [SortField; 17] = [
+pub const ALL_FIELDS: [SortField; 18] = [
     SortField::Name,
     SortField::Score,
     SortField::Tag,
@@ -29,6 +29,7 @@ pub const ALL_FIELDS: [SortField; 17] = [
     SortField::Achievements,
     SortField::Status,
     SortField::MyRating,
+    SortField::MyTag,
     SortField::Price,
     SortField::Discount,
     SortField::WishlistAdded,
@@ -49,7 +50,7 @@ const fn column(id: &'static str, field: Option<SortField>) -> ColumnDef {
 
 /// The table's columns, in the order that they have until the user moves one. The cells of a row
 /// always keep this order (see cell_index).
-pub const COLUMNS: [ColumnDef; 16] = [
+pub const COLUMNS: [ColumnDef; 17] = [
     column("thumbnail", None),
     column("name", Some(SortField::Name)),
     column("score", Some(SortField::Score)),
@@ -64,6 +65,7 @@ pub const COLUMNS: [ColumnDef; 16] = [
     column("achievements", Some(SortField::Achievements)),
     column("status", Some(SortField::Status)),
     column("my_rating", Some(SortField::MyRating)),
+    column("my_tags", Some(SortField::MyTag)),
     column("price", Some(SortField::Price)),
     column("discount", Some(SortField::Discount)),
 ];
@@ -165,6 +167,7 @@ pub fn column_label(id: &'static str) -> String {
         "achievements" => t!("column.achievements"),
         "status" => t!("column.status"),
         "my_rating" => t!("column.my_rating"),
+        "my_tags" => t!("column.my_tags"),
         "price" => t!("column.price"),
         "discount" => t!("column.discount"),
         other => other.to_string(),
@@ -187,6 +190,7 @@ pub fn field_label(f: SortField) -> String {
         SortField::Achievements => t!("sort.achievements"),
         SortField::Status => t!("column.status"),
         SortField::MyRating => t!("column.my_rating"),
+        SortField::MyTag => t!("column.my_tags"),
         SortField::Price => t!("column.price"),
         SortField::Discount => t!("column.discount"),
         SortField::WishlistAdded => t!("sort.wishlist_added"),
@@ -200,7 +204,11 @@ pub fn default_key(field: SortField) -> SortKey {
         field,
         descending: !matches!(
             field,
-            SortField::Name | SortField::Tag | SortField::Status | SortField::Price
+            SortField::Name
+                | SortField::Tag
+                | SortField::Status
+                | SortField::MyTag
+                | SortField::Price
         ),
     }
 }
@@ -210,7 +218,7 @@ pub fn default_key(field: SortField) -> SortKey {
 pub fn direction_label(key: SortKey) -> String {
     let d = key.descending;
     match key.field {
-        SortField::Name | SortField::Tag => {
+        SortField::Name | SortField::Tag | SortField::MyTag => {
             if d {
                 t!("sort.dir.z_a")
             } else {
@@ -354,11 +362,12 @@ mod tests {
         let odd = strings(&["price", "no_such", "price", "name", "Price", "thumbnail"]);
         let mut want = vec!["thumbnail", "name", "score", "tags", "rating", "players"];
         want.extend(["updated", "released", "playtime", "recent", "last_played"]);
-        want.extend(["achievements", "status", "my_rating", "price", "discount"]);
+        want.extend(["achievements", "status", "my_rating", "my_tags"]);
+        want.extend(["price", "discount"]);
         assert_eq!(ids(&in_order(&odd))[..2], ["thumbnail", "name"]);
         let got = ids(&in_order(&odd));
         assert_eq!(got.len(), COLUMNS.len());
-        assert_eq!(got.iter().position(|id| *id == "price"), Some(14));
+        assert_eq!(got.iter().position(|id| *id == "price"), Some(15));
         assert_eq!(got, want);
         // With only two of them saved, the others still come after the one they follow.
         let two = strings(&["discount", "score"]);
@@ -394,7 +403,7 @@ mod tests {
         ] {
             assert_eq!(move_from(&[], id, up), None, "{id} {up}");
         }
-        let last = with_moved("discount", 14);
+        let last = with_moved("discount", 15);
         assert_eq!(move_from(&[], "discount", true), Some(strings(&last)));
     }
 
@@ -402,7 +411,7 @@ mod tests {
     fn cells_leave_out_the_thumbnail() {
         assert_eq!(cell_index("thumbnail"), None);
         assert_eq!(cell_index("name"), Some(0));
-        assert_eq!(cell_index("discount"), Some(14));
+        assert_eq!(cell_index("discount"), Some(15));
         assert_eq!(cell_index("no_such"), None);
     }
 
@@ -438,6 +447,7 @@ mod tests {
                 players: None,
                 price_trend: None,
                 note: Default::default(),
+                my_tags: Vec::new(),
                 score: None,
             };
             let (a, b) = (row(Some(1_700_000_000)), row(Some(1_700_100_000)));
@@ -515,6 +525,7 @@ mod tests {
             (Achievements, "Low to high", "High to low"),
             (Status, "Want to play first", "Abandoned first"),
             (MyRating, "Low to high", "High to low"),
+            (MyTag, "A to Z", "Z to A"),
             (Price, "Low to high", "High to low"),
             (Discount, "Low to high", "High to low"),
             (WishlistAdded, "Oldest first", "Newest first"),
@@ -574,6 +585,7 @@ mod tests {
                 "成就完成度",       // cjk-ok: zh-TW wording
                 "狀態",             // cjk-ok: zh-TW wording
                 "自評",             // cjk-ok: zh-TW wording
+                "自訂標籤",         // cjk-ok: zh-TW wording
                 "價格",             // cjk-ok: zh-TW wording
                 "折扣",             // cjk-ok: zh-TW wording
                 "加入願望清單時間", // cjk-ok: zh-TW wording
@@ -596,6 +608,7 @@ mod tests {
                 "Achievement progress",
                 "Status",
                 "My rating",
+                "My tags",
                 "Price",
                 "Discount",
                 "Added to wishlist",

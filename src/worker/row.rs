@@ -97,6 +97,7 @@ pub fn row_from_cache(
         achievements: None,
         // Notes come from notes.sqlite; the UI fills them in.
         note: Default::default(),
+        my_tags: Vec::new(),
         price_wanted: false,
         price: None,
         wishlist_added: None,

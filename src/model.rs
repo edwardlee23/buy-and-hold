@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::filter::{Bounds, FilterContext, extra_matches};
 use crate::history::PriceTrend;
+use crate::my_tags::key;
 pub use crate::notes::{Note, NoteStatus};
 use crate::region::Region;
 pub use crate::steam::achievements::Achievements;
@@ -86,6 +87,8 @@ pub struct GameRow {
     pub achievements: Option<Achievements>,
     /// The user's own note (status, rating, remark; see notes.rs); empty when not set.
     pub note: Note,
+    /// The user's own tags (see my_tags.rs), in display order.
+    pub my_tags: Vec<String>,
     /// Whether this game shows a price: only for games on the wishlist that are not owned; when
     /// false, the price and discount columns are blank.
     pub price_wanted: bool,
@@ -124,6 +127,7 @@ impl GameRow {
             achievements: None,
             score: None,
             note: Default::default(),
+            my_tags: Vec::new(),
             price_wanted: false,
             price: None,
             wishlist_added: None,
@@ -203,6 +207,8 @@ pub enum SortField {
     Status,
     /// The rating of the note.
     MyRating,
+    /// The first of the user's own tags.
+    MyTag,
     /// Price (games on the wishlist that are not owned).
     Price,
     /// Discount percentage.
@@ -235,15 +241,19 @@ fn cmp_opt<T>(
     }
 }
 
-/// Order of tags: by name without regard to case, then by the exact name and the ID. The lower case
-/// is compared as it is made: a sort compares too often to build two strings each time.
-pub fn cmp_tags(a: &Tag, b: &Tag) -> Ordering {
-    fn lower(t: &Tag) -> impl Iterator<Item = char> {
-        t.name.chars().flat_map(char::to_lowercase)
+/// Order of tag names, Steam's and the user's own: without regard to case, then by the exact name.
+/// The lower case is compared as it is made: a sort compares too often to build two strings each
+/// time.
+pub fn cmp_tag_names(a: &str, b: &str) -> Ordering {
+    fn lower(name: &str) -> impl Iterator<Item = char> {
+        name.chars().flat_map(char::to_lowercase)
     }
-    (lower(a).cmp(lower(b)))
-        .then_with(|| a.name.cmp(&b.name))
-        .then(a.id.cmp(&b.id))
+    lower(a).cmp(lower(b)).then_with(|| a.cmp(b))
+}
+
+/// Order of tags: by name, then by the ID.
+pub fn cmp_tags(a: &Tag, b: &Tag) -> Ordering {
+    cmp_tag_names(&a.name, &b.name).then(a.id.cmp(&b.id))
 }
 
 fn cmp_key(
@@ -290,6 +300,9 @@ fn cmp_key(
             |x, y| x.cmp(y),
         ),
         SortField::MyRating => cmp_opt(a.note.rating, b.note.rating, d, |x, y| x.cmp(y)),
+        SortField::MyTag => cmp_opt(a.my_tags.first(), b.my_tags.first(), d, |x, y| {
+            cmp_tag_names(x, y)
+        }),
         // Free (0) is data, and comes first when ascending.
         SortField::Price => cmp_opt(
             a.price.map(|p| p.final_cents),
@@ -360,6 +373,14 @@ pub struct Filter {
     /// Games with any of these tags are not shown; never overlaps tag_ids.
     #[serde(default)]
     pub tag_excluded: Vec<u32>,
+    /// The same three for the user's own tags. By name, compared without regard to case: an ID
+    /// would mean another tag after a restore on another computer.
+    #[serde(default)]
+    pub my_tags: Vec<String>,
+    #[serde(default)]
+    pub my_tags_all: bool,
+    #[serde(default)]
+    pub my_tags_excluded: Vec<String>,
     /// English tag names stored by older versions (the SteamSpy era); replaced by tag_ids and
     /// cleared once the English tag list of Steam has arrived.
     #[serde(default, rename = "tags", skip_serializing_if = "Vec::is_empty")]
@@ -450,27 +471,36 @@ pub fn migrate_legacy_tags(f: &mut Filter, english: &[(u32, String)]) -> Vec<Str
     unmatched
 }
 
-/// The tag condition. A row without tag data yet does not match when tags are chosen, and is only
-/// kept when tags are excluded (it is not known whether it has that tag).
-fn tags_match(r: &GameRow, f: &Filter) -> bool {
-    let has = |id: &u32| r.tags.iter().any(|t| t.id == *id);
-    let included = if f.tags_all {
-        f.tag_ids.iter().all(has)
+/// The condition on tags, Steam's or the user's own; has tells whether the row has a tag. A row
+/// without tag data yet does not match when tags are chosen, and is only kept when tags are excluded
+/// (it is not known whether it has that tag).
+fn tags_match<T>(has: impl Fn(&T) -> bool, chosen: &[T], all: bool, excluded: &[T]) -> bool {
+    let included = if all {
+        chosen.iter().all(&has)
     } else {
-        f.tag_ids.is_empty() || f.tag_ids.iter().any(has)
+        chosen.is_empty() || chosen.iter().any(&has)
     };
-    included && !f.tag_excluded.iter().any(has)
+    included && !excluded.iter().any(has)
 }
 
 /// Filters; `kind == None` (data not fetched yet) counts as a game.
 pub fn filter_rows<'a>(rows: &'a [GameRow], f: &Filter, ctx: &FilterContext) -> Vec<&'a GameRow> {
     let query = f.name_query.trim().to_lowercase();
     let bounds = Bounds::of(f, chrono::Local::now().date_naive());
+    let keys = |names: &[String]| -> Vec<String> { names.iter().map(|n| key(n)).collect() };
+    let (mine, mine_excluded) = (keys(&f.my_tags), keys(&f.my_tags_excluded));
     rows.iter()
         .filter(|r| query.is_empty() || r.name.to_lowercase().contains(&query))
         .filter(|r| !f.unplayed_only || r.playtime_min == 0)
         .filter(|r| f.show_non_games || r.kind.as_deref().is_none_or(|k| k == "game"))
-        .filter(|r| tags_match(r, f))
+        .filter(|r| {
+            let has = |id: &u32| r.tags.iter().any(|t| t.id == *id);
+            tags_match(has, &f.tag_ids, f.tags_all, &f.tag_excluded)
+        })
+        .filter(|r| {
+            let has = |wanted: &String| r.my_tags.iter().any(|name| key(name) == *wanted);
+            tags_match(has, &mine, f.my_tags_all, &mine_excluded)
+        })
         .filter(|r| extra_matches(r, f, ctx, &bounds))
         .collect()
 }
@@ -499,6 +529,7 @@ mod tests {
             last_played: None,
             achievements: None,
             note: Default::default(),
+            my_tags: Vec::new(),
             price_wanted: false,
             price: None,
             wishlist_added: None,
@@ -692,6 +723,7 @@ mod tests {
             SortField::Achievements => [3, 5, 4, 2],
             SortField::Status => [4, 2, 3, 5],
             SortField::MyRating => [4, 2, 5, 3],
+            SortField::MyTag => [5, 4, 3, 2],
             SortField::Price => [4, 3, 2, 5],
             SortField::Discount => [4, 3, 5, 2],
             SortField::WishlistAdded => [4, 5, 2, 3],
@@ -745,6 +777,7 @@ mod tests {
                 );
             }
             SortField::MyRating => r.note.rating = Some(1 + small),
+            SortField::MyTag => r.my_tags = vec![["a", "B", "c", "D"][rank].into()],
             SortField::Price => price.final_cents = 10_000 + u64::from(n),
             SortField::Discount => price.discount_pct = 20 + small,
         }
@@ -1064,6 +1097,60 @@ mod tests {
                 .map(|r| r.appid)
                 .collect();
             assert_eq!(out, want, "{f:?}");
+        }
+    }
+
+    /// The user's own tags filter in the same way, by name without regard to case, and apart from
+    /// Steam's.
+    #[test]
+    fn own_tags_filter_like_steam_tags() {
+        let rows: Vec<GameRow> = [&["Deck", "short"][..], &["short"], &["Übung", "Deck"], &[]]
+            .iter()
+            .zip(1..)
+            .map(|(names, id)| {
+                let mut r = row(id, "x", &[(19, "Deck")], None);
+                r.my_tags = names.iter().map(|n| n.to_string()).collect();
+                r
+            })
+            .collect();
+        for (chosen, my_tags_all, excluded, want) in [
+            (&["DECK", "Short "][..], false, &[][..], &[1, 2, 3][..]),
+            (&["DECK", "Short "], true, &[], &[1]),
+            (&["übung"], false, &[], &[3]),
+            (&[], true, &["deck"], &[2, 4]),
+            (&["deck"], false, &["ÜBUNG"], &[1]),
+            (&["gone"], false, &[], &[]),
+        ] {
+            let owned = |names: &[&str]| names.iter().map(|n| n.to_string()).collect();
+            let f = Filter {
+                my_tags: owned(chosen),
+                my_tags_all,
+                my_tags_excluded: owned(excluded),
+                ..Filter::default()
+            };
+            let out: Vec<u32> = filter_rows(&rows, &f, &FilterContext::default())
+                .iter()
+                .map(|r| r.appid)
+                .collect();
+            assert_eq!(out, want, "{f:?}");
+        }
+    }
+
+    #[test]
+    fn own_tags_sort_by_the_first_with_missing_last() {
+        let mut rows: Vec<GameRow> = [&["b"][..], &[], &["A", "z"], &["a"]]
+            .iter()
+            .zip(1..)
+            .map(|(names, id)| {
+                let mut r = row(id, "x", &[], None);
+                r.my_tags = names.iter().map(|n| n.to_string()).collect();
+                r
+            })
+            .collect();
+        for (descending, want) in [(false, [3, 4, 1, 2]), (true, [1, 4, 3, 2])] {
+            sort_rows(&mut rows, &[key(SortField::MyTag, descending)]);
+            let ids: Vec<u32> = rows.iter().map(|r| r.appid).collect();
+            assert_eq!(ids, want);
         }
     }
 

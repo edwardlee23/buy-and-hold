@@ -17,6 +17,7 @@ mod game_history;
 pub mod handoff;
 mod key;
 mod menus;
+mod my_tags;
 mod news;
 mod notes;
 mod players;
@@ -48,6 +49,7 @@ use crate::fetch::parse::{OwnedGame, WishlistItem, parse_owned_games, parse_tag_
 use crate::history::{History, PlaySource};
 use crate::i18n::{Lang, join, lang};
 use crate::model::{GameRow, Tag, migrate_legacy_tags};
+use crate::my_tags::TagMap;
 use crate::notes::{NoteMap, NotesStore};
 use crate::secrets::KeyStore;
 use crate::settings::{
@@ -183,6 +185,8 @@ pub struct App {
     handoff: Option<Handoff>,
     /// The current account's personal notes; read again when switching accounts.
     notes: Source<NoteMap>,
+    /// The current account's own tags, read together with its notes; empty when they were not read.
+    my_tags: TagMap,
     /// The notes database; None means it could not be opened, so no editing this run.
     note_store: Option<NotesStore>,
     /// Records of daily play time.
@@ -351,6 +355,7 @@ impl App {
             notice: None,
             handoff: None,
             notes: Source::NotLoaded,
+            my_tags: TagMap::new(),
             note_store,
             history,
             notes_closed_for_update: false,

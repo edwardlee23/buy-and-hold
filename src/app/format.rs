@@ -249,8 +249,8 @@ pub fn score_share(score: f64) -> u8 {
     score.round().clamp(0.0, 100.0) as u8
 }
 
-/// Text of each column: the 15 columns other than the thumbnail.
-pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 15] {
+/// Text of each column: the 16 columns other than the thumbnail.
+pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 16] {
     // Owned rows (no price wanted): the price and discount columns are blank.
     let price = |f: fn(&Price) -> String| {
         if r.price_wanted {
@@ -296,6 +296,7 @@ pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 15] {
         // The note is what the user typed; without one it is blank, not "no data".
         format_status(&r.note),
         r.note.rating.map(stars).unwrap_or_default(),
+        join(&r.my_tags),
         price(format_price),
         price(format_discount),
     ]
@@ -420,6 +421,7 @@ mod tests {
             last_played: None,
             achievements: None,
             note: Default::default(),
+            my_tags: Vec::new(),
             price_wanted: false,
             price: None,
             wishlist_added: None,
@@ -524,18 +526,26 @@ mod tests {
     }
 
     #[test]
+    fn own_tags_cell() {
+        let mut r = blank_row();
+        assert_eq!(cell_texts(&r, Pending::default())[13], "");
+        r.my_tags = vec!["Deck".into(), "short".into()];
+        assert_eq!(cell_texts(&r, Pending::default())[13], "Deck, short");
+    }
+
+    #[test]
     fn price_cells() {
         with_lang(Lang::ZhTw, || {
             let mut r = blank_row();
             let t = cell_texts(&r, Pending::default());
-            assert_eq!((t[13].as_str(), t[14].as_str()), ("", ""), "owned: blank");
+            assert_eq!((t[14].as_str(), t[15].as_str()), ("", ""), "owned: blank");
             r.price_wanted = true;
             let pending = Pending {
                 price: true,
                 ..Pending::default()
             };
-            assert_eq!(cell_texts(&r, pending)[13], "…");
-            assert_eq!(cell_texts(&r, Pending::default())[14], "無資料"); // cjk-ok: zh-TW wording
+            assert_eq!(cell_texts(&r, pending)[14], "…");
+            assert_eq!(cell_texts(&r, Pending::default())[15], "無資料"); // cjk-ok: zh-TW wording
             let price = |original_cents, final_cents, discount_pct| {
                 Some(Price {
                     region: Region::Tw,
@@ -547,13 +557,13 @@ mod tests {
             };
             r.price = price(159_900, 47_900, 70);
             let t = cell_texts(&r, Pending::default());
-            assert_eq!(t[13], "NT$ 479（原價 NT$ 1,599）"); // cjk-ok: zh-TW wording
-            assert_eq!(t[14], "-70%");
+            assert_eq!(t[14], "NT$ 479（原價 NT$ 1,599）"); // cjk-ok: zh-TW wording
+            assert_eq!(t[15], "-70%");
             r.price = price(39_800, 39_800, 0);
             let t = cell_texts(&r, Pending::default());
-            assert_eq!((t[13].as_str(), t[14].as_str()), ("NT$ 398", "0%"));
+            assert_eq!((t[14].as_str(), t[15].as_str()), ("NT$ 398", "0%"));
             r.price = price(0, 0, 0);
-            assert_eq!(cell_texts(&r, Pending::default())[13], "免費"); // cjk-ok: zh-TW wording
+            assert_eq!(cell_texts(&r, Pending::default())[14], "免費"); // cjk-ok: zh-TW wording
             assert_eq!(format_cents(Region::Tw, 12_345), "NT$ 123.45");
             // In the currency of the price's region.
             r.price = Some(Price {
@@ -562,14 +572,14 @@ mod tests {
             });
             let t = cell_texts(&r, Pending::default());
             assert_eq!(
-                (t[13].as_str(), t[14].as_str()),
+                (t[14].as_str(), t[15].as_str()),
                 ("9,99 €（原價 19,99 €）", "-50%") // cjk-ok: zh-TW wording
             );
             r.price = Some(Price {
                 region: Region::Us,
                 ..price(0, 0, 0).unwrap()
             });
-            assert_eq!(cell_texts(&r, Pending::default())[13], "免費"); // cjk-ok: zh-TW wording
+            assert_eq!(cell_texts(&r, Pending::default())[14], "免費"); // cjk-ok: zh-TW wording
         });
     }
 

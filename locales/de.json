@@ -41,6 +41,7 @@
     "column.achievements": "Errungenschaften",
     "column.status": "Status",
     "column.my_rating": "Eigene Wertung",
+    "column.my_tags": "Eigene Tags",
     "column.price": "Preis",
     "column.discount": "Rabatt",
     "sort.rating": "Positiv (%)",
@@ -85,6 +86,12 @@
     "tag_filter.excluded": "Tags: ohne {excluded}",
     "tag_filter.any_excluded": "Tags: {tags}; ohne {excluded}",
     "tag_filter.all_excluded": "Tags: alle von {tags}; ohne {excluded}",
+    "my_tag_filter.none": "Eigene Tags: beliebig",
+    "my_tag_filter.any": "Eigene Tags: {tags}",
+    "my_tag_filter.all": "Eigene Tags: alle von {tags}",
+    "my_tag_filter.excluded": "Eigene Tags: ohne {excluded}",
+    "my_tag_filter.any_excluded": "Eigene Tags: {tags}; ohne {excluded}",
+    "my_tag_filter.all_excluded": "Eigene Tags: alle von {tags}; ohne {excluded}",
     "games.all": {
         "one": "{count} Spiel",
         "other": "{count} Spiele"
@@ -197,6 +204,19 @@
     "notes.import.bad_version": "Nicht unterstützte Version der Importdatei: {version}",
     "notes.import.bad_rating": "Die Wertung von appid {appid} liegt nicht zwischen 1 und {max}",
     "notes.import.repeated": "appid {appid} steht mehrmals in der Importdatei",
+    "notes.with_tags": {
+        "one": "{result}. Eigene Tags zu {count} Spiel sind enthalten",
+        "other": "{result}. Eigene Tags zu {count} Spielen sind enthalten"
+    },
+    "notes.import.bad_tag": "Ein eigener Tag von appid {appid} ist nicht verwendbar: {error}",
+    "my_tags.empty": "ein Tag braucht einen Namen",
+    "my_tags.too_long": "ein Tag darf höchstens {max} Zeichen lang sein",
+    "my_tags.control": "ein Tag darf keine Zeilenumbrüche oder anderen Steuerzeichen enthalten",
+    "my_tags.too_many": "ein Spiel kann höchstens {max} eigene Tags haben",
+    "my_tags.name_taken": "einen eigenen Tag namens „{name}“ gibt es bereits",
+    "my_tags.not_found": "Kein eigener Tag hat diesen Namen: {tags}",
+    "my_tags.rename_failed": "Der Tag konnte nicht umbenannt werden; nichts wurde geändert: {error}",
+    "my_tags.delete_failed": "Der Tag konnte nicht gelöscht werden; nichts wurde geändert: {error}",
     "export.no_file_name": "Bitte einen Dateinamen eingeben",
     "export.no_folder": "Der Ordner {path} wurde nicht gefunden: {error}",
     "export.into_steam": "In den Steam-Ordner kann nicht exportiert werden",
@@ -227,6 +247,7 @@
     "settings.backed_up_before_save": "Die ursprüngliche Einstellungsdatei wurde als {path} gesichert",
     "settings.save_failed": "Die Einstellungen konnten nicht gespeichert werden; später folgt ein neuer Versuch: {error}",
     "backup.bad_note": "Notiz Nr. {number} ist ungültig: {error}",
+    "backup.bad_my_tag": "Eigener Tag Nr. {number} ist ungültig: {error}",
     "backup.bad_play_record": "Spielzeit-Eintrag Nr. {number} ist ungültig: {error}",
     "backup.bad_read_day": "Abfragedatum Nr. {number} ist ungültig: {error}",
     "backup.bad_price_record": "Preiseintrag Nr. {number} ist ungültig: {error}",
@@ -262,6 +283,7 @@
         "one": "Notizen: {count} Spiel ({added} neu, {replaced} überschrieben)",
         "other": "Notizen: {count} Spiele ({added} neu, {replaced} überschrieben)"
     },
+    "restore.summary.my_tags": "Eigene Tags: {number} ({added} neu)",
     "restore.summary.play_records": "Spielzeit-Einträge: {number}",
     "restore.summary.price_records": "Preiseinträge: {number}",
     "restore.summary.settings": {
@@ -642,8 +664,8 @@
     "sort.dir.high_low": "Absteigend",
     "sort.dir.first": "{value} zuerst",
     "menu.edit_many": {
-        "one": "Status und Wertung für {count} Spiel festlegen …",
-        "other": "Status und Wertung für {count} Spiele festlegen …"
+        "one": "Status, Wertung und Tags für {count} Spiel festlegen …",
+        "other": "Status, Wertung und Tags für {count} Spiele festlegen …"
     },
     "menu.edit_note": "Notiz bearbeiten …",
     "menu.edit_this_note": "Notiz zu diesem Spiel bearbeiten …",
@@ -660,21 +682,22 @@
         "one": "{count} Spiel ausgewählt",
         "other": "{count} Spiele ausgewählt"
     },
-    "bulk.edit": "Status und Wertung festlegen …",
+    "bulk.edit": "Status, Wertung und Tags festlegen …",
     "bulk.clear": "Auswahl aufheben",
     "bulk.title": {
-        "one": "Status und Wertung für {count} Spiel festlegen",
-        "other": "Status und Wertung für {count} Spiele festlegen"
+        "one": "Status, Wertung und Tags für {count} Spiel festlegen",
+        "other": "Status, Wertung und Tags für {count} Spiele festlegen"
     },
     "bulk.warning": {
-        "one": "Die bisherigen Angaben zu diesem {count} Spiel werden ersetzt; das lässt sich nicht rückgängig machen. Der Notiztext bleibt unverändert.",
-        "other": "Die bisherigen Angaben zu diesen {count} Spielen werden ersetzt; das lässt sich nicht rückgängig machen. Die Notiztexte bleiben unverändert."
+        "one": "Die bisherigen Angaben zu diesem {count} Spiel werden ersetzt; das lässt sich nicht rückgängig machen. Der Notiztext und die anderen Tags bleiben unverändert.",
+        "other": "Die bisherigen Angaben zu diesen {count} Spielen werden ersetzt; das lässt sich nicht rückgängig machen. Die Notiztexte und die anderen Tags bleiben unverändert."
     },
     "bulk.apply": {
         "one": "Auf {count} Spiel anwenden",
         "other": "Auf {count} Spiele anwenden"
     },
     "bulk.unchanged": "Nicht ändern",
+    "bulk.remove_tag": "Eigenen Tag entfernen",
     "note.edit_title": "Notiz bearbeiten: {game}",
     "note.status_label": "Status",
     "note.rating_label": "Eigene Wertung",
@@ -688,6 +711,7 @@
     "details.force": "Daten neu abrufen",
     "details.tags": "Tags (Klick fügt zum Filter hinzu, erneuter Klick entfernt)",
     "details.tag_excluded": "{tag} (ausgeschlossen)",
+    "details.my_tags": "Eigene Tags (Klick fügt zum Filter hinzu, erneuter Klick entfernt)",
     "details.score": "Punkte im Einzelnen",
     "details.note": "Notiz",
     "news.title": "Neuigkeiten",
@@ -756,6 +780,23 @@
     "score.remove_tag": "{tag} entfernen",
     "score.add_tag": "Tag hinzufügen",
     "score.choose_tag": "Tag hinzufügen …",
+    "my_tags.add": "Eigenen Tag hinzufügen",
+    "my_tags.add_button": "Hinzufügen",
+    "my_tags.remove": "Eigenen Tag {tag} entfernen",
+    "my_tags.manage": "Eigene Tags umbenennen oder löschen …",
+    "my_tags.none": "Noch keine eigenen Tags. Du kannst sie in der Notiz oder den Details eines Spiels hinzufügen oder für mehrere ausgewählte Spiele auf einmal.",
+    "my_tags.games": {
+        "one": "{count} Spiel",
+        "other": "{count} Spiele"
+    },
+    "my_tags.new_name": "Neuer Name für {tag}",
+    "my_tags.rename": "Umbenennen",
+    "my_tags.delete": "Löschen",
+    "my_tags.delete_this": "Eigenen Tag {tag} löschen",
+    "my_tags.delete_ask": {
+        "one": "„{tag}“ von {count} Spiel entfernen? Das lässt sich nicht rückgängig machen.",
+        "other": "„{tag}“ von {count} Spielen entfernen? Das lässt sich nicht rückgängig machen."
+    },
     "key.title": "Steam-Web-API-Schlüssel",
     "key.is_set": "Ein Schlüssel ist festgelegt",
     "key.not_set": "Es ist kein Schlüssel festgelegt",
@@ -764,19 +805,19 @@
     "key.delete": "Löschen",
     "backup.title": "Sichern und Wiederherstellen",
     "backup.all": "Alle Daten",
-    "backup.all_hint": "Eine Datei mit den Notizen und den Spielzeit- und Preisaufzeichnungen aller Accounts sowie den Einstellungen und Ansichten. Der API-Schlüssel ist nicht enthalten und muss auf einem neuen Computer erneut eingegeben werden.",
-    "backup.private_hint": "Die Datei enthält die Steam-Account-IDs, die Spielzeiten und die Notizen aller Accounts auf diesem Computer. Bitte nicht öffentlich teilen.",
+    "backup.all_hint": "Eine Datei mit den Notizen, den eigenen Tags und den Spielzeit- und Preisaufzeichnungen aller Accounts sowie den Einstellungen und Ansichten. Der API-Schlüssel ist nicht enthalten und muss auf einem neuen Computer erneut eingegeben werden.",
+    "backup.private_hint": "Die Datei enthält die Steam-Account-IDs, die Spielzeiten, die Notizen und die eigenen Tags aller Accounts auf diesem Computer. Bitte nicht öffentlich teilen.",
     "backup.file": "Datei",
     "backup.start": "Sichern",
     "backup.check": "Datei prüfen",
-    "backup.restore_hint": "Beim Wiederherstellen werden Notizen und Aufzeichnungen zusammengeführt: Die neuere Notiz und die Aufzeichnungen beider Seiten bleiben erhalten. Gelöschte Notizen erscheinen wieder, wenn sie in der Sicherung sind. Vorher wird eine Kopie der aktuellen Daten gespeichert.",
+    "backup.restore_hint": "Beim Wiederherstellen werden Notizen, Tags und Aufzeichnungen zusammengeführt: Die neuere Notiz sowie die Tags und Aufzeichnungen beider Seiten bleiben erhalten. Gelöschte Notizen und Tags erscheinen wieder, wenn sie in der Sicherung sind. Vorher wird eine Kopie der aktuellen Daten gespeichert.",
     "backup.restore": "Wiederherstellen",
     "notes.file_title": "Nur die Notizen des aktuellen Accounts",
-    "notes.file_hint": "Speichert die Notizen des aktuellen Accounts als JSON-Datei, auch für einen anderen Computer. Beim Importieren werden die Notizen der Spiele überschrieben, die in der Datei stehen.",
+    "notes.file_hint": "Speichert die Notizen und eigenen Tags des aktuellen Accounts als JSON-Datei, auch für einen anderen Computer. Beim Importieren werden die Notizen der Spiele überschrieben, die in der Datei stehen, und ihre Tags hinzugefügt; Tags werden nicht entfernt.",
     "notes.file": "Datei",
     "notes.export": "Exportieren",
     "notes.import": "Importieren",
-    "cli.usage": "bnh listet deine Steam-Bibliothek so auf, wie Buy and Hold sie zeigt. Es liest, was die App gespeichert hat, nur lesend, und geht nie online.\n\nBefehle:\n  bnh list [Optionen]         Die Spiele auflisten\n  bnh show <appid>            Alles zu einem Spiel: Daten, Notiz und Preisverlauf\n  bnh stats [--period <z>]    Spielzeit; <z> ist days30, days90, year oder all\n  bnh export --out <Datei>    Eine Sicherungsdatei, wie die App sie erstellt\n  bnh accounts                Die Steam-Accounts auf diesem Computer\n\nOptionen von list. Die Liste beginnt so, wie die App sie gerade zeigt, und jede Option ersetzt nur ihren eigenen Teil:\n  --view <Name>               Von einer gespeicherten Ansicht ausgehen\n  --no-filter                 Zuerst alle Filter entfernen\n  --collection <Name oder ID> Eine Kollektion\n  --library                   Die gesamte Bibliothek\n  --wishlist                  Die Wunschliste\n  --sort <Spalte[:asc|desc]>  Nach einer Spalte sortieren; wiederholen für weitere Ebenen. Spalten: {columns}\n  --tag <Name>                Spiele mit diesem Tag; bei mehreren Spiele mit einem davon\n  --all-tags                  Spiele mit allen angegebenen Tags\n  --unplayed                  Nur nie gespielte Spiele\n  --installed                 Nur installierte Spiele\n  --min-rating <Prozent>      Der kleinste Anteil positiver Rezensionen\n  --limit <Anzahl>            Höchstens so viele Spiele\n\nWeitere Optionen:\n  --account <Name oder ID>    Ein anderer Steam-Account\n  --json, --csv               Ausgabe für Programme, mit englischen Feldnamen\n  --out <Datei>               Die Ausgabe in eine neue Datei schreiben, in UTF-8\n  --lang <en|zh-TW|ja|de|ko>  Die Sprache der Texte\n\nTextwerte folgen der Sprache: Gib in Skripten --lang an, damit Namen und Tags in --json und --csv gleich bleiben, wenn sich die Sprache der App ändert.\n\nExit-Codes: 0 erledigt, 1 fehlgeschlagen, 2 falsche Verwendung.",
+    "cli.usage": "bnh listet deine Steam-Bibliothek so auf, wie Buy and Hold sie zeigt. Es liest, was die App gespeichert hat, nur lesend, und geht nie online.\n\nBefehle:\n  bnh list [Optionen]         Die Spiele auflisten\n  bnh show <appid>            Alles zu einem Spiel: Daten, Notiz und Preisverlauf\n  bnh stats [--period <z>]    Spielzeit; <z> ist days30, days90, year oder all\n  bnh export --out <Datei>    Eine Sicherungsdatei, wie die App sie erstellt\n  bnh accounts                Die Steam-Accounts auf diesem Computer\n\nOptionen von list. Die Liste beginnt so, wie die App sie gerade zeigt, und jede Option ersetzt nur ihren eigenen Teil:\n  --view <Name>               Von einer gespeicherten Ansicht ausgehen\n  --no-filter                 Zuerst alle Filter entfernen\n  --collection <Name oder ID> Eine Kollektion\n  --library                   Die gesamte Bibliothek\n  --wishlist                  Die Wunschliste\n  --sort <Spalte[:asc|desc]>  Nach einer Spalte sortieren; wiederholen für weitere Ebenen. Spalten: {columns}\n  --tag <Name>                Spiele mit diesem Tag; bei mehreren Spiele mit einem davon\n  --my-tag <Name>             Spiele mit diesem eigenen Tag; bei mehreren Spiele mit einem davon\n  --all-tags                  Spiele mit allen angegebenen Tags\n  --unplayed                  Nur nie gespielte Spiele\n  --installed                 Nur installierte Spiele\n  --min-rating <Prozent>      Der kleinste Anteil positiver Rezensionen\n  --limit <Anzahl>            Höchstens so viele Spiele\n\nWeitere Optionen:\n  --account <Name oder ID>    Ein anderer Steam-Account\n  --json, --csv               Ausgabe für Programme, mit englischen Feldnamen\n  --out <Datei>               Die Ausgabe in eine neue Datei schreiben, in UTF-8\n  --lang <en|zh-TW|ja|de|ko>  Die Sprache der Texte\n\nTextwerte folgen der Sprache: Gib in Skripten --lang an, damit Namen und Tags in --json und --csv gleich bleiben, wenn sich die Sprache der App ändert.\n\nExit-Codes: 0 erledigt, 1 fehlgeschlagen, 2 falsche Verwendung.",
     "cli.see_help": "Mit „bnh --help“ siehst du die Befehle und Optionen",
     "cli.unknown_option": "Unbekannte Option: {option}",
     "cli.repeated": "{option} ist mehr als einmal angegeben",

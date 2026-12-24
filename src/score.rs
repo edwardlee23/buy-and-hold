@@ -329,6 +329,7 @@ mod tests {
             last_played: None,
             achievements: None,
             note: Default::default(),
+            my_tags: Vec::new(),
             price_wanted: false,
             price: None,
             wishlist_added: None,

@@ -41,6 +41,7 @@
     "column.achievements": "Achievements",
     "column.status": "Status",
     "column.my_rating": "My rating",
+    "column.my_tags": "My tags",
     "column.price": "Price",
     "column.discount": "Discount",
     "sort.rating": "Positive %",
@@ -85,6 +86,12 @@
     "tag_filter.excluded": "Tags: not {excluded}",
     "tag_filter.any_excluded": "Tags: {tags}; not {excluded}",
     "tag_filter.all_excluded": "Tags: all of {tags}; not {excluded}",
+    "my_tag_filter.none": "My tags: any",
+    "my_tag_filter.any": "My tags: {tags}",
+    "my_tag_filter.all": "My tags: all of {tags}",
+    "my_tag_filter.excluded": "My tags: not {excluded}",
+    "my_tag_filter.any_excluded": "My tags: {tags}; not {excluded}",
+    "my_tag_filter.all_excluded": "My tags: all of {tags}; not {excluded}",
     "games.all": {
         "one": "{count} game",
         "other": "{count} games"
@@ -197,6 +204,19 @@
     "notes.import.bad_version": "Unsupported version of the import file: {version}",
     "notes.import.bad_rating": "The rating of appid {appid} is not between 1 and {max}",
     "notes.import.repeated": "appid {appid} is in the import file more than once",
+    "notes.with_tags": {
+        "one": "{result}. Your own tags on {count} game are included",
+        "other": "{result}. Your own tags on {count} games are included"
+    },
+    "notes.import.bad_tag": "A tag of appid {appid} cannot be used: {error}",
+    "my_tags.empty": "a tag needs a name",
+    "my_tags.too_long": "a tag can have at most {max} characters",
+    "my_tags.control": "a tag cannot contain line breaks or other control characters",
+    "my_tags.too_many": "a game can have at most {max} of your own tags",
+    "my_tags.name_taken": "you already have a tag named “{name}”",
+    "my_tags.not_found": "None of your own tags has this name: {tags}",
+    "my_tags.rename_failed": "Could not rename the tag; nothing was changed: {error}",
+    "my_tags.delete_failed": "Could not delete the tag; nothing was changed: {error}",
     "export.no_file_name": "Enter a file name",
     "export.no_folder": "The folder {path} was not found: {error}",
     "export.into_steam": "Files cannot be exported into the Steam folder",
@@ -227,6 +247,7 @@
     "settings.backed_up_before_save": "The original settings file was backed up as {path}",
     "settings.save_failed": "Could not save the settings; this will be tried again later: {error}",
     "backup.bad_note": "Note {number} is not valid: {error}",
+    "backup.bad_my_tag": "Own tag {number} is not valid: {error}",
     "backup.bad_play_record": "Playtime record {number} is not valid: {error}",
     "backup.bad_read_day": "Entry {number} of the reading dates is not valid: {error}",
     "backup.bad_price_record": "Price record {number} is not valid: {error}",
@@ -262,6 +283,7 @@
         "one": "Notes: {count} game ({added} new, {replaced} overwritten)",
         "other": "Notes: {count} games ({added} new, {replaced} overwritten)"
     },
+    "restore.summary.my_tags": "My tags: {number} ({added} new)",
     "restore.summary.play_records": "Playtime records: {number}",
     "restore.summary.price_records": "Price records: {number}",
     "restore.summary.settings": {
@@ -642,8 +664,8 @@
     "sort.dir.high_low": "High to low",
     "sort.dir.first": "{value} first",
     "menu.edit_many": {
-        "one": "Set status and rating of {count} game…",
-        "other": "Set status and rating of {count} games…"
+        "one": "Set status, rating and tags of {count} game…",
+        "other": "Set status, rating and tags of {count} games…"
     },
     "menu.edit_note": "Edit note…",
     "menu.edit_this_note": "Edit the note of this game…",
@@ -660,21 +682,22 @@
         "one": "{count} game selected",
         "other": "{count} games selected"
     },
-    "bulk.edit": "Set status and rating…",
+    "bulk.edit": "Set status, rating and tags…",
     "bulk.clear": "Clear selection",
     "bulk.title": {
-        "one": "Set status and rating of {count} game",
-        "other": "Set status and rating of {count} games"
+        "one": "Set status, rating and tags of {count} game",
+        "other": "Set status, rating and tags of {count} games"
     },
     "bulk.warning": {
-        "one": "What was set before for this {count} game is replaced, which cannot be undone. The text of the note does not change.",
-        "other": "What was set before for these {count} games is replaced, which cannot be undone. The texts of the notes do not change."
+        "one": "What was set before for this {count} game is replaced, which cannot be undone. The text of the note and the other tags do not change.",
+        "other": "What was set before for these {count} games is replaced, which cannot be undone. The texts of the notes and the other tags do not change."
     },
     "bulk.apply": {
         "one": "Apply to {count} game",
         "other": "Apply to {count} games"
     },
     "bulk.unchanged": "Do not change",
+    "bulk.remove_tag": "Remove one of my tags",
     "note.edit_title": "Edit note: {game}",
     "note.status_label": "Status",
     "note.rating_label": "My rating",
@@ -688,6 +711,7 @@
     "details.force": "Fetch data again",
     "details.tags": "Tags (click to add to the filter, click again to remove)",
     "details.tag_excluded": "{tag} (excluded)",
+    "details.my_tags": "My tags (click to add to the filter, click again to remove)",
     "details.score": "Score breakdown",
     "details.note": "Note",
     "news.title": "Latest news",
@@ -756,6 +780,23 @@
     "score.remove_tag": "Remove {tag}",
     "score.add_tag": "Add a tag",
     "score.choose_tag": "Add a tag…",
+    "my_tags.add": "Add one of my tags",
+    "my_tags.add_button": "Add",
+    "my_tags.remove": "Remove my tag {tag}",
+    "my_tags.manage": "Rename or delete my tags…",
+    "my_tags.none": "You have no tags of your own yet. Add them in a game’s note, in its details, or for several selected games at once.",
+    "my_tags.games": {
+        "one": "{count} game",
+        "other": "{count} games"
+    },
+    "my_tags.new_name": "New name for {tag}",
+    "my_tags.rename": "Rename",
+    "my_tags.delete": "Delete",
+    "my_tags.delete_this": "Delete my tag {tag}",
+    "my_tags.delete_ask": {
+        "one": "Remove “{tag}” from {count} game? This cannot be undone.",
+        "other": "Remove “{tag}” from {count} games? This cannot be undone."
+    },
     "key.title": "Steam Web API key",
     "key.is_set": "A key is set",
     "key.not_set": "No key is set",
@@ -764,19 +805,19 @@
     "key.delete": "Delete",
     "backup.title": "Backup and restore",
     "backup.all": "All data",
-    "backup.all_hint": "One file with the notes and the playtime and price records of all accounts, the settings and the views. It does not contain the API key, so that has to be entered again on a new computer.",
-    "backup.private_hint": "The file contains the Steam account IDs, the playtimes and your notes of all accounts on this computer. Do not share it publicly.",
+    "backup.all_hint": "One file with the notes, your own tags and the playtime and price records of all accounts, the settings and the views. It does not contain the API key, so that has to be entered again on a new computer.",
+    "backup.private_hint": "The file contains the Steam account IDs, the playtimes, your notes and your own tags of all accounts on this computer. Do not share it publicly.",
     "backup.file": "File",
     "backup.start": "Back up",
     "backup.check": "Check file",
-    "backup.restore_hint": "Restoring merges the notes and records: the newer note is kept, and so are the records of both sides. Deleted notes come back if they are in the backup. Before that, a copy of the current data is saved.",
+    "backup.restore_hint": "Restoring merges the notes, tags and records: the newer note is kept, and so are the tags and records of both sides. Deleted notes and tags come back if they are in the backup. Before that, a copy of the current data is saved.",
     "backup.restore": "Restore",
     "notes.file_title": "Only the notes of the current account",
-    "notes.file_hint": "Saves the notes of the current account as a JSON file, which can be taken to another computer. Importing overwrites the notes of the games in the file.",
+    "notes.file_hint": "Saves the notes and your own tags of the current account as a JSON file, which can be taken to another computer. Importing overwrites the notes of the games in the file and adds its tags; it removes no tag.",
     "notes.file": "File",
     "notes.export": "Export",
     "notes.import": "Import",
-    "cli.usage": "bnh lists your Steam library as Buy and Hold shows it. It reads what the app keeps, read-only, and never goes online.\n\nCommands:\n  bnh list [options]          List the games\n  bnh show <appid>            Everything about one game: its data, note and price records\n  bnh stats [--period <p>]    Playtime; <p> is days30, days90, year or all\n  bnh export --out <file>     A backup file, the same as the app makes\n  bnh accounts                The Steam accounts on this computer\n\nOptions of list. The list starts as the app shows it now, and each option replaces only its own part:\n  --view <name>               Start from a saved view\n  --no-filter                 Clear all filters first\n  --collection <name or ID>   A collection\n  --library                   The entire library\n  --wishlist                  The wishlist\n  --sort <column[:asc|desc]>  Sort by a column; repeat it for more levels. Columns: {columns}\n  --tag <name>                Games with this tag; with several, games with any of them\n  --all-tags                  Games with all the tags given\n  --unplayed                  Only games never played\n  --installed                 Only installed games\n  --min-rating <percent>      The lowest share of positive reviews\n  --limit <number>            At most this many games\n\nOther options:\n  --account <name or ID>      Another Steam account\n  --json, --csv               Output for programs, with field names in English\n  --out <file>                Write the output to a new file, in UTF-8\n  --lang <en|zh-TW|ja|de|ko>  The language of the texts\n\nText values follow the language: in scripts, give --lang so that names and tags in --json and --csv stay the same when the app’s language changes.\n\nExit codes: 0 done, 1 failed, 2 wrong usage.",
+    "cli.usage": "bnh lists your Steam library as Buy and Hold shows it. It reads what the app keeps, read-only, and never goes online.\n\nCommands:\n  bnh list [options]          List the games\n  bnh show <appid>            Everything about one game: its data, note and price records\n  bnh stats [--period <p>]    Playtime; <p> is days30, days90, year or all\n  bnh export --out <file>     A backup file, the same as the app makes\n  bnh accounts                The Steam accounts on this computer\n\nOptions of list. The list starts as the app shows it now, and each option replaces only its own part:\n  --view <name>               Start from a saved view\n  --no-filter                 Clear all filters first\n  --collection <name or ID>   A collection\n  --library                   The entire library\n  --wishlist                  The wishlist\n  --sort <column[:asc|desc]>  Sort by a column; repeat it for more levels. Columns: {columns}\n  --tag <name>                Games with this tag; with several, games with any of them\n  --my-tag <name>             Games with this tag of your own; with several, games with any of them\n  --all-tags                  Games with all the tags given\n  --unplayed                  Only games never played\n  --installed                 Only installed games\n  --min-rating <percent>      The lowest share of positive reviews\n  --limit <number>            At most this many games\n\nOther options:\n  --account <name or ID>      Another Steam account\n  --json, --csv               Output for programs, with field names in English\n  --out <file>                Write the output to a new file, in UTF-8\n  --lang <en|zh-TW|ja|de|ko>  The language of the texts\n\nText values follow the language: in scripts, give --lang so that names and tags in --json and --csv stay the same when the app’s language changes.\n\nExit codes: 0 done, 1 failed, 2 wrong usage.",
     "cli.see_help": "Run “bnh --help” to see the commands and options",
     "cli.unknown_option": "Unknown option: {option}",
     "cli.repeated": "{option} is given more than once",

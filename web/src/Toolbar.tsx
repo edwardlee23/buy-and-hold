@@ -4,7 +4,7 @@ import { t } from "./i18n";
 import { Popover } from "./Popover";
 import type { Action, Choice, Run, Ui } from "./types";
 
-export type DialogName = "key" | "score" | "backup" | "stats" | "settings";
+export type DialogName = "key" | "score" | "backup" | "stats" | "settings" | "my_tags";
 
 const choiceKey = (c: Choice) => JSON.stringify(c);
 
@@ -105,7 +105,7 @@ export function Toolbar({ ui, run, open }: { ui: Ui; run: Run; open: (d: DialogN
             {/* biome-ignore lint/a11y/useSemanticElements: a row of controls, not a form field */}
             <div className="bar filters" role="group" aria-labelledby={filters}>
                 <span id={filters}>{t("toolbar.filters")}</span>
-                <Filters ui={ui} run={run} />
+                <Filters ui={ui} run={run} manageTags={() => open("my_tags")} />
                 {ui.progress && <span role="status">{ui.progress}</span>}
             </div>
         </div>

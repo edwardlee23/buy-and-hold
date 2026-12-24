@@ -68,7 +68,7 @@ test("each cell stays under its own title after moving and hiding columns", asyn
     await act(() => backend.changed(false));
     await waitFor(() => expect(titles()).not.toContain("標籤")); // cjk-ok: zh-TW sample state
     expect(titles().slice(0, 4)).toEqual(["縮圖", "名稱", "評價", "分數"]); // cjk-ok: zh-TW sample state
-    expect(titles().slice(-4)).toEqual(["價格", "狀態", "自評", "折扣"]); // cjk-ok: zh-TW sample state
+    expect(titles().slice(-4)).toEqual(["價格", "自評", "自訂標籤", "折扣"]); // cjk-ok: zh-TW sample state
     for (const c of table()) expect(c).toEqual(before.get(c.title));
 
     await user.click(button("重設")); // cjk-ok: zh-TW wording

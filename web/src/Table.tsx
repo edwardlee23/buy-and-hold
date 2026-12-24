@@ -45,6 +45,7 @@ const WIDTHS: Record<string, number> = {
     achievements: 120,
     status: 90,
     my_rating: 90,
+    my_tags: 140,
     price: 190,
     discount: 70,
 };

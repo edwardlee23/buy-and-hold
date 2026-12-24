@@ -556,6 +556,7 @@ impl App {
             .or_else(|| self.api_achievements.get(&appid))
             .copied();
         let note = self.note_of(appid);
+        let my_tags = self.my_tags_of(appid);
         let meta_tags = self
             .app_meta
             .value()
@@ -582,6 +583,7 @@ impl App {
                         tags,
                         achievements,
                         note,
+                        my_tags,
                         players,
                         ..row
                     },
@@ -603,6 +605,7 @@ impl App {
                     last_played,
                     achievements,
                     note,
+                    my_tags,
                     price_wanted: false,
                     price: None,
                     wishlist_added: None,
@@ -731,6 +734,7 @@ mod tests {
             achievements: None,
             score: None,
             note: Default::default(),
+            my_tags: Vec::new(),
             price_wanted: false,
             price: None,
             wishlist_added: None,

@@ -179,8 +179,9 @@ test("sends only after the count is seen and apply is pressed, without the field
     const { backend, user } = await five();
     ctrl(1);
     ctrl(3);
-    const open = () => user.click(screen.getByRole("button", { name: "設定狀態與自評…" })); // cjk-ok: zh-TW wording
-    const dialog = () => within(screen.getByRole("dialog", { name: "設定 2 款的狀態與自評" })); // cjk-ok: zh-TW wording
+    const open = () => user.click(screen.getByRole("button", { name: "設定狀態、自評與標籤…" })); // cjk-ok: zh-TW wording
+    const dialog = () =>
+        within(screen.getByRole("dialog", { name: "設定 2 款的狀態、自評與標籤" })); // cjk-ok: zh-TW wording
     const pick = (group: string, name: string) =>
         user.click(
             within(dialog().getByRole("group", { name: group })).getByRole("radio", { name }),
@@ -221,7 +222,7 @@ test("while the dialog is open the selection only shrinks and the count follows;
     ctrl(1);
     ctrl(2);
     ctrl(3);
-    await user.click(screen.getByRole("button", { name: "設定狀態與自評…" })); // cjk-ok: zh-TW wording
+    await user.click(screen.getByRole("button", { name: "設定狀態、自評與標籤…" })); // cjk-ok: zh-TW wording
     backend.state.rows = backend.state.rows.slice(1);
     await act(() => backend.changed(true));
     expect(await screen.findByRole("button", { name: "套用到 2 款" })).toBeTruthy(); // cjk-ok: zh-TW wording
@@ -244,14 +245,14 @@ test("a right click inside the selection can change all, with the count in the i
     await user.keyboard("{Escape}");
     fireEvent.contextMenu(game(2));
     expect(items()).toEqual([
-        "設定 2 款的狀態與自評…", // cjk-ok: zh-TW wording
+        "設定 2 款的狀態、自評與標籤…", // cjk-ok: zh-TW wording
         "編輯這一款的註記…", // cjk-ok: zh-TW wording
         "強制更新這一款", // cjk-ok: zh-TW wording
         "在 Steam 應用程式開啟這一款", // cjk-ok: zh-TW wording
         "在瀏覽器開啟這一款的商店頁", // cjk-ok: zh-TW wording
     ]);
     await user.keyboard("{Enter}");
-    expect(screen.getByRole("dialog", { name: "設定 2 款的狀態與自評" })).toBeTruthy(); // cjk-ok: zh-TW wording
+    expect(screen.getByRole("dialog", { name: "設定 2 款的狀態、自評與標籤" })).toBeTruthy(); // cjk-ok: zh-TW wording
 });
 
 test("when not saved, the dialog and the picked fields stay, so it can be pressed again", async () => {
@@ -259,7 +260,7 @@ test("when not saved, the dialog and the picked fields stay, so it can be presse
     const saved = backend.replies.act;
     ctrl(1);
     ctrl(2);
-    await user.click(screen.getByRole("button", { name: "設定狀態與自評…" })); // cjk-ok: zh-TW wording
+    await user.click(screen.getByRole("button", { name: "設定狀態、自評與標籤…" })); // cjk-ok: zh-TW wording
     await user.click(screen.getByRole("radio", { name: "想玩" })); // cjk-ok: zh-TW wording
     const submit = () => screen.getByRole("button", { name: "套用到 2 款" }) as HTMLButtonElement; // cjk-ok: zh-TW wording
     backend.replies.act = () => ({ version: backend.version(), ok: false });
@@ -321,8 +322,8 @@ test("cards: a right click outside the selection is for that game only, inside i
     expect(screen.queryByRole("menuitem", { name: /設定 \d+ 款/ })).toBeNull(); // cjk-ok: zh-TW wording
     await user.keyboard("{Escape}");
     fireEvent.contextMenu(game(2));
-    await user.click(screen.getByRole("menuitem", { name: "設定 2 款的狀態與自評…" })); // cjk-ok: zh-TW wording
-    expect(screen.getByRole("dialog", { name: "設定 2 款的狀態與自評" })).toBeTruthy(); // cjk-ok: zh-TW wording
+    await user.click(screen.getByRole("menuitem", { name: "設定 2 款的狀態、自評與標籤…" })); // cjk-ok: zh-TW wording
+    expect(screen.getByRole("dialog", { name: "設定 2 款的狀態、自評與標籤" })).toBeTruthy(); // cjk-ok: zh-TW wording
     vi.restoreAllMocks();
 });
 
@@ -350,12 +351,12 @@ test("a change saved after its dialog was closed does not close the one opened s
     ctrl(1);
     ctrl(2);
     const press = (name: string) => user.click(screen.getByRole("button", { name }));
-    await press("Set status and rating…");
+    await press("Set status, rating and tags…");
     await user.click(screen.getAllByRole("radio", { name: "Not set" })[0] as HTMLElement);
     const release = backend.hold("act");
     await press("Apply to 2 games");
     await press("Cancel");
-    await press("Set status and rating…");
+    await press("Set status, rating and tags…");
     await act(async () => release());
     expect(backend.actions()).toHaveLength(1);
     expect(screen.getByRole("dialog")).toBeTruthy();
