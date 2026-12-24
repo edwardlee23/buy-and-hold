@@ -1,3 +1,15 @@
+// The table view of the list. What it shows is decided in Rust: the order of the rows, the columns
+// and the text of every cell. Three things here are for a library of thousands of games:
+//
+// - Only the rows in sight are built (visibleRange in list.ts). All rows have the same height, so
+//   the scroll position alone says which those are, and the body has the height of all of them for
+//   the scroll bar. A row can be gone while it is selected, so the focus stays on the table.
+// - The column widths are one CSS variable on the table, so a drag changes one style and draws no
+//   row again. The width of a column that was never dragged is not saved: it is worked out from the
+//   title, whose length changes with the language.
+// - The selection is a set of appids, not of rows, and lives in App: the cards share it, and it
+//   survives sorting and scrolling. useSelection adds the keyboard.
+
 import {
     type CSSProperties,
     type MouseEvent,

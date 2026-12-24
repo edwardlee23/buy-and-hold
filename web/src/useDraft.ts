@@ -1,3 +1,19 @@
+// Input on its way from a field to the back end. The field shows what is typed at once, and nothing
+// typed may get lost or overtake another change, so all fields share one path:
+//
+// 1. Typing puts the field in waiting. After a pause flushDrafts sends all of waiting, in order. An
+//    action (run in App.tsx) and a field that goes away do so at once, so that input is handled
+//    before what came after it. While an input method composes, the text is not final and waits.
+// 2. The send is in sending until the back end answers. useDraft then shows the draft until a state
+//    that includes it arrives, as an older one may still come.
+// 3. A send that fails is not repeated by itself, which could fail forever: App shows the error, and
+//    the input stays in the field until it changes again or the app is about to end.
+//
+// Before the app ends, sendAll sends what waits, half-composed text too, and through checks what
+// failed. Closing the window cannot be put off for long (CLOSE_WAIT in src/shell/mod.rs), so a
+// second failure there loses the input. An update can wait: saveDrafts looks at every result and at
+// every field shown, and unless all is saved the update is not installed.
+
 import { useEffect, useRef, useState } from "react";
 
 const DELAY_MS = 150;
