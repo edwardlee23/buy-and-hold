@@ -119,6 +119,8 @@
     "score.part": {
         "other": "{factor}：{count} 点 × 重み {weight}"
     },
+    "score.part_no_reviews": "{factor}：0 点 × 重み {weight}（レビューのデータなし）",
+    "score.pending": "スコアはまだありません：レビューを取得中です",
     "score.nothing": "計算できる項目がありません（データがないか、重みがすべて 0 です）",
     "score.preset.balanced": "バランス",
     "score.preset.acclaimed": "高評価優先",
@@ -747,7 +749,7 @@
     "game_history.price_chart": "価格のステップグラフ。記録上の最安値は {price}",
     "game_history.target": "破線：設定した目標価格 {price}",
     "score.title": "スコア設定",
-    "score.explanation": "スコア = 各項目（0～100）の重み付き平均です。データのない項目は含めません。表のスコアにマウスポインターを合わせると、各項目を確認できます。",
+    "score.explanation": "スコア = 各項目（0～100）の重み付き平均です。データのない項目は含めませんが、レビューのデータがない場合、「好評率（信頼度補正）」は 0 点として計算します。表のスコアにマウスポインターを合わせると、各項目を確認できます。",
     "score.presets": "プリセット：",
     "score.current": "現在：{preset}",
     "score.custom": "カスタム",

@@ -127,6 +127,8 @@
         "one": "{factor}: {count} point × weight {weight}",
         "other": "{factor}: {count} points × weight {weight}"
     },
+    "score.part_no_reviews": "{factor}: 0 points × weight {weight} (no review data)",
+    "score.pending": "No score yet: the reviews are still being fetched",
     "score.nothing": "Nothing to calculate (no data, or all weights are 0)",
     "score.preset.balanced": "Balanced",
     "score.preset.acclaimed": "Acclaimed",
@@ -789,7 +791,7 @@
     "game_history.price_chart": "Step chart of the price. Lowest recorded: {price}",
     "game_history.target": "Dashed line: your target price, {price}",
     "score.title": "Score settings",
-    "score.explanation": "Score = weighted average of the factors (0–100); factors without data are left out. Point at a score in the table to see its factors.",
+    "score.explanation": "Score = weighted average of the factors (0–100); factors without data are left out, but missing reviews count as 0 points for “Positive reviews (adjusted)”. Point at a score in the table to see its factors.",
     "score.presets": "Presets:",
     "score.current": "Current: {preset}",
     "score.custom": "Custom",

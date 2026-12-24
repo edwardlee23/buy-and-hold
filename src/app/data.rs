@@ -14,7 +14,7 @@ use crate::fetch::parse::OwnedGame;
 use crate::history::{PlayLog, PlaySource, Total};
 use crate::i18n::{Lang, lang};
 use crate::model::{GameRow, Tag, cmp_tags, placeholder_name, sort_rows};
-use crate::score::score;
+use crate::score::{ScoreSettings, awaits_reviews, score};
 use crate::settings::CollectionChoice;
 use crate::state::{Reason, Source};
 use crate::steam::achievements::{AchievementLoad, AchievementMap};
@@ -25,7 +25,7 @@ use crate::steam::collections::{
 use crate::steam::loader::{LoadKind, LocalLoad};
 use crate::t;
 use crate::tag_names::TagNames;
-use crate::worker::{Job, newest_play, row_from_cache};
+use crate::worker::{Job, fallback_reviews_pending, newest_play, row_from_cache};
 
 pub(super) fn now_secs() -> i64 {
     SystemTime::now()
@@ -42,7 +42,7 @@ pub(super) fn local_day(ts: i64) -> NaiveDate {
 }
 
 /// A source with no record at all in the cache counts as "not fetched yet". Store data and reviews do not, once there is any record of GetItems
-/// or of a fallback source (appdetails, GetAppReviews).
+/// or of a fallback source (appdetails, GetAppReviews); build_row_data adds the reviews that GetAppReviews is still to be asked for.
 /// An answer in another language counts, as it is shown until the one in lang is there. A
 /// failure in another language does not: lang is still going to be asked for.
 fn pending_of(cache: &Cache, appid: u32, lang: Lang, now: i64) -> Pending {
@@ -62,6 +62,14 @@ fn pending_of(cache: &Cache, appid: u32, lang: Lang, now: i64) -> Pending {
         players: false,
         updated: false,
     }
+}
+
+/// The score of a row; None while the reviews it counts are still being fetched.
+pub(super) fn row_score(r: &GameRow, p: Pending, s: &ScoreSettings, now: i64) -> Option<f64> {
+    if awaits_reviews(s, p.reviews) {
+        return None;
+    }
+    score(r, s, now)
 }
 
 /// Tags: the appinfo tags of this game when there are any (the same data as dynamic collections), else those of GetItems;
@@ -494,7 +502,7 @@ impl App {
             .and_then(|log| log.recent(appid, local_day(now)));
         row.recent_min = recent.map(|r| r.minutes);
         row.recent_earlier = recent.is_some_and(|r| r.earlier);
-        row.score = score(&row, &self.settings.score, now);
+        row.score = row_score(&row, pending, &self.settings.score, now);
         (row, pending)
     }
 
@@ -533,7 +541,8 @@ impl App {
     pub(super) fn rescore(&mut self) {
         let now = now_secs();
         for r in &mut self.rows {
-            r.score = score(r, &self.settings.score, now);
+            let pending = self.pending.get(&r.appid).copied().unwrap_or_default();
+            r.score = row_score(r, pending, &self.settings.score, now);
         }
         self.resort();
     }
@@ -567,6 +576,9 @@ impl App {
                 let row = row_from_cache(c, appid, lang(), play, owned);
                 let tags = row_tags(meta_tags, &row.tags, &self.tag_names);
                 let mut pending = pending_of(c, appid, lang(), now);
+                // Looked up only without reviews: it reads the store data again.
+                pending.reviews |=
+                    row.review.is_none() && fallback_reviews_pending(c, appid, lang(), now);
                 // No tags yet, and the store data (GetItems, which also carries tags) is not fetched yet: they may come later.
                 pending.tags = tags.is_empty() && pending.details;
                 let (players, players_pending) = players_of(c, appid, now);
@@ -690,7 +702,9 @@ impl App {
 mod tests {
     use super::super::test_app::{add_collection, app, col as test_col, friend_col, refreshed};
     use super::*;
+    use crate::app::format::cell_texts;
     use crate::i18n::{Lang, with_lang};
+    use crate::model::SortField;
     use crate::steam::SteamError;
     use crate::steam::appinfo::AppMeta;
 
@@ -1474,6 +1488,62 @@ mod tests {
         app.update_rows(&HashSet::from([1]));
         assert_eq!(app.pending[&1], ONLY_PLAYERS);
         assert!(app.pending[&2].details, "rows not updated stay the same");
+    }
+
+    /// A game has no score while its reviews may still come, also from the fallback source, so
+    /// that rows do not jump; one whose reviews are known not to come gets a score.
+    #[test]
+    fn a_score_waits_for_the_reviews() {
+        let (mut app, _jobs, _events) = app();
+        app.settings.sort = vec![crate::app::columns::default_key(SortField::Score)];
+        let refresh = |app: &mut App| app.update_rows(&HashSet::from([1]));
+        let row = |app: &App| app.rows.iter().find(|r| r.appid == 1).unwrap().clone();
+        let cell = |app: &App| cell_texts(&row(app), app.pending[&1])[1].clone();
+        app.rebuild_all(false);
+        assert_eq!((row(&app).score, cell(&app).as_str()), (None, "…"));
+        assert_eq!(
+            app.explain(1),
+            "No score yet: the reviews are still being fetched"
+        );
+        // The weights change meanwhile: a score needs the reviews only when they count.
+        let weights = app.settings.score.weights;
+        app.settings.score.weights.rating = 0;
+        app.rescore();
+        assert_eq!(row(&app).score, Some(100.0));
+        assert!(app.explain(1).starts_with("Never played"));
+        app.settings.score.weights = weights;
+        app.rescore();
+        assert_eq!(row(&app).score, None);
+        // GetItems does not have the game: GetAppReviews is asked next.
+        let store = |app: &App, src, body: &str| {
+            let cache = app.cache.as_ref().unwrap();
+            cache.put_ok(1, src, body, now_secs()).unwrap();
+        };
+        store(
+            &app,
+            CacheSource::StoreItems(Lang::En),
+            r#"{"id":1,"success":42}"#,
+        );
+        refresh(&mut app);
+        assert!(app.pending[&1].reviews);
+        assert_eq!(row(&app).score, None);
+        // It has none either, or cannot be fetched: that is an answer.
+        let fallback = CacheSource::Reviews(Lang::En);
+        (app.cache.as_ref().unwrap())
+            .put_failed(1, fallback, now_secs())
+            .unwrap();
+        refresh(&mut app);
+        assert!(!app.pending[&1].reviews);
+        let failed = row(&app).score.unwrap();
+        store(
+            &app,
+            fallback,
+            r#"{"response":{"query_summary":{"total_reviews":0}}}"#,
+        );
+        refresh(&mut app);
+        assert_eq!(row(&app).score, Some(failed));
+        assert!(failed < 50.0, "{failed}");
+        assert_eq!(app.rows[0].appid, 1, "the one still waiting is last");
     }
 
     #[test]

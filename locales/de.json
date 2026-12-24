@@ -127,6 +127,8 @@
         "one": "{factor}: {count} Punkt × Gewichtung {weight}",
         "other": "{factor}: {count} Punkte × Gewichtung {weight}"
     },
+    "score.part_no_reviews": "{factor}: 0 Punkte × Gewichtung {weight} (keine Rezensionsdaten)",
+    "score.pending": "Noch keine Punkte: Die Rezensionen werden noch abgerufen",
     "score.nothing": "Nichts zu berechnen (keine Daten oder alle Gewichtungen sind 0)",
     "score.preset.balanced": "Ausgewogen",
     "score.preset.acclaimed": "Hochgelobt",
@@ -789,7 +791,7 @@
     "game_history.price_chart": "Stufendiagramm des Preises. Niedrigster erfasster Preis: {price}",
     "game_history.target": "Gestrichelte Linie: dein Zielpreis, {price}",
     "score.title": "Punkte-Einstellungen",
-    "score.explanation": "Punkte = gewichteter Durchschnitt der Faktoren (0–100); Faktoren ohne Daten zählen nicht mit. Beim Zeigen auf die Punkte in der Tabelle erscheinen die einzelnen Faktoren.",
+    "score.explanation": "Punkte = gewichteter Durchschnitt der Faktoren (0–100); Faktoren ohne Daten zählen nicht mit; fehlende Rezensionen zählen bei „Positive Rezensionen (bereinigt)“ jedoch als 0 Punkte. Beim Zeigen auf die Punkte in der Tabelle erscheinen die einzelnen Faktoren.",
     "score.presets": "Vorlagen:",
     "score.current": "Aktuell: {preset}",
     "score.custom": "Eigene",

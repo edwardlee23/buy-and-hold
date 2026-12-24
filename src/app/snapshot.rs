@@ -18,7 +18,7 @@ use crate::filter::{FEATURE_OPTIONS, FilterContext, LANGUAGE_OPTIONS, Label, una
 use crate::i18n::{self, Lang, LangChoice};
 use crate::model::{Filter, GameRow, NoteStatus, SortField, Tag, filter_rows};
 use crate::region::Region;
-use crate::score::{FACTORS, PRESETS, TAG_PREF_MAX, WEIGHT_MAX, explain};
+use crate::score::{FACTORS, PRESETS, TAG_PREF_MAX, WEIGHT_MAX, awaits_reviews, explain};
 use crate::settings::{CollectionChoice, Layout};
 use crate::steam::collections::Known;
 use crate::t;
@@ -447,12 +447,18 @@ impl App {
             .collect()
     }
 
-    /// Tooltip of the score column: the value and weight of each factor; empty when the game is not in the list.
+    /// Tooltip of the score column: the value and weight of each factor, or that the score waits for the reviews; empty when the game is not in the list.
     pub fn explain(&self, appid: u32) -> String {
+        let pending = self.pending_for(appid).reviews;
         self.rows
             .iter()
             .find(|r| r.appid == appid)
-            .map(|r| explain(r, &self.settings.score, super::data::now_secs()))
+            .map(|r| {
+                if awaits_reviews(&self.settings.score, pending) {
+                    return t!("score.pending");
+                }
+                explain(r, &self.settings.score, super::data::now_secs())
+            })
             .unwrap_or_default()
     }
 }
@@ -722,6 +728,8 @@ mod tests {
             app.settings.filter.name_query = "App 1".into();
             assert_eq!(app.table().len(), 1);
             assert_eq!(ui(&app)["count"], "顯示 1 款／共 2 款"); // cjk-ok: zh-TW wording
+            assert_eq!(app.explain(1), "還沒有分數：評論還在抓取中"); // cjk-ok: zh-TW wording
+            app.pending.clear();
             assert!(app.explain(1).contains("分 × 權重")); // cjk-ok: zh-TW wording
             assert_eq!(app.explain(999), "");
         });

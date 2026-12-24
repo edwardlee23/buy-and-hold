@@ -1,7 +1,8 @@
 //! The "what to play next" score: a transparent formula with weights the user sets, 0–100 points.
 //!
 //! Each factor is normalized to 0–1, score = 100 × Σ(weight × value) / Σ(weight), counting only
-//! factors that have data and a weight above 0.
+//! factors that have data and a weight above 0. Only positive reviews count without data too: left
+//! out, they would put a game nobody reviewed above the best reviewed ones.
 
 use serde::{Deserialize, Serialize};
 
@@ -205,10 +206,13 @@ impl Factor {
     pub fn value(self, r: &GameRow, s: &ScoreSettings, now: i64) -> Option<f64> {
         let age = |ts: i64| (now - ts) as f64;
         match self {
-            Factor::Rating => r
-                .review
-                .as_ref()
-                .and_then(|v| wilson_lower(v.positive, v.total)),
+            // The lower bound falls to 0 as the number of reviews does, whatever their share: 0 is
+            // what no evidence deserves.
+            Factor::Rating => Some(
+                (r.review.as_ref())
+                    .and_then(|v| wilson_lower(v.positive, v.total))
+                    .unwrap_or(0.0),
+            ),
             Factor::Reviews => r
                 .review
                 .as_ref()
@@ -286,6 +290,12 @@ pub fn score(r: &GameRow, s: &ScoreSettings, now: i64) -> Option<f64> {
         .then(|| 100.0 * parts.iter().map(|(_, v, w)| v * f64::from(*w)).sum::<f64>() / total)
 }
 
+/// Whether a game has no score yet: its reviews are still being fetched and they count. With the
+/// value of missing reviews its row would jump when they arrive.
+pub fn awaits_reviews(s: &ScoreSettings, reviews_pending: bool) -> bool {
+    reviews_pending && s.weights.rating > 0
+}
+
 /// Tooltip: the value and weight of each factor.
 pub fn explain(r: &GameRow, s: &ScoreSettings, now: i64) -> String {
     let parts = contributions(r, s, now);
@@ -295,6 +305,9 @@ pub fn explain(r: &GameRow, s: &ScoreSettings, now: i64) -> String {
     parts
         .iter()
         .map(|(f, v, w)| {
+            if *f == Factor::Rating && r.review.as_ref().is_none_or(|v| v.total == 0) {
+                return t!("score.part_no_reviews", factor = f.label(), weight = w);
+            }
             t!(
                 "score.part",
                 factor = f.label(),
@@ -600,16 +613,36 @@ mod tests {
         assert!(score(&plain, &s, NOW).is_some());
     }
 
+    /// A game nobody reviewed must not lead the view that says what to play next.
+    #[test]
+    fn a_missing_rating_ranks_below_any_good_one_in_the_backlog_view() {
+        let backlog = ScoreSettings {
+            weights: PRESETS[3].1,
+            tag_prefs: Vec::new(),
+        };
+        let never_played = |review| {
+            let r = GameRow { review, ..row() };
+            score(&r, &backlog, NOW).unwrap()
+        };
+        let counts = |positive, total| Some(Review::from_counts("", positive, total));
+        let none = never_played(None);
+        assert!(close(none, 100.0 * 7.0 / 9.0), "{none}");
+        assert_eq!(never_played(counts(0, 0)), none, "0 reviews are none");
+        assert_eq!(never_played(counts(0, 1)), none, "as one negative review");
+        assert!(none < never_played(counts(1, 1)));
+        assert!(never_played(counts(1, 1)) < never_played(counts(9_500, 10_000)));
+    }
+
     #[test]
     fn missing_factors_shrink_denominator() {
         let s = ScoreSettings::default();
-        // No reviews, no date, no tags: only never played (2) and time since last played (1) are
-        // left, both 1.
-        assert_eq!(score(&row(), &s, NOW), Some(100.0));
+        // No date and no tags: left out. No reviews: positive reviews (4) count as 0, their number
+        // is left out. Never played (2) and time since last played (1) are both 1.
+        assert!(close(score(&row(), &s, NOW).unwrap(), 100.0 * 3.0 / 7.0));
         let parts = contributions(&row(), &s, NOW);
         assert_eq!(
             parts.iter().map(|p| p.0).collect::<Vec<_>>(),
-            [Factor::Unplayed, Factor::Idle]
+            [Factor::Rating, Factor::Unplayed, Factor::Idle]
         );
         // Played, just now: never played 0 × 2, time since last played 0 × 1, positive x × 4,
         // review count y × 1.
@@ -646,8 +679,18 @@ mod tests {
     fn explain_lists_each_factor() {
         with_lang(Lang::ZhTw, || {
             let text = explain(&row(), &ScoreSettings::default(), NOW);
-            assert_eq!(text, "沒玩過：100 分 × 權重 2\n多久沒玩：100 分 × 權重 1"); // cjk-ok: zh-TW wording
+            assert_eq!(
+                text.lines().collect::<Vec<_>>(),
+                [
+                    "好評（信賴修正）：0 分 × 權重 4（沒有評論資料）", // cjk-ok: zh-TW wording
+                    "沒玩過：100 分 × 權重 2",                         // cjk-ok: zh-TW wording
+                    "多久沒玩：100 分 × 權重 1",                       // cjk-ok: zh-TW wording
+                ]
+            );
         });
+        // Reviews that earn nothing are not missing ones.
+        let bad = explain(&reviewed(0, 10), &only(Factor::Rating), NOW);
+        assert_eq!(bad, "Positive reviews (adjusted): 0 points × weight 1");
     }
 
     #[test]

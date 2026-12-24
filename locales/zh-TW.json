@@ -119,6 +119,8 @@
     "score.part": {
         "other": "{factor}：{count} 分 × 權重 {weight}"
     },
+    "score.part_no_reviews": "{factor}：0 分 × 權重 {weight}（沒有評論資料）",
+    "score.pending": "還沒有分數：評論還在抓取中",
     "score.nothing": "沒有可計算的因子（缺資料或權重都是 0）",
     "score.preset.balanced": "均衡",
     "score.preset.acclaimed": "口碑優先",
@@ -747,7 +749,7 @@
     "game_history.price_chart": "價格階梯圖，記錄以來最低 {price}",
     "game_history.target": "虛線：你的目標價 {price}",
     "score.title": "分數設定",
-    "score.explanation": "分數 = 各因子（0–100）依權重的加權平均；缺資料的因子不計入。滑鼠移到表格的分數上可看各因子。",
+    "score.explanation": "分數 = 各因子（0–100）依權重的加權平均；缺資料的因子不計入，但沒有評論資料時，「好評（信賴修正）」算 0 分。滑鼠移到表格的分數上可看各因子。",
     "score.presets": "預設組：",
     "score.current": "目前：{preset}",
     "score.custom": "自訂",
