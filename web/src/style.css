@@ -98,6 +98,18 @@ input:not([type="checkbox"], [type="radio"], [type="range"]) {
     border-radius: 5px;
 }
 
+/* Large enough to hit by touch or with an unsteady hand. */
+button,
+label,
+input[type="range"] {
+    min-width: 24px;
+    min-height: 24px;
+}
+
+summary {
+    line-height: 24px;
+}
+
 button:disabled {
     color: var(--muted);
     opacity: 0.7;
@@ -204,7 +216,7 @@ header + .center {
 .sort-key {
     display: inline-flex;
     align-items: center;
-    padding: 1px 4px;
+    padding: 0 4px;
     border: 1px solid var(--line);
     border-radius: 5px;
 }
@@ -252,7 +264,7 @@ header + .center {
 .count {
     /* Fixed height, so the buttons that appear on selection do not push the list down. */
     min-height: 30px;
-    padding: 4px 10px;
+    padding: 3px 10px;
     color: var(--muted);
 }
 
@@ -555,7 +567,11 @@ button[aria-pressed="true"] {
 /* Every item has the same height, whatever its title. */
 .news li {
     height: 42px;
-    line-height: 19px;
+    line-height: 18px;
+}
+
+.news li > :first-child {
+    line-height: 24px;
 }
 
 .news li > * {
@@ -702,6 +718,8 @@ dd,
     height: var(--row-height);
     width: max-content;
     min-width: 100%;
+    /* For the part of the last column's grip that is past the column. */
+    padding-right: 6px;
 }
 
 .row > div {
@@ -726,22 +744,44 @@ dd,
 
 .head > div {
     position: relative;
+    display: flex;
+    overflow: visible;
+    border-right: 1px solid var(--line);
+}
+
+/* Ends where the grip starts, so a narrow column cuts the title and nothing covers the button. */
+.head > div > :first-child {
+    margin-right: 12px;
 }
 
 .sort {
+    display: flex;
     padding: 0;
     border: none;
     background: none;
     font-weight: 600;
 }
 
+/* Only the title is cut, never the mark that says how the column sorts. */
+.title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.title + span {
+    flex: none;
+    margin-left: 4px;
+}
+
+/* Wider than the line that it moves: 18px before the end of the column, and the 6px that the next
+   column leaves free before its title. */
 .grip {
     position: absolute;
+    z-index: 1;
     top: 0;
-    right: 0;
-    width: 7px;
+    right: -7px;
+    width: 24px;
     height: 100%;
-    border-right: 1px solid var(--line);
     cursor: col-resize;
     touch-action: none;
 }

@@ -1128,10 +1128,10 @@ test("a column is wider when its title needs it; the Chinese titles fit", async 
     await start();
     const columns = screen.getByRole("grid").style.getPropertyValue("--columns");
     expect(columns).toBe(
-        "96px 260px 60px 240px 220px 95px 95px 120px 90px 150px 95px 120px 90px 90px 140px 190px 70px",
+        "96px 260px 72px 240px 220px 100px 100px 120px 90px 150px 95px 120px 90px 90px 140px 190px 72px",
     );
-    expect(defaultWidth("achievements", "Errungenschaften")).toBe(160);
-    expect(defaultWidth("score", "점수")).toBe(60); // cjk-ok: ko wording
+    expect(defaultWidth("achievements", "Errungenschaften")).toBe(172);
+    expect(defaultWidth("score", "점수")).toBe(72); // cjk-ok: ko wording
 });
 
 test("saved default widths make room for longer titles; a chosen width stays", async () => {
@@ -1151,7 +1151,7 @@ test("saved default widths make room for longer titles; a chosen width stays", a
     const { backend } = await start(ui);
     const columns = () => screen.getByRole("grid").style.getPropertyValue("--columns");
     expect(columns()).toBe(
-        "96px 260px 80px 240px 220px 95px 95px 120px 90px 150px 160px 70px 90px 90px 140px 190px 70px",
+        "96px 260px 92px 240px 220px 100px 100px 120px 90px 150px 172px 70px 90px 90px 140px 190px 72px",
     );
 
     const name = screen.getByRole("columnheader", { name: /^名稱/ }); // cjk-ok: zh-TW wording
@@ -1162,6 +1162,6 @@ test("saved default widths make room for longer titles; a chosen width stays", a
     const widths = { name: 300, achievements: 70 };
     expect(backend.actions()).toEqual([{ type: "column_widths", widths }]);
     expect(columns()).toBe(
-        "96px 300px 80px 240px 220px 95px 95px 120px 90px 150px 160px 70px 90px 90px 140px 190px 70px",
+        "96px 300px 92px 240px 220px 100px 100px 120px 90px 150px 172px 70px 90px 90px 140px 190px 72px",
     );
 });
