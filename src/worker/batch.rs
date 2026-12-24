@@ -41,15 +41,15 @@ enum BatchStep {
     NetworkFailed,
 }
 
-/// Records the deferring host (without duplicates).
-fn block_on(hosts: &mut Vec<String>, host: &str) {
+/// Records the host that something waits for (without duplicates).
+pub(super) fn block_on(hosts: &mut Vec<String>, host: &str) {
     if !hosts.iter().any(|h| h == host) {
         hosts.push(host.to_string());
     }
 }
 
 impl Worker {
-    /// Processes one appid: sources whose host is paused or answered 429 wait for the next round; on a network error this appid is skipped for now.
+    /// Processes one appid: sources whose host is paused or answered 429 wait for the next round; after a network error the sources of other hosts are still asked, and the rest of this appid is skipped for now.
     /// Everything is asked for, and stored, in the language of the queue at the start.
     pub(super) fn process(&mut self, appid: u32) -> Outcome {
         let lang = self.lang;
@@ -67,6 +67,8 @@ impl Worker {
         let mut blocked_hosts = Vec::new();
         // When the store data is deferred the thumbnail waits for it too (the URL comes from the store data): record the host that caused the delay.
         let mut details_wait: Option<String> = None;
+        // The host of the store data cannot be reached: the thumbnail waits as well.
+        let mut details_failed = false;
         let mut progressed = false;
         for of in SOURCES {
             let src = of(lang);
@@ -96,7 +98,8 @@ impl Worker {
                 Step::Fetch => {}
             }
             if self.skip_down_host(&url, appid) {
-                return Outcome::Finished;
+                details_failed |= is_details(src);
+                continue;
             }
             if matches!(src, Source::StoreItems(_)) {
                 match self.fetch_batch(src, appid) {
@@ -105,7 +108,7 @@ impl Worker {
                         block_on(&mut blocked_hosts, &host_of(&url));
                         details_wait.get_or_insert_with(|| host_of(&url));
                     }
-                    BatchStep::NetworkFailed => return Outcome::Finished,
+                    BatchStep::NetworkFailed => details_failed = true,
                 }
                 continue;
             }
@@ -124,7 +127,8 @@ impl Worker {
                 }
                 Err(e @ FetchError::Network(_)) => {
                     self.network_failed(&url, &[appid], &e);
-                    return Outcome::Finished;
+                    details_failed |= is_details(src);
+                    continue;
                 }
                 Err(e) => {
                     self.report_fetch(source_kind(src), e);
@@ -148,26 +152,24 @@ impl Worker {
                         &host_of(&source_url(Source::Price(self.price_region), appid)),
                     );
                 }
-                BatchStep::NetworkFailed => return Outcome::Finished,
+                BatchStep::NetworkFailed => {}
             }
         }
-        match self.fetch_thumb(appid, lang, details_wait) {
-            ThumbStep::Done => {}
-            ThumbStep::Deferred(host) => block_on(&mut blocked_hosts, &host),
-            ThumbStep::NetworkFailed if blocked_hosts.is_empty() => return Outcome::Finished,
-            // Sources still deferred: stays in the queue, not in net_failed; record the thumbnail host so it is probed regularly.
-            ThumbStep::NetworkFailed => {
-                if let Some(host) = self.net_failed.remove(&appid) {
-                    block_on(&mut blocked_hosts, &host);
-                }
+        if !details_failed {
+            match self.fetch_thumb(appid, lang, details_wait) {
+                ThumbStep::Done | ThumbStep::NetworkFailed => {}
+                ThumbStep::Deferred(host) => block_on(&mut blocked_hosts, &host),
             }
         }
         if blocked_hosts.is_empty() {
-            Outcome::Finished
-        } else {
-            self.blocked.insert(appid, blocked_hosts);
-            Outcome::Deferred { progressed }
+            return Outcome::Finished;
         }
+        // Sources still deferred: stays in the queue, not in net_failed; record the unreachable hosts so they are probed regularly.
+        for host in self.net_failed.remove(&appid).unwrap_or_default() {
+            block_on(&mut blocked_hosts, &host);
+        }
+        self.blocked.insert(appid, blocked_hosts);
+        Outcome::Deferred { progressed }
     }
 
     /// This game plus the games in the queue that also lack src data (missing or stale), at most STORE_BATCH games.
@@ -244,7 +246,7 @@ impl Worker {
     /// says nothing about the games: all others are skipped too, until a probe gets an answer.
     fn fetch_batch(&mut self, src: Source, appid: u32) -> BatchStep {
         if self.down_hosts.contains(GET_ITEMS) {
-            self.net_failed.insert(appid, GET_ITEMS.into());
+            self.stuck_on(GET_ITEMS, appid);
             return BatchStep::NetworkFailed;
         }
         let batch = self.batch_for(src, appid);
@@ -865,7 +867,7 @@ mod tests {
         r.w.cache
             .put_failed(4, Source::StoreItems(Lang::ZhTw), now)
             .unwrap();
-        r.w.net_failed.insert(6, "x".into());
+        r.w.stuck_on("x", 6);
         r.w.queue.merge(&[1, 2, 3, 4, 5, 6]);
         assert_eq!(r.w.queue.pop(), Some(1));
         r.w.process(1);
@@ -1303,6 +1305,99 @@ mod tests {
         );
     }
 
+    /// A game that GetItems does not have, and whose reviews, price and cover can all be had.
+    fn rig_with_delisted_game() -> Rig {
+        let r = Rig::new();
+        let gone = r#"{"id":620,"success":15}"#;
+        let store = Source::StoreItems(Lang::ZhTw);
+        put(&r.w.cache, 620, store, gone, now_secs());
+        r.serve_all_ok();
+        r.net
+            .route(PRICE_URL, Reply::ok(fx!("price_items_ok.json")));
+        r.net
+            .route("steamstatic", Reply::Status(200, IMAGE.to_vec()));
+        r
+    }
+
+    fn calls(r: &Rig) -> [usize; 4] {
+        ["api/appdetails", "GetAppReviews", PRICE_URL, "steamstatic"].map(|u| r.net.calls_to(u))
+    }
+
+    fn ask_price(r: &mut Rig) {
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, vec![620]));
+        drain_queue(r);
+    }
+
+    /// Only the store is unreachable: the reviews and the price come from another host. The cover
+    /// waits, as its address is in the store data.
+    #[test]
+    fn down_store_does_not_hold_up_what_other_hosts_have() {
+        let mut r = rig_with_delisted_game();
+        r.net.route("api/appdetails", Reply::Network);
+        ask_price(&mut r);
+        for _ in 0..5 {
+            r.w.probe_network();
+            drain_queue(&mut r);
+        }
+        assert_eq!(calls(&r), [6, 1, 1, 0]);
+        // Known to be down before its turn: not asked, and the same for the others.
+        let mut r = rig_with_delisted_game();
+        r.w.down_hosts.insert("store.steampowered.com".into());
+        ask_price(&mut r);
+        assert_eq!(calls(&r), [0, 1, 1, 0]);
+        assert!(r.w.needs_probe());
+        r.w.probe_network();
+        drain_queue(&mut r);
+        assert_eq!(calls(&r), [1, 1, 1, 1]);
+        assert!(!r.w.needs_probe());
+    }
+
+    /// The other way round: without the API there is still the store data, and the cover it names.
+    #[test]
+    fn down_api_does_not_hold_up_store_data_and_cover() {
+        let mut r = rig_with_delisted_game();
+        r.net.route("api.steampowered.com", Reply::Network);
+        ask_price(&mut r);
+        assert_eq!(calls(&r), [1, 1, 0, 1], "one request finds the API down");
+        assert!(r.w.net_failed.contains_key(&620));
+    }
+
+    /// Both hosts are down: as soon as one of them answers, what it has is asked for, in whichever
+    /// order they come back.
+    #[test]
+    fn a_game_waits_for_each_of_its_down_hosts() {
+        let store = "store.steampowered.com";
+        let api = "api.steampowered.com";
+        for (back, asked) in [(store, [2, 1, 0, 1]), (api, [1, 2, 1, 0])] {
+            let mut r = rig_with_delisted_game();
+            r.net.route("api/appdetails", Reply::Network);
+            r.net.route("GetAppReviews", Reply::Network);
+            ask_price(&mut r);
+            assert_eq!(calls(&r), [1, 1, 0, 0]);
+            r.serve_all_ok();
+            r.net
+                .route(PRICE_URL, Reply::ok(fx!("price_items_ok.json")));
+            r.w.note_response(&format!("https://{back}/"), &Ok(()));
+            drain_queue(&mut r);
+            assert_eq!(calls(&r), asked, "{back} is back");
+            assert!(r.w.needs_probe(), "for the other one");
+        }
+    }
+
+    /// One host is paused and another down: the game stays in the queue for the first, and the
+    /// probe knows of the second.
+    #[test]
+    fn a_game_can_wait_for_a_pause_and_a_down_host() {
+        let mut r = rig_with_delisted_game();
+        r.net.route("api/appdetails", Reply::Network);
+        r.net.route("GetAppReviews", Reply::status(429));
+        assert_eq!(r.w.process(620), Outcome::Deferred { progressed: false });
+        assert!(r.w.net_failed.is_empty());
+        assert!(r.w.needs_probe());
+        assert_eq!(r.w.process(620), Outcome::Deferred { progressed: false });
+        assert_eq!(calls(&r), [1, 1, 0, 0], "neither is asked again meanwhile");
+    }
+
     #[test]
     fn a_new_language_is_fetched_once_and_the_old_one_is_kept() {
         let mut r = Rig::new();
@@ -1380,7 +1475,7 @@ mod tests {
     fn a_change_of_language_drops_what_waits_for_the_old_one() {
         let mut r = Rig::new();
         r.w.handle(Job::Refresh(Lang::ZhTw, (1..=100).collect()));
-        r.w.net_failed.insert(5, "host".into());
+        r.w.stuck_on("host", 5);
         r.w.thumb_failed.insert(6);
         r.events();
         r.w.handle(Job::Refresh(Lang::De, vec![7]));
