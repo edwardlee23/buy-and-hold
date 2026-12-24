@@ -1,0 +1,11 @@
+{
+    "$schema": "https://schema.tauri.app/config/2",
+    "bundle": {
+        "targets": ["app", "dmg"],
+        "icon": ["assets/icon.icns", "assets/icon-256.png"],
+        "macOS": {
+            "minimumSystemVersion": "14.0",
+            "signingIdentity": "-"
+        }
+    }
+}

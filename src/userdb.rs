@@ -118,7 +118,7 @@ pub(crate) fn quick_check(conn: &Connection) -> rusqlite::Result<()> {
 /// removes them when it closes: a reader that is killed before it drops them, and two readers at
 /// once, where each finds the files of the other open (or made by the other) and leaves them.
 ///
-/// Where an open file can be deleted (Linux), they always stay: nothing tells whether a writer has
+/// Where an open file can be deleted (Linux, macOS), they always stay: nothing tells whether a writer has
 /// them open, and it would go on writing to files that no one else can find, so what it commits
 /// would be lost.
 pub(crate) struct Leftovers {

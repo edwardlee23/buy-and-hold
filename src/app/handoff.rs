@@ -215,7 +215,7 @@ mod tests {
     use super::super::test_app::app;
     use super::*;
     use crate::i18n::{Lang, with_lang};
-    use crate::system::{SHORTCUT_EXTENSION, hold_for_test};
+    use crate::system::{HAS_SHORTCUTS, SHORTCUT_EXTENSION, hold_for_test};
     use std::time::Instant;
 
     fn sample() -> Shortcut {
@@ -252,8 +252,13 @@ mod tests {
         let demo = write_shortcut(&sample(), None, true).unwrap();
         assert!(matches!(demo, Done::Opened), "{demo:?}");
         assert!(desktop.files().is_empty());
-        let real = write_shortcut(&sample(), None, false).unwrap();
+        let real = write_shortcut(&sample(), None, false);
         FAKE_DESKTOP.set(None);
+        if !HAS_SHORTCUTS {
+            assert!(real.is_err() && desktop.files().is_empty());
+            return;
+        }
+        let real = real.unwrap();
         assert!(matches!(real, Done::Wrote(_)), "{real:?}");
         assert_eq!(desktop.files(), [format!("Sample.{SHORTCUT_EXTENSION}")]);
     }
@@ -285,9 +290,11 @@ mod tests {
             assert_eq!(std::fs::read_dir(&inside).unwrap().count(), 0);
         }
         FAKE_DESKTOP.set(Some(dir.0.join("other")));
-        let done = write_shortcut(&sample(), Some(&steam), false).unwrap();
+        let done = write_shortcut(&sample(), Some(&steam), false);
         FAKE_DESKTOP.set(None);
-        assert!(matches!(done, Done::Wrote(_)), "{done:?}");
+        if HAS_SHORTCUTS {
+            assert!(matches!(done, Ok(Done::Wrote(_))), "{done:?}");
+        }
     }
 
     /// All Steam folders of the user are refused, also when the app has none of its own.

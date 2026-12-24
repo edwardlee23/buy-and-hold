@@ -481,6 +481,7 @@
     "thumbs.not_updated": "이미지를 업데이트하지 못했습니다: {error}(이전 이미지를 계속 사용합니다)",
     "key_store.credential_manager": "자격 증명 관리자",
     "key_store.keyring": "시스템 키 저장소",
+    "key_store.keychain": "키체인 저장소",
     "key_store.no_entry": "{store}에 이 항목이 없습니다",
     "key_store.no_access": "{store}에 액세스할 수 없습니다",
     "key_store.failure": "{store}에서 오류가 발생했습니다",

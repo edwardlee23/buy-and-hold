@@ -9,7 +9,8 @@ cobweb in the corner: games that were bought and held. Original artwork; it uses
 trademark or look.
 
 Run in the root of the repository: uv run assets/make_icon.py
-Writes assets/icon.ico (16, 32, 48, 256), assets/icon-256.png and assets/icon-16.png.
+Writes assets/icon.ico (16, 32, 48, 256), assets/icon.icns (32 to 1024, for macOS),
+assets/icon-256.png and assets/icon-16.png.
 32, 48 and 256 are scaled down from a large drawing; 32 leaves out the cobweb and the fine
 grains, which would only blur. 16 is drawn pixel by pixel to stay clear.
 """
@@ -183,6 +184,12 @@ def main():
         format="ICO",
         sizes=[(s, s) for s in order],
         append_images=[images[s] for s in order[1:]],
+    )
+    # Only 32 is drawn without detail here too: 64 is that size on a sharper screen.
+    draw(1024).save(
+        ASSETS / "icon.icns",
+        format="ICNS",
+        append_images=[images[32], draw(64), draw(128), images[256], draw(512)],
     )
 
 

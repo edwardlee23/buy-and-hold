@@ -1,6 +1,6 @@
 //! API key storage: only in the store that the system has for it (the Windows Credential Manager; on
-//! Linux the Secret Service, such as GNOME Keyring or KWallet), never written to any file, log or
-//! error message. Without a Secret Service the key lives in memory until the app closes (see
+//! Linux the Secret Service, such as GNOME Keyring or KWallet; on macOS the Keychain), never written
+//! to any file, log or error message. Without a Secret Service the key lives in memory until the app closes (see
 //! app/key.rs).
 
 use keyring::Entry;
@@ -31,7 +31,8 @@ pub trait KeyStore {
     }
 }
 
-/// The system's own store: the Windows Credential Manager, or the Secret Service on Linux.
+/// The system's own store: the Windows Credential Manager, the Secret Service on Linux, or the
+/// login keychain on macOS.
 pub struct SystemKeyStore {
     service: String,
     user: String,
@@ -66,6 +67,8 @@ impl SystemKeyStore {
 pub(crate) fn store_name() -> String {
     if cfg!(windows) {
         t!("key_store.credential_manager")
+    } else if cfg!(target_os = "macos") {
+        t!("key_store.keychain")
     } else {
         t!("key_store.keyring")
     }
@@ -135,12 +138,15 @@ impl KeyStore for SystemKeyStore {
         }
     }
 
+    /// macOS asks when the login keychain is locked, and when the program is not the one that saved
+    /// the key, which an update can be, as its ad-hoc signature is another one.
     fn may_wait(&self) -> bool {
         cfg!(not(windows))
     }
 
     /// keyring looks for the Secret Service once, at the first call, so this asks nothing again.
     /// Windows always has its store: when it does not start there, that is an error like any other.
+    /// On macOS keyring always has a store, and a keychain that is missing is such an error too.
     fn is_missing(&self) -> bool {
         cfg!(not(windows))
             && matches!(
@@ -193,12 +199,13 @@ mod tests {
         );
     }
 
-    /// The Credential Manager answers at once and is always there.
+    /// The Credential Manager answers at once and is always there; the Keychain is there, but may
+    /// ask.
     #[test]
-    fn only_the_secret_service_may_wait_or_be_missing() {
+    fn only_the_secret_service_may_be_missing() {
         let store = SystemKeyStore::for_user("test-unused");
         assert_eq!(store.may_wait(), !cfg!(windows));
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "macos")) {
             assert!(!store.is_missing());
         }
     }
@@ -240,9 +247,10 @@ mod tests {
                 let got = describe_error(&e, &t!("key_store.credential_manager"));
                 assert_eq!(got, want, "{e:?}");
                 assert!(!got.contains(secret), "{got}");
-                let keyring = t!("key_store.keyring");
-                let got = describe_error(&e, &keyring);
-                assert!(got.contains(&keyring) && !got.contains(secret), "{got}");
+                for store in [t!("key_store.keyring"), t!("key_store.keychain")] {
+                    let got = describe_error(&e, &store);
+                    assert!(got.contains(&store) && !got.contains(secret), "{got}");
+                }
             }
         });
     }
@@ -259,6 +267,8 @@ mod tests {
             let e = keyring::Error::PlatformFailure("broken".into());
             let want = if cfg!(windows) {
                 "認證管理員發生錯誤" // cjk-ok: zh-TW wording
+            } else if cfg!(target_os = "macos") {
+                "鑰匙圈發生錯誤" // cjk-ok: zh-TW wording
             } else {
                 "系統鑰匙圈發生錯誤" // cjk-ok: zh-TW wording
             };
@@ -341,6 +351,8 @@ mod tests {
     fn a_store_without_an_answer_is_named() {
         let store = if cfg!(windows) {
             "Credential Manager"
+        } else if cfg!(target_os = "macos") {
+            "Keychain"
         } else {
             "system keyring"
         };

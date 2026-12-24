@@ -1,7 +1,7 @@
 //! Reading, saving and deleting the API key. The key lives only in memory and in the system's key store and never goes back to
 //! the front end.
 //!
-//! The Secret Service on Linux may ask the user to unlock it, and answers only then, or never. So nothing here waits for such a
+//! The Secret Service on Linux and the Keychain on macOS may ask the user to unlock it, and answers only then, or never. So nothing here waits for such a
 //! store with the App in hand: the first read runs on a thread of its own and is taken when it comes (App::handle_key_answer), and
 //! a change is a KeyChange that the shell runs with the App lock released. The Credential Manager answers at once; there the first
 //! read is done before the App starts.
