@@ -54,6 +54,16 @@ impl Price {
     }
 }
 
+/// The user's target price of a row (see targets.rs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PriceTarget {
+    pub region: Region,
+    pub cents: u32,
+    /// The row's price is not out of date (App::price_recent). An older one is still shown, but
+    /// the sale may be over by now, so it does not say that the target is reached.
+    pub recent: bool,
+}
+
 /// One game row in the list.
 #[derive(Clone, Debug)]
 pub struct GameRow {
@@ -97,6 +107,9 @@ pub struct GameRow {
     pub price: Option<Price>,
     /// The current price compared with past records (see history.rs); None without a price.
     pub price_trend: Option<PriceTrend>,
+    /// The user's target price (only for rows with price_wanted); None when not set in the current
+    /// store region.
+    pub target: Option<PriceTarget>,
     /// When it was added to the wishlist (Unix seconds); None when not on the wishlist or without
     /// this field.
     pub wishlist_added: Option<i64>,
@@ -135,6 +148,7 @@ impl GameRow {
             recent_earlier: false,
             players: None,
             price_trend: None,
+            target: None,
         }
     }
 
@@ -154,6 +168,16 @@ impl GameRow {
             .as_ref()
             .filter(|r| r.total >= 10)
             .map(|r| r.percent)
+    }
+
+    /// The price is at the user's target or below it, by a price that is not out of date. Free is 0,
+    /// so it reaches every target.
+    pub fn at_target(&self) -> bool {
+        self.target.zip(self.price).is_some_and(|(target, price)| {
+            target.recent
+                && price.region == target.region
+                && price.final_cents <= target.cents.into()
+        })
     }
 
     /// The playtime shown in the table, in tenths of an hour (rounded).
@@ -438,6 +462,10 @@ pub struct Filter {
     /// do not match.
     #[serde(default)]
     pub at_low_only: bool,
+    /// Only games at the user's target price; games without a price, or with one that is out of date,
+    /// do not match.
+    #[serde(default)]
+    pub at_target_only: bool,
     /// Highest price (in the main unit, inclusive); games without price data do not match.
     #[serde(default)]
     pub price_max: Option<u32>,
@@ -537,6 +565,7 @@ mod tests {
             recent_earlier: false,
             players: None,
             price_trend: None,
+            target: None,
             score: None,
         }
     }

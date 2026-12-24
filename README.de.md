@@ -21,6 +21,7 @@ Buy and Hold liest deine Steam-Kollektionen und Spielzeiten aus dem Steam-Ordner
 
 - nach mehreren Spalten gleichzeitig sortieren (Umschalt+Klick auf eine Spaltenüberschrift fügt eine Ebene hinzu) und nach Name, Tags, Spielstatus, Funktionen, Sprachen, Rezensionen, Spielzeit und mehr filtern;
 - deine Kollektionen, auch die dynamischen, die gesamte Bibliothek und die Wunschliste mit ihren Preisen und Rabatten ansehen;
+- für ein Spiel der Wunschliste einen Zielpreis festlegen: Die App markiert die Spiele, die ihn erreicht haben, zeigt auf Wunsch nur diese und sagt, wie viele seit dem letzten Start dazugekommen sind;
 - die Details eines Spiels öffnen: alle Spalten, seine Errungenschaften und wie selten sie sind, die neuesten Ankündigungen des Entwicklers, seine DLCs (markiert sind die, von denen bekannt ist, dass du sie besitzt oder installiert hast), die Spielzeit der letzten 12 Monate und die erfassten Preise;
 - wählen, welche Spalten die Tabelle zeigt und in welcher Reihenfolge;
 - zu jedem Spiel eigene Notizen führen (Status, eigene Wertung, Text) und eigene Tags vergeben, die Bibliothek mit selbst gewählten Gewichtungen nach Punkten bewerten und Ansichten speichern;
@@ -59,6 +60,7 @@ An jeden dieser Server sendet die App höchstens eine Anfrage pro Sekunde. Was s
 bnh list                                  # so, wie die App sie gerade zeigt
 bnh list --view Backlog --tag Indie --limit 10
 bnh list --my-tag "short evenings"        # ein eigener Tag
+bnh list --at-target                      # Spiele der Wunschliste zum Zielpreis
 bnh list --wishlist --sort discount --csv --out wishlist.csv
 bnh show 620                              # ein Spiel: Daten, Notiz, Preiseinträge
 bnh stats --period year
@@ -102,7 +104,7 @@ Bei diesem Weg sehen danach gestartete Programme die Änderung erst, wenn du dic
 - Der Steam-Web-API-Schlüssel liegt in der Windows-Anmeldeinformationsverwaltung unter `steam-web-api-key.buy-and-hold`. Unter „API-Schlüssel …“ kannst du ihn löschen.
 - Alles andere liegt in `%LOCALAPPDATA%\buy-and-hold\data\`:
   - `cache.sqlite` und `thumbs\` sind ein Cache: Wenn du sie löschst, ruft die App die Daten neu ab.
-  - `notes.sqlite` enthält die Notizen, die du geschrieben hast (Status, eigene Wertung, Text), und deine eigenen Tags. **Lösche diese Datei nicht zusammen mit dem Cache**: Sie lässt sich nicht neu abrufen.
+  - `notes.sqlite` enthält die Notizen, die du geschrieben hast (Status, eigene Wertung, Text), deine eigenen Tags und deine Zielpreise. **Lösche diese Datei nicht zusammen mit dem Cache**: Sie lässt sich nicht neu abrufen.
   - `history.sqlite` enthält die tägliche Spielzeit und die für deine Wunschliste erfassten Preise. Auch vergangene Tage lassen sich nicht neu abrufen, also **lösche auch diese Datei nicht zusammen mit dem Cache**.
   - `computer-id` enthält eine Zufallszahl, an der die App erkennt, welche Spielzeit-Aufzeichnungen in einer Sicherung von diesem Computer stammen. Sie sagt nichts über dich oder den Computer aus; lass die Datei an ihrem Platz, wenn du die anderen Dateien verschiebst.
   - `settings.json` enthält die Einstellungen und Ansichten; ohne diese Datei startet die App mit den Standardeinstellungen.
@@ -112,11 +114,11 @@ Bei diesem Weg sehen danach gestartete Programme die Änderung erst, wenn du dic
 
 ### Sichern und Wiederherstellen
 
-„Sicherung …“ speichert die Notizen, die eigenen Tags sowie die Spielzeit- und Preisaufzeichnungen aller Accounts, die Einstellungen und die Ansichten in einer Datei. Die Datei enthält keinen API-Schlüssel, aber die Steam-Account-IDs und alle Notiztexte, die du geschrieben hast: Teile sie nicht öffentlich. Kopiere die `.sqlite`-Dateien nicht, während die App läuft, denn gerade erst geschriebene Daten könnten fehlen.
+„Sicherung …“ speichert die Notizen, die eigenen Tags, die Zielpreise sowie die Spielzeit- und Preisaufzeichnungen aller Accounts, die Einstellungen und die Ansichten in einer Datei. Die Datei enthält keinen API-Schlüssel, aber die Steam-Account-IDs und alle Notiztexte, die du geschrieben hast: Teile sie nicht öffentlich. Kopiere die `.sqlite`-Dateien nicht, während die App läuft, denn gerade erst geschriebene Daten könnten fehlen.
 
 Zum Wiederherstellen wähle „Datei prüfen“, um zu sehen, was die Sicherung enthält, und dann „Wiederherstellen“:
 
-- Notizen und Aufzeichnungen werden zusammengeführt: Auf diesem Computer wird nichts gelöscht. Gibt es zu einem Spiel auf beiden Seiten eine Notiz, bleibt die neuere erhalten. Eigene Tags bleiben von beiden Seiten erhalten. Eine gelöschte Notiz oder ein entfernter Tag kommt zurück, wenn sie oder er in der Sicherung steht.
+- Notizen und Aufzeichnungen werden zusammengeführt: Auf diesem Computer wird nichts gelöscht. Gibt es zu einem Spiel auf beiden Seiten eine Notiz oder einen Zielpreis, bleibt der jeweils neuere Eintrag erhalten. Eigene Tags bleiben von beiden Seiten erhalten. Gelöschte Notizen, Tags und Zielpreise kommen zurück, wenn sie in der Sicherung stehen.
 - Die Spielzeit eines anderen Computers wird getrennt von der dieses Computers geführt: Der Unterschied zwischen den Gesamtzeiten zählt nicht als gespielt.
 - Die Einstellungen und Ansichten werden durch die aus der Sicherung ersetzt.
 

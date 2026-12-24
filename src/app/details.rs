@@ -11,6 +11,7 @@ use super::game_history::GameHistory;
 use super::news::News;
 use super::notes::NoteEdit;
 use super::snapshot::Item;
+use super::targets::TargetEdit;
 use crate::filter::LANGUAGE_OPTIONS;
 use crate::i18n::{Lang, join};
 use crate::model::SortField;
@@ -50,6 +51,8 @@ pub struct Details {
     /// The note; None when it was not read, with the reason in note_problem.
     note: Option<NoteEdit>,
     note_problem: Option<String>,
+    /// To set the target price with; None when the game has no price here.
+    target: Option<TargetEdit>,
     /// Steam's own actions for the game, in menu groups (App::game_actions).
     actions: Vec<Vec<GameActionItem>>,
     /// Same as Ui.
@@ -154,6 +157,7 @@ impl App {
             history: self.game_history(appid),
             note,
             note_problem,
+            target: self.target_edit(r),
             actions: self.game_actions(appid),
             version: self.version,
         })

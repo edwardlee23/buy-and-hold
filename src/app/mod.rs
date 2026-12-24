@@ -26,6 +26,7 @@ mod score_options;
 mod shortcut;
 pub mod snapshot;
 pub mod stats;
+mod targets;
 #[cfg(test)]
 mod test_app;
 mod thumbs;
@@ -65,6 +66,7 @@ use crate::steam::localconfig::LocalPlay;
 use crate::steam::paths::Account;
 use crate::t;
 use crate::tag_names::TagNames;
+use crate::targets::{Reached, TargetMap};
 use crate::update;
 use crate::userdb::UserData;
 use crate::worker::{self, Event, FriendResult, Job, KeyVersion, ListError, Notify};
@@ -187,6 +189,14 @@ pub struct App {
     notes: Source<NoteMap>,
     /// The current account's own tags, read together with its notes; empty when they were not read.
     my_tags: TagMap,
+    /// The current account's target prices, read together with its notes; empty when they were not
+    /// read.
+    targets: TargetMap,
+    /// The targets that were reached in this run and that the user was not told of before, of every
+    /// account shown in it (see targets.rs).
+    reached: HashSet<Reached>,
+    /// When the shown prices with a target were last looked through for old ones.
+    targets_checked: i64,
     /// The notes database; None means it could not be opened, so no editing this run.
     note_store: Option<NotesStore>,
     /// Records of daily play time.
@@ -356,6 +366,9 @@ impl App {
             handoff: None,
             notes: Source::NotLoaded,
             my_tags: TagMap::new(),
+            targets: TargetMap::new(),
+            reached: HashSet::new(),
+            targets_checked: 0,
             note_store,
             history,
             notes_closed_for_update: false,
@@ -438,6 +451,7 @@ impl App {
         self.handle_loader();
         self.handle_events();
         self.renew_players();
+        self.drop_old_prices();
         if let Some(msg) = self.restored_choice_problem() {
             self.push_error(msg);
         }
@@ -667,6 +681,7 @@ impl App {
     /// notes.sqlite as a backup would then miss data.
     pub fn close(&mut self) {
         self.save_before_exit();
+        self.tell_reached();
         self.note_store = None;
         self.history.close();
     }
@@ -695,6 +710,7 @@ impl App {
             return Err(self.save_error.clone().unwrap_or_default());
         }
         self.history.suspend()?;
+        self.tell_reached();
         // Dropping the last connection merges the -wal file into the main file, as at close.
         if self.note_store.take().is_some() {
             self.notes_closed_for_update = true;

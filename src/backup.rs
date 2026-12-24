@@ -1,4 +1,4 @@
-//! Backup file: the notes, own tags, history records and settings of every account, without the API key.
+//! Backup file: the notes, own tags, target prices, history records and settings of every account, without the API key.
 //!
 //! Only the format and the checks are here; reading and writing the file and restoring are in
 //! src/app/backup.rs. When the format changes so that the old program cannot read it, or would read
@@ -17,6 +17,7 @@ use crate::my_tags::{self, TagRow};
 use crate::notes::{NoteRow, RATING_MAX};
 use crate::settings::Settings;
 use crate::t;
+use crate::targets::TargetRow;
 
 const FORMAT: &str = "buy-and-hold-backup";
 /// 3: what was read from Steam's local file has the id of the computer that read it. Version 2,
@@ -37,6 +38,7 @@ pub struct Backup {
     pub created_at: i64,
     pub notes: Vec<NoteRow>,
     pub my_tags: Vec<TagRow>,
+    pub targets: Vec<TargetRow>,
     pub history: HistoryRows,
     pub settings: Settings,
 }
@@ -57,6 +59,7 @@ struct BackupFile<D> {
 struct DataOut<'a> {
     notes: &'a [NoteRow],
     my_tags: &'a [TagRow],
+    targets: &'a [TargetRow],
     playtime: &'a [PlayRow],
     reads: &'a [ReadRow],
     prices: &'a [PriceRow],
@@ -70,6 +73,8 @@ struct DataIn {
     notes: Vec<Value>,
     #[serde(default)]
     my_tags: Vec<Value>,
+    #[serde(default)]
+    targets: Vec<Value>,
     playtime: Vec<Value>,
     reads: Vec<Value>,
     prices: Vec<Value>,
@@ -103,6 +108,13 @@ fn rows<T: DeserializeOwned, K: Hash + Eq>(
 fn recorded_day(day: NaiveDate) -> Result<(), String> {
     if day < FIRST_DAY {
         return Err(t!("backup.bad_date", date = day));
+    }
+    Ok(())
+}
+
+fn recorded_time(at: i64) -> Result<(), String> {
+    if !(0..=MAX_TIME).contains(&at) {
+        return Err(t!("backup.time_out_of_range"));
     }
     Ok(())
 }
@@ -149,6 +161,7 @@ impl Backup {
             data: DataOut {
                 notes: &self.notes,
                 my_tags: &self.my_tags,
+                targets: &self.targets,
                 playtime: &self.history.playtime,
                 reads: &self.history.reads,
                 prices: &self.history.prices,
@@ -181,6 +194,7 @@ impl Backup {
         let DataIn {
             notes,
             my_tags,
+            targets,
             playtime,
             reads,
             prices,
@@ -207,6 +221,12 @@ impl Backup {
                 |t: &TagRow| (t.account, t.appid, my_tags::key(&t.name)),
                 |t| my_tags::clean(&t.name).map(drop),
             )?,
+            targets: rows(
+                |number, e| t!("backup.bad_target", number = number, error = e),
+                targets,
+                |t: &TargetRow| (t.account, t.appid, t.region),
+                |t| recorded_time(t.updated_at),
+            )?,
             history: HistoryRows {
                 playtime: rows(
                     |number, e| t!("backup.bad_play_record", number = number, error = e),
@@ -226,9 +246,8 @@ impl Backup {
                     |p: &PriceRow| (p.appid, p.region, p.at),
                     |p| {
                         let too_big = |cents| i64::try_from(cents).is_err();
-                        if !(0..=MAX_TIME).contains(&p.at) {
-                            Err(t!("backup.time_out_of_range"))
-                        } else if too_big(p.final_cents) || too_big(p.original_cents) {
+                        recorded_time(p.at)?;
+                        if too_big(p.final_cents) || too_big(p.original_cents) {
                             Err(t!("backup.price_out_of_range"))
                         } else if p.discount_pct > 100 {
                             Err(t!("backup.discount_over_100"))
@@ -329,6 +348,36 @@ mod tests {
             (
                 json!([{"account": 1, "appid": 620, "name": "a"}]),
                 "Own tag 1 ",
+            ),
+        ] {
+            let e = parse(&with(bad)).err().unwrap();
+            assert!(e.contains(why), "{e}");
+        }
+    }
+
+    #[test]
+    fn targets_are_carried_and_checked() {
+        assert!(parse(&sample()).unwrap().targets.is_empty(), "none in it");
+        let target = |appid: u32, region: &str, at: i64| json!({"account": 1, "appid": appid, "region": region, "cents": 500, "updated_at": at});
+        let with = |targets: Value| {
+            let mut v = sample();
+            v["data"]["targets"] = targets;
+            v
+        };
+        let targets = json!([target(620, "US", 0), target(620, "TW", 7)]);
+        let b = parse(&with(targets.clone())).unwrap();
+        let again: Value = serde_json::from_str(&b.to_json().unwrap()).unwrap();
+        assert_eq!(again["data"]["targets"], targets);
+        for (bad, why) in [
+            (
+                json!([target(1, "US", 1), target(1, "US", 2)]),
+                "Target price 2 is not valid",
+            ),
+            (json!([target(1, "XX", 1)]), "Target price 1 is not valid"),
+            (json!([target(1, "US", -1)]), "the time is out of range"),
+            (
+                json!([target(1, "US", MAX_TIME + 1)]),
+                "the time is out of range",
             ),
         ] {
             let e = parse(&with(bad)).err().unwrap();

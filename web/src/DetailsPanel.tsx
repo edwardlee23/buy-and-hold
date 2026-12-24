@@ -9,6 +9,7 @@ import { TagsField } from "./MyTags";
 import { News } from "./News";
 import { NoteFields } from "./NoteDialog";
 import { GameActionItems, PopupMenu } from "./PopupMenu";
+import { TargetField } from "./Target";
 import { Picture } from "./Thumb";
 import type { Details, Option, Row, Run, Ui } from "./types";
 import { type TagPick, useMyTagPick, useTagPick } from "./useTagPick";
@@ -73,7 +74,7 @@ export function DetailsPanel({
     }, [leave]);
 
     if (!details) return null;
-    const { note } = details;
+    const { note, target } = details;
     return (
         <aside
             className="details"
@@ -181,6 +182,15 @@ export function DetailsPanel({
                     </div>
                 ))}
             </dl>
+            {target && (
+                <TargetField
+                    key={`target-${target.account}-${details.id}-${target.region}`}
+                    id={details.id}
+                    edit={target}
+                    version={details.version}
+                    run={run}
+                />
+            )}
             <History key={`history-${details.id}`} history={details.history} />
             <h3>{t("details.score")}</h3>
             <p className="lines">{details.score}</p>

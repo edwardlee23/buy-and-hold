@@ -45,6 +45,7 @@ export type Filter = {
     hidden_statuses: NoteStatus[];
     on_sale_only: boolean;
     at_low_only: boolean;
+    at_target_only: boolean;
     price_max: number | null;
     /** The store region that price_max was set in; the backend sets it. */
     price_region: Region | null;
@@ -150,6 +151,8 @@ export type Ui = {
     /** A message that is not an error, such as where the desktop shortcut was written. */
     notice: string | null;
     count: string;
+    /** How many games reached the user's target price since the last start; null when none did. */
+    reached: string | null;
     /** Conditions not applied for now because their data could not be read. */
     note: string | null;
     has_key: boolean;
@@ -225,6 +228,20 @@ export type GameAction =
 /** A game action in a menu, with its label. */
 export type GameActionItem = { action: GameAction; label: string };
 
+/** What the target price of a game is set with (TargetEdit in src/app/targets.rs). */
+export type TargetEdit = {
+    account: number;
+    /** The store region whose currency the amount is in. */
+    region: Region;
+    /** The text before and after the amount. */
+    before: string;
+    after: string;
+    /** In whole main units; null when not set. */
+    amount: number | null;
+    /** What a new target starts at. */
+    start: number;
+};
+
 /** The contents of the details panel. */
 export type Details = {
     id: number;
@@ -250,6 +267,8 @@ export type Details = {
     /** The notes; null when not read, with the reason in note_problem. */
     note: NoteEdit | null;
     note_problem: string | null;
+    /** To set the target price with; null when the game has no price here. */
+    target: TargetEdit | null;
     /** Steam's own actions for the game, in menu groups; the back end decides which. */
     actions: GameActionItem[][];
     /** As in Ui. */
@@ -363,6 +382,8 @@ export type GameHistory = {
         until: number;
         until_date: string;
         low: string;
+        /** The user's target price, drawn as a line. */
+        target: { cents: number; price: string } | null;
     } | null;
 };
 
@@ -402,6 +423,8 @@ export type Action =
     /** Everywhere in the account, and in the filter and the views. */
     | { type: "rename_my_tag"; account: number; from: string; to: string }
     | { type: "delete_my_tag"; account: number; name: string }
+    /** Null clears it. */
+    | { type: "set_target"; account: number; id: number; region: Region; amount: number | null }
     | { type: "force"; id: number }
     | { type: "open_steam"; id: number }
     /** A click on the table thumbnail; the back end decides between library and store page. */

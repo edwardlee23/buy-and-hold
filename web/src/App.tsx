@@ -1,5 +1,5 @@
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { act, finishClose, flushed, getNote, onClosing, onFlush } from "./api";
+import { act, finishClose, flushed, getDetails, getNote, onClosing, onFlush } from "./api";
 import { BackupDialog } from "./BackupDialog";
 import { BulkBar, BulkDialog } from "./Bulk";
 import { Cards } from "./Cards";
@@ -15,8 +15,9 @@ import { SettingsDialog } from "./SettingsDialog";
 import { SortBar } from "./SortBar";
 import { StatsDialog } from "./StatsDialog";
 import { Table } from "./Table";
+import { TargetDialog } from "./Target";
 import { type DialogName, Toolbar } from "./Toolbar";
-import type { Action, NoteEdit } from "./types";
+import type { Action, NoteEdit, TargetEdit } from "./types";
 import { CloseButton, UpdateBar } from "./UpdateBar";
 import { useBackend } from "./useBackend";
 import { flushDrafts, saveDrafts, sendAll, track } from "./useDraft";
@@ -36,6 +37,9 @@ export function App() {
     const [dialog, setDialog] = useState<DialogName | null>(null);
     const job = useFileJob();
     const [note, setNote] = useState<NoteEdit | null>(null);
+    const [target, setTarget] = useState<{ id: number; name: string; edit: TargetEdit } | null>(
+        null,
+    );
     const [bulk, setBulk] = useState(false);
     const [showDetails, setShowDetails] = useState(false);
     const [actFailure, setActFailure] = useState<string | null>(null);
@@ -102,12 +106,27 @@ export function App() {
                 (e) => setActFailure(String(e)),
             );
     }, []);
+    const editTarget = useCallback((id: number) => {
+        // As for the note: an amount typed in the details panel is saved first.
+        flushDrafts();
+        last.current
+            .then(() => getDetails(id))
+            .then(
+                (details) => {
+                    setActFailure(details?.note_problem ?? null);
+                    const edit = details?.target;
+                    if (edit) setTarget({ id, name: details.name, edit });
+                },
+                (e) => setActFailure(String(e)),
+            );
+    }, []);
     // Closed when the account changes, so it does not change another account; if only hidden,
     // switching back would overwrite the new contents with old ones.
     const account = ui?.account;
     useEffect(() => {
         if (note && note.account !== account) setNote(null);
-    }, [note, account]);
+        if (target && target.edit.account !== account) setTarget(null);
+    }, [note, target, account]);
 
     const selected = useSelected(rows, account);
     const { select, toggle, extend } = selected;
@@ -195,6 +214,7 @@ export function App() {
                     <main>
                         <p className="count">
                             {ui.count}
+                            {ui.reached && <span className="reached">{ui.reached}</span>}
                             {ui.note && <span className="warn">{ui.note}</span>}
                             <BulkBar
                                 count={selected.ids.size}
@@ -210,6 +230,7 @@ export function App() {
                                 run={run}
                                 editNote={editNote}
                                 editMany={editMany}
+                                editTarget={editTarget}
                             />
                             {showDetails && selected.id !== null && (
                                 <DetailsPanel
@@ -275,6 +296,16 @@ export function App() {
                             run({ type: "bulk_note", account, ids: [...selected.ids], change })
                         }
                         close={() => setBulk(false)}
+                    />
+                )}
+                {target && target.edit.account === account && (
+                    <TargetDialog
+                        key={target.id}
+                        id={target.id}
+                        name={target.name}
+                        edit={target.edit}
+                        run={run}
+                        close={() => setTarget(null)}
                     />
                 )}
                 {note && note.account === account && (

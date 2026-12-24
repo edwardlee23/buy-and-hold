@@ -53,6 +53,33 @@ test("history: the price step chart marks the lowest price and shows the price o
     ]);
 });
 
+test("history: the target price is a line in the chart, which has room for it", async () => {
+    const history = sampleHistory();
+    if (!history.price) throw new Error("the sample needs prices");
+    history.price.target = { cents: 15_000, price: "NT$ 150" };
+    const other = sampleHistory();
+    if (!other.price) throw new Error("the sample needs prices");
+    other.price.target = { cents: 53_600, price: "NT$ 536" };
+    const { user, region } = await open(history, other);
+    const height = (chart: HTMLElement) =>
+        Number.parseFloat(chart.querySelector<HTMLElement>(".target")?.style.bottom ?? "");
+    const chart = () => region.getByRole("img", { name: /價格階梯圖/ }); // cjk-ok: zh-TW wording
+    expect(height(chart())).toBeCloseTo((150 / 268) * 100);
+    expect(region.getByText("虛線：你的目標價 NT$ 150")).toBeTruthy(); // cjk-ok: zh-TW wording
+    await user.click(screen.getByRole("gridcell", { name: "Game 2" }));
+    await screen.findByText("虛線：你的目標價 NT$ 536"); // cjk-ok: zh-TW wording
+    const above = screen.getByRole("img", { name: /價格階梯圖/ }); // cjk-ok: zh-TW wording
+    expect(height(above)).toBe(100);
+    expect(above.querySelector("path")?.getAttribute("d")).toMatch(/^M0 50H/);
+});
+
+test("history: no line without a target price", async () => {
+    const { region } = await open(sampleHistory());
+    const chart = region.getByRole("img", { name: /價格階梯圖/ }); // cjk-ok: zh-TW wording
+    expect(chart.querySelector(".target")).toBeNull();
+    expect(region.queryByText(/虛線/)).toBeNull(); // cjk-ok: zh-TW wording
+});
+
 test("history: no chart without records, without play or with only one price", async () => {
     const { play, price } = sampleHistory();
     if (!play || !price) throw new Error("the sample needs data");

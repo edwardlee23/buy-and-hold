@@ -42,6 +42,14 @@ struct Prices {
     until_date: String,
     /// The lowest price since recording started and the date it was first seen.
     low: String,
+    /// The user's target price, drawn as a line.
+    target: Option<TargetLine>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+struct TargetLine {
+    cents: u32,
+    price: String,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -118,6 +126,10 @@ impl App {
                 price = format_cents(region, low.final_cents),
                 date = format_date(low.at)
             ),
+            target: self.targets.get(&(appid, region)).map(|t| TargetLine {
+                cents: t.cents,
+                price: format_cents(region, t.cents.into()),
+            }),
         })
     }
 }

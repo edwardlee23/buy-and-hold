@@ -184,7 +184,7 @@ impl App {
         }
         if wished {
             row.price_wanted = true;
-            row.price = self.cached_price(appid);
+            self.fill_price(&mut row, now);
             // The discount counts in the score, which build_row worked out without the price.
             row.score = score(&row, &self.settings.score, now);
         }
