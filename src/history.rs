@@ -2378,6 +2378,14 @@ mod tests {
         History::open(path, 5, Arc::new(|| {}))
     }
 
+    /// How many files a folder has, without the two a reader may leave.
+    fn files_without_leftovers(dir: &Path) -> usize {
+        let files = std::fs::read_dir(dir).unwrap();
+        files
+            .filter(|f| !userdb::is_leftover(&f.as_ref().unwrap().path()))
+            .count()
+    }
+
     /// A reader gets every record, keeps new ones in memory only, and leaves the file and the
     /// folder as they were; a missing file stays missing, and a damaged one stays where it is.
     #[test]
@@ -2422,7 +2430,7 @@ mod tests {
         );
         h.close();
         assert_eq!(std::fs::read(&path).unwrap(), before);
-        let files = || std::fs::read_dir(&dir.0).unwrap().count();
+        let files = || files_without_leftovers(&dir.0);
         assert_eq!(files(), 2, "the records and the id");
 
         std::fs::write(&path, b"not a database, just text that is long enough").unwrap();
@@ -2817,7 +2825,7 @@ mod tests {
         assert!(rows.playtime.iter().all(|r| r.computer.is_none()));
         assert!(rows.reads.iter().all(|r| r.computer.is_none()));
         assert_eq!(std::fs::read(&path).unwrap(), before);
-        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
+        assert_eq!(files_without_leftovers(&dir.0), 1);
     }
 
     #[test]

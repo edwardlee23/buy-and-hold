@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 
-use crate::system::remove_if_empty_and_unused;
+use crate::system::{self, remove_if_empty_and_unused};
 use crate::t;
 
 /// Which of the files it is. The messages are written out for each: the name would not fit into
@@ -85,7 +85,7 @@ pub fn open(path: &Path, schema: &str) -> rusqlite::Result<Connection> {
         && !parent.as_os_str().is_empty()
     {
         // If it cannot be created, the open below reports the error.
-        let _ = std::fs::create_dir_all(parent);
+        let _ = system::create_private_dir(parent);
     }
     let conn = Connection::open(path)?;
     quick_check(&conn)?;
@@ -117,6 +117,10 @@ pub(crate) fn quick_check(conn: &Connection) -> rusqlite::Result<()> {
 /// Two cases still leave them, both harmless, as SQLite and the app use such files and the app
 /// removes them when it closes: a reader that is killed before it drops them, and two readers at
 /// once, where each finds the files of the other open (or made by the other) and leaves them.
+///
+/// Where an open file can be deleted (Linux), they always stay: nothing tells whether a writer has
+/// them open, and it would go on writing to files that no one else can find, so what it commits
+/// would be lost.
 pub(crate) struct Leftovers {
     wal: Option<PathBuf>,
     shm: Option<PathBuf>,
@@ -124,6 +128,9 @@ pub(crate) struct Leftovers {
 
 impl Drop for Leftovers {
     fn drop(&mut self) {
+        if !system::OPEN_FILES_STAY {
+            return;
+        }
         // Only an empty -wal holds nothing. While another connection has the files open, Windows
         // refuses to delete them: they are that connection's now, and stay.
         if let Some(wal) = &self.wal
@@ -155,7 +162,9 @@ pub(crate) fn open_read_only(path: &Path) -> rusqlite::Result<(Connection, Lefto
 /// -shm is only an index and can be deleted.
 /// SQLite usually merges the WAL into the main file and deletes it when opening fails or the
 /// connection closes; it is only left when it could not be deleted.
+/// An error while another copy of the app has the file open, which would go on writing to it.
 pub(crate) fn set_aside(path: &Path, bak: &Path) -> std::io::Result<()> {
+    system::lock_data(path.parent().unwrap_or(Path::new("")))?;
     std::fs::rename(path, bak)?;
     let wal = with_suffix(path, "-wal");
     if wal.exists() {
@@ -191,6 +200,15 @@ pub fn open_or_recover(
     }
 }
 
+/// For tests: whether this is a file that a reader may leave next to a database, an empty -wal or a
+/// -shm. On Windows there is none.
+#[cfg(test)]
+pub(crate) fn is_leftover(path: &Path) -> bool {
+    let name = path.to_string_lossy();
+    let empty = || std::fs::metadata(path).is_ok_and(|m| m.len() == 0);
+    !system::OPEN_FILES_STAY && (name.ends_with("-shm") || (name.ends_with("-wal") && empty()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,6 +228,9 @@ mod tests {
             .map(|e| e.unwrap().path())
             .map(|p| (p.file_name().unwrap().to_owned(), std::fs::read(p).unwrap()))
             .collect();
+        // The lock of the folder, where one is needed.
+        #[cfg(not(windows))]
+        files.retain(|(name, _)| name != "lock");
         files.sort();
         assert_eq!(
             files,
@@ -276,8 +297,8 @@ mod tests {
         assert_eq!(count(&Connection::open(&path).unwrap()), 1);
     }
 
-    /// A writer that is still open when the reader goes has the -wal and -shm open: Windows
-    /// refuses to delete them, and they stay, also while the -wal is empty.
+    /// A writer that is still open when the reader goes has the -wal and -shm open: they stay, also
+    /// while the -wal is empty (Windows refuses to delete them, elsewhere no one tries).
     #[test]
     fn reader_leaves_the_files_of_an_open_writer() {
         let dir = TempDir::new("open-writer");
@@ -294,9 +315,129 @@ mod tests {
         assert_eq!(count(&Connection::open(&path).unwrap()), 1);
     }
 
+    /// Where the test below runs itself again: the database to write to.
+    const DATABASE: &str = "BNH_TEST_DATABASE";
+
+    /// The other process of the test below: writes a row for each line it is sent, says so, and
+    /// never closes the database.
+    #[test]
+    #[ignore = "only a part of a_writer_in_another_process_loses_nothing"]
+    fn the_other_process() {
+        let Some(path) = std::env::var_os(DATABASE) else {
+            return;
+        };
+        let writer = Connection::open(path).unwrap();
+        eprintln!("rows {}", count(&writer));
+        for _ in std::io::stdin().lines() {
+            writer.execute("INSERT INTO t VALUES (1)", []).unwrap();
+            eprintln!("rows {}", count(&writer));
+        }
+    }
+
+    /// Readers come and go while another process has the database open, as bnh does beside the app:
+    /// what it commits after that is found by everyone, also when it ends without closing.
+    #[test]
+    fn a_writer_in_another_process_loses_nothing() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::process::{Command, Stdio};
+        let dir = TempDir::new("process");
+        let path = closed_wal_db(&dir);
+        let (reader, leftovers) = open_read_only(&path).unwrap();
+        assert_eq!(count(&reader), 0);
+        let mut writer = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "userdb::tests::the_other_process"])
+            .args(["--ignored", "--nocapture"])
+            .env(DATABASE, &path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut orders = writer.stdin.take().unwrap();
+        let mut answers = BufReader::new(writer.stderr.take().unwrap()).lines();
+        assert_eq!(answers.next().unwrap().unwrap(), "rows 0");
+        // The files were made by the reader, the -wal is still empty, and both are in use.
+        drop(reader);
+        drop(leftovers);
+        for rows in 1..=3 {
+            writeln!(orders, "write").unwrap();
+            assert_eq!(answers.next().unwrap().unwrap(), format!("rows {rows}"));
+            let (reader, leftovers) = open_read_only(&path).unwrap();
+            assert_eq!(count(&reader), rows);
+            drop(reader);
+            drop(leftovers);
+        }
+        writer.kill().unwrap();
+        writer.wait().unwrap();
+        assert_eq!(count(&Connection::open(&path).unwrap()), 3);
+    }
+
+    /// Where open files can be deleted, neither file ever is, whatever is in the -wal and whether it
+    /// is there at all; the app uses them and removes them when it closes.
+    #[cfg(not(windows))]
+    #[test]
+    fn leftovers_stay_until_the_app_closes() {
+        let dir = TempDir::new("leftovers-stay");
+        let path = closed_wal_db(&dir);
+        let wal = with_suffix(&path, "-wal");
+        let shm = with_suffix(&path, "-shm");
+        for wal_bytes in [Some(&b"frames"[..]), Some(b""), None] {
+            let _ = std::fs::remove_file(&wal);
+            if let Some(bytes) = wal_bytes {
+                std::fs::write(&wal, bytes).unwrap();
+            }
+            std::fs::write(&shm, b"index").unwrap();
+            drop(Leftovers {
+                wal: Some(wal.clone()),
+                shm: Some(shm.clone()),
+            });
+            assert_eq!(std::fs::read(&wal).ok().as_deref(), wal_bytes, "as it was");
+            assert_eq!(std::fs::read(&shm).unwrap(), b"index", "{wal_bytes:?}");
+        }
+        std::fs::remove_file(&shm).unwrap();
+        let (reader, leftovers) = open_read_only(&path).unwrap();
+        assert_eq!(count(&reader), 0);
+        drop(reader);
+        drop(leftovers);
+        assert!(is_leftover(&wal) && is_leftover(&shm));
+        assert!(wal.exists() && shm.exists());
+        let app = Connection::open(&path).unwrap();
+        app.execute("INSERT INTO t VALUES (1)", []).unwrap();
+        drop(app);
+        assert!(!wal.exists() && !shm.exists());
+        assert_eq!(count(&Connection::open(&path).unwrap()), 1);
+    }
+
+    /// Another copy of the app has the database open: a damaged one is left where it is, until that
+    /// copy has ended.
+    #[test]
+    fn a_damaged_file_in_use_is_not_set_aside() {
+        let dir = TempDir::new("in-use");
+        let path = dir.0.join("a.sqlite");
+        let garbage = b"this is not an SQLite file, only text that is long enough to be read";
+        std::fs::write(&path, garbage).unwrap();
+        let schema = "CREATE TABLE IF NOT EXISTS t (x INTEGER)";
+        let bak = corrupt_backup_path(&path, 5);
+        let other = system::use_for_test(&path);
+        let (conn, problems) = open_or_recover(&path, 5, schema, UserData::Notes);
+        assert!(conn.is_none() && problems.len() == 1, "{problems:?}");
+        assert!(
+            problems[0].contains("could not be backed up"),
+            "{problems:?}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), garbage);
+        assert!(!bak.exists());
+        drop(other);
+        let (conn, problems) = open_or_recover(&path, 5, schema, UserData::Notes);
+        assert!(problems[0].contains("It was backed up as"), "{problems:?}");
+        assert_eq!(count(&conn.unwrap()), 0);
+        assert_eq!(std::fs::read(&bak).unwrap(), garbage);
+    }
+
     /// The -wal is deleted only when it is empty and no one has it open, whatever the other
     /// handle shares (a delete by name alone would succeed against a handle that shares
     /// deleting); the -shm only after it.
+    #[cfg(windows)]
     #[test]
     fn leftovers_delete_only_an_empty_unused_wal() {
         use std::os::windows::fs::OpenOptionsExt;

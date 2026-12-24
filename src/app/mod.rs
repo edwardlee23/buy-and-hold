@@ -64,6 +64,7 @@ use crate::steam::collections::{Collection, FriendLibraries, FriendLibrary};
 use crate::steam::loader::{Loader, LoaderEvent};
 use crate::steam::localconfig::LocalPlay;
 use crate::steam::paths::Account;
+use crate::system;
 use crate::t;
 use crate::tag_names::TagNames;
 use crate::targets::{Reached, TargetMap};
@@ -101,7 +102,7 @@ struct DataPaths {
 
 /// With create, a missing folder is created.
 fn data_paths(dir: &Path, create: bool, errors: &mut Vec<String>) -> DataPaths {
-    if create && let Err(e) = std::fs::create_dir_all(dir) {
+    if create && let Err(e) = system::create_private_dir(dir) {
         errors.push(t!("folder.not_created", path = dir.display(), error = e));
     }
     DataPaths {
@@ -244,7 +245,13 @@ impl App {
     pub fn new(env: AppEnv, notify: Notify) -> Self {
         let read_only = env.access == Access::ReadOnly;
         let mut errors = Vec::new();
-        let paths = data_paths(&env.data_dir(), !read_only, &mut errors);
+        let data_dir = env.data_dir();
+        let paths = data_paths(&data_dir, !read_only, &mut errors);
+        if !read_only {
+            // Before any database is opened. Without the lock (another copy of the app has it) all
+            // works the same, except that a damaged database is not set aside.
+            let _ = system::lock_data(&data_dir);
+        }
         // Also sets the language, before any other thread starts: they use it too.
         let (settings, settings_problems, settings_need_backup, settings_loss) = if read_only {
             let (settings, problems) = load_settings_read_only(&paths.settings);
@@ -1064,7 +1071,9 @@ mod tests {
     use super::*;
     use crate::env::Access;
     use crate::i18n::{self, Lang, with_lang};
-    use crate::settings::{backup_path, hold_for_test};
+    use crate::settings::backup_path;
+    use crate::system::hold_for_test;
+    use crate::userdb::is_leftover;
 
     #[test]
     fn owned_failure_refreshes_rows_shown_instead() {
@@ -2658,7 +2667,52 @@ mod tests {
         assert!(app.settings_dirty.is_none() && app.save_error.is_none());
         app.close();
         drop(app);
-        assert_eq!(files_in(&data), before);
+        let mut after = files_in(&data);
+        after.retain(|(path, _)| !is_leftover(path));
+        assert_eq!(after, before);
+    }
+
+    /// The app keeps the lock of its data folder until it ends, where one is needed; bnh takes none
+    /// (load_blocking_creates_no_missing_file).
+    #[test]
+    fn the_app_locks_its_data_folder() {
+        let root = installed("data-lock");
+        let lock = root.0.join("app/data/lock");
+        #[cfg(windows)]
+        assert!(!lock.exists(), "open files protect themselves");
+        #[cfg(not(windows))]
+        assert!(std::fs::File::open(lock).unwrap().try_lock().is_err());
+    }
+
+    /// Steam installs its own runtime on Linux with a manifest like that of a game (1628350): it is
+    /// known to be installed, and never listed.
+    #[test]
+    fn the_steam_runtime_is_not_a_game() {
+        const RUNTIME: u32 = 1_628_350;
+        let root = installed("runtime");
+        let apps = root.0.join("steam/steamapps");
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::write(apps.join("libraryfolders.vdf"), r#""libraryfolders" { }"#).unwrap();
+        for id in [20, RUNTIME] {
+            let manifest = format!(
+                r#""AppState" {{ "appid" "{id}" "Universe" "1" "StateFlags" "4" "installdir" "Dir {id}" }}"#
+            );
+            std::fs::write(apps.join(format!("appmanifest_{id}.acf")), manifest).unwrap();
+        }
+        let mut app = App::load_blocking(env_in(&root.0, Access::ReadOnly))
+            .ok()
+            .unwrap();
+        assert_eq!(app.installed.value(), Some(&HashSet::from([20, RUNTIME])));
+        app.settings.filter.show_non_games = true;
+        for choice in [
+            CollectionChoice::AllCollections,
+            CollectionChoice::Library,
+            CollectionChoice::Wishlist,
+        ] {
+            app.settings.collection = choice;
+            app.rebuild_all(false);
+            assert!(!shown(&app).is_empty() && !shown(&app).contains(&RUNTIME));
+        }
     }
 
     /// The app is open and writing: its -wal and -shm files are there, a committed note and owned
@@ -2697,7 +2751,9 @@ mod tests {
         app.close();
         drop(app);
         assert_eq!(main_files(&data), before);
-        assert_eq!(names_in(&data), names);
+        let mut after = names_in(&data);
+        after.retain(|path| names.contains(path) || !is_leftover(path));
+        assert_eq!(after, names);
         busy.execute_batch("ROLLBACK").unwrap();
     }
 

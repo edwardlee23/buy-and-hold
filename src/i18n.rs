@@ -68,7 +68,7 @@ impl Lang {
 /// The language setting: "system", or the code of a language.
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LangChoice {
-    /// The language of Windows.
+    /// The language of the system.
     #[default]
     System,
     Fixed(Lang),
@@ -103,7 +103,7 @@ thread_local! {
     static CURRENT: Cell<Lang> = const { Cell::new(Lang::En) };
 }
 
-/// The current language, the same in all threads. Before set_lang it is that of Windows.
+/// The current language, the same in all threads. Before set_lang it is that of the system.
 pub fn lang() -> Lang {
     #[cfg(test)]
     return CURRENT.get();
@@ -173,7 +173,7 @@ pub fn lang_from_tag(tag: &str) -> Lang {
     }
 }
 
-/// The language of Windows, or English when that cannot be found out.
+/// The language of the system, or English when that cannot be found out.
 pub fn system_lang() -> Lang {
     ui_language().map_or(Lang::En, |tag| lang_from_tag(&tag))
 }

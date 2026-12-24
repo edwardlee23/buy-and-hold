@@ -16,7 +16,8 @@ permissions:
 jobs:
   check: # the required status check on main
     name: check
-    # The app reads the registry and the Credential Manager, so the tests need Windows.
+    # The app runs on Windows, and its tests use the registry, share modes and the Credential Manager's
+    # library.
     runs-on: windows-latest
     # A hung job otherwise runs to GitHub's default of 360 minutes.
     timeout-minutes: 45
@@ -50,3 +51,47 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-
       - run: npm ci
       - run: npm run check
+
+  check-linux:
+    name: check-linux
+    # The oldest system to support: what is built here also runs on newer ones.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # It is one package, so the library is built together with Tauri, which needs WebKitGTK.
+      - name: Install the development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libssl-dev libdbus-1-dev
+      - name: Set up Rust
+        id: rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup component add rustfmt clippy
+          echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-
+      - run: cargo fmt --check
+      # The library and bnh only: the app itself does not build here yet. In the test profile the
+      # tests are checked too.
+      - run: cargo clippy --lib --bin bnh --profile test -- -D warnings
+      - run: cargo clippy --lib --features demo --profile test -- -D warnings
+      - run: cargo test --lib
+      # Quoted, as YAML takes a colon and a space for a key.
+      - run: "cargo test --lib --features demo -- demo:: process_list"
+      - run: cargo run --bin bnh -- --version

@@ -639,24 +639,11 @@ pub fn save_settings(path: &Path, s: &Settings) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-/// For tests: keeps the file open with the given share mode, like antivirus or backup software
-/// locking it.
-/// 0 is exclusive; 1 lets others only read; 2 lets others only write; 4 does not allow reading, but
-/// allows renaming over it.
-#[cfg(test)]
-pub(crate) fn hold_for_test(path: &Path, share: u32) -> std::fs::File {
-    use std::os::windows::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new()
-        .read(true)
-        .share_mode(share)
-        .open(path)
-        .unwrap()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::i18n::{Lang, with_lang};
+    use crate::system::hold_for_test;
 
     /// Temporary folder for tests; removed when it leaves scope (also on panic).
     struct TempDir(PathBuf);

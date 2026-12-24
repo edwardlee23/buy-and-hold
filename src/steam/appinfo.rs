@@ -2116,16 +2116,8 @@ pub(crate) mod tests {
             std::fs::create_dir(shard_dir(&root.0).join(shard_name(n))).unwrap();
         }
         // A shard that another program holds open with no sharing.
-        #[cfg(windows)]
-        let _locked = {
-            use std::os::windows::fs::OpenOptionsExt;
-            root.shard(4, &tagged_shard(4, 200, 2), 0);
-            std::fs::File::options()
-                .read(true)
-                .share_mode(0)
-                .open(shard_dir(&root.0).join(shard_name(4)))
-                .unwrap()
-        };
+        root.shard(4, &tagged_shard(4, 200, 2), 0);
+        let _locked = crate::system::hold_for_test(&shard_dir(&root.0).join(shard_name(4)), 0);
         let mut reader = AppInfoReader::default();
         let start = std::time::Instant::now();
         let load = read(&mut reader, &root.0, false).unwrap();
