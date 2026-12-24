@@ -38,7 +38,8 @@ impl Access {
 /// the API key.
 pub struct AppEnv {
     /// The app's own folder, `%LOCALAPPDATA%\buy-and-hold`; on Linux
-    /// `$XDG_DATA_HOME/buy-and-hold`, by default in `~/.local/share`.
+    /// `$XDG_DATA_HOME/buy-and-hold`, by default in `~/.local/share`; on macOS in
+    /// `~/Library/Application Support`.
     pub root: PathBuf,
     /// `None` when Steam is not installed.
     pub steam_root: Option<PathBuf>,
@@ -86,7 +87,7 @@ impl AppEnv {
         self.root.join("data")
     }
 
-    /// The web view's own files (WebView2, on Linux WebKitGTK).
+    /// The web view's own files (WebView2, on Linux WebKitGTK; macOS keeps them elsewhere).
     pub fn webview_dir(&self) -> PathBuf {
         self.root.join("webview")
     }

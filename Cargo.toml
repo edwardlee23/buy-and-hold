@@ -28,6 +28,10 @@ unicode-width = "0.2"
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Com", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 winreg = "0.56"
 
+# Only src/system/macos.rs uses it; Tauri has it there anyway.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSLocale", "NSString"] }
+
 [features]
 # An invented library for screen recordings (src/demo.rs); never in the installer.
 demo = []

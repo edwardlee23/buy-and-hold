@@ -68,6 +68,15 @@ pub fn runs_as_appimage(image: Option<&OsStr>, mounted: Option<&Path>, exe: &Pat
         && mounted.is_some_and(|m| !m.as_os_str().is_empty() && exe.starts_with(m))
 }
 
+/// Whether the program is inside an app bundle, as in Buy and Hold.app/Contents/MacOS. On macOS only
+/// the bundle can be replaced: for a program elsewhere, such as in target/debug, the updater would put
+/// the new bundle in the place of the folder that it is in.
+pub fn runs_in_app_bundle(exe: &Path) -> bool {
+    let folder = exe.parent().filter(|f| f.ends_with("Contents/MacOS"));
+    let bundle = folder.and_then(|f| f.ancestors().nth(2));
+    bundle.is_some_and(|b| b.extension().is_some_and(|e| e == "app"))
+}
+
 /// How long the front end has to save its input before an update is installed.
 pub const FLUSH_WAIT: Duration = Duration::from_secs(5);
 
@@ -200,7 +209,7 @@ pub trait InstallSteps {
     /// App::prepare_update.
     fn prepare(&mut self) -> Result<(), String>;
     /// On Windows, starts the installer, which ends the program and starts it again: returns only
-    /// when that failed. On Linux, replaces the AppImage and returns.
+    /// when that failed. On Linux and macOS, replaces the app and returns.
     fn install(&mut self, bytes: &[u8]) -> Result<(), String>;
     /// Ends the program and starts the version just installed.
     fn restart(&mut self);
@@ -429,6 +438,24 @@ mod tests {
         assert!(!runs(Some(image), Some("")));
         // Started from a program that is an AppImage itself: the variables are that one's.
         assert!(!runs(Some(image), Some("/tmp/.mount_Other")));
+    }
+
+    #[test]
+    fn on_macos_only_an_app_bundle_is_replaced() {
+        for (exe, inside) in [
+            (
+                "/Applications/Buy and Hold.app/Contents/MacOS/buy-and-hold",
+                true,
+            ),
+            ("/src/target/debug/buy-and-hold", false),
+            ("/src/Contents/MacOS/buy-and-hold", false),
+            ("/A.app/Contents/Resources/buy-and-hold", false),
+            ("/A.app/Contents/MacOS/x/buy-and-hold", false),
+            ("Contents/MacOS/buy-and-hold", false),
+            ("", false),
+        ] {
+            assert_eq!(runs_in_app_bundle(Path::new(exe)), inside, "{exe}");
+        }
     }
 
     #[test]

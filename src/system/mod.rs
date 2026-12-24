@@ -14,5 +14,17 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub(crate) use linux::*;
 
-#[cfg(not(any(windows, target_os = "linux")))]
-compile_error!("Buy and Hold runs only on Windows so far; its library also builds on Linux");
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub(crate) use macos::*;
+
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+pub(crate) use unix::*;
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+compile_error!(
+    "Buy and Hold is for Windows; it also builds on Linux, and on macOS as an experiment"
+);

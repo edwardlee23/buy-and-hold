@@ -234,6 +234,9 @@ fn explore(path: &[u16]) -> std::io::Result<()> {
     }
 }
 
+/// Whether a game can get a shortcut on the desktop.
+pub(crate) const HAS_SHORTCUTS: bool = true;
+
 /// The extension of a shortcut's file: an Internet Shortcut.
 pub(crate) const SHORTCUT_EXTENSION: &str = "url";
 

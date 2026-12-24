@@ -481,6 +481,7 @@
     "thumbs.not_updated": "画像を更新できませんでした：{error}（以前の画像を使います）",
     "key_store.credential_manager": "資格情報マネージャー",
     "key_store.keyring": "システムのキーリング",
+    "key_store.keychain": "キーチェーン",
     "key_store.no_entry": "{store}にこの項目がありません",
     "key_store.no_access": "{store}にアクセスできません",
     "key_store.failure": "{store}でエラーが発生しました",

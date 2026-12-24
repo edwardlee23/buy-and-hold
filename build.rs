@@ -1,5 +1,5 @@
-//! Generates the Tauri configuration and the Windows resources (icon, version), and limits the
-//! commands the front end can call.
+//! Generates the Tauri configuration and the Windows resources (icon, version), limits the commands
+//! the front end can call, and has the programs for macOS signed when they are linked.
 
 /// The commands the front end can call; capabilities/main.json grants each of them.
 const COMMANDS: &[&str] = &[
@@ -31,6 +31,13 @@ const COMMANDS: &[&str] = &[
 ];
 
 fn main() {
+    // Apple's linker signs a program without a certificate for Apple silicon only. On Intel the app
+    // could not be bundled without this: codesign starts with the app's own program, and refuses it
+    // while bnh next to it has no signature.
+    let target = |part: &str| std::env::var(format!("CARGO_CFG_TARGET_{part}")).unwrap_or_default();
+    if target("OS") == "macos" && target("ARCH") == "x86_64" {
+        println!("cargo::rustc-link-arg-bins=-Wl,-adhoc_codesign");
+    }
     let manifest = tauri_build::AppManifest::new().commands(COMMANDS);
     let attributes = tauri_build::Attributes::new().app_manifest(manifest);
     tauri_build::try_build(attributes).expect("Tauri build configuration failed");

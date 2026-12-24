@@ -507,6 +507,7 @@
     "thumbs.not_updated": "Ein Bild konnte nicht aktualisiert werden: {error} (das alte wird weiter verwendet)",
     "key_store.credential_manager": "Anmeldeinformationsverwaltung",
     "key_store.keyring": "Schlüsselverwaltung des Systems",
+    "key_store.keychain": "Schlüsselbundverwaltung",
     "key_store.no_entry": "Der Eintrag ist nicht in der {store} vorhanden",
     "key_store.no_access": "Kein Zugriff auf die {store}",
     "key_store.failure": "In der {store} ist ein Fehler aufgetreten",
