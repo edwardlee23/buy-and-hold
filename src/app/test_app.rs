@@ -8,7 +8,7 @@ use super::errors::ErrorLog;
 use super::thumbs::{ThumbDirs, Thumbs};
 use super::{App, DataPaths};
 use crate::cache::Cache;
-use crate::secrets::{KeyStore, WindowsKeyStore};
+use crate::secrets::{KeyStore, SystemKeyStore};
 use crate::settings::Settings;
 use crate::state::Source;
 use crate::steam::collections::{Collection, DynamicFilter, FriendLibraries, parse_filter_spec};
@@ -91,8 +91,10 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         owned: Source::NotLoaded,
         wishlist: Source::NotLoaded,
         friends: FriendLibraries::new(),
-        // Only create the object; nothing reads or writes Credential Manager.
-        key_store: Box::new(WindowsKeyStore::for_user("test-unused")),
+        // Only create the object; nothing reads or writes the system's store.
+        key_store: Arc::new(SystemKeyStore::for_user("test-unused")),
+        key_answer: None,
+        key_store_missing: false,
         key: Source::Ready("test-key".into()),
         cache: Some(Cache::open_in_memory().expect("in-memory cache")),
         jobs: Some(jobs),
@@ -145,7 +147,7 @@ pub(super) struct FakeKeyStore(Arc<Mutex<(Option<String>, bool)>>);
 impl FakeKeyStore {
     pub(super) fn install(app: &mut App) -> Self {
         let store = Self::default();
-        app.key_store = Box::new(store.clone());
+        app.key_store = Arc::new(store.clone());
         store
     }
 

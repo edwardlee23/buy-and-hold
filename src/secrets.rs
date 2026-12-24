@@ -1,5 +1,7 @@
-//! API key storage: only in the Windows Credential Manager, never written to any file, log or error
-//! message.
+//! API key storage: only in the store that the system has for it (the Windows Credential Manager; on
+//! Linux the Secret Service, such as GNOME Keyring or KWallet), never written to any file, log or
+//! error message. Without a Secret Service the key lives in memory until the app closes (see
+//! app/key.rs).
 
 use keyring::Entry;
 
@@ -11,26 +13,37 @@ const DEFAULT_USER: &str = "steam-web-api-key";
 
 /// Key storage interface.
 pub trait KeyStore {
-    /// `Ok(None)` when there is no key (or only blanks); `Err` when the Credential Manager itself
-    /// fails (a fixed message without secrets).
+    /// `Ok(None)` when there is no key (or only blanks); `Err` when the store itself fails (a fixed
+    /// message without secrets).
     fn get(&self) -> Result<Option<String>, String>;
     fn set(&self, key: &str) -> Result<(), String>;
     fn delete(&self) -> Result<(), String>;
+
+    /// Whether the calls above may wait for the user, who is asked to unlock the store, or for a
+    /// service that does not answer: the key is then read on a thread of its own.
+    fn may_wait(&self) -> bool {
+        false
+    }
+
+    /// After a call failed: whether that was because this computer has no such store at all.
+    fn is_missing(&self) -> bool {
+        false
+    }
 }
 
-/// The Windows Credential Manager implementation.
-pub struct WindowsKeyStore {
+/// The system's own store: the Windows Credential Manager, or the Secret Service on Linux.
+pub struct SystemKeyStore {
     service: String,
     user: String,
 }
 
-impl Default for WindowsKeyStore {
+impl Default for SystemKeyStore {
     fn default() -> Self {
         Self::for_user(DEFAULT_USER)
     }
 }
 
-impl WindowsKeyStore {
+impl SystemKeyStore {
     pub fn for_user(user: &str) -> Self {
         Self {
             service: SERVICE.to_string(),
@@ -45,22 +58,53 @@ impl WindowsKeyStore {
     }
 
     fn entry(&self) -> Result<Entry, String> {
-        Entry::new(&self.service, &self.user).map_err(|e| describe_error(&e))
+        Entry::new(&self.service, &self.user).map_err(|e| describe_error(&e, &store_name()))
     }
 }
 
-/// A fixed message for a keyring error. Does not use its Display, which could contain the key.
-fn describe_error(e: &keyring::Error) -> String {
-    use keyring::Error::*;
-    match e {
-        NoEntry => t!("key_store.no_entry"),
-        NoStorageAccess(_) => t!("key_store.no_access"),
-        PlatformFailure(_) => t!("key_store.failure"),
-        NoDefaultStore => t!("key_store.not_ready"),
-        BadEncoding(_) | BadDataFormat(..) | BadStoreFormat(_) => t!("key_store.bad_data"),
-        TooLong(..) | Invalid(..) => t!("key_store.rejected"),
-        _ => t!("key_store.other"),
+/// What the user knows the system's store as, for the {store} in a text.
+pub(crate) fn store_name() -> String {
+    if cfg!(windows) {
+        t!("key_store.credential_manager")
+    } else {
+        t!("key_store.keyring")
     }
+}
+
+/// A text that may start with the store's name, which has a small first letter in some languages
+/// ("the system keyring").
+pub(crate) fn sentence(text: String) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => text,
+    }
+}
+
+/// The store did not answer within the time that a caller had for it.
+pub(crate) fn no_answer() -> String {
+    sentence(t!("key_store.no_answer", store = store_name()))
+}
+
+/// The call ended without a result, such as when there was no thread to run it on.
+pub(crate) fn no_result() -> String {
+    sentence(t!("key_store.other", store = store_name()))
+}
+
+/// A fixed message for a keyring error. Does not use its Display, which could contain the key.
+fn describe_error(e: &keyring::Error, store: &str) -> String {
+    use keyring::Error::*;
+    sentence(match e {
+        NoEntry => t!("key_store.no_entry", store = store),
+        NoStorageAccess(_) => t!("key_store.no_access", store = store),
+        PlatformFailure(_) => t!("key_store.failure", store = store),
+        NoDefaultStore => t!("key_store.not_ready", store = store),
+        BadEncoding(_) | BadDataFormat(..) | BadStoreFormat(_) => {
+            t!("key_store.bad_data", store = store)
+        }
+        TooLong(..) | Invalid(..) => t!("key_store.rejected", store = store),
+        _ => t!("key_store.other", store = store),
+    })
 }
 
 /// Splits a read result into "no key" and "read failed".
@@ -69,11 +113,11 @@ fn interpret_get(r: Result<String, keyring::Error>) -> Result<Option<String>, St
         Ok(k) if k.trim().is_empty() => Ok(None),
         Ok(k) => Ok(Some(k)),
         Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(describe_error(&e)),
+        Err(e) => Err(describe_error(&e, &store_name())),
     }
 }
 
-impl KeyStore for WindowsKeyStore {
+impl KeyStore for SystemKeyStore {
     fn get(&self) -> Result<Option<String>, String> {
         interpret_get(self.entry()?.get_password())
     }
@@ -81,14 +125,28 @@ impl KeyStore for WindowsKeyStore {
     fn set(&self, key: &str) -> Result<(), String> {
         self.entry()?
             .set_password(key.trim())
-            .map_err(|e| describe_error(&e))
+            .map_err(|e| describe_error(&e, &store_name()))
     }
 
     fn delete(&self) -> Result<(), String> {
         match self.entry()?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(describe_error(&e)),
+            Err(e) => Err(describe_error(&e, &store_name())),
         }
+    }
+
+    fn may_wait(&self) -> bool {
+        cfg!(not(windows))
+    }
+
+    /// keyring looks for the Secret Service once, at the first call, so this asks nothing again.
+    /// Windows always has its store: when it does not start there, that is an error like any other.
+    fn is_missing(&self) -> bool {
+        cfg!(not(windows))
+            && matches!(
+                Entry::new(&self.service, &self.user),
+                Err(keyring::Error::NoDefaultStore)
+            )
     }
 }
 
@@ -130,9 +188,19 @@ mod tests {
     #[test]
     fn default_store_uses_the_app_service_and_standard_user() {
         assert_eq!(
-            WindowsKeyStore::default().target(),
+            SystemKeyStore::default().target(),
             ("buy-and-hold", "steam-web-api-key")
         );
+    }
+
+    /// The Credential Manager answers at once and is always there.
+    #[test]
+    fn only_the_secret_service_may_wait_or_be_missing() {
+        let store = SystemKeyStore::for_user("test-unused");
+        assert_eq!(store.may_wait(), !cfg!(windows));
+        if cfg!(windows) {
+            assert!(!store.is_missing());
+        }
     }
 
     /// Every variant carries secret content, and the output must still be exactly the fixed message
@@ -169,9 +237,12 @@ mod tests {
                 (NotSupportedByStore(secret.into()), "認證管理員操作失敗"), // cjk-ok: zh-TW wording
             ];
             for (e, want) in cases {
-                let got = describe_error(&e);
+                let got = describe_error(&e, &t!("key_store.credential_manager"));
                 assert_eq!(got, want, "{e:?}");
                 assert!(!got.contains(secret), "{got}");
+                let keyring = t!("key_store.keyring");
+                let got = describe_error(&e, &keyring);
+                assert!(got.contains(&keyring) && !got.contains(secret), "{got}");
             }
         });
     }
@@ -186,12 +257,17 @@ mod tests {
                 Ok(Some("abc".to_string()))
             );
             let e = keyring::Error::PlatformFailure("broken".into());
-            assert_eq!(interpret_get(Err(e)), Err("認證管理員發生錯誤".to_string())); // cjk-ok: zh-TW wording
+            let want = if cfg!(windows) {
+                "認證管理員發生錯誤" // cjk-ok: zh-TW wording
+            } else {
+                "系統鑰匙圈發生錯誤" // cjk-ok: zh-TW wording
+            };
+            assert_eq!(interpret_get(Err(e)), Err(want.to_string()));
         });
     }
 
     /// The test entry is always deleted when the test ends (also when an assertion fails).
-    struct Cleanup(WindowsKeyStore);
+    struct Cleanup(SystemKeyStore);
     impl Drop for Cleanup {
         fn drop(&mut self) {
             let _ = self.0.delete();
@@ -199,10 +275,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "writes to the real Windows Credential Manager; run by hand"]
-    fn windows_keystore_roundtrip() {
-        let store = WindowsKeyStore::for_user("test-roundtrip");
-        let _guard = Cleanup(WindowsKeyStore::for_user("test-roundtrip"));
+    #[ignore = "writes to the real store of this computer; run by hand"]
+    fn system_keystore_roundtrip() {
+        let store = SystemKeyStore::for_user("test-roundtrip");
+        let _guard = Cleanup(SystemKeyStore::for_user("test-roundtrip"));
         let dummy = "0123456789ABCDEF0123456789ABCDEF";
         store.set(&format!("  {dummy} ")).unwrap();
         assert_eq!(store.get(), Ok(Some(dummy.to_string())));
@@ -241,7 +317,34 @@ mod tests {
             ),
         ];
         for (e, want) in cases {
-            assert_eq!(describe_error(&e), want);
+            assert_eq!(describe_error(&e, "Credential Manager"), want);
         }
+    }
+
+    /// The name is in the middle of a text or at its start.
+    #[test]
+    fn errors_name_the_system_keyring() {
+        use keyring::Error::*;
+        let store = t!("key_store.keyring");
+        assert_eq!(
+            describe_error(&NoEntry, &store),
+            "The entry is not in the system keyring"
+        );
+        assert_eq!(
+            describe_error(&NoStorageAccess("x".into()), &store),
+            "The system keyring could not be accessed"
+        );
+        assert_eq!(sentence(String::new()), "");
+    }
+
+    #[test]
+    fn a_store_without_an_answer_is_named() {
+        let store = if cfg!(windows) {
+            "Credential Manager"
+        } else {
+            "system keyring"
+        };
+        assert!(no_answer().ends_with(&format!("{store} did not answer in time")));
+        assert!(no_result().ends_with(&format!("{store} failed")));
     }
 }

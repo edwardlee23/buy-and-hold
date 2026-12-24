@@ -9,10 +9,13 @@ import { t } from "./i18n";
  */
 export function KeyDialog({
     hasKey,
+    status,
     late,
     close,
 }: {
     hasKey: boolean;
+    /** Whether there is a key, one paragraph per line. */
+    status: string[];
     /** Told why a save failed after the dialog was closed; null once a save succeeds. */
     late: (failure: string | null) => void;
     close: () => void;
@@ -34,7 +37,9 @@ export function KeyDialog({
     };
     return (
         <Dialog title={t("key.title")} close={close}>
-            <p>{hasKey ? t("key.is_set") : t("key.not_set")}</p>
+            {status.map((line) => (
+                <p key={line}>{line}</p>
+            ))}
             <form onSubmit={submit}>
                 <label className="block">
                     {t("key.enter")}

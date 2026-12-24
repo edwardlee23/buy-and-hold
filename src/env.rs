@@ -4,13 +4,13 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use crate::secrets::{KeyStore, WindowsKeyStore};
+use crate::secrets::{KeyStore, SystemKeyStore};
 use crate::steam::SteamError;
 use crate::steam::paths::steam_root;
 use crate::system::{data_base, temporary_base};
 use crate::t;
 
-/// Machine-readable name: the data folder, the Credential Manager service, the User-Agent and
+/// Machine-readable name: the data folder, the service in the key store, the User-Agent and
 /// the names of exported files.
 pub const APP_ID: &str = "buy-and-hold";
 /// Display name, the same in every language.
@@ -42,7 +42,7 @@ pub struct AppEnv {
     pub root: PathBuf,
     /// `None` when Steam is not installed.
     pub steam_root: Option<PathBuf>,
-    pub key_store: Box<dyn KeyStore + Send>,
+    pub key_store: Box<dyn KeyStore + Send + Sync>,
     pub access: Access,
 }
 
@@ -75,7 +75,7 @@ impl AppEnv {
         let env = Self {
             root,
             steam_root,
-            key_store: Box::new(WindowsKeyStore::default()),
+            key_store: Box::new(SystemKeyStore::default()),
             access: Access::Full,
         };
         (env, problems)

@@ -156,6 +156,8 @@ export type Ui = {
     /** Conditions not applied for now because their data could not be read. */
     note: string | null;
     has_key: boolean;
+    /** Whether there is a key, in lines for the key window; never the key itself. */
+    key_status: string[];
     /**
      * The number of actions handled; only when it is not less than the number act returned does it
      * include that action's result.

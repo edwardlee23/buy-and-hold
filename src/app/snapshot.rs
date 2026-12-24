@@ -205,6 +205,8 @@ pub struct Ui<'a> {
     /// Conditions not applied for now because their data cannot be read.
     note: Option<String>,
     has_key: bool,
+    /// Whether there is a key, in lines for the key window.
+    key_status: Vec<String>,
     /// Number of actions handled (see App::act).
     version: u64,
 }
@@ -421,6 +423,7 @@ impl App {
             reached: self.reached_text(),
             note: unavailable_note(&s.filter, &self.filter_context()),
             has_key: self.key.value().is_some(),
+            key_status: self.key_status(),
             version: self.version,
         }
     }

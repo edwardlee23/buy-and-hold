@@ -47,6 +47,29 @@ impl KeyStore for Keys {
     }
 }
 
+/// A Secret Service that cannot be read: still locked, or not there at all.
+struct NoSecretService {
+    missing: bool,
+}
+
+impl KeyStore for NoSecretService {
+    fn get(&self) -> Result<Option<String>, String> {
+        Err("no answer".into())
+    }
+    fn set(&self, _: &str) -> Result<(), String> {
+        Err("read-only".into())
+    }
+    fn delete(&self) -> Result<(), String> {
+        Err("read-only".into())
+    }
+    fn may_wait(&self) -> bool {
+        true
+    }
+    fn is_missing(&self) -> bool {
+        self.missing
+    }
+}
+
 /// A computer: Steam in root/steam, the app's folder in root/app; removed at the end.
 struct Pc {
     root: PathBuf,
@@ -1655,6 +1678,29 @@ fn show_stats_and_accounts() {
     );
     let table = pc.bnh(&["accounts"]);
     assert!(table.out.contains("*   2  Persona Two"), "{}", table.out);
+}
+
+/// A store that is locked does not hide the reason; that there is none is said only when a list
+/// needs the key.
+#[test]
+fn a_key_that_cannot_be_read_is_explained() {
+    let pc = Pc::new("no-secret-service");
+    let run = |args: &[&str], missing| {
+        let mut env = pc.env_with(Access::ReadOnly);
+        env.key_store = Box::new(NoSecretService { missing });
+        let args = std::iter::once("bnh").chain(args.iter().copied());
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = super::run(args.map(OsString::from), env, &mut out, &mut err);
+        (code, String::from_utf8(err).unwrap())
+    };
+    let reason = "Could not read the API key: no answer\n";
+    for missing in [false, true] {
+        let (code, err) = run(&["list"], missing);
+        assert_eq!((code, err.contains(reason)), (0, !missing), "{err}");
+    }
+    for missing in [false, true] {
+        assert_eq!(run(&["list", "--library"], missing), (1, reason.to_owned()));
+    }
 }
 
 #[test]
