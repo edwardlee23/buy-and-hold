@@ -323,27 +323,34 @@ export function sampleAchievements(): Achievement[] {
     return [item(0, {}), item(2, { secret: true }), item(1, { status: "2026-10-01 解鎖" })]; // cjk-ok: zh-TW sample state
 }
 
+/** The place of a column's text in the c of a sample row. */
+export function cellOf(id: string): number {
+    const at = COLUMNS.findIndex(([column]) => column === id);
+    if (at < 1) throw new Error(`no text in column ${id}`);
+    return at - 1;
+}
+
+/** The texts of a sample row by column id, apart from the name; one left out is empty. */
+const TEXTS: Record<string, string> = {
+    score: "72",
+    tags: "動作、獨立", // cjk-ok: Steam tag sample
+    rating: "95% · 極度好評（1,234 則）", // cjk-ok: zh-TW sample state
+    players: "5,678",
+    updated: "2026-11-02",
+    released: "2019-05-01",
+    playtime: "12.5 小時", // cjk-ok: zh-TW sample state
+    recent: "1.5 小時", // cjk-ok: zh-TW sample state
+    last_played: "2026-10-01",
+    achievements: "12/40（30%）", // cjk-ok: zh-TW sample state
+    status: "想玩＊", // cjk-ok: zh-TW sample state
+    my_rating: "★★★",
+    my_tags: "Deck",
+};
+
 export function sampleRows(count: number): Row[] {
     return Array.from({ length: count }, (_, i) => ({
         id: i + 1,
-        c: [
-            `Game ${i + 1}`,
-            "72",
-            "動作、獨立", // cjk-ok: Steam tag sample
-            "95% · 極度好評（1,234 則）", // cjk-ok: zh-TW sample state
-            "5,678",
-            "2026-11-02",
-            "2019-05-01",
-            "12.5 小時", // cjk-ok: zh-TW sample state
-            "1.5 小時", // cjk-ok: zh-TW sample state
-            "2026-10-01",
-            "12/40（30%）", // cjk-ok: zh-TW sample state
-            "想玩＊", // cjk-ok: zh-TW sample state
-            "★★★",
-            "Deck",
-            "",
-            "",
-        ],
+        c: COLUMNS.slice(1).map(([id]) => (id === "name" ? `Game ${i + 1}` : (TEXTS[id] ?? ""))),
         t: 0,
         x: false,
         m: "Recommended by a friend",
