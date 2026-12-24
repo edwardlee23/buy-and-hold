@@ -470,7 +470,9 @@
     "history.not_read": "歷史紀錄讀取失敗，本次不記錄：{error}",
     "history.not_converted": "價格紀錄無法轉換成分地區的格式，本次不讀取也不記錄歷史紀錄：{error}",
     "history.needs_update": "價格紀錄還是舊格式，所以沒有顯示；請先開主程式一次來更新資料",
-    "history.unknown_regions": "有 {count} 筆價格紀錄來自這個版本不認得的商店地區（由較新的版本記錄），留在檔案裡，但不會顯示，也不會放進備份",
+    "history.unknown_regions": {
+        "other": "有 {count} 筆價格紀錄來自這個版本不認得的商店地區（由較新的版本記錄），留在檔案裡，但不會顯示，也不會放進備份"
+    },
     "history.no_writer": "無法建立歷史紀錄的寫入執行緒，本次不存檔：{error}",
     "history.not_saved": "歷史紀錄存檔失敗，稍後會重試：{error}",
     "history.unavailable": "歷史紀錄檔無法使用",

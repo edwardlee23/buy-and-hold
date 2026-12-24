@@ -490,7 +490,10 @@
     "history.not_read": "Die Spielzeit- und Preisaufzeichnungen konnten nicht gelesen werden, daher wird diesmal nichts aufgezeichnet: {error}",
     "history.not_converted": "Die Preisaufzeichnungen konnten nicht für Shop-Regionen umgestellt werden, daher wird diesmal nichts gelesen oder aufgezeichnet: {error}",
     "history.needs_update": "Die Preisaufzeichnungen liegen noch im alten Format vor und werden daher nicht angezeigt. Öffne die App einmal, um die Daten zu aktualisieren",
-    "history.unknown_regions": "{count} Preisaufzeichnungen stammen aus Shop-Regionen, die diese Version nicht kennt (von einer neueren Version gespeichert). Sie bleiben in der Datei, werden aber weder angezeigt noch gesichert",
+    "history.unknown_regions": {
+        "one": "{count} Preisaufzeichnung stammt aus einer Shop-Region, die diese Version nicht kennt (von einer neueren Version gespeichert). Sie bleibt in der Datei, wird aber weder angezeigt noch gesichert",
+        "other": "{count} Preisaufzeichnungen stammen aus Shop-Regionen, die diese Version nicht kennt (von einer neueren Version gespeichert). Sie bleiben in der Datei, werden aber weder angezeigt noch gesichert"
+    },
     "history.no_writer": "Das Speichern der Spielzeit- und Preisaufzeichnungen konnte nicht gestartet werden, daher werden sie diesmal nicht gespeichert: {error}",
     "history.not_saved": "Die Spielzeit- und Preisaufzeichnungen konnten nicht gespeichert werden; später folgt ein neuer Versuch: {error}",
     "history.unavailable": "Die Datei mit den Spielzeit- und Preisaufzeichnungen kann nicht verwendet werden",

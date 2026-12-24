@@ -270,6 +270,14 @@ impl Pc {
         self.root.join("app/data")
     }
 
+    /// Gives accounts 1 and 2 these persona names.
+    fn rename_accounts(&self, [one, two]: [&str; 2]) {
+        let users = include_str!("../../tests/fixtures/loginusers.vdf")
+            .replace("\u{6e2c}\u{8a66}\u{5e33}\u{865f}\u{4e00}", one)
+            .replace("Persona Two", two);
+        std::fs::write(self.root.join("steam/config/loginusers.vdf"), users).unwrap();
+    }
+
     fn cache(&self) -> Cache {
         Cache::open(&self.data().join("cache.sqlite")).unwrap()
     }
@@ -469,6 +477,38 @@ fn what_is_not_found_fails_and_a_shared_name_needs_the_id() {
 }
 
 #[test]
+fn spaces_around_a_name_do_not_matter() {
+    let pc = Pc::new("spaces");
+    let spaced = COLLECTIONS.replace("Action Pack", " Action Pack ");
+    std::fs::write(collections_path(&pc.root.join("steam"), ACCOUNT), spaced).unwrap();
+    for name in [" Action Pack ", "Action Pack", "action pack ", "uc-a"] {
+        let run = pc.bnh(&["list", "--json", "--collection", name]);
+        assert_eq!(run.ids(), [30, 10, 20, 40], "{name:?}");
+    }
+    pc.rename_accounts(["One", " Persona Two "]);
+    for name in [" Persona Two ", "Persona Two", "persona two "] {
+        let run = pc.bnh(&["list", "--json", "--account", name]);
+        assert_eq!(run.ids(), [30, 10, 20, 40], "{name:?}");
+    }
+}
+
+#[test]
+fn an_account_id_wins_over_a_name() {
+    let pc = Pc::new("account-id");
+    // Account 1 is called what identifies account 2, which has all the games.
+    for id in ["2", "76561197960265730"] {
+        pc.rename_accounts([id, "Persona Two"]);
+        let run = pc.bnh(&["list", "--json", "--account", id]);
+        assert_eq!(run.ids(), [30, 10, 20, 40], "{id}");
+    }
+    pc.rename_accounts(["Same", "same"]);
+    let run = pc.bnh(&["list", "--account", "Same"]);
+    assert_eq!(run.code, 1);
+    let said = "Several accounts are called “Same”. Use the account ID instead: 1, 2";
+    assert!(run.err.contains(said), "{}", run.err);
+}
+
+#[test]
 fn wrong_usage_exits_with_2() {
     let pc = Pc::new("usage");
     for (args, said) in [
@@ -595,6 +635,7 @@ fn json_is_the_same_in_every_language() {
         "original_price_cents",
         "discount_percent",
         "region",
+        "recent_earlier",
     ];
     expected.sort_unstable();
     assert_eq!(fields, expected);
@@ -631,7 +672,8 @@ fn csv_quotes_and_defuses_formulas() {
         lines[0],
         "appid,name,score,tags,rating_percent,review_count,updated_at,release_date,released_at,\
          playtime_minutes,recent_minutes,last_played_at,achievements_unlocked,achievements_total,\
-         status,my_rating,note,price_cents,original_price_cents,discount_percent,region,players"
+         status,my_rating,note,price_cents,original_price_cents,discount_percent,region,players,\
+         recent_earlier"
     );
     assert!(
         lines[1].starts_with(&format!("40,{WIDE_NAME},")),
@@ -738,8 +780,8 @@ fn players_are_listed_when_the_app_has_fetched_some() {
     assert!(run.out.contains("20,Beta,"), "{}", run.out);
     let line = run.out.lines().find(|l| l.starts_with("20,")).unwrap();
     assert!(
-        line.ends_with(",4321"),
-        "last, so no other field moves: {line}"
+        line.contains(",4321,"),
+        "after the older fields, so none of them moves: {line}"
     );
     let run = pc.bnh(&["list", "--wishlist", "--no-filter"]);
     assert!(run.out.contains("Wished"), "{}", run.out);
@@ -1148,6 +1190,68 @@ fn stats_list_the_games_played() {
     assert!(!shown["play"].as_array().unwrap().is_empty(), "{shown}");
     // From the first record to what Steam has now, which the reader records in memory.
     assert_eq!(json["games"][0]["minutes"], 1100);
+}
+
+/// The records were not read for longer than the period: the time may be from before it, and
+/// every format says so.
+#[test]
+fn time_that_may_be_from_before_the_period_is_marked() {
+    let pc = Pc::new("earlier");
+    let (mut history, _) = History::open(&pc.data().join("history.sqlite"), NOW, Arc::new(|| {}));
+    let total = crate::history::Total {
+        appid: 10,
+        minutes: 100,
+        last_played: None,
+    };
+    let day = chrono::Local::now().date_naive() - chrono::Days::new(76);
+    history.record_play(ACCOUNT, crate::history::PlaySource::Local, [total], day);
+    history.close();
+
+    let text = pc.bnh(&["show", "10"]).out;
+    assert!(text.contains("18.3 hours (incl. earlier)"), "{text}");
+    let shown = pc.bnh(&["show", "10", "--json"]).json();
+    let listed = pc.bnh(&["list", "--json"]).json();
+    // By name, the game is the second.
+    for game in [&shown["game"], &listed["games"][1]] {
+        assert_eq!(game["recent_minutes"], 1100);
+        assert_eq!(game["recent_earlier"], true);
+    }
+    let stats = pc.bnh(&["stats", "--json"]).json();
+    assert_eq!(stats["games"][0]["earlier"], true);
+    // Only the bar with the time has the mark.
+    let marks = |bars: &Value| -> Vec<(u64, bool)> {
+        let bars = bars.as_array().unwrap().iter();
+        bars.map(|b| {
+            (
+                b["minutes"].as_u64().unwrap(),
+                b["earlier"].as_bool().unwrap(),
+            )
+        })
+        .collect()
+    };
+    let days = marks(&stats["bars"]);
+    assert_eq!(days.last(), Some(&(1100, true)));
+    assert!(days[..days.len() - 1].iter().all(|b| *b == (0, false)));
+    // The read 76 days ago is within the year, so none of this time is from before it.
+    let year = marks(&shown["play"]);
+    assert_eq!(year.last(), Some(&(1100, false)));
+
+    let csv = pc.bnh(&["stats", "--csv"]).out;
+    assert_eq!(csv, "appid,name,minutes,earlier\r\n10,Alpha,1100,true\r\n");
+    for args in [&["list", "--csv"][..], &["show", "10", "--csv"]] {
+        let csv = pc.bnh(args).out;
+        let line = csv.lines().find(|l| l.starts_with("10,")).unwrap();
+        assert!(line.ends_with(",true"), "{args:?}: {line}");
+    }
+}
+
+#[test]
+fn a_cut_list_says_how_many_games_there_are() {
+    let pc = Pc::new("cut");
+    for (limit, said) in [("2", "2 of 4 games"), ("4", "4 games"), ("9", "4 games")] {
+        let run = pc.bnh(&["list", "--limit", limit]);
+        assert_eq!(run.out.lines().last(), Some(said), "{limit}");
+    }
 }
 
 #[test]
