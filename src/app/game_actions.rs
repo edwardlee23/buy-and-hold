@@ -269,6 +269,7 @@ mod tests {
     use crate::settings::CollectionChoice;
     use crate::state::Source;
     use crate::steam::appinfo::AppMeta;
+    use crate::system::{SHORTCUT_EXTENSION, shortcut_text};
     use GameAction::*;
     use std::collections::{HashMap, HashSet};
     use std::path::PathBuf;
@@ -626,10 +627,16 @@ mod tests {
             FAKE_DESKTOP.set(None);
             assert_eq!(app.take_changes(), Some(false), "the front end is told");
             assert!(app.errors.lines().is_empty());
-            let path = desktop.0.join("Sample 1.url");
+            let path = desktop.0.join(format!("Sample 1.{SHORTCUT_EXTENSION}"));
             let text = std::fs::read_to_string(&path).unwrap();
-            assert!(text.contains("\r\nURL=steam://rungameid/1\r\n"), "{text}");
-            assert!(text.contains("\\steam\\games\\00aa.ico\r\n"), "{text}");
+            #[cfg(windows)]
+            {
+                assert!(text.contains("\r\nURL=steam://rungameid/1\r\n"), "{text}");
+                assert!(text.contains("\\steam\\games\\00aa.ico\r\n"), "{text}");
+            }
+            let icon = icons.join("00aa.ico");
+            let want = shortcut_text("Sample: 1", "steam://rungameid/1", Some(&icon));
+            assert_eq!(text, want);
             let notice = |app: &App| serde_json::to_value(app.ui()).unwrap()["notice"].clone();
             assert_eq!(
                 notice(&app),

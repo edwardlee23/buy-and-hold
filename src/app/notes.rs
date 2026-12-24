@@ -128,9 +128,19 @@ fn resolved_target(path: &Path) -> Result<PathBuf, String> {
     Ok(std::fs::canonicalize(&target).unwrap_or(target))
 }
 
-/// Whether path, or the target it really points to, is in a Steam folder.
+/// All Steam folders of this user, also those that are not used (on Linux there can be more than
+/// one). Tests put invented ones in their place.
+#[cfg(not(test))]
+const STEAM_FOLDERS: fn() -> Vec<PathBuf> = crate::system::steam_folders;
+#[cfg(test)]
+const STEAM_FOLDERS: fn() -> Vec<PathBuf> = tests::fake_steam_folders;
+
+/// Whether path, or the target it really points to, is in a Steam folder: one of steam_roots or
+/// any other of this user.
 pub(super) fn in_steam(path: &Path, target: &Path, steam_roots: &[&Path]) -> bool {
-    steam_roots.iter().any(|root| {
+    let others = STEAM_FOLDERS();
+    let others = others.iter().map(PathBuf::as_path);
+    steam_roots.iter().copied().chain(others).any(|root| {
         let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         is_inside(path, root) || is_inside(target, &real_root)
     })
@@ -322,10 +332,11 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::app::action::Action;
     use crate::app::test_app::app;
+    use crate::history::History;
     use crate::i18n::{Lang, with_lang};
     use crate::model::{NoteStatus, SortField};
     use crate::score::Factor;
@@ -727,6 +738,48 @@ mod tests {
             assert_eq!(row_note(&app, 1), finished());
             let _ = std::fs::remove_dir_all(&dir);
         });
+    }
+
+    thread_local! {
+        /// All Steam folders of the user, for this test.
+        pub(in crate::app) static FAKE_STEAM_FOLDERS: std::cell::RefCell<Vec<PathBuf>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn fake_steam_folders() -> Vec<PathBuf> {
+        FAKE_STEAM_FOLDERS.with_borrow(Clone::clone)
+    }
+
+    /// Every Steam folder there is, not only the one the app reads: nothing is exported into it, by
+    /// the app or by bnh, and no backup is read from it.
+    #[test]
+    fn all_steam_folders_are_refused() {
+        let dir = TempDir::new("all-steam");
+        let folders = ["one", "two"].map(|name| dir.0.join(name));
+        for steam in &folders {
+            std::fs::create_dir(steam).unwrap();
+        }
+        let (mut app, _jobs, _ev) = app();
+        app.load_notes();
+        assert!(app.save_note(1, 1, finished()));
+        let records = dir.0.join("history.sqlite");
+        app.history = History::open(&records, 5, std::sync::Arc::new(|| {})).0;
+        let backup = dir.0.join("backup.json");
+        app.export_backup(&backup, None).unwrap();
+        FAKE_STEAM_FOLDERS.set(folders.to_vec());
+        for steam in &folders {
+            let refused = "Files cannot be exported into the Steam folder";
+            let file = steam.join("a.json");
+            assert_eq!(app.export_notes(&file, None).unwrap_err(), refused);
+            assert_eq!(app.export_backup(&file, None).unwrap_err(), refused);
+            assert_eq!(app.write_output(&file, Vec::new()).unwrap_err(), refused);
+            assert_eq!(std::fs::read_dir(steam).unwrap().count(), 0);
+            std::fs::copy(&backup, &file).unwrap();
+            assert!(app.check_backup(&file, None).is_err());
+        }
+        assert!(app.check_backup(&backup, None).is_ok());
+        app.export_notes(&dir.0.join("notes.json"), None).unwrap();
+        FAKE_STEAM_FOLDERS.set(Vec::new());
     }
 
     /// A temporary folder for tests; removed when it leaves scope (on panic too).

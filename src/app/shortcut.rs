@@ -1,13 +1,14 @@
-//! The desktop shortcut of a game: an Internet Shortcut (.url) file that starts the game through
-//! Steam, with the icon Steam keeps for it. It is the only file the app writes outside its own data
-//! folder on its own, and it never replaces a file.
+//! The desktop shortcut of a game: a file that starts the game through Steam, with the icon Steam
+//! keeps for it, in the format of the system (src/system/; on Windows an Internet Shortcut, .url).
+//! It is the only file the app writes outside its own data folder on its own, and it never replaces
+//! a file.
 
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use super::notes::is_taken;
-use crate::system::{SHORTCUT_EXTENSION, shortcut_text};
+use crate::system::{SHORTCUT_EXTENSION, create_shortcut, shortcut_text};
 
 /// The longest name in characters, so that the number and the extension always fit too.
 const MAX_NAME: usize = 100;
@@ -25,8 +26,8 @@ pub(super) const DESKTOP: fn() -> Option<PathBuf> = desktop;
 #[cfg(test)]
 pub(super) const DESKTOP: fn() -> Option<PathBuf> = tests::fake_desktop;
 
-/// The user's desktop, asked from Windows (FOLDERID_Desktop), as it can be moved, to OneDrive for
-/// example.
+/// The user's desktop, asked from the system (FOLDERID_Desktop on Windows, XDG_DESKTOP_DIR on
+/// Linux), as it can be moved, to OneDrive for example.
 fn desktop() -> Option<PathBuf> {
     directories::UserDirs::new()?
         .desktop_dir()
@@ -45,7 +46,7 @@ pub(super) struct Shortcut {
 
 impl Shortcut {
     /// Writes the file into the folder and returns its path. A name that is taken gets " (2)",
-    /// " (3)" and so on: create_new never opens a file that exists.
+    /// " (3)" and so on: create_shortcut never opens a file that exists.
     pub(super) fn write(&self, folder: &Path) -> io::Result<PathBuf> {
         let text = self.text();
         let name = self.file_name();
@@ -55,7 +56,7 @@ impl Shortcut {
                 1 => format!("{name}.{SHORTCUT_EXTENSION}"),
                 n => format!("{name} ({n}).{SHORTCUT_EXTENSION}"),
             });
-            match File::create_new(&path) {
+            match create_shortcut(&path) {
                 Ok(file) => {
                     fill(file, &path, |f| f.write_all(text.as_bytes()))?;
                     return Ok(path);
@@ -68,7 +69,13 @@ impl Shortcut {
     }
 
     fn text(&self) -> String {
-        shortcut_text(&self.url, self.icon.as_deref().filter(|p| p.is_file()))
+        // A desktop entry must have a name.
+        let name = match self.name.trim() {
+            "" => &self.file_name(),
+            name => name,
+        };
+        let icon = self.icon.as_deref().filter(|p| p.is_file());
+        shortcut_text(name, &self.url, icon)
     }
 
     /// The game's name without what Windows does not allow in a file name.
@@ -125,9 +132,17 @@ pub(super) mod tests {
     }
 
     /// Only asks Windows where it is.
+    #[cfg(windows)]
     #[test]
     fn windows_says_where_the_desktop_is() {
         assert!(desktop().is_some_and(|p| p.is_absolute()));
+    }
+
+    /// Elsewhere there may be none, as on a server.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_desktop_is_a_whole_path() {
+        assert!(desktop().is_none_or(|p| p.is_absolute()));
     }
 
     /// An empty temporary folder; removed when it leaves scope.
@@ -167,6 +182,7 @@ pub(super) mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_file_starts_the_game_and_shows_its_icon() {
         let dir = TempFolder::new("text");
@@ -187,27 +203,41 @@ pub(super) mod tests {
         );
     }
 
+    /// The twin of the test above, whose text src/system/ knows on each system.
+    #[test]
+    fn the_file_has_the_text_of_the_system() {
+        let dir = TempFolder::new("system-text");
+        for (name, shown) in [("Sample", "Sample"), (" ", "Steam 620")] {
+            let s = shortcut(name);
+            let path = s.write(&dir.0).unwrap();
+            assert_eq!(path, dir.0.join(file(shown)));
+            let text = std::fs::read_to_string(path).unwrap();
+            assert_eq!(text, shortcut_text(shown, "steam://rungameid/620", None));
+            assert!(text.contains("steam://rungameid/620"), "{text}");
+        }
+    }
+
+    /// The name of a shortcut's file on this system.
+    fn file(name: &str) -> String {
+        format!("{name}.{SHORTCUT_EXTENSION}")
+    }
+
     #[test]
     fn a_taken_name_gets_a_number_and_nothing_is_overwritten() {
         let dir = TempFolder::new("taken");
-        std::fs::write(dir.0.join("Sample.url"), "mine").unwrap();
+        std::fs::write(dir.0.join(file("Sample")), "mine").unwrap();
         // A folder takes the name too.
-        std::fs::create_dir(dir.0.join("Sample (3).url")).unwrap();
+        std::fs::create_dir(dir.0.join(file("Sample (3)"))).unwrap();
         let s = shortcut("Sample");
-        assert_eq!(s.write(&dir.0).unwrap(), dir.0.join("Sample (2).url"));
-        assert_eq!(s.write(&dir.0).unwrap(), dir.0.join("Sample (4).url"));
+        assert_eq!(s.write(&dir.0).unwrap(), dir.0.join(file("Sample (2)")));
+        assert_eq!(s.write(&dir.0).unwrap(), dir.0.join(file("Sample (4)")));
         assert_eq!(
-            std::fs::read_to_string(dir.0.join("Sample.url")).unwrap(),
+            std::fs::read_to_string(dir.0.join(file("Sample"))).unwrap(),
             "mine"
         );
         assert_eq!(
             dir.files(),
-            [
-                "Sample (2).url",
-                "Sample (3).url",
-                "Sample (4).url",
-                "Sample.url"
-            ]
+            ["Sample (2)", "Sample (3)", "Sample (4)", "Sample"].map(file)
         );
     }
 

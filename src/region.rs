@@ -94,7 +94,7 @@ impl Region {
         Self::ALL.into_iter().find(|r| r.code() == code)
     }
 
-    /// The store region for the country or region of Windows (ISO 3166 alpha-2): the euro area
+    /// The store region for the country or region of the system (ISO 3166 alpha-2): the euro area
     /// for a country that pays in euros, the United States for one that has no region here.
     pub fn from_geo(code: &str) -> Region {
         let code = code.to_ascii_uppercase();
@@ -217,7 +217,7 @@ impl Region {
     }
 }
 
-/// The store region for the country or region set in Windows; the United States when it cannot
+/// The store region for the country or region set in the system; the United States when it cannot
 /// be found out or has no region here.
 pub fn system_region() -> Region {
     Region::from_geo(&geo_name().unwrap_or_default())

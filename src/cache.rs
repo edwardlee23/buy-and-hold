@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use crate::fetch::parse::parse_players;
 use crate::i18n::Lang;
 use crate::region::Region;
+use crate::system;
 use crate::t;
 use crate::thumbs::Picture;
 use crate::userdb::{self, Leftovers};
@@ -269,7 +270,7 @@ impl Cache {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
         {
-            std::fs::create_dir_all(parent)
+            system::create_private_dir(parent)
                 .map_err(|e| CacheError::CreateDir(parent.to_path_buf(), e))?;
         }
         let damaged = match Self::open_file(path) {
@@ -1467,6 +1468,9 @@ mod tests {
         let mut names: Vec<String> = files
             .map(|f| f.unwrap().file_name().into_string().unwrap())
             .collect();
+        // Setting a file aside takes the lock of the folder, which is a file on some systems.
+        #[cfg(not(windows))]
+        names.retain(|name| name != "lock");
         names.sort();
         names
     }
@@ -1495,15 +1499,8 @@ mod tests {
 
     #[test]
     fn a_damaged_file_in_use_or_opened_for_reading_only_is_left_alone() {
-        use std::os::windows::fs::OpenOptionsExt;
-        /// FILE_SHARE_READ and FILE_SHARE_WRITE, as SQLite opens it: no renaming.
-        const SHARE_READ_WRITE: u32 = 0x3;
         let (dir, path) = dir_with_cache("in-use", GARBAGE);
-        let user = std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(SHARE_READ_WRITE)
-            .open(&path)
-            .unwrap();
+        let user = system::use_for_test(&path);
         let err = Cache::open(&path).err().expect("should fail");
         assert!(err.to_string().contains("not a database"), "{err}");
         drop(user);
@@ -1518,18 +1515,13 @@ mod tests {
     /// Nothing is wrong with a file that is locked, or that cannot be written.
     #[test]
     fn a_sound_file_that_cannot_be_opened_is_left_alone() {
-        use std::os::windows::fs::OpenOptionsExt;
         let (dir, path) = dir_with_cache("sound", b"");
         let c = Connection::open(&path).unwrap();
         c.execute_batch("CREATE TABLE t (x)").unwrap();
         drop(c);
         let content = std::fs::read(&path).unwrap();
 
-        let lock = std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(0)
-            .open(&path)
-            .unwrap();
+        let lock = system::hold_for_test(&path, 0);
         assert!(Cache::open(&path).is_err());
         drop(lock);
 

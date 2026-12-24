@@ -1,5 +1,7 @@
 //! What the app asks of Windows (see mod.rs).
 
+use std::ffi::OsString;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 #[cfg(feature = "demo")]
@@ -27,6 +29,50 @@ pub(crate) fn steam_path() -> Option<PathBuf> {
         .ok()?;
     let path: String = key.get_value("SteamPath").ok()?;
     Some(PathBuf::from(path))
+}
+
+/// Every Steam folder of this user, for the checks that nothing is written there: the only one.
+pub(crate) fn steam_folders() -> Vec<PathBuf> {
+    steam_path().into_iter().collect()
+}
+
+/// The folder that holds the app's own: %LOCALAPPDATA%.
+pub(crate) fn data_base() -> Option<PathBuf> {
+    local_app_data(std::env::var_os("LOCALAPPDATA"), || {
+        directories::BaseDirs::new().map(|d| d.data_local_dir().to_path_buf())
+    })
+}
+
+/// The environment variable when it is an absolute path, so that tests and manual runs can use
+/// another folder; otherwise what the system reports.
+fn local_app_data(
+    variable: Option<OsString>,
+    system: impl FnOnce() -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    variable
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(system)
+}
+
+/// What takes its place when there is none: the temporary folder, of which each user has one.
+pub(crate) fn temporary_base() -> PathBuf {
+    std::env::temp_dir()
+}
+
+/// Creates a folder of the app, and those above it that are missing. Folders in %LOCALAPPDATA% are
+/// private already.
+pub(crate) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)
+}
+
+/// While a program has a database open, no other can rename or delete it, as SQLite opens its files
+/// without sharing that.
+pub(crate) const OPEN_FILES_STAY: bool = true;
+
+/// Needs no lock and makes no file: see OPEN_FILES_STAY.
+pub(crate) fn lock_data(_folder: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 /// The tag of the first language the user prefers for Windows itself.
@@ -187,9 +233,14 @@ fn explore(path: &[u16]) -> std::io::Result<()> {
 /// The extension of a shortcut's file: an Internet Shortcut.
 pub(crate) const SHORTCUT_EXTENSION: &str = "url";
 
+/// Creates the file of a shortcut; an error when the name is taken.
+pub(crate) fn create_shortcut(path: &Path) -> std::io::Result<File> {
+    File::create_new(path)
+}
+
 /// What is in the file of a shortcut that opens the address; it has the icon when its path can be
-/// written.
-pub(crate) fn shortcut_text(url: &str, icon: Option<&Path>) -> String {
+/// written. The name shown is that of the file.
+pub(crate) fn shortcut_text(_name: &str, url: &str, icon: Option<&Path>) -> String {
     let mut text = format!("[InternetShortcut]\r\nURL={url}\r\n");
     if let Some(icon) = icon.and_then(plain) {
         text += &format!("IconIndex=0\r\nIconFile={icon}\r\n");
@@ -256,6 +307,27 @@ pub(crate) fn process_list() -> Option<Vec<(u32, String)>> {
     }
 }
 
+/// For tests: keeps the file open with the given share mode, like antivirus or backup software
+/// locking it.
+/// 0 is exclusive; 1 lets others only read; 2 lets others only write; 4 does not allow reading, but
+/// allows renaming over it.
+#[cfg(test)]
+pub(crate) fn hold_for_test(path: &Path, share: u32) -> File {
+    use std::os::windows::fs::OpenOptionsExt;
+    File::options()
+        .read(true)
+        .share_mode(share)
+        .open(path)
+        .unwrap()
+}
+
+/// For tests: has the database open as another copy of the app has it, sharing reading and writing
+/// (FILE_SHARE_READ and FILE_SHARE_WRITE), as SQLite does: no renaming.
+#[cfg(test)]
+pub(crate) fn use_for_test(database: &Path) -> File {
+    hold_for_test(database, 0x3)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,6 +342,22 @@ mod tests {
     #[test]
     fn the_registry_names_a_whole_path() {
         assert!(steam_path().is_none_or(|p| p.is_absolute()));
+        assert_eq!(steam_folders(), Vec::from_iter(steam_path()));
+    }
+
+    #[test]
+    fn windows_has_a_folder_for_data() {
+        assert!(data_base().is_some_and(|p| p.is_absolute()));
+    }
+
+    #[test]
+    fn absolute_variable_replaces_the_system_folder() {
+        let system = || Some(PathBuf::from("C:\\system"));
+        let pick = |v: Option<&str>| local_app_data(v.map(OsString::from), system);
+        assert_eq!(pick(Some("D:\\temp")), Some(PathBuf::from("D:\\temp")));
+        for ignored in [None, Some(""), Some("temp"), Some("\\temp")] {
+            assert_eq!(pick(ignored), system(), "{ignored:?}");
+        }
     }
 
     #[test]

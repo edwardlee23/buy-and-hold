@@ -21,6 +21,7 @@ use crate::settings::{CollectionChoice, Settings, View, load_settings, save_sett
 use crate::steam::collections::collections_path;
 use crate::steam::localconfig::localconfig_path;
 use crate::steam::paths::SteamError;
+use crate::userdb::is_leftover;
 use serde_json::{Value, json};
 use unicode_width::UnicodeWidthChar;
 
@@ -1688,5 +1689,7 @@ fn nothing_is_written_to_the_data_folder() {
         let run = pc.bnh(args);
         assert_eq!(run.code, 0, "{args:?}: {}", run.err);
     }
-    assert_eq!((files(&pc.data()), files(&pc.root.join("steam"))), before);
+    let mut data = files(&pc.data());
+    data.retain(|(path, _)| !is_leftover(path));
+    assert_eq!((data, files(&pc.root.join("steam"))), before);
 }

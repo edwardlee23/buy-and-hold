@@ -124,7 +124,7 @@ fn write_shortcut(shortcut: &Shortcut, steam_root: Option<&Path>, demo: bool) ->
     };
     // Where it really is, whatever links lead there.
     let real = std::fs::canonicalize(&folder)?;
-    if steam_root.is_some_and(|root| in_steam(&folder, &real, &[root])) {
+    if in_steam(&folder, &real, steam_root.as_slice()) {
         return Ok(Done::DesktopInSteam);
     }
     shortcut.write(&folder).map(Done::Wrote)
@@ -210,10 +210,12 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use super::super::notes::tests::FAKE_STEAM_FOLDERS;
     use super::super::shortcut::tests::{FAKE_DESKTOP, TempFolder};
     use super::super::test_app::app;
     use super::*;
     use crate::i18n::{Lang, with_lang};
+    use crate::system::{SHORTCUT_EXTENSION, hold_for_test};
     use std::time::Instant;
 
     fn sample() -> Shortcut {
@@ -253,7 +255,7 @@ mod tests {
         let real = write_shortcut(&sample(), None, false).unwrap();
         FAKE_DESKTOP.set(None);
         assert!(matches!(real, Done::Wrote(_)), "{real:?}");
-        assert_eq!(desktop.files(), ["Sample.url"]);
+        assert_eq!(desktop.files(), [format!("Sample.{SHORTCUT_EXTENSION}")]);
     }
 
     #[test]
@@ -288,11 +290,29 @@ mod tests {
         assert!(matches!(done, Done::Wrote(_)), "{done:?}");
     }
 
+    /// All Steam folders of the user are refused, also when the app has none of its own.
+    #[test]
+    fn no_shortcut_is_written_into_any_other_steam_folder() {
+        let dir = TempFolder::new("in-other-steam");
+        let folders = ["one", "two"].map(|name| dir.0.join(name));
+        FAKE_STEAM_FOLDERS.set(folders.to_vec());
+        for steam in &folders {
+            std::fs::create_dir(steam).unwrap();
+            FAKE_DESKTOP.set(Some(steam.clone()));
+            for own in [None, Some(&*folders[0])] {
+                let done = write_shortcut(&sample(), own, false).unwrap();
+                assert!(matches!(done, Done::DesktopInSteam), "{done:?}");
+            }
+            assert_eq!(std::fs::read_dir(steam).unwrap().count(), 0);
+        }
+        FAKE_DESKTOP.set(None);
+        FAKE_STEAM_FOLDERS.set(Vec::new());
+    }
+
     /// "Not found" is only for what is not there; a Steam file that cannot be read is named.
     #[test]
     fn a_steam_file_that_cannot_be_read_is_not_a_missing_folder() {
-        use std::fs::{File, create_dir_all, write};
-        use std::os::windows::fs::OpenOptionsExt;
+        use std::fs::{create_dir_all, write};
         let steam = TempFolder::new("unread");
         let apps = steam.0.join("steamapps");
         create_dir_all(&apps).unwrap();
@@ -321,10 +341,7 @@ mod tests {
             );
             assert!(lines.len() == 1 && lines[0].starts_with(&want), "{lines:?}");
         };
-        let lock = |path: &Path| {
-            let mut options = File::options();
-            options.read(true).share_mode(0).open(path).unwrap()
-        };
+        let lock = |path: &Path| hold_for_test(path, 0);
 
         write(&list, r#""libraryfolders" { "0" { "label" "" } }"#).unwrap();
         assert_eq!(open(), missing, "no manifest");

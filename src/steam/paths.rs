@@ -69,7 +69,8 @@ pub struct Account {
     pub most_recent: bool,
 }
 
-/// Gets the Steam root folder from where the system has it, on Windows the registry.
+/// Gets the Steam root folder from where the system has it: on Windows the registry, on Linux the
+/// first of the usual folders, or the one used last when there are more.
 pub fn steam_root() -> Result<PathBuf, SteamError> {
     steam_path().ok_or(SteamError::NotInstalled)
 }

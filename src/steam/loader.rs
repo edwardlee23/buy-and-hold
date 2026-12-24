@@ -883,6 +883,7 @@ mod tests {
     }
 
     /// Opens a file exclusively, as if another program locked it; dropping the handle releases it.
+    #[cfg(windows)]
     fn lock(root: &TempRoot, rel: &str) -> std::fs::File {
         use std::os::windows::fs::OpenOptionsExt;
         std::fs::File::options()
@@ -891,6 +892,10 @@ mod tests {
             .share_mode(0)
             .open(root.0.join(rel))
             .unwrap()
+    }
+    #[cfg(not(windows))]
+    fn lock(root: &TempRoot, rel: &str) -> crate::system::Held {
+        crate::system::hold_for_test(&root.0.join(rel), 0)
     }
 
     /// The stats file is locked on the first read; a manual reread after it is released reads it.

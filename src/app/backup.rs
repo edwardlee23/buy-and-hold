@@ -333,14 +333,13 @@ mod tests {
     use crate::model::Price;
     use crate::notes::{Note, NoteChange, NoteStatus};
     use crate::region::Region;
-    use crate::settings::{
-        CollectionChoice, backup_path, hold_for_test, load_settings, load_settings_report,
-    };
+    use crate::settings::{CollectionChoice, backup_path, load_settings, load_settings_report};
     use crate::state::{Reason, Source};
     use crate::steam::appinfo::AppMeta;
     use crate::steam::collections::Unsupported;
     use crate::steam::loader::Loader;
     use crate::steam::paths::Account;
+    use crate::system::hold_for_test;
 
     /// Once added to the notes database, inserting a note fails only on commit (a deferred foreign key).
     const COMMIT_FAILS: &str = "CREATE TABLE parent (id INTEGER PRIMARY KEY);

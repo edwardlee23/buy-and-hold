@@ -1,13 +1,13 @@
 //! Names of the app, and the environment an `App` runs in: where its data is, which Steam
 //! folder it reads, where the API key is kept, and what it may do.
 
-use std::ffi::OsString;
 use std::fmt;
 use std::path::PathBuf;
 
 use crate::secrets::{KeyStore, WindowsKeyStore};
 use crate::steam::SteamError;
 use crate::steam::paths::steam_root;
+use crate::system::{data_base, temporary_base};
 use crate::t;
 
 /// Machine-readable name: the data folder, the Credential Manager service, the User-Agent and
@@ -37,7 +37,8 @@ impl Access {
 /// Everything an `App` takes from the outside. Does not derive `Debug`: the key store may hold
 /// the API key.
 pub struct AppEnv {
-    /// The app's own folder, `%LOCALAPPDATA%\buy-and-hold`.
+    /// The app's own folder, `%LOCALAPPDATA%\buy-and-hold`; on Linux
+    /// `$XDG_DATA_HOME/buy-and-hold`, by default in `~/.local/share`.
     pub root: PathBuf,
     /// `None` when Steam is not installed.
     pub steam_root: Option<PathBuf>,
@@ -67,10 +68,7 @@ impl AppEnv {
     /// locations: it creates nothing and does not read the API key.
     pub fn system() -> (Self, Vec<EnvProblem>) {
         let mut problems = Vec::new();
-        let base = local_app_data(std::env::var_os("LOCALAPPDATA"), || {
-            directories::BaseDirs::new().map(|d| d.data_local_dir().to_path_buf())
-        });
-        let root = root_in(base, &mut problems);
+        let root = root_in(data_base(), &mut problems);
         let steam_root = steam_root()
             .map_err(|e| problems.push(EnvProblem::Steam(e)))
             .ok();
@@ -94,23 +92,11 @@ impl AppEnv {
     }
 }
 
-/// The environment variable when it is an absolute path, so that tests and manual runs can use
-/// another folder; otherwise what the system reports.
-fn local_app_data(
-    variable: Option<OsString>,
-    system: impl FnOnce() -> Option<PathBuf>,
-) -> Option<PathBuf> {
-    variable
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(system)
-}
-
 /// The app's folder inside `base`, or inside the temporary folder when there is no `base`.
 fn root_in(base: Option<PathBuf>, problems: &mut Vec<EnvProblem>) -> PathBuf {
     base.unwrap_or_else(|| {
         problems.push(EnvProblem::NoUserFolder);
-        std::env::temp_dir()
+        temporary_base()
     })
     .join(APP_ID)
 }
@@ -137,16 +123,6 @@ mod tests {
     }
 
     #[test]
-    fn absolute_variable_replaces_the_system_folder() {
-        let system = || Some(PathBuf::from("C:\\system"));
-        let pick = |v: Option<&str>| local_app_data(v.map(OsString::from), system);
-        assert_eq!(pick(Some("D:\\temp")), Some(PathBuf::from("D:\\temp")));
-        for ignored in [None, Some(""), Some("temp"), Some("\\temp")] {
-            assert_eq!(pick(ignored), system(), "{ignored:?}");
-        }
-    }
-
-    #[test]
     fn missing_user_folder_falls_back_to_the_temporary_folder() {
         let mut problems = Vec::new();
         let base = std::env::temp_dir().join("base");
@@ -155,10 +131,16 @@ mod tests {
             base.join("buy-and-hold")
         );
         assert!(problems.is_empty(), "{problems:?}");
+        let root = root_in(None, &mut problems);
+        #[cfg(windows)]
+        assert_eq!(root, std::env::temp_dir().join("buy-and-hold"));
+        // A folder of its own in between, see temporary_base.
+        #[cfg(not(windows))]
         assert_eq!(
-            root_in(None, &mut problems),
-            std::env::temp_dir().join("buy-and-hold")
+            root.parent().and_then(|p| p.parent()),
+            Some(&*std::env::temp_dir())
         );
+        assert!(root.ends_with("buy-and-hold"));
         assert_eq!(problems.len(), 1);
         assert_eq!(
             problems[0].to_string(),
