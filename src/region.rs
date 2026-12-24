@@ -2,8 +2,8 @@
 //! The region is independent of the language, as in Steam: changing one never changes the other.
 
 use serde::{Deserialize, Serialize};
-use windows_sys::Win32::Globalization::GetUserDefaultGeoName;
 
+use crate::system::geo_name;
 use crate::t;
 
 /// A Steam store region that prices are shown for. Its code is the ISO 3166 alpha-2 code in upper
@@ -223,24 +223,6 @@ pub fn system_region() -> Region {
     Region::from_geo(&geo_name().unwrap_or_default())
 }
 
-/// The code of the country or region set in Windows, such as TW; a number such as 001 when it
-/// is none in particular.
-fn geo_name() -> Option<String> {
-    let mut buf = [0u16; 16];
-    // SAFETY: the pointer is to a live buffer, and the call writes at most its length in UTF-16
-    // units, the closing zero included.
-    let written = unsafe { GetUserDefaultGeoName(buf.as_mut_ptr(), 16) };
-    written_text(&buf, written)
-}
-
-/// The text that a Windows call wrote into buf: written units, the closing zero included; 0 on
-/// failure.
-fn written_text(buf: &[u16], written: i32) -> Option<String> {
-    let len = usize::try_from(written).ok()?.checked_sub(1)?;
-    let text = buf.get(..len)?;
-    (!text.is_empty()).then(|| String::from_utf16_lossy(text))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -355,26 +337,5 @@ mod tests {
                 assert_eq!(currencies.len(), Region::ALL.len(), "{lang:?}");
             });
         }
-    }
-
-    #[test]
-    fn written_text_ends_before_the_zero() {
-        let buf: Vec<u16> = "TW\0xx".encode_utf16().collect();
-        assert_eq!(written_text(&buf, 3).as_deref(), Some("TW"));
-        assert_eq!(written_text(&buf, 1), None, "only the zero");
-        assert_eq!(written_text(&buf, 0), None, "the call failed");
-        assert_eq!(written_text(&buf, -1), None);
-        assert_eq!(written_text(&buf, 99), None, "longer than the buffer");
-    }
-
-    #[test]
-    fn the_region_of_this_computer() {
-        let code = geo_name().expect("Windows has a country or region");
-        assert!(
-            (code.len() == 2 && code.chars().all(|c| c.is_ascii_uppercase()))
-                || (code.len() == 3 && code.chars().all(|c| c.is_ascii_digit())),
-            "{code}"
-        );
-        assert_eq!(system_region(), Region::from_geo(&code));
     }
 }

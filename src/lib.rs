@@ -21,6 +21,7 @@ pub mod secrets;
 pub mod settings;
 pub mod state;
 pub mod steam;
+mod system;
 pub mod tag_names;
 pub mod targets;
 pub mod thumbs;

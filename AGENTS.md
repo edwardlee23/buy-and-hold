@@ -145,6 +145,8 @@ src/userdb.rs              Opening checks and backups of damaged files for the u
 src/cache.rs               SQLite cache (a source with texts is kept once per language)
 src/secrets.rs             API key storage (Windows Credential Manager)
 src/settings.rs            Persistent settings, named views (View, switching and managing)
+src/system/mod.rs          What the app asks of the operating system itself, one module per system with the same functions; only Windows so far
+src/system/windows.rs      Windows: Steam's folder (registry), display language, region, opening addresses and folders, the format of a .url shortcut, deleting a file only when unused, the process list for the demo
 src/state.rs               State of a data source Source<T> (not read, loading, read, failed with old data, unavailable)
 src/update.rs              Update rules: when to check, what the update bar is told, the order of the installation steps
 src/thumbs.rs              Thumbnail sources: per-language and shared covers, file names, order of preference
@@ -198,7 +200,7 @@ src/app/stats.rs           Contents of the statistics window
 src/app/details.rs         Contents of the details panel
 src/app/game_actions.rs    Steam's own actions for a game (play, install, uninstall, verify, back up, its pages) as steam:// addresses, its install folder and its desktop shortcut; which ones a game has
 src/app/handoff.rs         What an action opens or writes, run by the shell without the App lock, and the message about how it went
-src/app/shortcut.rs        The desktop shortcut (.url) of a game: its text, a file name Windows allows, never overwriting
+src/app/shortcut.rs        The desktop shortcut of a game: a file name Windows allows, never overwriting (the format of the file is in src/system/)
 src/app/game_history.rs    The "history" section of the details panel: one game's hours and price changes
 src/app/achievements.rs    Achievement list of the details panel (read when the panel opens), its order, rates and rare mark, and completion filled in through the API
 src/app/errors.rs          Error list (counts repeats, notes what was left out)

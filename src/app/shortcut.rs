@@ -7,6 +7,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use super::notes::is_taken;
+use crate::system::{SHORTCUT_EXTENSION, shortcut_text};
 
 /// The longest name in characters, so that the number and the extension always fit too.
 const MAX_NAME: usize = 100;
@@ -51,8 +52,8 @@ impl Shortcut {
         let mut number = 1;
         loop {
             let path = folder.join(match number {
-                1 => format!("{name}.url"),
-                n => format!("{name} ({n}).url"),
+                1 => format!("{name}.{SHORTCUT_EXTENSION}"),
+                n => format!("{name} ({n}).{SHORTCUT_EXTENSION}"),
             });
             match File::create_new(&path) {
                 Ok(file) => {
@@ -67,11 +68,7 @@ impl Shortcut {
     }
 
     fn text(&self) -> String {
-        let mut text = format!("[InternetShortcut]\r\nURL={}\r\n", self.url);
-        if let Some(icon) = self.icon.as_deref().filter(|p| p.is_file()).and_then(plain) {
-            text += &format!("IconIndex=0\r\nIconFile={icon}\r\n");
-        }
-        text
+        shortcut_text(&self.url, self.icon.as_deref().filter(|p| p.is_file()))
     }
 
     /// The game's name without what Windows does not allow in a file name.
@@ -111,13 +108,6 @@ fn is_device(name: &str) -> bool {
         || stem
             .strip_suffix(|c: char| c.is_ascii_digit() || SUPERSCRIPTS.contains(&c))
             .is_some_and(|s| NUMBERED_DEVICES.contains(&s))
-}
-
-/// The path as the file can hold it. Windows reads a .url file in the system's code page, so a
-/// path with other characters than ASCII could name another file: then there is no icon.
-fn plain(path: &Path) -> Option<String> {
-    let path = path.to_str()?.replace('/', "\\");
-    path.is_ascii().then_some(path)
 }
 
 #[cfg(test)]
@@ -195,15 +185,6 @@ pub(super) mod tests {
             std::fs::read_to_string(path).unwrap(),
             format!("{bare}IconIndex=0\r\nIconFile={icon}\r\n")
         );
-    }
-
-    #[test]
-    fn an_icon_path_is_ascii_with_backslashes() {
-        assert_eq!(
-            plain(Path::new("c:/games/steam/a.ico")).as_deref(),
-            Some("c:\\games\\steam\\a.ico")
-        );
-        assert_eq!(plain(Path::new("c:/spi\u{e9}l/a.ico")), None);
     }
 
     #[test]

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 
+use crate::system::remove_if_empty_and_unused;
 use crate::t;
 
 /// Which of the files it is. The messages are written out for each: the name would not fit into
@@ -135,28 +136,6 @@ impl Drop for Leftovers {
             let _ = std::fs::remove_file(shm);
         }
     }
-}
-
-/// Deletes the file when it is empty and no one else has it open; true when it was deleted. The
-/// length is checked on a handle that shares nothing but deleting, so while it is open no other
-/// connection can open the file, or write to it, between the check and the delete; and it cannot
-/// be opened while anyone else has the file open.
-fn remove_if_empty_and_unused(path: &Path) -> bool {
-    use std::os::windows::fs::OpenOptionsExt;
-    /// DELETE (0x0001_0000) and FILE_READ_ATTRIBUTES (0x80), for the length.
-    const DELETE_AND_READ_ATTRIBUTES: u32 = 0x0001_0080;
-    const FILE_SHARE_DELETE: u32 = 0x4;
-    let Ok(file) = std::fs::OpenOptions::new()
-        .access_mode(DELETE_AND_READ_ATTRIBUTES)
-        .share_mode(FILE_SHARE_DELETE)
-        .open(path)
-    else {
-        return false;
-    };
-    // Deleting by name while the handle is open is allowed, as it shares deleting.
-    let removed = file.metadata().is_ok_and(|m| m.len() == 0) && std::fs::remove_file(path).is_ok();
-    drop(file);
-    removed
 }
 
 /// Opens an existing database for reading only: nothing is created, converted or written, and it
