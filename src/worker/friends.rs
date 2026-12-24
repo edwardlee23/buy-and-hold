@@ -1,10 +1,12 @@
 //! Friends' game libraries.
 
+use std::time::Instant;
+
 use super::report::{ErrorKind, FetchKind, scrub_key};
 use super::{Event, FriendResult, ListError, Worker, now_secs};
 use crate::cache::Cached;
 use crate::fetch::FetchError;
-use crate::fetch::http;
+use crate::fetch::http::{self, host_of};
 use crate::fetch::parse::parse_owned_games;
 
 /// Turns a GetOwnedGames reply into a friend game library result; Err when the reply is not understood.
@@ -42,6 +44,12 @@ impl Worker {
         friend_result(&body).ok()
     }
 
+    /// What to show of a friend whose library cannot be asked for: the old one if there is any.
+    fn unreachable_friend(&self, accountid: u32, msg: &str) -> FriendResult {
+        self.stale_friend(accountid)
+            .unwrap_or_else(|| FriendResult::Failed(msg.to_owned()))
+    }
+
     /// Fetches the first friend in the queue; when rate limited, puts it back at the end to try again after the pause.
     pub(super) fn next_friend(&mut self) {
         let Some(accountid) = self.friends.pop_front() else {
@@ -55,6 +63,7 @@ impl Worker {
 
     /// Fetches one friend's game library and stores it in the cache; None when rate limited (including while paused).
     /// Network errors and an invalid key are not written to the cache; when the fetch fails, old expired data is used for now if there is any.
+    /// A network error answers for all friends still in the queue.
     fn fetch_friend(&mut self, accountid: u32) -> Option<FriendResult> {
         let url = http::friend_games_url(&self.friend_key, accountid);
         if self.http.is_paused(&url) {
@@ -94,10 +103,21 @@ impl Worker {
                     None => FriendResult::Failed(ListError::InvalidKey.to_string()),
                 },
                 Err(e @ FetchError::Network(_)) => {
+                    // Not recorded in net_failed: that is for the store data queue.
+                    self.down_hosts.insert(host_of(&url));
+                    self.net_tried = Instant::now();
                     let msg = scrub_key(&self.friend_key, &e.to_string());
                     self.report(ErrorKind::Network, &msg);
-                    self.stale_friend(accountid)
-                        .unwrap_or(FriendResult::Failed(msg))
+                    // The others would each wait for the timeout as well, and all other work with
+                    // them. They get their answer now; the next job asks again.
+                    for other in std::mem::take(&mut self.friends) {
+                        let result = self.unreachable_friend(other, &msg);
+                        self.send(Event::FriendGames {
+                            accountid: other,
+                            result,
+                        });
+                    }
+                    self.unreachable_friend(accountid, &msg)
                 }
                 Err(e) => fail(self, &e),
             },
@@ -274,6 +294,52 @@ mod tests {
             [(FRIEND, FriendResult::Owned(vec![40, 60]))]
         );
         assert!(!format!("{evs:?}").contains("SECRETKEY"), "{evs:?}");
+    }
+
+    /// Each request may hang until its timeout, and the friends come before all other work.
+    #[test]
+    fn unreachable_host_is_asked_for_one_friend_only() {
+        let mut r = Rig::new();
+        r.net.route("https://", Reply::Network);
+        r.w.cache
+            .put_friend_ok(FRIEND + 5, FRIEND_GAMES, 0)
+            .unwrap();
+        let ids: Vec<u32> = (FRIEND..FRIEND + 20).collect();
+        let ask = |r: &mut Rig| {
+            r.w.handle(Job::FriendGames {
+                key: "SECRETKEY".into(),
+                accountids: ids.clone(),
+            });
+            while !r.w.friends.is_empty() {
+                r.w.next_friend();
+            }
+            r.events()
+        };
+        let before = r.w.net_tried;
+        let evs = ask(&mut r);
+        assert_eq!(r.net.calls_to("GetOwnedGames"), 1);
+        let mut results = friend_events(&evs);
+        results.sort_unstable_by_key(|(id, _)| *id);
+        assert_eq!(results.iter().map(|(id, _)| *id).collect::<Vec<_>>(), ids);
+        for (id, result) in results {
+            if id == FRIEND + 5 {
+                assert_eq!(result, FriendResult::Owned(vec![40, 60]), "the old library");
+            } else {
+                assert!(
+                    matches!(&result, FriendResult::Failed(m) if m.contains("Network error")),
+                    "{result:?}"
+                );
+            }
+        }
+        assert_eq!(Rig::errors_containing(&evs, "Network error"), 1);
+        assert!(!format!("{evs:?}").contains("SECRETKEY"), "{evs:?}");
+        // The other work of the host waits for the probe too.
+        assert!(r.w.net_tried > before, "the probe waits from now");
+        r.w.process(1);
+        assert_eq!(r.net.calls_to("GetItems"), 0);
+        // Not recorded as failures: the next job asks again.
+        ask(&mut r);
+        assert_eq!(r.net.calls_to("GetOwnedGames"), 2);
     }
 
     #[test]

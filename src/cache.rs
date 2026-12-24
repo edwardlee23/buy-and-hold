@@ -237,6 +237,15 @@ impl Record {
     }
 }
 
+/// What Cache::due finds, each game with the fetch time of what is stored.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Due {
+    /// To be asked for now, in this order.
+    pub games: Vec<(u32, Option<i64>)>,
+    /// Not to be asked for yet, as the last request failed. What is stored gets old all the same.
+    pub failed_recently: Vec<(u32, Option<i64>)>,
+}
+
 /// What is stored of a source in one language.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stored {
@@ -341,11 +350,12 @@ impl Cache {
     pub fn get(&self, appid: u32, src: Source, now: i64) -> rusqlite::Result<Cached> {
         let row = self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT body, fetched_at, failed_at FROM entries WHERE appid = ?1 AND source = ?2",
-                (appid, src.as_str()),
-                |r| Ok(Record(r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
+            )?
+            .query_row((appid, src.as_str()), |r| {
+                Ok(Record(r.get(0)?, r.get(1)?, r.get(2)?))
+            })
             .optional()?;
         Ok(row.map_or(Cached::Missing, |record| {
             record.state(src, now, Source::lifetime)
@@ -354,13 +364,9 @@ impl Cache {
 
     /// Those of these games whose data from a source is to be fetched now for the table, with the
     /// fetch time of what is stored: first the ones with nothing stored, in the order given, then the oldest.
-    /// Those whose last request failed come after all others, so they do not hold them up.
-    pub fn due(
-        &self,
-        src: Source,
-        appids: &[u32],
-        now: i64,
-    ) -> rusqlite::Result<Vec<(u32, Option<i64>)>> {
+    /// Those whose last request failed come after all others, so they do not hold them up; those that
+    /// failed too recently to be asked again are listed apart.
+    pub fn due(&self, src: Source, appids: &[u32], now: i64) -> rusqlite::Result<Due> {
         let list = serde_json::json!(appids).to_string();
         let mut stmt = self.conn.prepare_cached(
             "SELECT game.value, body, fetched_at, failed_at
@@ -372,19 +378,24 @@ impl Cache {
             Ok((r.get(0)?, Record(r.get(1)?, r.get(2)?, r.get(3)?)))
         })?;
         let mut due = Vec::new();
+        let mut failed_recently = Vec::new();
         for row in rows {
             let (appid, record) = row?;
             let fetched_at = record.1.map(i64::abs);
             let failed = record.2.is_some();
-            let state = record.state(src, now, Source::table_lifetime);
-            if matches!(state, Cached::Missing | Cached::Stale(_)) {
-                due.push((failed, fetched_at, appid));
+            match record.state(src, now, Source::table_lifetime) {
+                Cached::Missing | Cached::Stale(_) => due.push((failed, fetched_at, appid)),
+                Cached::FailedRecently => failed_recently.push((appid, fetched_at)),
+                Cached::Fresh(_) => {}
             }
         }
         due.sort_by_key(|&(failed, fetched_at, _)| (failed, fetched_at));
-        Ok((due.into_iter())
-            .map(|(_, fetched_at, appid)| (appid, fetched_at))
-            .collect())
+        Ok(Due {
+            games: (due.into_iter())
+                .map(|(_, fetched_at, appid)| (appid, fetched_at))
+                .collect(),
+            failed_recently,
+        })
     }
 
     /// Makes everything of a source this much older, as if the time had gone by.
@@ -403,11 +414,8 @@ impl Cache {
     pub fn body(&self, appid: u32, src: Source) -> rusqlite::Result<Option<String>> {
         let body: Option<Option<String>> = self
             .conn
-            .query_row(
-                "SELECT body FROM entries WHERE appid = ?1 AND source = ?2",
-                (appid, src.as_str()),
-                |r| r.get(0),
-            )
+            .prepare_cached("SELECT body FROM entries WHERE appid = ?1 AND source = ?2")?
+            .query_row((appid, src.as_str()), |r| r.get(0))
             .optional()?;
         Ok(body.flatten())
     }
@@ -485,11 +493,10 @@ impl Cache {
     pub fn fetched_at(&self, appid: u32, src: Source) -> rusqlite::Result<Option<i64>> {
         let t: Option<Option<i64>> = self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT ABS(fetched_at) FROM entries WHERE appid = ?1 AND source = ?2 AND body IS NOT NULL",
-                (appid, src.as_str()),
-                |r| r.get(0),
-            )
+            )?
+            .query_row((appid, src.as_str()), |r| r.get(0))
             .optional()?;
         Ok(t.flatten())
     }
@@ -608,16 +615,14 @@ impl Cache {
         now: i64,
     ) -> rusqlite::Result<bool> {
         let failed_at: Option<Option<i64>> = match thumb_source(picture) {
-            Some(source) => self.conn.query_row(
-                "SELECT failed_at FROM entries WHERE appid = ?1 AND source = ?2",
-                (appid, source),
-                |r| r.get(0),
-            ),
-            None => self.conn.query_row(
-                "SELECT failed_at FROM thumb_failures WHERE appid = ?1",
-                (appid,),
-                |r| r.get(0),
-            ),
+            Some(source) => self
+                .conn
+                .prepare_cached("SELECT failed_at FROM entries WHERE appid = ?1 AND source = ?2")?
+                .query_row((appid, source), |r| r.get(0)),
+            None => self
+                .conn
+                .prepare_cached("SELECT failed_at FROM thumb_failures WHERE appid = ?1")?
+                .query_row((appid,), |r| r.get(0)),
         }
         .optional()?;
         Ok(failed_at
@@ -629,11 +634,10 @@ impl Cache {
     pub fn get_friend(&self, accountid: u32, now: i64) -> rusqlite::Result<Cached> {
         let row: Option<(Option<String>, Option<i64>, Option<i64>)> = self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT body, fetched_at, failed_at FROM friend_games WHERE accountid = ?1",
-                (accountid,),
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
+            )?
+            .query_row((accountid,), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .optional()?;
         let Some((body, fetched_at, failed_at)) = row else {
             return Ok(Cached::Missing);
@@ -652,11 +656,8 @@ impl Cache {
     pub fn friend_body(&self, accountid: u32) -> rusqlite::Result<Option<String>> {
         let body: Option<Option<String>> = self
             .conn
-            .query_row(
-                "SELECT body FROM friend_games WHERE accountid = ?1",
-                (accountid,),
-                |r| r.get(0),
-            )
+            .prepare_cached("SELECT body FROM friend_games WHERE accountid = ?1")?
+            .query_row((accountid,), |r| r.get(0))
             .optional()?;
         Ok(body.flatten())
     }
@@ -701,6 +702,8 @@ impl Cache {
 
 #[cfg(test)]
 mod tests {
+    use rusqlite::StatementStatus;
+
     use super::*;
     use crate::i18n::{Lang, with_lang};
 
@@ -1097,7 +1100,7 @@ mod tests {
         c.expire_app(9).unwrap();
         let all = [11, 9, 8, 1, 2, 3, 4, 5, 6, 7];
         assert_eq!(
-            c.due(src, &all, now).unwrap(),
+            c.due(src, &all, now).unwrap().games,
             [
                 (8, None),
                 (3, Some(now - 9_000)),
@@ -1108,8 +1111,15 @@ mod tests {
                 (11, Some(now - 20_000)),
             ]
         );
-        assert_eq!(c.due(src, &[2, 1], now).unwrap(), [(1, Some(now - 3_600))]);
-        assert_eq!(c.due(src, &[], now).unwrap(), []);
+        let due = c.due(src, &[2, 1], now).unwrap();
+        assert_eq!(due.games, [(1, Some(now - 3_600))]);
+        assert_eq!(due.failed_recently, []);
+        assert_eq!(c.due(src, &[], now).unwrap(), Due::default());
+        // Failed within the hour, with and without an older count.
+        c.put_failed(3, src, now - 10).unwrap();
+        let due = c.due(src, &[6, 3, 2], now).unwrap();
+        assert_eq!(due.games, []);
+        assert_eq!(due.failed_recently, [(6, None), (3, Some(now - 9_000))]);
     }
 
     /// The details show news of a day; for the date in the table a week is new enough.
@@ -1120,9 +1130,55 @@ mod tests {
         let get = |t| c.get(10, Source::News, t).unwrap();
         assert_eq!(get(DAY - 1), Cached::Fresh("{}".into()));
         assert_eq!(get(DAY), Cached::Stale("{}".into()));
-        let due = |t| c.due(Source::News, &[10], t).unwrap();
+        let due = |t| c.due(Source::News, &[10], t).unwrap().games;
         assert_eq!(due(7 * DAY - 1), []);
         assert_eq!(due(7 * DAY), [(10, Some(0))]);
+    }
+
+    /// Thousands of rows are looked up one by one: compiling the SQL each time would take most of it.
+    #[test]
+    fn single_lookups_compile_their_sql_once() {
+        type Lookup = fn(&Cache);
+        let lookups: [(&str, Lookup); 7] = [
+            (
+                "SELECT body, fetched_at, failed_at FROM entries WHERE appid = ?1 AND source = ?2",
+                |c| drop(c.get(1, Source::Players, 0).unwrap()),
+            ),
+            (
+                "SELECT body FROM entries WHERE appid = ?1 AND source = ?2",
+                |c| drop(c.body(1, Source::Players).unwrap()),
+            ),
+            (
+                "SELECT ABS(fetched_at) FROM entries WHERE appid = ?1 AND source = ?2 AND body IS NOT NULL",
+                |c| assert_eq!(c.fetched_at(1, Source::Players).unwrap(), None),
+            ),
+            (
+                "SELECT failed_at FROM entries WHERE appid = ?1 AND source = ?2",
+                |c| assert!(!c.thumb_failed_recently(1, Picture::Shared, 0).unwrap()),
+            ),
+            (
+                "SELECT failed_at FROM thumb_failures WHERE appid = ?1",
+                |c| {
+                    let own = Picture::Of(Lang::ZhTw);
+                    assert!(!c.thumb_failed_recently(1, own, 0).unwrap());
+                },
+            ),
+            (
+                "SELECT body, fetched_at, failed_at FROM friend_games WHERE accountid = ?1",
+                |c| drop(c.get_friend(1, 0).unwrap()),
+            ),
+            ("SELECT body FROM friend_games WHERE accountid = ?1", |c| {
+                drop(c.friend_body(1).unwrap())
+            }),
+        ];
+        let c = Cache::open_in_memory().unwrap();
+        for (sql, lookup) in lookups {
+            lookup(&c);
+            lookup(&c);
+            // Taken from the kept statements when the text is the same; a new one has not run yet.
+            let kept = c.conn.prepare_cached(sql).unwrap();
+            assert_eq!(kept.get_status(StatementStatus::Run), 2, "{sql}");
+        }
     }
 
     /// The fetch time is the update time on screen, and what price records are compared against.

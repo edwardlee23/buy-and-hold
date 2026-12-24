@@ -313,9 +313,9 @@ struct Worker {
     thumb_failed: HashSet<u32>,
     /// Thumbnails without a result yet after a forced update: downloaded again even when its own folder has an old file, and overwritten only on success.
     thumb_forced: HashSet<u32>,
-    /// Appids that hit a network error, or a server error of GetItems (or were skipped because of one), and the unreachable hosts; nothing is written to the cache, and they are tried again once that host recovers
+    /// Appids that hit a network error, or a server error of GetItems (or were skipped because of one), and the unreachable hosts; nothing is written to the cache, and they are tried again once one of these hosts recovers
     /// (the next successful request), on the regular probe while idle, or on a new Refresh or ForceOne.
-    net_failed: HashMap<u32, String>,
+    net_failed: HashMap<u32, Vec<String>>,
     /// Hosts unreachable now; no requests are sent there for each game before an answer, a probe, Refresh or ForceOne.
     /// Also holds "GetItems" after a server error there (see batch.rs).
     down_hosts: HashSet<String>,

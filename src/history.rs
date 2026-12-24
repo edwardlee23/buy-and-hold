@@ -2403,7 +2403,10 @@ mod tests {
         let before = std::fs::read(&path).unwrap();
         let (mut h, problems) = with_lang(Lang::En, || History::open_read_only(&path));
         assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(problems[0].starts_with("1 price records"), "{problems:?}");
+        assert!(
+            problems[0].starts_with("1 price record is "),
+            "{problems:?}"
+        );
         assert_eq!(
             minutes(h.play(7).unwrap(), 1, "2026-12-01"),
             Some(0),

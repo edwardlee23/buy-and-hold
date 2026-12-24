@@ -8,7 +8,7 @@ use chrono::Local;
 use super::App;
 use super::data::now_secs;
 use super::format::{Pending, group_thousands, or_status};
-use crate::cache::{Cache, Cached, Source as CacheSource};
+use crate::cache::{Cache, Cached, Due, Source as CacheSource};
 use crate::fetch::parse::parse_players;
 use crate::filter::Bounds;
 use crate::model::{Filter, GameRow, SortField, filter_rows};
@@ -105,11 +105,14 @@ impl App {
         let due = |src, ids: &[u32]| match &self.cache {
             // The worker reports a cache that cannot be read.
             Some(cache) => cache.due(src, ids, now).unwrap_or_default(),
-            None => Vec::new(),
+            None => Due::default(),
         };
-        let counts = due(CacheSource::Players, &shown);
+        let Due {
+            games: counts,
+            failed_recently,
+        } = due(CacheSource::Players, &shown);
         let updates = if self.updates_wanted() {
-            due(CacheSource::News, &self.without_update(&shown))
+            due(CacheSource::News, &self.without_update(&shown)).games
         } else {
             Vec::new()
         };
@@ -128,8 +131,9 @@ impl App {
         let by_update = hidden(&updates, &|r| {
             r.last_update.is_some() && !bounds.update_matches(r.last_update)
         });
-        // Also when no count is wanted: the details may show one.
-        self.drop_old_counts(&counts, now);
+        // Also when no count is wanted: the details may show one. And also when a new one is not asked
+        // for yet, as the last request failed.
+        self.drop_old_counts(counts.iter().chain(&failed_recently), now);
         let updates = updates.into_iter().map(|(id, _)| id);
         let updates = updates.filter(|id| !by_count.contains(id)).collect();
         let mut ids = self.players_forced.clone();
@@ -160,9 +164,13 @@ impl App {
     }
 
     /// In a window that stays open a shown count may get too old before a new one comes.
-    fn drop_old_counts(&mut self, due: &[(u32, Option<i64>)], now: i64) {
+    fn drop_old_counts<'a>(
+        &mut self,
+        stored: impl Iterator<Item = &'a (u32, Option<i64>)>,
+        now: i64,
+    ) {
         let recent = |at: i64| (0..COUNT_MAX_AGE_SECS).contains(&(now - at));
-        let old: HashSet<u32> = (due.iter())
+        let old: HashSet<u32> = stored
             .filter(|(_, at)| at.is_some_and(|at| !recent(at)))
             .map(|(id, _)| *id)
             .collect();
@@ -530,6 +538,28 @@ mod tests {
         pass(&mut app, 19 * HOUR);
         app.tick();
         assert_eq!(cell(&app, 1), "…");
+        assert_eq!(app.take_changes(), Some(true));
+        pass(&mut app, CHECK_SECS);
+        app.tick();
+        assert_eq!(app.take_changes(), None, "once");
+    }
+
+    /// A game whose renewal failed within the hour is not asked for yet, but its count gets old too.
+    #[test]
+    fn a_count_that_could_not_be_renewed_goes_after_a_day() {
+        let (mut app, jobs, _ev) = app();
+        put(&app, 1, &count(7), now_secs() - COUNT_MAX_AGE_SECS + 60);
+        let cache = app.cache.as_ref().unwrap();
+        (cache.put_failed(1, CacheSource::Players, now_secs())).unwrap();
+        app.rebuild_all(false);
+        assert_eq!(asked(&mut app, &jobs), [[2]]);
+        assert_eq!(cell(&app, 1), "7");
+        app.take_changes();
+        pass(&mut app, 60);
+        app.tick();
+        assert_eq!(cell(&app, 1), "No data");
+        assert_eq!(detail(&app, 1), "No data");
+        assert_eq!(app.rows[0].players, None, "for the sort and the filter");
         assert_eq!(app.take_changes(), Some(true));
         pass(&mut app, CHECK_SECS);
         app.tick();
