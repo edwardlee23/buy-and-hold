@@ -948,6 +948,9 @@ mod tests {
     fn score_actions_update_weights_and_ignore_bad_index() {
         let (mut app, _jobs, _ev) = app();
         app.rebuild_all(false);
+        // No reviews will come: a missing rating counts.
+        app.pending.clear();
+        app.rescore();
         assert!(
             app.rows[0].score.is_some(),
             "the unplayed factor always has a value"
@@ -967,7 +970,8 @@ mod tests {
         send(&mut app, serde_json::json!({"type": "preset", "index": 1}));
         assert_eq!(app.settings.score.weights, PRESETS[1].1);
         assert_eq!(
-            app.rows[0].score, None,
+            app.rows[0].score,
+            Some(0.0),
             "the score is recomputed after switching to \"acclaimed\""
         );
         for pref in [1, 9] {

@@ -43,6 +43,7 @@ use report::ErrorKind;
 
 pub use queue::JobQueue;
 pub use row::{newest_play, row_from_cache};
+pub use source::fallback_reviews_pending;
 
 /// Why a list was not fetched. Worded when shown, in the language of that moment.
 #[derive(Debug, Clone, PartialEq, Eq)]

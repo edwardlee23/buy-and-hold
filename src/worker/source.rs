@@ -197,6 +197,16 @@ pub(super) fn known_empty(
     })
 }
 
+/// GetItems has no data for this game and GetAppReviews has not answered yet, so its reviews may
+/// still come from there.
+pub fn fallback_reviews_pending(cache: &Cache, appid: u32, lang: Lang, now: i64) -> bool {
+    matches!(
+        cache.get(appid, Source::Reviews(lang), now),
+        Ok(Cached::Missing)
+    ) && store_item_missing(cache, appid, lang)
+        && !known_empty(cache, appid, Source::Reviews, lang)
+}
+
 /// Source of the store data (the thumbnail URL comes from here too).
 pub(super) fn is_details(src: Source) -> bool {
     matches!(src, Source::StoreItems(_) | Source::AppDetails(_))
@@ -407,6 +417,34 @@ mod tests {
         assert!(missing(Lang::De));
         item(Lang::En, r#"{"id":10,"success":1,"name":"N"}"#, 1);
         assert!(!missing(Lang::De) && !missing(Lang::ZhTw));
+    }
+
+    #[test]
+    fn fallback_reviews_are_pending_until_any_answer() {
+        let c = Cache::open_in_memory().unwrap();
+        let now = now_secs();
+        let pending = |appid, lang| fallback_reviews_pending(&c, appid, lang, now);
+        for appid in [10, 20, 30] {
+            assert!(!pending(appid, Lang::De), "GetItems is not asked yet");
+            let gone = format!(r#"{{"id":{appid},"success":15}}"#);
+            for lang in [Lang::De, Lang::Ja] {
+                put(&c, appid, Source::StoreItems(lang), &gone, now);
+            }
+            assert!(pending(appid, Lang::De));
+        }
+        put(
+            &c,
+            10,
+            Source::Reviews(Lang::De),
+            fx!("reviews_ok.json"),
+            now,
+        );
+        assert!(!pending(10, Lang::De));
+        let none = r#"{"response":{"query_summary":{"total_reviews":0}}}"#;
+        put(&c, 20, Source::Reviews(Lang::Ja), none, now);
+        assert!(!pending(20, Lang::De), "no reviews in any language");
+        c.put_failed(30, Source::Reviews(Lang::De), now).unwrap();
+        assert!(!pending(30, Lang::De));
     }
 
     #[test]

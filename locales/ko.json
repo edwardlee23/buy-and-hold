@@ -119,6 +119,8 @@
     "score.part": {
         "other": "{factor}: {count}점 × 가중치 {weight}"
     },
+    "score.part_no_reviews": "{factor}: 0점 × 가중치 {weight}(평가 데이터 없음)",
+    "score.pending": "아직 점수가 없습니다: 평가를 가져오는 중입니다",
     "score.nothing": "계산할 항목이 없습니다(데이터가 없거나 가중치가 모두 0)",
     "score.preset.balanced": "균형",
     "score.preset.acclaimed": "호평 우선",
@@ -747,7 +749,7 @@
     "game_history.price_chart": "가격 계단식 그래프. 기록상 최저가: {price}",
     "game_history.target": "점선: 내 목표가 {price}",
     "score.title": "점수 설정",
-    "score.explanation": "점수 = 각 항목(0~100)의 가중 평균입니다. 데이터가 없는 항목은 제외합니다. 표의 점수에 마우스 포인터를 올리면 각 항목을 볼 수 있습니다.",
+    "score.explanation": "점수 = 각 항목(0~100)의 가중 평균입니다. 데이터가 없는 항목은 제외하지만, 평가 데이터가 없으면 ‘긍정적 평가(신뢰도 보정)’는 0점으로 계산합니다. 표의 점수에 마우스 포인터를 올리면 각 항목을 볼 수 있습니다.",
     "score.presets": "프리셋:",
     "score.current": "현재: {preset}",
     "score.custom": "사용자 지정",

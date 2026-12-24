@@ -294,7 +294,8 @@ pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 16] {
     [
         r.name.clone(),
         // From score_share, so the number and its bar always agree.
-        or_status(r.score.map(|s| score_share(s).to_string()), false),
+        // It waits for the reviews when they count.
+        or_status(r.score.map(|s| score_share(s).to_string()), p.reviews),
         or_status(tags, p.tags),
         or_status(r.review.as_ref().map(format_review), p.reviews),
         // 0 is a count too.
@@ -469,7 +470,7 @@ mod tests {
                 updated: true,
             };
             let t = cell_texts(&r, all_pending);
-            assert_eq!(t[2..7], ["…"; 5]);
+            assert_eq!(t[1..7], ["…"; 6]);
             let t = cell_texts(&r, Pending::default());
             assert_eq!(t[2..7], ["無資料"; 5]); // cjk-ok: zh-TW wording
             assert_eq!(t[1], "無資料", "沒有分數"); // cjk-ok: zh-TW wording

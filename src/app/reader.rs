@@ -8,7 +8,7 @@ use std::path::Path;
 use chrono::NaiveDate;
 
 use super::App;
-use super::data::{local_day, now_secs};
+use super::data::{local_day, now_secs, row_score};
 use super::menus::{count_text, dynamic_entry, shown_choice};
 use super::notes::export_file;
 use super::views::Unusable;
@@ -17,7 +17,6 @@ use crate::history::{GamePlay, Period, PlayStats, PricePoint};
 use crate::i18n::{Lang, set_lang};
 use crate::model::GameRow;
 use crate::my_tags::key;
-use crate::score::score;
 use crate::settings::{CollectionChoice, Settings, ViewAction};
 use crate::state::{Reason, Source};
 use crate::steam::collections::Collection;
@@ -181,7 +180,7 @@ impl App {
             return Some(r.clone());
         }
         let now = now_secs();
-        let (mut row, _) = self.build_row(appid, now);
+        let (mut row, pending) = self.build_row(appid, now);
         let wished = self.wishlist_item(appid).is_some() && !self.owns(appid);
         if !wished && !self.owns(appid) && !row.has_name() {
             return None;
@@ -190,7 +189,7 @@ impl App {
             row.price_wanted = true;
             self.fill_price(&mut row, now);
             // The discount counts in the score, which build_row worked out without the price.
-            row.score = score(&row, &self.settings.score, now);
+            row.score = row_score(&row, pending, &self.settings.score, now);
         }
         if let Some(price) = &row.price {
             row.price_trend = self.history.price_trend(appid, price);
