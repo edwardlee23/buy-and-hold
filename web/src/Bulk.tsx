@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Dialog } from "./Dialog";
+import { Dialog, useShown } from "./Dialog";
 import { t } from "./i18n";
 import { focusList } from "./list";
 import { RATINGS, Radio } from "./NoteDialog";
@@ -74,6 +74,7 @@ export function BulkDialog({
 }) {
     const [change, setChange] = useState<NoteChange>({});
     const [busy, setBusy] = useState(false);
+    const shown = useShown();
     return (
         <Dialog title={t("bulk.title", { count })} close={close}>
             <Choices
@@ -97,7 +98,7 @@ export function BulkDialog({
                         setBusy(true);
                         // When not saved, the dialog stays so it can be pressed again; the reason
                         // is in the error bar.
-                        if ((await apply(change)) !== null) close();
+                        if ((await apply(change)) !== null && shown.current) close();
                         setBusy(false);
                     }}
                 >

@@ -139,7 +139,7 @@ function Installing() {
     );
 }
 
-function CloseButton({ close }: { close: () => void }) {
+export function CloseButton({ close }: { close: () => void }) {
     return (
         <button
             type="button"
