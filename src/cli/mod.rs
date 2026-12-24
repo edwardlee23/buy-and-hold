@@ -486,15 +486,18 @@ fn warn(err: &mut dyn Write, lines: impl IntoIterator<Item = String>) {
     }
 }
 
+/// An account by its ID or SteamID64, else by its name ignoring case. The IDs come first: the
+/// message for a name that several have says to use one, so it has to work whatever the names are.
 fn find_account(accounts: &[Account], wanted: &str) -> Result<u32, Failure> {
     let wanted = wanted.trim();
+    if let Some(a) = (accounts.iter())
+        .find(|a| a.account_id.to_string() == wanted || a.steamid64.to_string() == wanted)
+    {
+        return Ok(a.account_id);
+    }
     let found: Vec<&Account> = accounts
         .iter()
-        .filter(|a| {
-            a.account_id.to_string() == wanted
-                || a.steamid64.to_string() == wanted
-                || a.persona_name.to_lowercase() == wanted.to_lowercase()
-        })
+        .filter(|a| a.persona_name.trim().to_lowercase() == wanted.to_lowercase())
         .collect();
     match found[..] {
         [a] => Ok(a.account_id),
@@ -531,7 +534,8 @@ fn view_name(app: &App, wanted: &str) -> Result<String, Failure> {
     }
 }
 
-/// A collection by its ID, else by its name ignoring case; a name that several have needs the ID.
+/// A collection by its ID, else by its name ignoring case and the spaces around it; a name that
+/// several have needs the ID.
 fn collection_id(app: &App, wanted: &str) -> Result<String, Failure> {
     let cols = app.collections();
     if let Some(c) = cols.iter().find(|c| c.id == wanted) {
@@ -540,7 +544,7 @@ fn collection_id(app: &App, wanted: &str) -> Result<String, Failure> {
     let key = wanted.trim().to_lowercase();
     let named: Vec<_> = cols
         .iter()
-        .filter(|c| c.name.to_lowercase() == key)
+        .filter(|c| c.name.trim().to_lowercase() == key)
         .collect();
     match &named[..] {
         [c] => Ok(c.id.clone()),

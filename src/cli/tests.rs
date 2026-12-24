@@ -270,6 +270,14 @@ impl Pc {
         self.root.join("app/data")
     }
 
+    /// Gives accounts 1 and 2 these persona names.
+    fn rename_accounts(&self, [one, two]: [&str; 2]) {
+        let users = include_str!("../../tests/fixtures/loginusers.vdf")
+            .replace("\u{6e2c}\u{8a66}\u{5e33}\u{865f}\u{4e00}", one)
+            .replace("Persona Two", two);
+        std::fs::write(self.root.join("steam/config/loginusers.vdf"), users).unwrap();
+    }
+
     fn cache(&self) -> Cache {
         Cache::open(&self.data().join("cache.sqlite")).unwrap()
     }
@@ -466,6 +474,38 @@ fn what_is_not_found_fails_and_a_shared_name_needs_the_id() {
         pc.bnh(&["list", "--json", "--account", "2"]).ids(),
         [30, 10, 20, 40]
     );
+}
+
+#[test]
+fn spaces_around_a_name_do_not_matter() {
+    let pc = Pc::new("spaces");
+    let spaced = COLLECTIONS.replace("Action Pack", " Action Pack ");
+    std::fs::write(collections_path(&pc.root.join("steam"), ACCOUNT), spaced).unwrap();
+    for name in [" Action Pack ", "Action Pack", "action pack ", "uc-a"] {
+        let run = pc.bnh(&["list", "--json", "--collection", name]);
+        assert_eq!(run.ids(), [30, 10, 20, 40], "{name:?}");
+    }
+    pc.rename_accounts(["One", " Persona Two "]);
+    for name in [" Persona Two ", "Persona Two", "persona two "] {
+        let run = pc.bnh(&["list", "--json", "--account", name]);
+        assert_eq!(run.ids(), [30, 10, 20, 40], "{name:?}");
+    }
+}
+
+#[test]
+fn an_account_id_wins_over_a_name() {
+    let pc = Pc::new("account-id");
+    // Account 1 is called what identifies account 2, which has all the games.
+    for id in ["2", "76561197960265730"] {
+        pc.rename_accounts([id, "Persona Two"]);
+        let run = pc.bnh(&["list", "--json", "--account", id]);
+        assert_eq!(run.ids(), [30, 10, 20, 40], "{id}");
+    }
+    pc.rename_accounts(["Same", "same"]);
+    let run = pc.bnh(&["list", "--account", "Same"]);
+    assert_eq!(run.code, 1);
+    let said = "Several accounts are called “Same”. Use the account ID instead: 1, 2";
+    assert!(run.err.contains(said), "{}", run.err);
 }
 
 #[test]
