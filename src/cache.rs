@@ -237,6 +237,15 @@ impl Record {
     }
 }
 
+/// What Cache::due finds, each game with the fetch time of what is stored.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Due {
+    /// To be asked for now, in this order.
+    pub games: Vec<(u32, Option<i64>)>,
+    /// Not to be asked for yet, as the last request failed. What is stored gets old all the same.
+    pub failed_recently: Vec<(u32, Option<i64>)>,
+}
+
 /// What is stored of a source in one language.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stored {
@@ -354,13 +363,9 @@ impl Cache {
 
     /// Those of these games whose data from a source is to be fetched now for the table, with the
     /// fetch time of what is stored: first the ones with nothing stored, in the order given, then the oldest.
-    /// Those whose last request failed come after all others, so they do not hold them up.
-    pub fn due(
-        &self,
-        src: Source,
-        appids: &[u32],
-        now: i64,
-    ) -> rusqlite::Result<Vec<(u32, Option<i64>)>> {
+    /// Those whose last request failed come after all others, so they do not hold them up; those that
+    /// failed too recently to be asked again are listed apart.
+    pub fn due(&self, src: Source, appids: &[u32], now: i64) -> rusqlite::Result<Due> {
         let list = serde_json::json!(appids).to_string();
         let mut stmt = self.conn.prepare_cached(
             "SELECT game.value, body, fetched_at, failed_at
@@ -372,19 +377,24 @@ impl Cache {
             Ok((r.get(0)?, Record(r.get(1)?, r.get(2)?, r.get(3)?)))
         })?;
         let mut due = Vec::new();
+        let mut failed_recently = Vec::new();
         for row in rows {
             let (appid, record) = row?;
             let fetched_at = record.1.map(i64::abs);
             let failed = record.2.is_some();
-            let state = record.state(src, now, Source::table_lifetime);
-            if matches!(state, Cached::Missing | Cached::Stale(_)) {
-                due.push((failed, fetched_at, appid));
+            match record.state(src, now, Source::table_lifetime) {
+                Cached::Missing | Cached::Stale(_) => due.push((failed, fetched_at, appid)),
+                Cached::FailedRecently => failed_recently.push((appid, fetched_at)),
+                Cached::Fresh(_) => {}
             }
         }
         due.sort_by_key(|&(failed, fetched_at, _)| (failed, fetched_at));
-        Ok((due.into_iter())
-            .map(|(_, fetched_at, appid)| (appid, fetched_at))
-            .collect())
+        Ok(Due {
+            games: (due.into_iter())
+                .map(|(_, fetched_at, appid)| (appid, fetched_at))
+                .collect(),
+            failed_recently,
+        })
     }
 
     /// Makes everything of a source this much older, as if the time had gone by.
@@ -1097,7 +1107,7 @@ mod tests {
         c.expire_app(9).unwrap();
         let all = [11, 9, 8, 1, 2, 3, 4, 5, 6, 7];
         assert_eq!(
-            c.due(src, &all, now).unwrap(),
+            c.due(src, &all, now).unwrap().games,
             [
                 (8, None),
                 (3, Some(now - 9_000)),
@@ -1108,8 +1118,15 @@ mod tests {
                 (11, Some(now - 20_000)),
             ]
         );
-        assert_eq!(c.due(src, &[2, 1], now).unwrap(), [(1, Some(now - 3_600))]);
-        assert_eq!(c.due(src, &[], now).unwrap(), []);
+        let due = c.due(src, &[2, 1], now).unwrap();
+        assert_eq!(due.games, [(1, Some(now - 3_600))]);
+        assert_eq!(due.failed_recently, []);
+        assert_eq!(c.due(src, &[], now).unwrap(), Due::default());
+        // Failed within the hour, with and without an older count.
+        c.put_failed(3, src, now - 10).unwrap();
+        let due = c.due(src, &[6, 3, 2], now).unwrap();
+        assert_eq!(due.games, []);
+        assert_eq!(due.failed_recently, [(6, None), (3, Some(now - 9_000))]);
     }
 
     /// The details show news of a day; for the date in the table a week is new enough.
@@ -1120,7 +1137,7 @@ mod tests {
         let get = |t| c.get(10, Source::News, t).unwrap();
         assert_eq!(get(DAY - 1), Cached::Fresh("{}".into()));
         assert_eq!(get(DAY), Cached::Stale("{}".into()));
-        let due = |t| c.due(Source::News, &[10], t).unwrap();
+        let due = |t| c.due(Source::News, &[10], t).unwrap().games;
         assert_eq!(due(7 * DAY - 1), []);
         assert_eq!(due(7 * DAY), [(10, Some(0))]);
     }
