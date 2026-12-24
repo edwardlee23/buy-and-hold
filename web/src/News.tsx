@@ -1,13 +1,22 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { requestNews } from "./api";
 import { t } from "./i18n";
 import type { News as GameNews, Run } from "./types";
 
-/** The game's latest news in the details panel. Used with a key, so every game opened asks once. */
+/**
+ * The game's latest news in the details panel. Used with a key, so every game opened asks once; a
+ * panel left open asks again when a reply is awaited anew: the news is due again, after a failure or
+ * with its age.
+ */
 export function News({ id, news, run }: { id: number; news: GameNews; run: Run }) {
     useEffect(() => {
         requestNews(id).catch(() => {});
     }, [id]);
+    const awaited = useRef(news.awaited);
+    useEffect(() => {
+        if (news.awaited && !awaited.current) requestNews(id).catch(() => {});
+        awaited.current = news.awaited;
+    }, [id, news.awaited]);
     return (
         <>
             <h3>{t("news.title")}</h3>

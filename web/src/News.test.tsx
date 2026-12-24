@@ -50,3 +50,19 @@ test("titles are plain text, and an item is opened by its id", async () => {
     expect(panel.getByText("2026-12-01 · Announcements")).toBeTruthy();
     expect(panel.queryByRole("button", { name: "No address" })).toBeNull();
 });
+
+test("the news is asked for again when it is due again while the panel stays open", async () => {
+    const waiting = { items: [], note: "Loading…", awaited: true };
+    const { backend, panel, reply } = await openPanel(waiting);
+    const show = async (news: News, text: string) => {
+        reply.news = news;
+        await act(() => backend.changed(true));
+        await panel.findByText(text);
+    };
+    await show({ items: [], note: "Not fetched", awaited: false }, "Not fetched");
+    expect(backend.args("request_news")).toEqual([{ id: 1 }]);
+    await show(waiting, "Loading…");
+    await waitFor(() => expect(backend.args("request_news")).toEqual([{ id: 1 }, { id: 1 }]));
+    await show({ ...waiting, note: "Still loading…" }, "Still loading…");
+    expect(backend.count("request_news"), "once for each wait").toBe(2);
+});
