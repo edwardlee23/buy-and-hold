@@ -43,7 +43,7 @@ use report::ErrorKind;
 
 pub use queue::JobQueue;
 pub use row::{newest_play, row_from_cache};
-pub use source::fallback_reviews_pending;
+pub use source::{fallback_reviews_pending, not_in_taiwan, region_item_pending};
 
 /// Why a list was not fetched. Worded when shown, in the language of that moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,7 +112,8 @@ pub enum Job {
     /// Appids to fetch prices for (games on the wishlist that are not owned); the whole set replaces the last one; empty means fetch none.
     /// Only these appids send price requests. Prices do not depend on the language, but these appids' store data is filled in along with them.
     /// The prices are those of the store region; each answer is stored under the region it
-    /// was asked for in, also when another region comes in the meantime.
+    /// was asked for in, also when another region comes in the meantime. The App sends it before every
+    /// Refresh, whose games are asked for in this region too when Taiwan's store does not have them.
     Prices(Lang, Region, Vec<u32>),
     /// Appids whose number of players now is asked, in this order; the whole set replaces the last one; empty means stop asking.
     /// Ones still valid in the cache are not fetched again, and their turn comes after everything else.
@@ -335,8 +336,9 @@ struct Worker {
     friend_key: String,
     /// Appids to fetch prices for (the latest Job::Prices); other appids send no price requests.
     price_ids: HashSet<u32>,
-    /// The store region of the last Job::Prices: prices are asked for, and stored, in it.
-    price_region: Region,
+    /// The store region of the last Job::Prices: prices, and the store data of games that Taiwan's
+    /// store does not have, are asked for, and stored, in it.
+    region: Region,
     achievements: AchievementQueue,
     /// The game shown in the details panel, for each source still to be asked for it (see panel.rs).
     panel: HashMap<Source, u32>,
@@ -387,7 +389,7 @@ impl Worker {
             friends: VecDeque::new(),
             friend_key: String::new(),
             price_ids: HashSet::new(),
-            price_region: Region::Tw,
+            region: Region::Tw,
             achievements: AchievementQueue::default(),
             panel: HashMap::new(),
             dlc_names: None,
@@ -593,7 +595,7 @@ impl Worker {
             }
             Job::Prices(lang, region, ids) => {
                 self.use_lang(lang);
-                self.price_region = region;
+                self.region = region;
                 self.price_ids = ids.iter().copied().collect();
                 // A Refresh of the same batch does not queue duplicates; fresh prices are skipped in process.
                 self.queue.merge(&ids);

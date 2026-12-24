@@ -449,7 +449,10 @@ mod tests {
         }
         assert_eq!(cell(&app, 7).0, "…");
         let sent: Vec<Job> = jobs.try_iter().collect();
-        assert!(matches!(&sent[..], [Job::Prices(_, Region::Us, ids)] if ids.len() == 2));
+        assert!(
+            matches!(&sent[..], [Job::Prices(_, Region::Us, ids), Job::Refresh(..), ..] if ids.len() == 2),
+            "the store data of games that Taiwan's store does not have follows the region too"
+        );
 
         // The price in the United States arrives: in dollars, and no mark from Taiwan's records.
         put(&app, Region::Us, 7, 999, 1_700_200_000);

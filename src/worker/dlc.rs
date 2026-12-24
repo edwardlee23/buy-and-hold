@@ -9,6 +9,7 @@ use super::{Event, Worker, now_secs};
 use crate::cache::{Cached, Source};
 use crate::fetch::parse::BadReply;
 use crate::fetch::{FetchError, http};
+use crate::region::Region;
 
 /// The DLC still to be asked for, and their game.
 pub(super) struct DlcNames {
@@ -58,7 +59,7 @@ impl Worker {
         }
         self.dlc_turn = false;
         let rest = ids.split_off(ids.len().min(STORE_BATCH));
-        let url = http::store_items_url(&ids, self.lang);
+        let url = http::store_items_url(&ids, Region::Tw, self.lang);
         let fetched = self.ask_items(&url);
         self.note_turn(Asker::Panel, src, &fetched);
         match fetched.and_then(|items| of_use(src, &ids, items)) {
@@ -172,7 +173,7 @@ mod tests {
         work(&mut r);
         assert!(!r.w.dlc_names_waiting());
         assert_eq!(told(&r), 1);
-        let asked = crate::fetch::http::store_items_url(&[1, 2, 3], Lang::ZhTw);
+        let asked = crate::fetch::http::store_items_url(&[1, 2, 3], Region::Tw, Lang::ZhTw);
         assert_eq!(*r.net.calls.borrow(), [asked], "nothing else is asked for");
         let cached = |id| r.w.cache.get(id, SRC, now_secs()).unwrap();
         assert!(matches!(cached(1), Cached::Fresh(b) if b.contains("One")));

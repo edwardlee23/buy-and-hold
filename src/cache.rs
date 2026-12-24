@@ -67,6 +67,9 @@ impl CacheLocation {
 pub enum Source {
     /// One game from IStoreBrowseService/GetItems (name, type, release date, rating, images, tags).
     StoreItems(Lang),
+    /// The same in the user's store region, for a game that Steam does not have in Taiwan's.
+    /// Never asked for with Taiwan: that is StoreItems.
+    RegionItems(Region, Lang),
     AppDetails(Lang),
     Reviews(Lang),
     /// IStoreService/GetTagList; appid is always 0. The English one also converts English tag filters in old settings.
@@ -107,6 +110,7 @@ impl Source {
         match self {
             Source::AppDetails(_) | Source::TagList(_) => 30 * 86_400,
             Source::StoreItems(_)
+            | Source::RegionItems(..)
             | Source::Reviews(_)
             | Source::Achievements(..)
             | Source::AchievementsPrivate(_)
@@ -150,6 +154,9 @@ impl Source {
     fn as_str(self) -> Cow<'static, str> {
         match self {
             Source::StoreItems(lang) => with_language("store_items", lang),
+            Source::RegionItems(region, lang) => {
+                with_language(format!("store_items_{}", region.code()), lang)
+            }
             Source::AppDetails(lang) => with_language("appdetails", lang),
             // v2: records left by the old appreviews endpoint (retired 2026-10-22) are no longer read.
             Source::Reviews(lang) => with_language("reviews_v2", lang),
@@ -1072,6 +1079,7 @@ mod tests {
             (Source::Dlc, 3_600),
             (Source::DlcNames(Lang::En), 3_600),
             (Source::StoreItems(Lang::En), DAY),
+            (Source::RegionItems(Region::Us, Lang::En), DAY),
             (Source::AppDetails(Lang::En), DAY),
         ] {
             c.put_failed(20, src, 1_000).unwrap();
@@ -1590,6 +1598,10 @@ mod tests {
         );
         assert_eq!(Source::AchievementRates.as_str(), "achievement_rates");
         assert_eq!(Source::Dlc.as_str(), "dlc");
+        assert_eq!(
+            [Lang::ZhTw, Lang::En].map(|l| Source::RegionItems(Region::Us, l).as_str()),
+            ["store_items_US", "store_items_US:en"]
+        );
         assert_eq!(Source::DlcNames(Lang::En).as_str(), "dlc_names:en");
     }
 
