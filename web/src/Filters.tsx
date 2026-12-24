@@ -1,3 +1,13 @@
+// The filter row of the toolbar. The filter itself lives in the back end, which saves it and applies
+// it to the list; ui.filter, the choices, the counts and the button texts all come from there.
+//
+// - Each control keeps only a draft of its own value (useDraft), so it answers at once although the
+//   list follows later.
+// - It sends only what it changes, one field or one item of a list, never the whole filter: the
+//   filter it knows may be older than a change that is still on its way.
+// - The one state the back end does not know is the text of a number being typed
+//   (OptionalNumber): half a number is not a condition yet.
+
 import { useEffect, useRef, useState } from "react";
 import { around, SLOT, t } from "./i18n";
 import { Popover } from "./Popover";
