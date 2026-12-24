@@ -3,17 +3,32 @@
 //   node scripts/latest-json.mjs check <tag>
 //     Fails unless the tag is "v" followed by the version in Cargo.toml, and tauri.conf.json has
 //     a real public key for updates (not the placeholder).
-//   node scripts/latest-json.mjs asset <tag>
-//     Prints the installer's name in the release (ASSET_NAME).
-//   node scripts/latest-json.mjs write <tag> <installer> <notes file>
+//   node scripts/latest-json.mjs config <tag>
+//     Prints the settings that every build of a release merges over tauri.conf.json (buildConfig).
+//   node scripts/latest-json.mjs asset <tag> <key in FILES>
+//     Prints the name of that file in the release.
+//   node scripts/latest-json.mjs take <tag> <folder> <release folder> <key in FILES>...
+//     Copies these files from the folder that one build job handed over. Fails, and copies
+//     nothing, unless the folder holds exactly them (folderProblems).
+//   node scripts/latest-json.mjs write <tag> <folder> <notes file>
 //     Prints latest.json, which the app reads to update itself: the version, the notes, and for
-//     "windows-x86_64" the signature (<installer>.sig) and the download URL of the installer under
-//     ASSET_NAME. Fails unless the signature verifies against the public key in tauri.conf.json
-//     and was made for the tag's version: a signing key that does not match the committed public
-//     key would draft a release that every installed copy refuses as an update.
+//     each system the signature (<file>.sig) and the download URL of its file. The folder holds
+//     the files of the release and their signatures, and nothing else. Fails, and prints nothing,
+//     when a required file is missing or one signature does not verify against the public key in
+//     tauri.conf.json or was made for another version than the tag's: the app reads the whole
+//     file before it looks for its own system, and a signing key that does not match the committed
+//     public key would draft a release that every installed copy refuses as an update.
 
 import { createHash, createPublicKey, verify } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
+import {
+    constants,
+    copyFileSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    realpathSync,
+} from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The public key in tauri.conf.json until the real one exists (src/update.rs has the same). */
@@ -22,8 +37,32 @@ export const PLACEHOLDER_PUBKEY = "UPDATE-SIGNING-KEY-NOT-SET-YET";
 /** Where the releases are; the URLs in latest.json point at its tag. */
 export const REPO = "edwardlee23/buy-and-hold";
 
-/** ASSET_NAME: the installer's name in the release, without spaces, which GitHub would change. */
-export const assetName = (version) => `Buy-and-Hold_${version}_x64-setup.exe`;
+/**
+ * What a release holds besides latest.json, by name without spaces, which GitHub would change. The
+ * keys of the files that the app updates itself with are what tauri-plugin-updater looks for:
+ * <system>-<architecture>, where macOS is "darwin". macOS is experimental: when its build fails,
+ * the release goes out without it, and the app finds no update there.
+ */
+const FILES = {
+    "windows-x86_64": { name: (v) => `Buy-and-Hold_${v}_x64-setup.exe`, required: true },
+    "linux-x86_64": { name: (v) => `Buy-and-Hold_${v}_x64.AppImage`, required: true },
+    "darwin-aarch64": { name: (v) => `Buy-and-Hold_${v}_aarch64.app.tar.gz`, required: false },
+    "darwin-x86_64": { name: (v) => `Buy-and-Hold_${v}_x64.app.tar.gz`, required: false },
+    // The command-line tool for Linux does not update itself, so it needs no signature.
+    "bnh-linux": { name: (v) => `bnh_${v}_linux_x64`, required: true, unsigned: true },
+};
+
+/** The name of one of FILES in the release of this tag. */
+export function assetName(tag, key) {
+    if (!/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(tag))
+        throw new Error(`not a version tag: ${tag}`);
+    if (!Object.hasOwn(FILES, key)) throw new Error(`not a file of a release: ${key}`);
+    return FILES[key].name(tag.slice(1));
+}
+
+/** Where a file of this tag's release is downloaded. */
+const downloadUrl = (tag, name) =>
+    `https://github.com/${REPO}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`;
 
 /** The version of the [package] section of Cargo.toml, or null. */
 export function cargoVersion(toml) {
@@ -48,6 +87,38 @@ export function releaseProblems(tag, cargoToml, tauriConf) {
     if (typeof pubkey !== "string" || pubkey.trim() === "" || pubkey === PLACEHOLDER_PUBKEY)
         problems.push("tauri.conf.json has no public key for updates, only the placeholder");
     return problems;
+}
+
+/**
+ * The settings that every build of this tag merges over tauri.conf.json. The build gets no signing
+ * key, so it must not try to sign. The first of two test versions (-rc.1) looks for its update in
+ * the second (-rc.2) before the usual place: both are prereleases, which releases/latest never is.
+ */
+export function buildConfig(tag, tauriConf) {
+    const config = { bundle: { createUpdaterArtifacts: false } };
+    const test = tag.match(/^(v\d+\.\d+\.\d+-rc)\.1$/);
+    if (test) {
+        const usual = JSON.parse(tauriConf).plugins.updater.endpoints;
+        const next = downloadUrl(`${test[1]}.2`, "latest.json");
+        config.plugins = { updater: { endpoints: [next, ...usual] } };
+    }
+    return config;
+}
+
+/**
+ * Why the folder that a build job handed over is not exactly the files that the job is there for;
+ * empty when it is. Builds run the code of others, so one must not be able to put another's file,
+ * or anything else, into the release. The entries are what readdir gives with their types: a link
+ * or a folder is not a file.
+ */
+export function folderProblems(tag, keys, entries) {
+    const names = keys.map((key) => assetName(tag, key));
+    const missing = names.filter((n) => !entries.some((e) => e.name === n && e.isFile()));
+    const others = entries.filter((e) => !names.includes(e.name));
+    return [
+        ...missing.map((n) => `${n} is missing or not a file`),
+        ...others.map((e) => `${e.name} is not what this build is for`),
+    ];
 }
 
 /**
@@ -79,7 +150,7 @@ function keyBytesOf(pubkey) {
 }
 
 /**
- * Why the installer's signature does not verify against the public key, or was not made for this
+ * Why the signature of a file does not verify against the public key, or was not made for this
  * version; empty when it does. Both are minisign files in base64, as Tauri writes them: the key
  * is "Ed", a key id and the Ed25519 key; the signature is "ED" (a BLAKE2b-512 prehash, which
  * Tauri uses) or "Ed", the key id and the signature, then the trusted comment and the global
@@ -87,7 +158,7 @@ function keyBytesOf(pubkey) {
  * requireSignedVersion, the "version:" in the trusted comment). The key is taken as it is
  * written, the signature without the white space around it (latest.json gets it trimmed).
  */
-export function signatureProblems(installer, signature, pubkey, version) {
+export function signatureProblems(file, signature, pubkey, version) {
     try {
         const keyBytes = keyBytesOf(pubkey);
         if (!keyBytes || keyBytes.length !== 42 || keyBytes.toString("latin1", 0, 2) !== "Ed")
@@ -107,12 +178,11 @@ export function signatureProblems(installer, signature, pubkey, version) {
             key: { kty: "OKP", crv: "Ed25519", x: keyBytes.subarray(10).toString("base64url") },
             format: "jwk",
         });
-        const signed =
-            algorithm === "ED" ? createHash("blake2b512").update(installer).digest() : installer;
+        const signed = algorithm === "ED" ? createHash("blake2b512").update(file).digest() : file;
         const sig = sigBytes.subarray(10);
         if (!verify(null, signed, key, sig))
             return [
-                "the signature does not verify the installer against the public key in tauri.conf.json",
+                "the signature does not verify the file against the public key in tauri.conf.json",
             ];
         const comment = Buffer.concat([sig, Buffer.from(trusted, "utf8")]);
         if (globalSig.length !== 64 || !verify(null, comment, key, globalSig))
@@ -132,29 +202,32 @@ export function signatureProblems(installer, signature, pubkey, version) {
 }
 
 /**
- * latest.json for the installer of this tag, or why it cannot be written: the signature must
- * verify against the public key and be made for the tag's version.
+ * latest.json for this tag, or why it cannot be written. `files` has the contents of every file in
+ * the release's folder by name, the signatures among them.
  */
-export function writeLatest({ tag, installer, signature, notes, pubkey, pubDate }) {
-    const problems = signatureProblems(installer, signature, pubkey, tag.replace(/^v/, ""));
-    if (problems.length > 0) return { problems, json: null };
-    return { problems, json: latestJson({ tag, signature, notes, pubDate }) };
-}
-
-/** The contents of latest.json for the installer of this tag. */
-export function latestJson({ tag, signature, notes, pubDate }) {
-    if (!/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(tag))
-        throw new Error(`not a version tag: ${tag}`);
-    const sig = signature.trim();
-    if (!sig) throw new Error("the signature is empty");
+export function writeLatest({ tag, files, notes, pubkey, pubDate }) {
     const version = tag.slice(1);
-    const url = `https://github.com/${REPO}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(assetName(version))}`;
-    return {
-        version,
-        notes: notes.trim(),
-        pub_date: pubDate,
-        platforms: { "windows-x86_64": { signature: sig, url } },
-    };
+    const problems = [];
+    const platforms = {};
+    const expected = new Set();
+    for (const [key, { required, unsigned }] of Object.entries(FILES)) {
+        const name = assetName(tag, key);
+        const names = unsigned ? [name] : [name, `${name}.sig`];
+        for (const n of names) expected.add(n);
+        if (!required && names.every((n) => files[n] === undefined)) continue;
+        const missing = names.filter((n) => !files[n]?.length);
+        problems.push(...missing.map((n) => `${n} is missing or empty`));
+        if (missing.length > 0 || unsigned) continue;
+        const signature = files[`${name}.sig`].toString("utf8").trim();
+        const wrong = signatureProblems(files[name], signature, pubkey, version);
+        problems.push(...wrong.map((problem) => `${name}: ${problem}`));
+        platforms[key] = { signature, url: downloadUrl(tag, name) };
+    }
+    // Everything in the folder is published.
+    for (const name of Object.keys(files))
+        if (!expected.has(name)) problems.push(`${name} does not belong to the release`);
+    if (problems.length > 0) return { problems, json: null };
+    return { problems, json: { version, notes: notes.trim(), pub_date: pubDate, platforms } };
 }
 
 function main([command, tag, ...rest]) {
@@ -165,16 +238,30 @@ function main([command, tag, ...rest]) {
         for (const problem of problems) console.error(`Cannot release: ${problem}`);
         return problems.length === 0 ? 0 : 1;
     }
-    if (command === "asset" && tag && rest.length === 0) {
-        console.log(assetName(tag.replace(/^v/, "")));
+    if (command === "config" && tag && rest.length === 0) {
+        console.log(JSON.stringify(buildConfig(tag, read("tauri.conf.json"))));
+        return 0;
+    }
+    if (command === "asset" && tag && rest.length === 1) {
+        console.log(assetName(tag, rest[0]));
+        return 0;
+    }
+    if (command === "take" && tag && rest.length >= 3) {
+        const [folder, releaseFolder, ...keys] = rest;
+        const problems = folderProblems(tag, keys, readdirSync(folder, { withFileTypes: true }));
+        for (const problem of problems) console.error(`Cannot release: ${problem}`);
+        if (problems.length > 0) return 1;
+        mkdirSync(releaseFolder, { recursive: true });
+        for (const name of keys.map((key) => assetName(tag, key)))
+            copyFileSync(join(folder, name), join(releaseFolder, name), constants.COPYFILE_EXCL);
         return 0;
     }
     if (command === "write" && tag && rest.length === 2) {
-        const [installerFile, notesFile] = rest;
+        const [folder, notesFile] = rest;
+        const names = readdirSync(folder);
         const { problems, json } = writeLatest({
             tag,
-            installer: readFileSync(installerFile),
-            signature: readFileSync(`${installerFile}.sig`, "utf8"),
+            files: Object.fromEntries(names.map((n) => [n, readFileSync(join(folder, n))])),
             notes: readFileSync(notesFile, "utf8"),
             pubkey: JSON.parse(read("tauri.conf.json"))?.plugins?.updater?.pubkey ?? "",
             pubDate: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
@@ -185,7 +272,7 @@ function main([command, tag, ...rest]) {
         return 0;
     }
     console.error(
-        "usage: latest-json.mjs check <tag> | asset <tag> | write <tag> <installer> <notes file>",
+        "usage: latest-json.mjs check <tag> | config <tag> | asset <tag> <file> | take <tag> <folder> <release folder> <file>... | write <tag> <folder> <notes file>",
     );
     return 2;
 }

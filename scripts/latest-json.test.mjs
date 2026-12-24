@@ -1,15 +1,24 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
     assetName,
+    buildConfig,
     cargoVersion,
-    latestJson,
+    folderProblems,
     PLACEHOLDER_PUBKEY,
     releaseProblems,
     signatureProblems,
@@ -71,32 +80,84 @@ test("the command line check also runs when it is started through a junction", (
     }
 });
 
-test("latest.json points at the installer of the tag", () => {
-    const json = latestJson({
-        tag: "v1.0.0-rc.2",
-        signature: "c2lnbmF0dXJl\n",
-        notes: "Fixes.\n",
-        pubDate: "2026-12-18T00:00:00Z",
-    });
-    assert.deepEqual(json, {
-        version: "1.0.0-rc.2",
-        notes: "Fixes.",
-        pub_date: "2026-12-18T00:00:00Z",
-        platforms: {
-            "windows-x86_64": {
-                signature: "c2lnbmF0dXJl",
-                url: "https://github.com/edwardlee23/buy-and-hold/releases/download/v1.0.0-rc.2/Buy-and-Hold_1.0.0-rc.2_x64-setup.exe",
-            },
-        },
-    });
-    assert.equal(assetName("1.2.3"), "Buy-and-Hold_1.2.3_x64-setup.exe");
+test("the files of a release have fixed names without spaces", () => {
+    const names = {
+        "windows-x86_64": "Buy-and-Hold_1.0.0-rc.1_x64-setup.exe",
+        "linux-x86_64": "Buy-and-Hold_1.0.0-rc.1_x64.AppImage",
+        "darwin-aarch64": "Buy-and-Hold_1.0.0-rc.1_aarch64.app.tar.gz",
+        "darwin-x86_64": "Buy-and-Hold_1.0.0-rc.1_x64.app.tar.gz",
+        "bnh-linux": "bnh_1.0.0-rc.1_linux_x64",
+    };
+    for (const [key, name] of Object.entries(names)) {
+        assert.equal(assetName("v1.0.0-rc.1", key), name);
+        assert.equal(run("asset", "v1.0.0-rc.1", key).stdout, `${name}\n`);
+    }
+    for (const tag of ["1.2.3", "v1.2", "v1.2.3/../x", "v1.2.3 "])
+        assert.throws(() => assetName(tag, "linux-x86_64"), /not a version tag/, tag);
+    for (const key of ["linux", "toString"])
+        assert.throws(() => assetName("v1.2.3", key), /not a file of a release/, key);
 });
 
-test("latest.json is not written for a broken tag or signature", () => {
-    const base = { signature: "c2ln", notes: "", pubDate: "2026-12-18T00:00:00Z" };
-    for (const tag of ["1.2.3", "v1.2", "v1.2.3/../x", "v1.2.3 "])
-        assert.throws(() => latestJson({ ...base, tag }), /not a version tag/, tag);
-    assert.throws(() => latestJson({ ...base, tag: "v1.2.3", signature: " \n" }), /empty/);
+test("a build is not signed, and only the first test version looks for the second", () => {
+    const usual = "https://example.invalid/latest.json";
+    const tauriConf = JSON.stringify({ plugins: { updater: { endpoints: [usual] } } });
+    const unsigned = { bundle: { createUpdaterArtifacts: false } };
+    for (const tag of ["v1.4.0", "v1.4.0-rc.2", "v1.4.0-rc.10", "v1.4.0-beta.1", "v1.4.0-rc.1.1"])
+        assert.deepEqual(buildConfig(tag, tauriConf), unsigned, tag);
+    const next =
+        "https://github.com/edwardlee23/buy-and-hold/releases/download/v1.4.0-rc.2/latest.json";
+    assert.deepEqual(buildConfig("v1.4.0-rc.1", tauriConf), {
+        ...unsigned,
+        plugins: { updater: { endpoints: [next, usual] } },
+    });
+    const { endpoints } = JSON.parse(run("config", "v1.4.0-rc.1").stdout).plugins.updater;
+    assert.deepEqual(endpoints, [
+        next,
+        "https://github.com/edwardlee23/buy-and-hold/releases/latest/download/latest.json",
+    ]);
+});
+
+test("a build hands over the files it is there for and nothing else", () => {
+    const [app, bnh] = ["linux-x86_64", "bnh-linux"].map((key) => assetName("v1.2.3", key));
+    const entry = (name, isFile = true) => ({ name, isFile: () => isFile });
+    const problems = (...entries) =>
+        folderProblems("v1.2.3", ["linux-x86_64", "bnh-linux"], entries);
+    assert.deepEqual(problems(entry(bnh), entry(app)), []);
+    assert.deepEqual(problems(entry(app)), [`${bnh} is missing or not a file`]);
+    assert.deepEqual(problems(entry(app), entry(bnh, false)), [`${bnh} is missing or not a file`]);
+    for (const other of [
+        assetName("v1.2.3", "windows-x86_64"),
+        assetName("v1.2.4", "linux-x86_64"),
+        `${app}.sig`,
+        "latest.json",
+    ])
+        assert.deepEqual(problems(entry(app), entry(bnh), entry(other)), [
+            `${other} is not what this build is for`,
+        ]);
+});
+
+test("the command line copies a build's file, but never over another", () => {
+    const dir = mkdtempSync(join(tmpdir(), "latest-json-take-"));
+    try {
+        const [from, to] = [join(dir, "build"), join(dir, "dist")];
+        const name = assetName("v1.2.3", "windows-x86_64");
+        const take = () => run("take", "v1.2.3", from, to, "windows-x86_64");
+        mkdirSync(from);
+        writeFileSync(join(from, name), "setup");
+        writeFileSync(join(from, "x.mjs"), "");
+        const refused = take();
+        assert.equal(refused.status, 1);
+        assert.match(refused.stderr, /^Cannot release: x\.mjs is not what this build is for/);
+        assert.throws(() => readdirSync(to), /ENOENT/, "nothing was copied");
+        rmSync(join(from, "x.mjs"));
+        assert.equal(take().status, 0);
+        assert.deepEqual(readdirSync(to), [name]);
+        writeFileSync(join(from, name), "another setup");
+        assert.notEqual(take().status, 0);
+        assert.equal(readFileSync(join(to, name), "utf8"), "setup");
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
 });
 
 /** A throwaway minisign key pair made for the test, written the way Tauri writes keys. */
@@ -152,12 +213,12 @@ test("the signature must verify against the committed public key", () => {
     const sameId = { ...other, id: key.id };
     assert.match(
         signatureProblems(installer, minisign(sameId, installer), key.pubkey, "1.2.3")[0],
-        /does not verify the installer/,
+        /does not verify the file/,
         "a key id that matches proves nothing",
     );
     assert.match(
         signatureProblems(Buffer.from("another installer"), good, key.pubkey, "1.2.3")[0],
-        /does not verify the installer/,
+        /does not verify the file/,
     );
     const lines = Buffer.from(good, "base64").toString().split("\n");
     lines[2] = "trusted comment: timestamp:1\tfile:setup.exe\tversion:9.9.9";
@@ -211,59 +272,131 @@ test("the key and the signature must be strict base64, as the app reads them", (
     assert.match(signatureProblems(installer, spacedSig, key.pubkey, "1.2.3")[0], unreadable);
 });
 
-test("latest.json is written with a signature that verifies against the key", () => {
+/** The files of a release of 1.2.3 by name, each signed with this key: macOS included. */
+function releaseFiles(key) {
+    const files = { [assetName("v1.2.3", "bnh-linux")]: Buffer.from("bnh") };
+    for (const system of ["windows-x86_64", "linux-x86_64", "darwin-aarch64", "darwin-x86_64"]) {
+        const name = assetName("v1.2.3", system);
+        files[name] = Buffer.from(`the file for ${system}`);
+        files[`${name}.sig`] = Buffer.from(`${minisign(key, files[name])}\n`);
+    }
+    return files;
+}
+
+const DARWIN = ["darwin-aarch64", "darwin-x86_64"].map((s) => assetName("v1.2.3", s));
+
+test("latest.json has the signature and the address of every system", () => {
     const key = throwawayKey();
-    const installer = Buffer.from("an installer");
-    const signature = minisign(key, installer);
-    const args = {
-        tag: "v1.2.3",
-        installer,
-        signature: `${signature}\n`,
-        notes: "Line one\nLine two\n",
-        pubkey: key.pubkey,
-        pubDate: "2026-12-18T00:00:00Z",
-    };
-    assert.deepEqual(writeLatest(args), {
-        problems: [],
-        json: {
-            version: "1.2.3",
-            notes: "Line one\nLine two",
-            pub_date: "2026-12-18T00:00:00Z",
-            platforms: {
-                "windows-x86_64": {
-                    signature,
-                    url: "https://github.com/edwardlee23/buy-and-hold/releases/download/v1.2.3/Buy-and-Hold_1.2.3_x64-setup.exe",
-                },
-            },
+    const files = releaseFiles(key);
+    const args = { tag: "v1.2.3", files, notes: "One\nTwo\n", pubkey: key.pubkey, pubDate: "now" };
+    const { problems, json } = writeLatest(args);
+    assert.deepEqual(problems, []);
+    const url = "https://github.com/edwardlee23/buy-and-hold/releases/download/v1.2.3/";
+    const entry = (name) => ({
+        signature: files[`${name}.sig`].toString().trim(),
+        url: url + name,
+    });
+    assert.deepEqual(json, {
+        version: "1.2.3",
+        notes: "One\nTwo",
+        pub_date: "now",
+        platforms: {
+            "windows-x86_64": entry("Buy-and-Hold_1.2.3_x64-setup.exe"),
+            "linux-x86_64": entry("Buy-and-Hold_1.2.3_x64.AppImage"),
+            "darwin-aarch64": entry("Buy-and-Hold_1.2.3_aarch64.app.tar.gz"),
+            "darwin-x86_64": entry("Buy-and-Hold_1.2.3_x64.app.tar.gz"),
         },
     });
-    const wrongVersion = writeLatest({ ...args, tag: "v1.2.4" });
-    assert.equal(wrongVersion.json, null);
-    assert.match(wrongVersion.problems[0], /made for version 1\.2\.3, not 1\.2\.4/);
-    const otherKey = writeLatest({ ...args, pubkey: throwawayKey().pubkey });
-    assert.equal(otherKey.json, null);
-    assert.match(otherKey.problems[0], /another key/);
+});
+
+test("a macOS build that failed is left out, a half of one is not", () => {
+    const key = throwawayKey();
+    const files = releaseFiles(key);
+    const args = { tag: "v1.2.3", files, notes: "", pubkey: key.pubkey, pubDate: "now" };
+    delete files[DARWIN[1]];
+    assert.deepEqual(writeLatest(args), {
+        problems: [`${DARWIN[1]} is missing or empty`],
+        json: null,
+    });
+    delete files[`${DARWIN[1]}.sig`];
+    const systems = () => Object.keys(writeLatest(args).json.platforms);
+    assert.deepEqual(systems(), ["windows-x86_64", "linux-x86_64", "darwin-aarch64"]);
+    delete files[DARWIN[0]];
+    delete files[`${DARWIN[0]}.sig`];
+    assert.deepEqual(systems(), ["windows-x86_64", "linux-x86_64"]);
+});
+
+test("latest.json is not written without a file for Windows or Linux", () => {
+    const key = throwawayKey();
+    const args = { tag: "v1.2.3", notes: "", pubkey: key.pubkey, pubDate: "now" };
+    for (const system of ["windows-x86_64", "linux-x86_64", "bnh-linux"]) {
+        const name = assetName("v1.2.3", system);
+        const files = releaseFiles(key);
+        files[name] = Buffer.alloc(0);
+        const empty = writeLatest({ ...args, files });
+        assert.deepEqual(empty, { problems: [`${name} is missing or empty`], json: null });
+        delete files[name];
+        delete files[`${name}.sig`];
+        const { problems, json } = writeLatest({ ...args, files });
+        assert.equal(problems[0], `${name} is missing or empty`);
+        assert.equal(json, null);
+    }
+});
+
+test("latest.json is not written when one signature is wrong", () => {
+    const key = throwawayKey();
+    const args = { tag: "v1.2.3", notes: "", pubkey: key.pubkey, pubDate: "now" };
+    for (const name of Object.keys(releaseFiles(key)).filter((n) => !/^bnh|\.sig$/.test(n))) {
+        const old = { trusted: "timestamp:1\tfile:x\tversion:1.2.2" };
+        for (const [wrong, reason] of [
+            [(data) => minisign(throwawayKey(), data), /another key/],
+            [(data) => minisign(key, data, old), /made for version 1\.2\.2, not 1\.2\.3/],
+            [() => minisign(key, Buffer.from("another file")), /does not verify the file/],
+            [() => " \n", /not a minisign signature/],
+        ]) {
+            const files = releaseFiles(key);
+            files[`${name}.sig`] = Buffer.from(wrong(files[name]));
+            const { problems, json } = writeLatest({ ...args, files });
+            assert.equal(json, null);
+            assert.equal(problems.length, 1);
+            assert.ok(problems[0].startsWith(`${name}: `), problems[0]);
+            assert.match(problems[0], reason);
+        }
+    }
+});
+
+test("latest.json is not written beside a file that does not belong to the release", () => {
+    const key = throwawayKey();
+    const files = releaseFiles(key);
+    files["Buy-and-Hold_1.2.2_x64-setup.exe"] = Buffer.from("an old installer");
+    const args = { tag: "v1.2.3", files, notes: "", pubkey: key.pubkey, pubDate: "now" };
+    assert.deepEqual(writeLatest(args), {
+        problems: ["Buy-and-Hold_1.2.2_x64-setup.exe does not belong to the release"],
+        json: null,
+    });
 });
 
 test("the command line writes no latest.json for a signature it cannot verify", () => {
     const dir = mkdtempSync(join(tmpdir(), "latest-json-"));
     try {
         // Signed with another key than the committed one, whose private half no test has.
-        writeFileSync(join(dir, "setup.exe"), "an installer");
-        writeFileSync(
-            join(dir, "setup.exe.sig"),
-            minisign(throwawayKey(), Buffer.from("an installer")),
-        );
+        const files = releaseFiles(throwawayKey());
+        const folder = join(dir, "dist");
+        mkdirSync(folder);
+        for (const [name, contents] of Object.entries(files))
+            writeFileSync(join(folder, name), contents);
         writeFileSync(join(dir, "notes.md"), "Line one\nLine two\n");
-        const out = run("write", "v1.2.3", join(dir, "setup.exe"), join(dir, "notes.md"));
+        const out = run("write", "v1.2.3", folder, join(dir, "notes.md"));
         assert.equal(out.status, 1);
         assert.equal(out.stdout, "");
-        assert.match(out.stderr, /^Cannot release: /m);
+        const lines = out.stderr.trim().split("\n");
+        assert.equal(lines.length, 4, out.stderr);
+        for (const line of lines) assert.match(line, /^Cannot release: .*another key/);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
-    const asset = run("asset", "v1.0.0-rc.1");
-    assert.equal(asset.stdout, "Buy-and-Hold_1.0.0-rc.1_x64-setup.exe\n");
     assert.equal(run("write", "v1.2.3").status, 2, "usage");
+    assert.equal(run("asset", "v1.2.3").status, 2, "usage");
+    assert.equal(run("config").status, 2, "usage");
     assert.equal(run().status, 2, "usage");
 });
