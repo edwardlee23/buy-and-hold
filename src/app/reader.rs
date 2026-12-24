@@ -90,9 +90,10 @@ impl App {
         self.visible()
     }
 
-    /// The count the app shows below the list: how many games are shown of how many.
-    pub(crate) fn count(&self) -> String {
-        count_text(self.visible().len(), self.rows.len())
+    /// The count the app shows below the list: how many games are shown (fewer than the app shows
+    /// when the reader cuts the list) of how many.
+    pub(crate) fn count(&self, shown: usize) -> String {
+        count_text(shown, self.rows.len())
     }
 
     /// Why the chosen collection cannot be listed. The app shows all collections for now

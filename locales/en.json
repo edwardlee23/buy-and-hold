@@ -489,7 +489,10 @@
     "history.not_read": "Could not read the playtime and price records, so nothing is recorded this time: {error}",
     "history.not_converted": "Could not prepare the price records for store regions, so no records are read or kept this time: {error}",
     "history.needs_update": "The price records are still in an older format, so they are not shown. Open the app once to update the data",
-    "history.unknown_regions": "{count} price records are from store regions that this version does not know (saved by a newer version). They stay in the file, but are not shown or put in backups",
+    "history.unknown_regions": {
+        "one": "{count} price record is from a store region that this version does not know (saved by a newer version). It stays in the file, but is not shown or put in backups",
+        "other": "{count} price records are from store regions that this version does not know (saved by a newer version). They stay in the file, but are not shown or put in backups"
+    },
     "history.no_writer": "Saving the playtime and price records could not be started, so they are not saved this time: {error}",
     "history.not_saved": "Could not save the playtime and price records; this will be tried again later: {error}",
     "history.unavailable": "The file with the playtime and price records cannot be used",
