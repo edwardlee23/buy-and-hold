@@ -260,3 +260,14 @@ test("the number of active filters is on the button in English", async () => {
     await start(sampleUi({ lang: "en", extra_count: 3 }));
     expect(screen.getByRole("button", { name: "More filters (3)…" })).toBeTruthy();
 });
+
+test("the price limit starts at the amount for the store region", async () => {
+    const ui = sampleUi({ lang: "en", currency: { before: "₩ ", after: "" }, price_start: 20_000 });
+    ui.settings.region = "KR";
+    const { backend, user } = await start(ui);
+    await user.click(screen.getByRole("button", { name: "More filters…" }));
+    await user.click(screen.getByRole("checkbox", { name: "Price: at most ₩" }));
+    await waitFor(() =>
+        expect(backend.actions()).toEqual([{ type: "filter", filter: { price_max: 20_000 } }]),
+    );
+});

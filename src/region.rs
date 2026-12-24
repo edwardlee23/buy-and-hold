@@ -125,6 +125,21 @@ impl Region {
         }
     }
 
+    /// What a new price limit starts at, in whole units of the currency: about the price of a
+    /// mid-price game, one for US$14.99, in that store. A round number that the user then
+    /// changes, so it does not follow the exchange rates.
+    pub fn price_start(self) -> u32 {
+        match self {
+            Self::Tw => 300,
+            Self::Us | Self::Gb | Self::De => 15,
+            Self::Jp => 2_000,
+            Self::Hk => 120,
+            Self::Kr => 20_000,
+            Self::Ca => 20,
+            Self::Au => 25,
+        }
+    }
+
     /// The symbol of the currency, such as NT$.
     pub fn symbol(self) -> &'static str {
         self.currency().symbol

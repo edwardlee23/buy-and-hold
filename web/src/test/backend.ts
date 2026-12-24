@@ -126,6 +126,7 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
         },
         extra_count: 0,
         currency: { before: "NT$ ", after: "" },
+        price_start: 300,
         tag_text: "標籤：全部", // cjk-ok: zh-TW sample state
         tag_options: [{ id: 19, name: "動作" }], // cjk-ok: Steam tag sample
         features: [{ id: 7, name: "單人" }], // cjk-ok: Steam sample in Traditional Chinese
