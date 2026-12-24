@@ -1,0 +1,79 @@
+# Makes the AppImage as the release workflow does (its job "linux"), without a tag, a signing key or
+# an upload. A new version of the Tauri CLI may want other tools than those that
+# scripts/bundle-appimage.sh pins, and without this only a release would notice.
+#
+# It runs only for a pull request that changes one of the files below, so the others do not wait for
+# a release build. It is not a required status check: one that does not start would block the merge.
+name: AppImage
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/appimage.yml
+      - .github/workflows/release.yml
+      - scripts/bundle-appimage.sh
+      - tauri*.conf.json
+      - package-lock.json
+      - Cargo.lock
+  workflow_dispatch:
+
+concurrency:
+  group: appimage-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    name: appimage
+    # The system, the packages and the build steps are those of the release, and like there nothing
+    # comes from a cache.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_INCREMENTAL: "0"
+      # No update files: those need the signing key.
+      CONFIG: '{"bundle":{"createUpdaterArtifacts":false}}'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Tauri needs WebKitGTK, and the AppImage's GTK plugin looks for librsvg.
+      - name: Install the development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libssl-dev libdbus-1-dev librsvg2-dev
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Set up Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+      - run: npm ci
+      - name: Build
+        run: npx --no-install tauri build --no-bundle --config "$CONFIG"
+      - name: Bundle the AppImage
+        run: bash scripts/bundle-appimage.sh --config "$CONFIG"
+      # What the release takes: one AppImage, and bnh as a file of its own.
+      - name: Check the AppImage and bnh
+        run: |
+          shopt -s nullglob
+          images=(target/release/bundle/appimage/*.AppImage)
+          if [ "${#images[@]}" -ne 1 ]; then
+            echo "::error::expected one AppImage, found ${#images[@]}"
+            exit 1
+          fi
+          ls -l "${images[0]}"
+          image=$(realpath "${images[0]}")
+          target/release/bnh --version
+          # Unpacking needs no FUSE. The program starts only with a display, so it is only looked for.
+          cd "$(mktemp -d)"
+          "$image" --appimage-extract > /dev/null
+          ls -l squashfs-root/AppRun squashfs-root/usr/bin
+          test -x squashfs-root/AppRun
+          test -x squashfs-root/usr/bin/buy-and-hold

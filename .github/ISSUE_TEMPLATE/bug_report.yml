@@ -14,9 +14,10 @@ body:
     validations:
       required: true
   - type: input
-    id: windows
+    id: system
     attributes:
-      label: Windows version
+      label: Operating system and its version
+      description: Stable releases are for Windows only. If you run the app on another system, name that one.
       placeholder: Windows 11 25H2
   - type: textarea
     id: steps
