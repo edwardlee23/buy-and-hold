@@ -66,6 +66,10 @@ pub(crate) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)
 }
 
+/// Nothing to do: NTFS keeps a journal of the names in a folder, so a power cut leaves the old name or
+/// the new one, and the content was synced before the rename.
+pub(crate) fn sync_folder(_folder: &Path) {}
+
 /// While a program has a database open, no other can rename or delete it, as SQLite opens its files
 /// without sharing that.
 pub(crate) const OPEN_FILES_STAY: bool = true;

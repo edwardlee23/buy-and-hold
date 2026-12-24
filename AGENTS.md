@@ -135,6 +135,7 @@ src/shell/update.rs        Checks for and installs updates with tauri-plugin-upd
 locales/                   Interface texts, one JSON per language (en, zh-TW, ja, de, ko), embedded at build time and shared with the front end
 src/demo.rs                Demo mode (only with the demo feature): writes the demo player's Steam folder and app data, the AppEnv that reads them
 src/lib.rs                 Module declarations (the library does not depend on Tauri; apart from the shell's start-up tests, all unit tests are here)
+src/files.rs               Writes a whole file safely: temporary file, sync, rename (settings, exports, thumbnails)
 src/env.rs                 AppEnv: the app's names, data location, Steam folder, where the key is kept and what it may do (Access)
 src/i18n.rs                Interface language (Lang, system language, current language) and t! for texts
 src/region.rs              Steam store region (Region, the Windows region as the default on a new install): which store the prices come from and how each currency is written

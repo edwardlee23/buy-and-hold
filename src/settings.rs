@@ -2,7 +2,7 @@
 //! in settings.json in the program folder.
 
 use std::collections::HashMap;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::app::columns;
+use crate::files;
 use crate::i18n::{self, LangChoice};
 use crate::model::{Filter, SortField, SortKey};
 use crate::region::Region;
@@ -483,11 +484,8 @@ pub fn back_up(path: &Path) -> std::io::Result<Option<PathBuf>> {
             Err(e) => return Err(e),
         }
     }
-    if let Err(e) = std::fs::write(&bak, &original) {
-        // No half-written backup is left behind.
-        let _ = std::fs::remove_file(&bak);
-        return Err(e);
-    }
+    // On the disk before the original is written over.
+    files::create(&bak, |f| f.write_all(&original))?;
     Ok(Some(bak))
 }
 
@@ -629,14 +627,10 @@ fn upgrade_column_widths(old: HashMap<String, u16>) -> HashMap<String, u16> {
         .collect()
 }
 
-/// Writes `.tmp` first and then renames it, so no half-written settings file is left.
+/// Written as a whole, so no half-written settings file is left.
 pub fn save_settings(path: &Path, s: &Settings) -> std::io::Result<()> {
     let json = serde_json::to_vec_pretty(s).map_err(std::io::Error::other)?;
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, json)?;
-    std::fs::rename(&tmp, path)
+    files::replace(path, &json)
 }
 
 #[cfg(test)]

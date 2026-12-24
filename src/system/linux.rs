@@ -77,6 +77,13 @@ pub(crate) fn create_private_dir(dir: &Path) -> io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(dir)
 }
 
+/// Waits until the names in the folder are on the disk: syncing a file does not include its name, so
+/// after a power cut a new file could be missing although the user was told that it is there. An
+/// error changes nothing, as the file itself is whole either way; some file systems cannot do it.
+pub(crate) fn sync_folder(folder: &Path) {
+    let _ = File::open(folder).and_then(|f| f.sync_all());
+}
+
 /// A file can be renamed and deleted while a program has it open, and that program goes on writing
 /// to it: before either, a database must be known to be unused.
 pub(crate) const OPEN_FILES_STAY: bool = false;

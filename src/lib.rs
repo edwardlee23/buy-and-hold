@@ -9,6 +9,7 @@ pub mod cli;
 pub mod demo;
 pub mod env;
 pub mod fetch;
+mod files;
 pub mod filter;
 pub mod history;
 pub mod i18n;

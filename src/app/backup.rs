@@ -23,9 +23,10 @@ use std::path::{Path, PathBuf};
 use super::App;
 use super::data::now_secs;
 use super::format::format_date;
-use super::notes::{default_path, export_file, free_path, in_steam, write_new};
+use super::notes::{default_path, export_file, free_path, in_steam};
 use super::views::Unusable;
 use crate::backup::Backup;
+use crate::files;
 use crate::i18n;
 use crate::my_tags::{self, TagRow};
 use crate::notes::NotesStore;
@@ -230,7 +231,7 @@ impl App {
         let now = chrono::Local::now().format("%Y%m%d-%H%M%S");
         let name = format!("before-restore-{now}.json");
         let path = free_path(&self.paths.settings.with_file_name(name));
-        write_new(&path, |f| f.write_all(json.as_bytes())).map_err(|e| e.to_string())?;
+        files::create(&path, |f| f.write_all(json.as_bytes())).map_err(|e| e.to_string())?;
         Ok(path)
     }
 

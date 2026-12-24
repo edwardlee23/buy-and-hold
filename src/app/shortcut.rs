@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use super::notes::is_taken;
+use crate::files::is_taken;
 use crate::system::{SHORTCUT_EXTENSION, create_shortcut, shortcut_text};
 
 /// The longest name in characters, so that the number and the extension always fit too.
