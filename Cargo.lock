@@ -349,7 +349,7 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
 name = "buy-and-hold"
-version = "1.4.0-rc.2"
+version = "1.4.0"
 dependencies = [
  "chrono",
  "crc32fast",
