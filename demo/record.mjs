@@ -324,12 +324,24 @@ function driver(cdp) {
         await sleep(60);
         await mouse("mouseReleased", at.x, at.y, { clickCount: 1, modifiers });
     };
-    // A click scrolls what it needs into sight, which would cut off the covers on the left.
-    const checkUnscrolled = async () => {
-        const left = await cdp.evaluate(`document.querySelector(".table").scrollLeft`);
+    // A click scrolls what it needs into sight, which would cut off the covers on the left; and a
+    // sort mark comes after the click, so it can lie beyond the edge although the title was in sight.
+    const checkHeaders = async () => {
+        const [left, marks] = await cdp.evaluate(`(() => {
+            const table = document.querySelector(".table");
+            const edge = table.getBoundingClientRect().left + table.clientWidth;
+            const marks = [...table.querySelectorAll("[role=columnheader] .title + span")];
+            const inSight = marks.filter((m) => m.getBoundingClientRect().right <= edge);
+            return [table.scrollLeft, inSight.length];
+        })()`);
         if (left > 0) throw new Error("the table scrolled sideways: see CLIP_SORT");
+        if (marks !== CLIP_SORT.length) {
+            throw new Error(
+                `${marks} sort marks are in sight, not ${CLIP_SORT.length}: see CLIP_SORT`,
+            );
+        }
     };
-    return { click, moveTo, checkUnscrolled };
+    return { click, moveTo, checkHeaders };
 }
 
 // Every frame the page paints, with its time, until the returned function is called.
@@ -404,7 +416,7 @@ function gif(frames, end, dir, out, width, fps) {
  * marks, must be in sight without scrolling the table sideways in every language: German, with the
  * widest columns, has room for no column after these.
  */
-export const CLIP_SORT = ["rating", "updated"];
+export const CLIP_SORT = ["rating", "players"];
 
 /** The tag the clip filters by (Steam's tag Indie) and the game whose details it opens. */
 export const CLIP_TAG = 492;
@@ -417,7 +429,7 @@ async function play(ui, text) {
     await sleep(900);
     await ui.click("[role=columnheader] button.sort", text.sort[1], { shift: true });
     await sleep(1300);
-    await ui.checkUnscrolled();
+    await ui.checkHeaders();
     await ui.click("button", text.tags);
     await sleep(600);
     await ui.click(".popover label", text.tag);
