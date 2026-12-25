@@ -41,6 +41,15 @@ Steam の内容を変更することは一切ありません。Steam のファ�
 
 Steam Web API キーは必須ではありません。キーがない場合は、コレクション、ウィッシュリスト、コンピューターから読み取れる情報を表示します。キーがあれば、ライブラリ全体の一覧表示と動的コレクションの計算ができ、その計算に必要なフレンドのライブラリも取得できます。キーは [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey) で取得し、「API キー…」で入力してください。キーの保存先は Windows の資格情報マネージャーだけです。
 
+### Linux と macOS（テスト版）
+
+正式リリースは Windows 専用です。Linux 用と macOS 用のファイルはテスト版だけに含まれ、[Releases](https://github.com/edwardlee23/buy-and-hold/releases) では「Pre-release」と表示されます。どちらも実験的なものです。
+
+- **Linux**（x86-64）：`.AppImage` ファイルをダウンロードし、`chmod +x` で実行可能にしてから起動してください。FUSE が必要だと表示された場合は、[AppImage のヘルプ](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)をご覧ください。これまでに試したのは WSL 上の Ubuntu 22.04 だけで、通常の Linux デスクトップや Steam Deck では試していません。コマンドラインツールの `bnh` は別のファイルです。
+- **macOS**（14 以降）：プロセッサーに合った `.app.tar.gz` ファイル（Apple シリコンは `aarch64`、Intel は `x64`）をダウンロードして展開してください。ビルドとテストは自動チェックだけで行っており、Mac で試した人はまだいません。Apple の公証を受けていないため、初回は macOS が起動を止めます。信頼できると判断した場合は、「システム設定」>「プライバシーとセキュリティ」の「このまま開く」で許可してください。[手順とリスクは Apple が説明しています](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)。
+
+アプリが更新を探すのは正式リリースの中だけなので、新しいテスト版は自分でダウンロードしてください。データの保存場所は、Linux では `~/.local/share/buy-and-hold`、macOS では `~/Library/Application Support/buy-and-hold` です。API キーは、Linux ではシステムのキーリング（Secret Service）、macOS ではログインキーチェーンに保存されます。キーリングのない Linux では、アプリを閉じるとキーは失われます。
+
 ## アップデートとネットワーク接続
 
 アプリは、このリポジトリの GitHub Releases から `latest.json` をダウンロードして、新しいバージョンがあるかを確認します。確認は多くても 1 日 1 回です。「設定…」でこの確認をオフにし、代わりに手動で確認することもできます。このリクエストには、SteamID、キー、コレクションなど、利用者やライブラリに関する情報は一切含まれません。アップデートは、利用者がインストールを選んだときにだけ、署名を検証してからインストールします。
@@ -130,7 +139,7 @@ $key.Close()
 
 ## 開発
 
-Windows 専用です。次のものが必要です。
+以下は Windows での手順です。Linux と macOS での違いは [AGENTS.md](AGENTS.md) にあります。次のものが必要です。
 
 - Rust 1.96 以降（MSVC ツールチェーン）
 - Node.js 24.2 以降

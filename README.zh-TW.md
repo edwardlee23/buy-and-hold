@@ -41,6 +41,15 @@ Buy and Hold 讀取電腦上 Steam 資料夾裡的收藏與遊玩時數，從 St
 
 Steam Web API key 不是必要的。沒有 key 時，程式顯示你的收藏、願望清單與它能在電腦上讀到的資料；有 key 時還能列出整個收藏庫、算出動態收藏，並為動態收藏抓取好友的遊戲庫。到 [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey) 申請後，在「API key…」輸入。key 只存在 Windows 認證管理員。
 
+### Linux 與 macOS（測試版）
+
+正式版只支援 Windows。Linux 與 macOS 的檔案只附在測試版裡，在 [Releases](https://github.com/edwardlee23/buy-and-hold/releases) 上標示為「Pre-release」。兩者都是實驗性的。
+
+- **Linux**（x86-64）：下載 `.AppImage` 檔案，用 `chmod +x` 設成可執行，再啟動它。如果它說需要 FUSE，請看 [AppImage 的說明](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)。目前只在 WSL 的 Ubuntu 22.04 上試過，還沒在一般的 Linux 桌面或 Steam Deck 上試過。命令列工具 `bnh` 是另一個檔案。
+- **macOS**（14 以上）：依處理器下載 `.app.tar.gz` 檔案（Apple 晶片選 `aarch64`，Intel 選 `x64`）並解壓縮。它只經過自動化的建置與測試，還沒有人在 Mac 上試過。它沒有經過 Apple 公證，所以第一次開啟時 macOS 會擋下它。如果你信任它，請到「系統設定」>「隱私權與安全性」，按「強制打開」；[Apple 說明了步驟與風險](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)。
+
+程式只在正式版裡找更新，所以新的測試版要自己下載。你的資料在 Linux 上位於 `~/.local/share/buy-and-hold`，在 macOS 上位於 `~/Library/Application Support/buy-and-hold`。API key 存在系統的金鑰圈（Linux 為 Secret Service，macOS 為登入鑰匙圈）；Linux 上沒有金鑰圈時，程式關閉後就不會記得它。
+
 ## 自動更新與對外連線
 
 程式會從本 repository 的 GitHub Releases 下載 `latest.json` 來檢查新版本，一天最多一次；可以在「設定…」關掉「自動檢查更新」，改成自己按「立即檢查更新」。這個請求不帶任何關於你或你的收藏庫的資料：沒有 SteamID、key 或收藏。只有在你選擇更新時才會安裝，而且會先驗證簽章。
@@ -130,7 +139,7 @@ $key.Close()
 
 ## 開發
 
-只支援 Windows。需要：
+以下是在 Windows 上的步驟；Linux 與 macOS 的差異寫在 [AGENTS.md](AGENTS.md)。需要：
 
 - Rust 1.96 以上（MSVC 工具鏈）
 - Node.js 24.2 以上
