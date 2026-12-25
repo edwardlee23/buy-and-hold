@@ -21,6 +21,19 @@ test("a new version shows its number and notes as plain text", async () => {
         expect(button(name).disabled).toBe(false);
 });
 
+test("long notes push neither the buttons nor the progress and the reason of a failure away", async () => {
+    const { backend } = await english();
+    const beforeNotes = (e: Element | null) => {
+        const notes = bar().querySelector(".notes") as Element;
+        expect(e?.compareDocumentPosition(notes)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    };
+    await act(() => backend.update({ state: "downloading", ...offer, done: 512, total: 1024 }));
+    beforeNotes(button("Update now"));
+    beforeNotes(bar().querySelector("progress"));
+    await act(() => backend.update({ state: "failed", ...offer, message: "no space" }));
+    beforeNotes(within(bar()).getByRole("alert"));
+});
+
 test("a version found before the page listened is shown at the start", async () => {
     const backend = fakeBackend(sampleUi({ lang: "en" }), sampleRows(2));
     backend.replies.get_update = () => ({ state: "available", ...offer });
@@ -45,7 +58,7 @@ test("an event that comes before the start state wins", async () => {
 test("without notes only the version is shown", async () => {
     const { backend } = await english();
     await act(() => backend.update({ state: "available", version: "1.1.0" }));
-    expect(bar().querySelectorAll("p")).toHaveLength(2);
+    expect(bar().querySelectorAll("p")).toHaveLength(1);
 });
 
 test("update now asks the backend once, and the download shows its progress", async () => {
