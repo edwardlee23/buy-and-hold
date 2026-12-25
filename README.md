@@ -41,6 +41,15 @@ The installer is not code-signed, so Windows SmartScreen may stop it with "Windo
 
 A Steam Web API key is optional. Without one the app shows your collections, your wishlist and what it can read on your computer; with one it can also list your whole library, work out dynamic collections and fetch friends' libraries for them. Get a key at [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey) and enter it under "API key…". It is kept only in the Windows Credential Manager.
 
+### Linux and macOS (test versions)
+
+Stable releases are for Windows only. Files for Linux and macOS come only with the test versions, marked "Pre-release" on [Releases](https://github.com/edwardlee23/buy-and-hold/releases). Both are experimental.
+
+- **Linux** (x86-64): download the `.AppImage` file, make it executable with `chmod +x` and start it. If it says that it needs FUSE, see [AppImage's help](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). So far it has only been tried on Ubuntu 22.04 under WSL, not on a regular Linux desktop or a Steam Deck. The command-line tool `bnh` is a file of its own.
+- **macOS** (14 or later): download the `.app.tar.gz` file for your processor (`aarch64` for Apple silicon, `x64` for Intel) and unpack it. It is built and tested only by automated checks: nobody has tried it on a Mac yet. Apple has not notarized it, so macOS blocks it the first time. If you trust it, allow it under System Settings > Privacy & Security with "Open Anyway"; [Apple explains the steps and the risk](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac).
+
+The app looks for updates only among the stable releases, so download newer test versions yourself. Your data is in `~/.local/share/buy-and-hold` on Linux and in `~/Library/Application Support/buy-and-hold` on macOS. The API key is in the system keyring (Secret Service) or in the login keychain; on Linux without a keyring the app forgets it when it closes.
+
 ## Updates and network connections
 
 The app looks for a new version by downloading `latest.json` from this repository's GitHub Releases, at most once a day; you can turn this off in "Settings…" and check by hand instead. The request carries nothing about you or your library: no SteamID, key or collection. An update is installed only when you choose to, and only after its signature is checked.
@@ -130,7 +139,7 @@ To go back to how it was before a restore:
 
 ## Development
 
-Windows only. You need:
+These are the steps on Windows; [AGENTS.md](AGENTS.md) says what differs on Linux and macOS. You need:
 
 - Rust 1.96 or later (MSVC toolchain)
 - Node.js 24.2 or later
