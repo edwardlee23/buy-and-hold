@@ -1632,13 +1632,13 @@ mod tests {
         for (lang, text) in [
             (
                 Lang::En,
-                "Steam’s appinfo data was not found (neither appcache\\appinfo.vdf nor the files \
-                 in appcache\\appinfo), so there are no tags, last update, features or languages, \
+                "Steam’s appinfo data was not found (neither appcache/appinfo.vdf nor the files \
+                 in appcache/appinfo), so there are no tags, last update, features or languages, \
                  and dynamic collections that need them cannot be worked out",
             ),
             (
                 Lang::ZhTw,
-                "找不到 Steam 的 appinfo 資料（appcache\\appinfo.vdf 與 appcache\\appinfo 裡的檔案都沒有）：沒有標籤、最近更新、功能與語言資料，要用到它們的動態收藏也算不出來", // cjk-ok: zh-TW wording
+                "找不到 Steam 的 appinfo 資料（appcache/appinfo.vdf 與 appcache/appinfo 裡的檔案都沒有）：沒有標籤、最近更新、功能與語言資料，要用到它們的動態收藏也算不出來", // cjk-ok: zh-TW wording
             ),
         ] {
             with_lang(lang, || {
@@ -1832,15 +1832,15 @@ mod tests {
             (
                 Lang::En,
                 [
-                    "The entry of 1 game in Steam’s appinfo data (appcache\\appinfo.vdf or the files in \
-                     appcache\\appinfo) could not be understood and was skipped; this game has no tags, \
+                    "The entry of 1 game in Steam’s appinfo data (appcache/appinfo.vdf or the files in \
+                     appcache/appinfo) could not be understood and was skipped; this game has no tags, \
                      last update, features or languages",
-                    "The entries of 2 games in Steam’s appinfo data (appcache\\appinfo.vdf or the files in \
-                     appcache\\appinfo) could not be understood and were skipped; these games have no \
+                    "The entries of 2 games in Steam’s appinfo data (appcache/appinfo.vdf or the files in \
+                     appcache/appinfo) could not be understood and were skipped; these games have no \
                      tags, last update, features or languages",
-                    "1 of Steam’s appinfo files in appcache\\appinfo could not be read; the games \
+                    "1 of Steam’s appinfo files in appcache/appinfo could not be read; the games \
                      in it have no tags, last update, features or languages. Click “Refresh” to try again",
-                    "2 of Steam’s appinfo files in appcache\\appinfo could not be read; the games \
+                    "2 of Steam’s appinfo files in appcache/appinfo could not be read; the games \
                      in them have no tags, last update, features or languages. Click “Refresh” to try again",
                     "The achievement file of 1 game could not be read. \
                      Click “Refresh” to try again",
@@ -1856,10 +1856,10 @@ mod tests {
             (
                 Lang::ZhTw,
                 [
-                    "Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）有 1 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料", // cjk-ok: zh-TW wording
-                    "Steam 的 appinfo 資料（appcache\\appinfo.vdf 或 appcache\\appinfo 裡的檔案）有 2 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料", // cjk-ok: zh-TW wording
-                    "appcache\\appinfo 有 1 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料，可按「重新抓取」再試", // cjk-ok: zh-TW wording
-                    "appcache\\appinfo 有 2 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料，可按「重新抓取」再試", // cjk-ok: zh-TW wording
+                    "Steam 的 appinfo 資料（appcache/appinfo.vdf 或 appcache/appinfo 裡的檔案）有 1 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料", // cjk-ok: zh-TW wording
+                    "Steam 的 appinfo 資料（appcache/appinfo.vdf 或 appcache/appinfo 裡的檔案）有 2 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料", // cjk-ok: zh-TW wording
+                    "appcache/appinfo 有 1 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料，可按「重新抓取」再試", // cjk-ok: zh-TW wording
+                    "appcache/appinfo 有 2 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料，可按「重新抓取」再試", // cjk-ok: zh-TW wording
                     "有 1 款遊戲的成就統計檔讀不到，可按「重新抓取」再試", // cjk-ok: zh-TW wording
                     "有 2 款遊戲的成就統計檔讀不到，可按「重新抓取」再試", // cjk-ok: zh-TW wording
                     "有 1 款遊戲的成就統計檔讀不到（沿用上次的資料），可按「重新抓取」再試", // cjk-ok: zh-TW wording
