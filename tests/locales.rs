@@ -226,6 +226,17 @@ fn english_and_german_have_no_cjk() {
     }
 }
 
+/// The texts are the same on every system, so a path in them has forward slashes: Windows takes
+/// them too, while a backslash is no separator on Linux and macOS.
+#[test]
+fn paths_have_forward_slashes() {
+    for lang in LANGS {
+        for (key, text) in table(lang) {
+            assert!(!text.forms().any(|s| s.contains('\\')), "{lang} {key}");
+        }
+    }
+}
+
 /// The keys whose text is the same as in English; one untranslated form is enough.
 fn same_as_english<'a>(en: &Table, table: &'a Table) -> Vec<&'a str> {
     let same = |(key, text): &(&String, &Text)| {

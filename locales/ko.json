@@ -400,12 +400,12 @@
     "game_action.desktop_in_steam": "바탕 화면이 Steam 폴더 안에 있습니다. 앱은 그곳에 아무것도 쓰지 않습니다",
     "steam_files.kept_previous": "{error}(이전 데이터를 계속 사용합니다)",
     "steam_files.appinfo_skipped": {
-        "other": "Steam의 appinfo 데이터(appcache\\appinfo.vdf 또는 appcache\\appinfo 안의 파일)에서 게임 {count}개의 내용을 해석할 수 없어 건너뛰었습니다. 이 게임에는 태그, 최근 업데이트, 기능, 언어 정보가 없습니다"
+        "other": "Steam의 appinfo 데이터(appcache/appinfo.vdf 또는 appcache/appinfo 안의 파일)에서 게임 {count}개의 내용을 해석할 수 없어 건너뛰었습니다. 이 게임에는 태그, 최근 업데이트, 기능, 언어 정보가 없습니다"
     },
     "steam_files.appinfo_shards_unread": {
-        "other": "appcache\\appinfo에 있는 Steam의 appinfo 파일 중 {count}개를 읽지 못했습니다. 그 안의 게임에는 태그, 최근 업데이트, 기능, 언어 정보가 없습니다. “다시 가져오기”를 누르면 다시 시도합니다"
+        "other": "appcache/appinfo에 있는 Steam의 appinfo 파일 중 {count}개를 읽지 못했습니다. 그 안의 게임에는 태그, 최근 업데이트, 기능, 언어 정보가 없습니다. “다시 가져오기”를 누르면 다시 시도합니다"
     },
-    "steam_files.appinfo_missing": "Steam의 appinfo 데이터를 찾을 수 없습니다(appcache\\appinfo.vdf도 appcache\\appinfo 안의 파일도 없습니다). 태그, 최근 업데이트, 기능, 언어 정보가 없고, 이를 쓰는 동적 모음집도 계산할 수 없습니다",
+    "steam_files.appinfo_missing": "Steam의 appinfo 데이터를 찾을 수 없습니다(appcache/appinfo.vdf도 appcache/appinfo 안의 파일도 없습니다). 태그, 최근 업데이트, 기능, 언어 정보가 없고, 이를 쓰는 동적 모음집도 계산할 수 없습니다",
     "steam_files.not_read": "{path}을(를) 읽지 못했습니다: {error}",
     "steam_files.not_parsed": "{path}을(를) 해석하지 못했습니다: {error}",
     "steam_files.not_a_block": "최상위가 블록이 아닙니다",
@@ -449,8 +449,8 @@
     "missing.friends_private": "친구의 라이브러리가 비공개",
     "missing.friends_failed": "친구의 라이브러리를 가져오지 못함",
     "missing.friends_loading": "친구의 라이브러리 대기 중…",
-    "missing.appinfo.reason": "기능, 하드웨어, 상점 태그, 언어, 접근성 조건은 Steam의 appinfo 데이터(appcache\\appinfo.vdf 또는 appcache\\appinfo 안의 파일)로 계산합니다. 지금은 이 데이터를 읽을 수 없거나 형식을 해석할 수 없습니다",
-    "missing.installed.reason": "“설치됨” 조건은 Steam의 steamapps\\libraryfolders.vdf와 appmanifest로 계산합니다. 지금은 이 파일을 읽을 수 없습니다",
+    "missing.appinfo.reason": "기능, 하드웨어, 상점 태그, 언어, 접근성 조건은 Steam의 appinfo 데이터(appcache/appinfo.vdf 또는 appcache/appinfo 안의 파일)로 계산합니다. 지금은 이 데이터를 읽을 수 없거나 형식을 해석할 수 없습니다",
+    "missing.installed.reason": "“설치됨” 조건은 Steam의 steamapps/libraryfolders.vdf와 appmanifest로 계산합니다. 지금은 이 파일을 읽을 수 없습니다",
     "missing.friends_private.reason": "“친구” 조건은 선택한 각 친구의 라이브러리를 API 키로 가져와 계산합니다. 게임 세부 정보를 공개하지 않은 친구가 있어 가져올 수 없으므로 이 모음집의 게임을 계산하지 않습니다",
     "missing.friends_failed.reason": "“친구” 조건은 선택한 각 친구의 라이브러리를 API 키로 가져와 계산합니다. 가져오지 못한 친구가 있어(네트워크, 서버 또는 API 키 문제) 이 모음집의 게임을 계산하지 않습니다. 네트워크나 API 키 문제를 해결한 뒤 “다시 가져오기”를 누르면 다시 시도합니다. 그 밖의 실패(서버 오류 등)는 1일 후에 다시 시도합니다",
     "missing.friends_loading.reason": "“친구” 조건은 선택한 각 친구의 라이브러리를 API 키로 가져와 계산합니다. 아직 가져오는 중입니다",

@@ -400,12 +400,12 @@
     "game_action.desktop_in_steam": "デスクトップが Steam フォルダーの中にあります。アプリはそこには何も書き込みません",
     "steam_files.kept_previous": "{error}（前回のデータを使います）",
     "steam_files.appinfo_skipped": {
-        "other": "Steam の appinfo データ（appcache\\appinfo.vdf または appcache\\appinfo 内のファイル）の {count} 本分の内容を解釈できないため、無視しました。これらのゲームにはタグ、最終更新、機能、言語の情報がありません"
+        "other": "Steam の appinfo データ（appcache/appinfo.vdf または appcache/appinfo 内のファイル）の {count} 本分の内容を解釈できないため、無視しました。これらのゲームにはタグ、最終更新、機能、言語の情報がありません"
     },
     "steam_files.appinfo_shards_unread": {
-        "other": "appcache\\appinfo にある Steam の appinfo ファイルのうち {count} 個を読み取れませんでした。その中のゲームにはタグ、最終更新、機能、言語の情報がありません。「再取得」を押すともう一度試します"
+        "other": "appcache/appinfo にある Steam の appinfo ファイルのうち {count} 個を読み取れませんでした。その中のゲームにはタグ、最終更新、機能、言語の情報がありません。「再取得」を押すともう一度試します"
     },
-    "steam_files.appinfo_missing": "Steam の appinfo データが見つかりません（appcache\\appinfo.vdf も appcache\\appinfo 内のファイルもありません）。タグ、最終更新、機能、言語の情報がなく、それらを使う動的コレクションも計算できません",
+    "steam_files.appinfo_missing": "Steam の appinfo データが見つかりません（appcache/appinfo.vdf も appcache/appinfo 内のファイルもありません）。タグ、最終更新、機能、言語の情報がなく、それらを使う動的コレクションも計算できません",
     "steam_files.not_read": "{path} を読み取れませんでした：{error}",
     "steam_files.not_parsed": "{path} を解析できませんでした：{error}",
     "steam_files.not_a_block": "最上位がブロックではありません",
@@ -449,8 +449,8 @@
     "missing.friends_private": "フレンドのライブラリが非公開",
     "missing.friends_failed": "フレンドのライブラリを取得できません",
     "missing.friends_loading": "フレンドのライブラリを待機中…",
-    "missing.appinfo.reason": "機能・ハードウェア、ストアタグ、言語、アクセシビリティの条件は、Steam の appinfo データ（appcache\\appinfo.vdf または appcache\\appinfo 内のファイル）から求めます。現在このデータを読み取れないか、形式を解釈できません",
-    "missing.installed.reason": "「インストール済み」の条件は、Steam の steamapps\\libraryfolders.vdf と appmanifest から求めます。現在これらを読み取れません",
+    "missing.appinfo.reason": "機能・ハードウェア、ストアタグ、言語、アクセシビリティの条件は、Steam の appinfo データ（appcache/appinfo.vdf または appcache/appinfo 内のファイル）から求めます。現在このデータを読み取れないか、形式を解釈できません",
+    "missing.installed.reason": "「インストール済み」の条件は、Steam の steamapps/libraryfolders.vdf と appmanifest から求めます。現在これらを読み取れません",
     "missing.friends_private.reason": "「フレンド」の条件では、選択した各フレンドのライブラリを API キーで取得します。「ゲームの詳細」を公開していないフレンドがいて取得できないため、このコレクションの中身は求めません",
     "missing.friends_failed.reason": "「フレンド」の条件では、選択した各フレンドのライブラリを API キーで取得します。取得できなかったフレンドがいるため（ネットワーク、サーバー、API キーのいずれかの問題）、このコレクションの中身は求めません。ネットワークや API キーの問題を解決してから「再取得」を押すと、もう一度試します。それ以外の失敗（サーバーエラーなど）は 1 日後に再試行します",
     "missing.friends_loading.reason": "「フレンド」の条件では、選択した各フレンドのライブラリを API キーで取得します。現在取得中です",

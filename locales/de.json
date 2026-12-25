@@ -421,14 +421,14 @@
     "game_action.desktop_in_steam": "Der Desktop liegt im Steam-Ordner; dorthin schreibt die App nichts",
     "steam_files.kept_previous": "{error} (es gelten weiter die bisherigen Daten)",
     "steam_files.appinfo_skipped": {
-        "one": "Der Eintrag von {count} Spiel in den appinfo-Daten von Steam (appcache\\appinfo.vdf oder die Dateien in appcache\\appinfo) war nicht verständlich und wurde übersprungen; für dieses Spiel fehlen Tags, letztes Update, Funktionen und Sprachen",
-        "other": "Die Einträge von {count} Spielen in den appinfo-Daten von Steam (appcache\\appinfo.vdf oder die Dateien in appcache\\appinfo) waren nicht verständlich und wurden übersprungen; für diese Spiele fehlen Tags, letztes Update, Funktionen und Sprachen"
+        "one": "Der Eintrag von {count} Spiel in den appinfo-Daten von Steam (appcache/appinfo.vdf oder die Dateien in appcache/appinfo) war nicht verständlich und wurde übersprungen; für dieses Spiel fehlen Tags, letztes Update, Funktionen und Sprachen",
+        "other": "Die Einträge von {count} Spielen in den appinfo-Daten von Steam (appcache/appinfo.vdf oder die Dateien in appcache/appinfo) waren nicht verständlich und wurden übersprungen; für diese Spiele fehlen Tags, letztes Update, Funktionen und Sprachen"
     },
     "steam_files.appinfo_shards_unread": {
-        "one": "{count} der appinfo-Dateien von Steam in appcache\\appinfo konnte nicht gelesen werden; für die Spiele darin fehlen Tags, letztes Update, Funktionen und Sprachen. Für einen neuen Versuch auf „Neu abrufen“ klicken",
-        "other": "{count} der appinfo-Dateien von Steam in appcache\\appinfo konnten nicht gelesen werden; für die Spiele darin fehlen Tags, letztes Update, Funktionen und Sprachen. Für einen neuen Versuch auf „Neu abrufen“ klicken"
+        "one": "{count} der appinfo-Dateien von Steam in appcache/appinfo konnte nicht gelesen werden; für die Spiele darin fehlen Tags, letztes Update, Funktionen und Sprachen. Für einen neuen Versuch auf „Neu abrufen“ klicken",
+        "other": "{count} der appinfo-Dateien von Steam in appcache/appinfo konnten nicht gelesen werden; für die Spiele darin fehlen Tags, letztes Update, Funktionen und Sprachen. Für einen neuen Versuch auf „Neu abrufen“ klicken"
     },
-    "steam_files.appinfo_missing": "Die appinfo-Daten von Steam wurden nicht gefunden (weder appcache\\appinfo.vdf noch die Dateien in appcache\\appinfo); daher fehlen Tags, letztes Update, Funktionen und Sprachen, und dynamische Kollektionen, die sie brauchen, lassen sich nicht berechnen",
+    "steam_files.appinfo_missing": "Die appinfo-Daten von Steam wurden nicht gefunden (weder appcache/appinfo.vdf noch die Dateien in appcache/appinfo); daher fehlen Tags, letztes Update, Funktionen und Sprachen, und dynamische Kollektionen, die sie brauchen, lassen sich nicht berechnen",
     "steam_files.not_read": "{path} konnte nicht gelesen werden: {error}",
     "steam_files.not_parsed": "{path} konnte nicht ausgewertet werden: {error}",
     "steam_files.not_a_block": "die oberste Ebene ist kein Block",
@@ -475,8 +475,8 @@
     "missing.friends_private": "Bibliothek eines Freundes nicht öffentlich",
     "missing.friends_failed": "Bibliothek eines Freundes nicht abrufbar",
     "missing.friends_loading": "warten auf Bibliotheken von Freunden …",
-    "missing.appinfo.reason": "Bedingungen zu Funktionen, Hardware, Shop-Tags, Sprachen und Barrierefreiheit werden aus den appinfo-Daten von Steam (appcache\\appinfo.vdf oder die Dateien in appcache\\appinfo) ermittelt: Diese Daten sind derzeit nicht lesbar oder ihr Format ist unbekannt",
-    "missing.installed.reason": "Die Bedingung „Installiert“ wird aus steamapps\\libraryfolders.vdf und den appmanifest-Dateien von Steam ermittelt: Sie sind derzeit nicht lesbar",
+    "missing.appinfo.reason": "Bedingungen zu Funktionen, Hardware, Shop-Tags, Sprachen und Barrierefreiheit werden aus den appinfo-Daten von Steam (appcache/appinfo.vdf oder die Dateien in appcache/appinfo) ermittelt: Diese Daten sind derzeit nicht lesbar oder ihr Format ist unbekannt",
+    "missing.installed.reason": "Die Bedingung „Installiert“ wird aus steamapps/libraryfolders.vdf und den appmanifest-Dateien von Steam ermittelt: Sie sind derzeit nicht lesbar",
     "missing.friends_private.reason": "Für die Bedingung „Freunde“ wird die Bibliothek jedes ausgewählten Freundes mit dem API-Schlüssel abgerufen: Bei mindestens einem Freund sind die Spieldetails nicht öffentlich, daher werden die Spiele dieser Kollektion nicht ermittelt",
     "missing.friends_failed.reason": "Für die Bedingung „Freunde“ wird die Bibliothek jedes ausgewählten Freundes mit dem API-Schlüssel abgerufen: Bei mindestens einem Freund ist das fehlgeschlagen (Problem mit dem Netzwerk, dem Server oder dem API-Schlüssel), daher werden die Spiele dieser Kollektion nicht ermittelt. Ist ein Problem mit dem Netzwerk oder dem API-Schlüssel behoben, startet „Neu abrufen“ einen neuen Versuch; nach anderen Fehlern (z. B. einem Serverfehler) folgt er erst nach einem Tag",
     "missing.friends_loading.reason": "Für die Bedingung „Freunde“ wird die Bibliothek jedes ausgewählten Freundes mit dem API-Schlüssel abgerufen: Der Abruf läuft noch",
