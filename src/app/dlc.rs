@@ -18,7 +18,7 @@ use crate::fetch::parse::{parse_appdetails_dlc, parse_dlc, parse_store_item};
 use crate::i18n::lang;
 use crate::steam::installed::installed_dlc;
 use crate::t;
-use crate::worker::Job;
+use crate::worker::{Job, not_in_taiwan};
 
 /// Matches DlcState in web/src/types.ts.
 #[derive(Debug, PartialEq, Serialize)]
@@ -119,7 +119,11 @@ impl App {
     fn known_dlc(&self, appid: u32) -> Known {
         let cache = self.cache.as_ref();
         let body = cache.and_then(|c| c.body(appid, CacheSource::Dlc).ok()?);
-        let listed = body.and_then(|b| parse_dlc(appid, &b).ok());
+        // The list is Taiwan's: one that is empty as the game is locked out there says nothing.
+        let elsewhere = cache.is_some_and(|c| not_in_taiwan(c, appid, lang()));
+        let listed = body
+            .and_then(|b| parse_dlc(appid, &b).ok())
+            .filter(|ids| !(ids.is_empty() && elsewhere));
         let complete = listed.is_some();
         let mut ids = listed.unwrap_or_else(|| self.local_dlc(appid));
         ids.sort_unstable_by_key(|&id| Reverse(id));
@@ -328,6 +332,28 @@ mod tests {
         "Steam does not tell apps every DLC you own: one without a mark may still be yours";
     const NONE: &str = "The store’s list has no DLC for this game (it leaves out soundtracks)";
     const INCOMPLETE: &str = "The store’s list is not available now. This one comes from data on this computer and may be incomplete";
+
+    /// Taiwan's store lists no DLC for a game that is locked out of it, which is no answer.
+    #[test]
+    fn an_empty_list_of_a_game_not_in_taiwan_is_not_taken_for_none() {
+        with_lang(Lang::En, || {
+            let (mut app, _jobs, _ev) = app();
+            put_list(&app, "", now_secs());
+            assert_eq!(read(&app).note.as_deref(), Some(NONE));
+            let locked = format!(r#"{{"id":{GAME},"success":15}}"#);
+            let src = CacheSource::StoreItems(Lang::En);
+            put(&app, GAME, src, &locked, now_secs());
+            assert_eq!(read(&app).note.as_deref(), Some("Not fetched"));
+            listed_locally(&mut app, &[11]);
+            put_name(&app, 11, Lang::En, "A");
+            let list = read(&app);
+            assert_eq!(rows(&list), [(11, "A", String::new())]);
+            assert_eq!(list.hints, [INCOMPLETE, MARKS]);
+            put_list(&app, "12", now_secs());
+            assert_eq!(app.dlc_state(GAME).count, 1, "a list with DLC counts");
+            assert!(app.known_dlc(GAME).complete);
+        });
+    }
 
     #[test]
     fn names_arrive_in_their_place() {

@@ -285,9 +285,9 @@ impl App {
                     self.settings.region = region;
                     self.mark_dirty();
                     // This region's prices as far as they are fetched; the worker fetches the rest
-                    // in it. The filter is kept as it is: a limit of another region waits.
-                    self.rebuild_all(false);
-                    self.send_prices();
+                    // in it, and the store data of games that Taiwan's store does not have. The
+                    // filter is kept as it is: a limit of another region waits.
+                    self.rebuild_all(true);
                 }
             }
             Action::ColumnWidths { widths } => {

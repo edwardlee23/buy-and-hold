@@ -11,6 +11,7 @@ use crate::fetch::parse::{
     parse_wishlist,
 };
 use crate::i18n::Lang;
+use crate::region::Region;
 use crate::steam::appinfo::LANGUAGES;
 use crate::thumbs::Picture;
 
@@ -35,7 +36,10 @@ pub(super) fn source_step(cached: &Cached, host_paused: bool) -> Step {
 /// The kind that names this source in errors, and limits how often they are reported.
 pub(super) fn source_kind(src: Source) -> FetchKind {
     match src {
-        Source::StoreItems(_) | Source::AppDetails(_) | Source::DlcNames(_) => FetchKind::StoreData,
+        Source::StoreItems(_)
+        | Source::RegionItems(..)
+        | Source::AppDetails(_)
+        | Source::DlcNames(_) => FetchKind::StoreData,
         Source::Reviews(_) => FetchKind::Reviews,
         Source::TagList(_) => FetchKind::TagList,
         Source::Price(_) => FetchKind::Price,
@@ -53,7 +57,10 @@ pub(super) fn source_kind(src: Source) -> FetchKind {
 pub(super) fn source_url(src: Source, appid: u32) -> String {
     match src {
         // DlcNames is only a note about such requests.
-        Source::StoreItems(lang) | Source::DlcNames(lang) => http::store_items_url(&[appid], lang),
+        Source::StoreItems(lang) | Source::DlcNames(lang) => {
+            http::store_items_url(&[appid], Region::Tw, lang)
+        }
+        Source::RegionItems(region, lang) => http::store_items_url(&[appid], region, lang),
         Source::AppDetails(lang) => http::appdetails_url(appid, lang),
         Source::Reviews(lang) => http::reviews_url(appid, lang),
         Source::TagList(lang) => http::tag_list_url(lang),
@@ -98,16 +105,21 @@ impl CoverSource {
 
 /// Thumbnail download URL: for each language (lang first), in order, the cached GetItems image and the appdetails header_image are looked for,
 /// and used when they point to a Steam image host; when there is none (missing, not https, another host), the old CDN URL is used.
-pub(super) fn cover_source(cache: &Cache, appid: u32, lang: Lang) -> CoverSource {
-    let named = named_covers(cache, appid, lang).into_iter().next();
+pub(super) fn cover_source(cache: &Cache, appid: u32, region: Region, lang: Lang) -> CoverSource {
+    let named = named_covers(cache, appid, region, lang).into_iter().next();
     named.unwrap_or_else(|| CoverSource::fixed(appid))
 }
 
 /// Where to look when the cover for lang is not on the image host: the covers that the store
 /// data of the other languages names, the shared one first, then the others in the order of
 /// lang.fallbacks(). The fixed address comes last, and only when no language names a shared cover.
-pub(super) fn fallback_covers(cache: &Cache, appid: u32, lang: Lang) -> Vec<CoverSource> {
-    let named = named_covers(cache, appid, lang);
+pub(super) fn fallback_covers(
+    cache: &Cache,
+    appid: u32,
+    region: Region,
+    lang: Lang,
+) -> Vec<CoverSource> {
+    let named = named_covers(cache, appid, region, lang);
     let (mut covers, others): (Vec<_>, Vec<_>) = named
         .into_iter()
         .partition(|c| c.picture == Picture::Shared);
@@ -118,8 +130,8 @@ pub(super) fn fallback_covers(cache: &Cache, appid: u32, lang: Lang) -> Vec<Cove
 }
 
 /// The cover that the store data of each language names, in the order of lang.fallbacks().
-fn named_covers(cache: &Cache, appid: u32, lang: Lang) -> Vec<CoverSource> {
-    let images = |of: fn(Lang) -> Source, image: &dyn Fn(&str) -> Option<String>| {
+fn named_covers(cache: &Cache, appid: u32, region: Region, lang: Lang) -> Vec<CoverSource> {
+    let images = |of: &dyn Fn(Lang) -> Source, image: &dyn Fn(&str) -> Option<String>| {
         let stored = cache.in_langs(appid, of, lang).unwrap_or_default();
         let usable = stored.into_iter().filter_map(|s| {
             let url = image(&s.body).filter(|u| http::is_steam_image_url(u))?;
@@ -127,10 +139,10 @@ fn named_covers(cache: &Cache, appid: u32, lang: Lang) -> Vec<CoverSource> {
         });
         usable.collect::<Vec<_>>()
     };
-    let mut found = images(Source::StoreItems, &|b| {
-        parse_store_item(b).ok()??.header_image
-    });
-    found.extend(images(Source::AppDetails, &|b| {
+    let in_item = |b: &str| parse_store_item(b).ok()??.header_image;
+    let mut found = images(&Source::StoreItems, &in_item);
+    found.extend(images(&|l| Source::RegionItems(region, l), &in_item));
+    found.extend(images(&Source::AppDetails, &|b| {
         parse_appdetails(appid, b).ok()??.header_image
     }));
     let named = lang.fallbacks().into_iter().filter_map(|l| {
@@ -160,15 +172,30 @@ fn picture_at(url: &str, lang: Lang) -> Picture {
     }
 }
 
-/// GetItems has answered, but has no usable data for this game: appdetails and GetAppReviews are used instead.
+/// Taiwan's store does not have this game: it is locked out of the region, or gone.
+pub fn not_in_taiwan(cache: &Cache, appid: u32, lang: Lang) -> bool {
+    item_missing(cache, appid, Source::StoreItems, lang)
+}
+
+/// The user's region is asked for this game too.
+pub(super) fn other_region_asked(cache: &Cache, appid: u32, region: Region, lang: Lang) -> bool {
+    region != Region::Tw && not_in_taiwan(cache, appid, lang)
+}
+
+/// GetItems has the game in none of the regions asked: appdetails and GetAppReviews are used instead.
+pub(super) fn store_item_missing(cache: &Cache, appid: u32, region: Region, lang: Lang) -> bool {
+    not_in_taiwan(cache, appid, lang)
+        && (region == Region::Tw
+            || item_missing(cache, appid, |l| Source::RegionItems(region, l), lang))
+}
+
+/// GetItems has answered in the store region of this source, but has no usable data for this game.
 /// Old versions also stored temporary error codes in the cache as not found, so content that cannot be parsed counts too.
 ///
 /// Whether GetItems has a game does not depend on the language. When it had the game in another
 /// language, the game has gone since: that old item stays in use, as it does in one language.
-pub(super) fn store_item_missing(cache: &Cache, appid: u32, lang: Lang) -> bool {
-    let stored = cache
-        .in_langs(appid, Source::StoreItems, lang)
-        .unwrap_or_default();
+fn item_missing(cache: &Cache, appid: u32, of: impl Fn(Lang) -> Source, lang: Lang) -> bool {
+    let stored = cache.in_langs(appid, of, lang).unwrap_or_default();
     stored.first().is_some_and(|s| s.lang == lang)
         && !(stored.iter()).any(|s| matches!(parse_store_item(&s.body), Ok(Some(_))))
 }
@@ -197,27 +224,53 @@ pub(super) fn known_empty(
     })
 }
 
+/// Taiwan's store does not have this game and GetItems has not answered for the user's region yet, so
+/// all its store data may still come from there.
+pub fn region_item_pending(
+    cache: &Cache,
+    appid: u32,
+    region: Region,
+    lang: Lang,
+    now: i64,
+) -> bool {
+    other_region_asked(cache, appid, region, lang)
+        && matches!(
+            cache.get(appid, Source::RegionItems(region, lang), now),
+            Ok(Cached::Missing)
+        )
+}
+
 /// GetItems has no data for this game and GetAppReviews has not answered yet, so its reviews may
 /// still come from there.
-pub fn fallback_reviews_pending(cache: &Cache, appid: u32, lang: Lang, now: i64) -> bool {
+pub fn fallback_reviews_pending(
+    cache: &Cache,
+    appid: u32,
+    region: Region,
+    lang: Lang,
+    now: i64,
+) -> bool {
     matches!(
         cache.get(appid, Source::Reviews(lang), now),
         Ok(Cached::Missing)
-    ) && store_item_missing(cache, appid, lang)
+    ) && store_item_missing(cache, appid, region, lang)
         && !known_empty(cache, appid, Source::Reviews, lang)
 }
 
 /// Source of the store data (the thumbnail URL comes from here too).
 pub(super) fn is_details(src: Source) -> bool {
-    matches!(src, Source::StoreItems(_) | Source::AppDetails(_))
+    matches!(
+        src,
+        Source::StoreItems(_) | Source::RegionItems(..) | Source::AppDetails(_)
+    )
 }
 
 /// Succeeds only when it can be parsed, so what is stored in the cache is always content that can be read. Returns whether the reply has this game (false means not found).
 pub(super) fn validate(src: Source, appid: u32, body: &str) -> Result<bool, FetchError> {
     match src {
-        Source::StoreItems(_) | Source::Price(_) | Source::DlcNames(_) => {
-            parse_store_item(body).map(|s| s.is_some())
-        }
+        Source::StoreItems(_)
+        | Source::RegionItems(..)
+        | Source::Price(_)
+        | Source::DlcNames(_) => parse_store_item(body).map(|s| s.is_some()),
         Source::AppDetails(_) => parse_appdetails(appid, body).map(|d| d.is_some()),
         Source::Reviews(_) => parse_reviews(body).map(|_| true),
         Source::TagList(_) => parse_tag_list(body).map(|_| true),
@@ -252,7 +305,7 @@ mod tests {
     fn thumb_download_url_prefers_header_image() {
         let c = portal_cache();
         assert_eq!(
-            cover_source(&c, 620, Lang::ZhTw).url,
+            cover_source(&c, 620, Region::Tw, Lang::ZhTw).url,
             "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/0123456789abcdef0123456789abcdef01234567/header_tchinese.jpg?t=1700000000"
         );
     }
@@ -302,22 +355,35 @@ mod tests {
             } else {
                 http::thumb_url(appid)
             };
-            assert_eq!(cover_source(&c, appid, Lang::ZhTw).url, want, "{url}");
+            assert_eq!(
+                cover_source(&c, appid, Region::Tw, Lang::ZhTw).url,
+                want,
+                "{url}"
+            );
         }
     }
 
     #[test]
     fn thumb_download_url_falls_back_to_cdn() {
         let c = Cache::open_in_memory().unwrap();
-        assert_eq!(cover_source(&c, 10, Lang::ZhTw).url, http::thumb_url(10));
+        assert_eq!(
+            cover_source(&c, 10, Region::Tw, Lang::ZhTw).url,
+            http::thumb_url(10)
+        );
         let fail = r#"{"11":{"success":false}}"#;
         put(&c, 11, Source::AppDetails(Lang::ZhTw), fail, now_secs());
-        assert_eq!(cover_source(&c, 11, Lang::ZhTw).url, http::thumb_url(11));
+        assert_eq!(
+            cover_source(&c, 11, Region::Tw, Lang::ZhTw).url,
+            http::thumb_url(11)
+        );
         // URLs that are not https are not used.
         let odd =
             r#"{"12":{"success":true,"data":{"name":"X","header_image":"file:///C:/x.jpg"}}}"#;
         put(&c, 12, Source::AppDetails(Lang::ZhTw), odd, now_secs());
-        assert_eq!(cover_source(&c, 12, Lang::ZhTw).url, http::thumb_url(12));
+        assert_eq!(
+            cover_source(&c, 12, Region::Tw, Lang::ZhTw).url,
+            http::thumb_url(12)
+        );
     }
 
     #[test]
@@ -343,7 +409,7 @@ mod tests {
         let c = Cache::open_in_memory().unwrap();
         let now = now_secs();
         let cover = |lang| {
-            let s = cover_source(&c, 10, lang);
+            let s = cover_source(&c, 10, Region::Tw, lang);
             let file = s.url.rsplit_once('/').unwrap().1.to_owned();
             (file, s.picture, s.named_in)
         };
@@ -408,7 +474,7 @@ mod tests {
         let c = Cache::open_in_memory().unwrap();
         let gone = r#"{"id":10,"success":15}"#;
         let item = |lang, body: &str, at| put(&c, 10, Source::StoreItems(lang), body, at);
-        let missing = |lang| store_item_missing(&c, 10, lang);
+        let missing = |lang| store_item_missing(&c, 10, Region::Tw, lang);
         assert!(!missing(Lang::De), "not asked yet");
         item(Lang::ZhTw, gone, 1);
         assert!(missing(Lang::ZhTw));
@@ -423,7 +489,7 @@ mod tests {
     fn fallback_reviews_are_pending_until_any_answer() {
         let c = Cache::open_in_memory().unwrap();
         let now = now_secs();
-        let pending = |appid, lang| fallback_reviews_pending(&c, appid, lang, now);
+        let pending = |appid, lang| fallback_reviews_pending(&c, appid, Region::Tw, lang, now);
         for appid in [10, 20, 30] {
             assert!(!pending(appid, Lang::De), "GetItems is not asked yet");
             let gone = format!(r#"{{"id":{appid},"success":15}}"#);

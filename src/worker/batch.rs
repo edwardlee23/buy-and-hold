@@ -1,8 +1,8 @@
 //! Per-game processing: store data, ratings and prices (GetItems batches).
 
 use super::source::{
-    Step, is_details, known_empty, source_kind, source_step, source_url, store_item_missing,
-    validate,
+    Step, is_details, known_empty, other_region_asked, source_kind, source_step, source_url,
+    store_item_missing, validate,
 };
 use super::thumbs::ThumbStep;
 use super::{Event, Worker, now_secs};
@@ -10,7 +10,7 @@ use crate::cache::{Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http::{self, host_of};
 use crate::fetch::parse::split_store_items;
-use crate::i18n::Lang;
+use crate::region::Region;
 use crate::t;
 
 /// Most games one GetItems request asks for.
@@ -18,9 +18,6 @@ pub(super) const STORE_BATCH: usize = 50;
 /// The name of GetItems in down_hosts and net_failed after a server error: such an outage may be of GetItems
 /// alone, so it does not hold up what else its host is asked for. Network errors go under the host.
 const GET_ITEMS: &str = "GetItems";
-/// Sources processed in order for each appid. AppDetails and Reviews are fetched only when GetItems does not find this game (fallback).
-const SOURCES: [fn(Lang) -> Source; 3] = [Source::StoreItems, Source::AppDetails, Source::Reviews];
-
 /// Result of processing one appid.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Outcome {
@@ -70,12 +67,27 @@ impl Worker {
         // The host of the store data cannot be reached: the thumbnail waits as well.
         let mut details_failed = false;
         let mut progressed = false;
-        for of in SOURCES {
-            let src = of(lang);
-            if matches!(src, Source::AppDetails(_) | Source::Reviews(_))
-                && (!store_item_missing(&self.cache, appid, lang)
-                    || known_empty(&self.cache, appid, of, lang))
-            {
+        let region = self.region;
+        for src in [
+            Source::StoreItems(lang),
+            Source::RegionItems(region, lang),
+            Source::AppDetails(lang),
+            Source::Reviews(lang),
+        ] {
+            // The fallbacks, each only when those before it do not have this game.
+            let cache = &self.cache;
+            let missing = || store_item_missing(cache, appid, region, lang);
+            let wanted = match src {
+                Source::RegionItems(..) => other_region_asked(cache, appid, region, lang),
+                Source::AppDetails(_) => {
+                    missing() && !known_empty(cache, appid, Source::AppDetails, lang)
+                }
+                Source::Reviews(_) => {
+                    missing() && !known_empty(cache, appid, Source::Reviews, lang)
+                }
+                _ => true,
+            };
+            if !wanted {
                 continue;
             }
             let url = source_url(src, appid);
@@ -101,7 +113,7 @@ impl Worker {
                 details_failed |= is_details(src);
                 continue;
             }
-            if matches!(src, Source::StoreItems(_)) {
+            if matches!(src, Source::StoreItems(_) | Source::RegionItems(..)) {
                 match self.fetch_batch(src, appid) {
                     BatchStep::Done { progressed: p } => progressed |= p,
                     BatchStep::RateLimited => {
@@ -149,7 +161,7 @@ impl Worker {
                 BatchStep::RateLimited => {
                     block_on(
                         &mut blocked_hosts,
-                        &host_of(&source_url(Source::Price(self.price_region), appid)),
+                        &host_of(&source_url(Source::Price(self.region), appid)),
                     );
                 }
                 BatchStep::NetworkFailed => {}
@@ -173,7 +185,7 @@ impl Worker {
     }
 
     /// This game plus the games in the queue that also lack src data (missing or stale), at most STORE_BATCH games.
-    /// Fresh ones, recent failures, ones skipped for a network error or whose cache cannot be read are left out; for prices only those in price_ids.
+    /// Fresh ones, recent failures, ones skipped for a network error or whose cache cannot be read are left out; for prices only those in price_ids, for the user's region only those that Taiwan's store does not have.
     fn batch_for(&self, src: Source, first: u32) -> Vec<u32> {
         let now = now_secs();
         let mut batch = vec![first];
@@ -187,10 +199,17 @@ impl Worker {
             {
                 continue;
             }
-            if matches!(
+            let due = matches!(
                 self.cache.get(id, src, now),
                 Ok(Cached::Missing | Cached::Stale(_))
-            ) {
+            );
+            let wanted = match src {
+                Source::RegionItems(region, lang) => {
+                    due && other_region_asked(&self.cache, id, region, lang)
+                }
+                _ => due,
+            };
+            if wanted {
                 batch.push(id);
             }
         }
@@ -199,7 +218,7 @@ impl Worker {
 
     /// Price: fetched only when missing from the cache or stale (in a batch with other games); deferred while the host is paused.
     fn price_step(&mut self, appid: u32) -> BatchStep {
-        let src = Source::Price(self.price_region);
+        let src = Source::Price(self.region);
         let url = source_url(src, appid);
         let cached = match self.cache.get(appid, src, now_secs()) {
             Ok(c) => c,
@@ -240,7 +259,7 @@ impl Worker {
         }
     }
 
-    /// One GetItems request for a batch (src is StoreItems or Price); each game is stored in the cache on its own. Games missing from the reply
+    /// One GetItems request for a batch (src is StoreItems, RegionItems or Price); each game is stored in the cache on its own. Games missing from the reply
     /// or that cannot be parsed record a failure (retried after Source::failure_secs); when the whole batch fails (HTTP error 4xx, reply not understood) every game records a failure.
     /// On a network error the whole batch is skipped for now, so the other games of the batch do not each send it again. So it is on a server error (5xx), which
     /// says nothing about the games: all others are skipped too, until a probe gets an answer.
@@ -251,9 +270,10 @@ impl Worker {
         }
         let batch = self.batch_for(src, appid);
         let url = match src {
-            Source::StoreItems(lang) => http::store_items_url(&batch, lang),
+            Source::StoreItems(lang) => http::store_items_url(&batch, Region::Tw, lang),
+            Source::RegionItems(region, lang) => http::store_items_url(&batch, region, lang),
             Source::Price(region) => http::price_items_url(&batch, region),
-            // Only the two above are asked for in batches.
+            // Only the ones above are asked for in batches.
             _ => return BatchStep::Done { progressed: false },
         };
         let items = match self.ask_items(&url) {
@@ -313,7 +333,7 @@ impl Worker {
                 Some((b, Ok(found))) => self.store(id, src, b, found, now),
                 // A game that never had data keeps this reply, so it switches to the fallback; the fetch time is 0, so it is still checked again after 1 day.
                 Some((b, Err(_)))
-                    if matches!(src, Source::StoreItems(_))
+                    if matches!(src, Source::StoreItems(_) | Source::RegionItems(..))
                         && matches!(self.cache.body(id, src), Ok(None)) =>
                 {
                     self.cache
@@ -352,8 +372,7 @@ mod tests {
     use super::super::thumbs::save_thumb;
     use super::*;
     use crate::fetch::http::testing::Reply;
-    use crate::i18n::with_lang;
-    use crate::region::Region;
+    use crate::i18n::{Lang, with_lang};
     use crate::thumbs::Picture;
 
     #[test]
@@ -466,7 +485,7 @@ mod tests {
 
     /// The old name, rating and thumbnail are all still there.
     fn assert_old_data_kept(r: &Rig, thumb: &Path) {
-        let row = row_from_cache(&r.w.cache, 620, Lang::ZhTw, None, None);
+        let row = row_from_cache(&r.w.cache, 620, Lang::ZhTw, Region::Tw, None, None);
         assert_eq!(row.name, "Portal 2");
         assert_eq!(row.review.map(|v| v.total), Some(1290));
         assert_eq!(
@@ -923,7 +942,7 @@ mod tests {
         assert_eq!(r.w.queue.pop(), Some(323_180));
         r.w.process(323_180);
         assert_eq!(r.net.calls_to("GetItems"), 1);
-        let row = row_from_cache(&r.w.cache, 323_180, Lang::ZhTw, None, None);
+        let row = row_from_cache(&r.w.cache, 323_180, Lang::ZhTw, Region::Tw, None, None);
         assert_eq!(row.kind.as_deref(), Some("music"));
     }
 
@@ -961,6 +980,97 @@ mod tests {
                 .unwrap(),
             Cached::Missing
         );
+    }
+
+    fn store_calls_in(r: &Rig, region: Region) -> Vec<Vec<u32>> {
+        let code = format!("%22country_code%22%3A%22{}%22", region.code());
+        let calls = r.net.calls.borrow();
+        let urls = (calls.iter())
+            .filter(|u| u.contains("GetItems") && !u.contains(PRICE_URL) && u.contains(&code));
+        urls.map(|u| ids_in(u)).collect()
+    }
+
+    /// Steam locks games 10 and 20 out of Taiwan and has 10 in the United States; 30 is everywhere.
+    fn locked_out_of_taiwan() -> Rig {
+        let r = Rig::new();
+        let item = |id: u32| {
+            format!(
+                r#"{{"id":{id},"success":1,"name":"Game {id}","type":0,"tagids":[19],
+                "assets":{{"asset_url_format":"steam/apps/{id}/${{FILENAME}}?t=1","header":"ab/header.jpg"}},
+                "reviews":{{"summary_filtered":{{"review_count":100,"percent_positive":90}}}}}}"#
+            )
+        };
+        let locked = |id: u32| {
+            format!(
+                r#"{{"id":{id},"success":15,"visible":false,"unvailable_for_country_restriction":true,"name":"Game {id}"}}"#
+            )
+        };
+        let reply = |items: [String; 3]| {
+            let items = items.join(",");
+            Reply::ok(&format!(r#"{{"response":{{"store_items":[{items}]}}}}"#))
+        };
+        r.net.route(
+            "country_code%22%3A%22TW",
+            reply([locked(10), locked(20), item(30)]),
+        );
+        r.net.route(
+            "country_code%22%3A%22US",
+            reply([item(10), locked(20), item(30)]),
+        );
+        r
+    }
+
+    /// Only the games that Taiwan's store does not have are asked for again, together, in the user's
+    /// region; the fallbacks are for those that it does not have there either.
+    #[test]
+    fn games_locked_out_of_taiwan_are_asked_for_in_the_users_region() {
+        let mut r = locked_out_of_taiwan();
+        let refresh = |r: &mut Rig, region| {
+            r.w.handle(Job::Prices(Lang::En, region, vec![]));
+            r.w.handle(Job::Refresh(Lang::En, vec![10, 20, 30]));
+            drain_queue(r);
+        };
+        let row =
+            |r: &Rig, id, region| row_from_cache(&r.w.cache, id, Lang::En, region, None, None);
+        refresh(&mut r, Region::Us);
+        assert_eq!(store_calls_in(&r, Region::Tw), [vec![10, 20, 30]]);
+        assert_eq!(store_calls_in(&r, Region::Us), [vec![10, 20]]);
+        for api in ["api/appdetails?appids=", "GetAppReviews"] {
+            assert_eq!(r.net.calls_to(api), 1, "{api}: only for 20");
+        }
+        assert_eq!(r.net.calls_to("appdetails?appids=20&"), 1);
+        assert_eq!(r.net.calls_to("/10/ab/header.jpg"), 1, "its own cover");
+        let us = row(&r, 10, Region::Us);
+        assert_eq!((us.name.as_str(), us.tags.len()), ("Game 10", 1));
+        assert_eq!(us.review.unwrap().total, 100);
+        assert_eq!(row(&r, 20, Region::Us).name, "App 20");
+
+        // The answers are kept apart: Taiwan's own answer is still that it has no such game.
+        assert_eq!(row(&r, 10, Region::Tw).name, "App 10");
+        assert_eq!(row(&r, 10, Region::Jp).name, "App 10");
+        refresh(&mut r, Region::Us);
+        assert_eq!(store_calls_in(&r, Region::Tw).len(), 1, "still fresh");
+        assert_eq!(store_calls_in(&r, Region::Us).len(), 1, "still fresh");
+    }
+
+    #[test]
+    fn with_taiwan_as_the_region_no_other_is_asked() {
+        let mut r = locked_out_of_taiwan();
+        r.w.handle(Job::Refresh(Lang::En, vec![10, 20, 30]));
+        drain_queue(&mut r);
+        assert_eq!(r.net.calls_to("GetItems"), 1);
+        assert_eq!(r.net.calls_to("GetAppReviews"), 2);
+    }
+
+    /// The answer for the user's region is still to come: neither the cover nor the fallbacks are
+    /// asked for before it.
+    #[test]
+    fn everything_waits_for_the_users_region() {
+        let mut r = locked_out_of_taiwan();
+        r.net.route("country_code%22%3A%22US", Reply::status(429));
+        r.w.handle(Job::Prices(Lang::En, Region::Us, vec![]));
+        assert_eq!(r.w.process(10), Outcome::Deferred { progressed: true });
+        assert_eq!(r.net.calls.borrow().len(), 2);
     }
 
     /// When the reply lacks some games it says how many; when the whole batch failed the reason was already reported, so no extra report.
@@ -1011,7 +1121,7 @@ mod tests {
                 now - 8 * 86_400,
             );
             assert_eq!(r.w.process(620), Outcome::Finished);
-            let row = row_from_cache(&r.w.cache, 620, Lang::ZhTw, None, None);
+            let row = row_from_cache(&r.w.cache, 620, Lang::ZhTw, Region::Tw, None, None);
             assert_eq!(row.name, "Portal 2", "{code}");
             assert_eq!(row.review.map(|v| v.total), Some(1290), "{code}");
             assert_eq!(row.tags.len(), 3, "{code}");
@@ -1051,7 +1161,7 @@ mod tests {
         r.w.process(620);
         assert_eq!(r.net.calls_to("api/appdetails"), 1);
         assert_eq!(
-            row_from_cache(&r.w.cache, 620, Lang::ZhTw, None, None).name,
+            row_from_cache(&r.w.cache, 620, Lang::ZhTw, Region::Tw, None, None).name,
             "Portal 2"
         );
         assert_eq!(
@@ -1137,7 +1247,7 @@ mod tests {
             assert_eq!(r.net.calls_to("api/appdetails"), 1, "{code}");
             assert_eq!(r.net.calls_to("GetAppReviews"), 1, "{code}");
             assert_eq!(
-                row_from_cache(&r.w.cache, 620, Lang::ZhTw, None, None).name,
+                row_from_cache(&r.w.cache, 620, Lang::ZhTw, Region::Tw, None, None).name,
                 "Portal 2",
                 "{code}"
             );
@@ -1166,7 +1276,7 @@ mod tests {
         r.w.process(620);
         assert_eq!(r.net.calls_to("api/appdetails"), 1);
         assert_eq!(
-            row_from_cache(&r.w.cache, 620, Lang::ZhTw, None, None).name,
+            row_from_cache(&r.w.cache, 620, Lang::ZhTw, Region::Tw, None, None).name,
             "Portal 2"
         );
     }
@@ -1180,7 +1290,7 @@ mod tests {
         ]}}"#;
         r.net.route("GetItems", Reply::ok(body));
         r.w.process(5);
-        let row = row_from_cache(&r.w.cache, 5, Lang::ZhTw, None, None);
+        let row = row_from_cache(&r.w.cache, 5, Lang::ZhTw, Region::Tw, None, None);
         assert_eq!(row.name, "First");
         assert_eq!(row.kind.as_deref(), Some("game"));
         assert_eq!(r.net.calls_to("GetItems"), 1);
@@ -1276,7 +1386,7 @@ mod tests {
     }
 
     fn name_in(r: &Rig, lang: Lang) -> String {
-        row_from_cache(&r.w.cache, 620, lang, None, None).name
+        row_from_cache(&r.w.cache, 620, lang, Region::Tw, None, None).name
     }
 
     #[test]

@@ -25,7 +25,9 @@ use crate::steam::collections::{
 use crate::steam::loader::{LoadKind, LocalLoad};
 use crate::t;
 use crate::tag_names::TagNames;
-use crate::worker::{Job, fallback_reviews_pending, newest_play, row_from_cache};
+use crate::worker::{
+    Job, fallback_reviews_pending, newest_play, region_item_pending, row_from_cache,
+};
 
 pub(super) fn now_secs() -> i64 {
     SystemTime::now()
@@ -42,7 +44,7 @@ pub(super) fn local_day(ts: i64) -> NaiveDate {
 }
 
 /// A source with no record at all in the cache counts as "not fetched yet". Store data and reviews do not, once there is any record of GetItems
-/// or of a fallback source (appdetails, GetAppReviews); build_row_data adds the reviews that GetAppReviews is still to be asked for.
+/// or of a fallback source (appdetails, GetAppReviews); build_row_data adds what the user's region or GetAppReviews is still to be asked for.
 /// An answer in another language counts, as it is shown until the one in lang is there. A
 /// failure in another language does not: lang is still going to be asked for.
 fn pending_of(cache: &Cache, appid: u32, lang: Lang, now: i64) -> Pending {
@@ -573,12 +575,17 @@ impl App {
             .map(|m| m.store_tags.as_slice());
         match &self.cache {
             Some(c) => {
-                let row = row_from_cache(c, appid, lang(), play, owned);
+                let region = self.settings.region;
+                let row = row_from_cache(c, appid, lang(), region, play, owned);
                 let tags = row_tags(meta_tags, &row.tags, &self.tag_names);
                 let mut pending = pending_of(c, appid, lang(), now);
-                // Looked up only without reviews: it reads the store data again.
+                // Looked up only without data: they read the store data again.
+                if row.kind.is_none() && region_item_pending(c, appid, region, lang(), now) {
+                    pending.details = true;
+                    pending.reviews = true;
+                }
                 pending.reviews |=
-                    row.review.is_none() && fallback_reviews_pending(c, appid, lang(), now);
+                    row.review.is_none() && fallback_reviews_pending(c, appid, region, lang(), now);
                 // No tags yet, and the store data (GetItems, which also carries tags) is not fetched yet: they may come later.
                 pending.tags = tags.is_empty() && pending.details;
                 let (players, players_pending) = players_of(c, appid, now);
@@ -705,6 +712,7 @@ mod tests {
     use crate::app::format::cell_texts;
     use crate::i18n::{Lang, with_lang};
     use crate::model::SortField;
+    use crate::region::Region;
     use crate::steam::SteamError;
     use crate::steam::appinfo::AppMeta;
 
@@ -1544,6 +1552,41 @@ mod tests {
         assert_eq!(row(&app).score, Some(failed));
         assert!(failed < 50.0, "{failed}");
         assert_eq!(app.rows[0].appid, 1, "the one still waiting is last");
+    }
+
+    /// What Taiwan's store does not have may still come from the store of the user's region.
+    #[test]
+    fn a_game_locked_out_of_taiwan_waits_for_the_users_region() {
+        let (mut app, _jobs, _events) = app();
+        let store = |app: &App, src, body: &str| {
+            let cache = app.cache.as_ref().unwrap();
+            cache.put_ok(1, src, body, now_secs()).unwrap();
+        };
+        let locked = r#"{"id":1,"success":15,"name":"A"}"#;
+        store(&app, CacheSource::StoreItems(Lang::En), locked);
+        store(
+            &app,
+            CacheSource::Reviews(Lang::En),
+            r#"{"response":{"query_summary":{"total_reviews":0}}}"#,
+        );
+        let waits = |app: &mut App, region| {
+            app.settings.region = region;
+            app.rebuild_all(false);
+            let p = app.pending[&1];
+            assert_eq!(p.details, p.reviews, "{region:?}");
+            p.details
+        };
+        assert!(!waits(&mut app, Region::Tw), "it has answered");
+        assert!(waits(&mut app, Region::Us));
+        assert_eq!(app.rows.iter().find(|r| r.appid == 1).unwrap().score, None);
+        store(
+            &app,
+            CacheSource::RegionItems(Region::Us, Lang::En),
+            r#"{"id":1,"success":1,"name":"A"}"#,
+        );
+        assert!(!waits(&mut app, Region::Us));
+        assert_eq!(app.rows.iter().find(|r| r.appid == 1).unwrap().name, "A");
+        assert!(waits(&mut app, Region::Jp), "another region's answer");
     }
 
     #[test]

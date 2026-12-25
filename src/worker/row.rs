@@ -6,6 +6,7 @@ use crate::fetch::parse::{
 };
 use crate::i18n::Lang;
 use crate::model::{GameRow, Tag, placeholder_name};
+use crate::region::Region;
 use crate::steam::localconfig::LocalPlay;
 
 /// Play time (minutes) and last played time: the newer value of the two sources each. The owned list is updated only at start and on fetching again,
@@ -18,6 +19,7 @@ pub fn newest_play(owned: Option<&OwnedGame>, local: Option<&LocalPlay>) -> (u32
 
 /// Builds one row from the cache. Stale or recently failed sources still use the content stored before. Every source uses the content in lang first,
 /// and other languages in fallback order when it is missing or not found.
+/// GetItems in the user's region stands in for a game that Taiwan's store does not have.
 /// Store data and rating: when GetItems has this game only it is used, otherwise appdetails and
 /// GetAppReviews (one row never mixes the two kinds of source). Name: store, then OwnedGame.name, then `App <appid>`;
 /// play data: see newest_play. Fields that fail to parse are None.
@@ -25,20 +27,23 @@ pub fn row_from_cache(
     cache: &Cache,
     appid: u32,
     lang: Lang,
+    region: Region,
     play: Option<&LocalPlay>,
     owned: Option<&OwnedGame>,
 ) -> GameRow {
-    let stored = |of: fn(Lang) -> Source| cache.in_langs(appid, of, lang).unwrap_or_default();
-    let item = stored(Source::StoreItems)
-        .iter()
-        .find_map(|s| parse_store_item(&s.body).ok()?);
+    let stored = |of: &dyn Fn(Lang) -> Source| cache.in_langs(appid, of, lang).unwrap_or_default();
+    let item_of = |of: &dyn Fn(Lang) -> Source| {
+        (stored(of).iter()).find_map(|s| parse_store_item(&s.body).ok()?)
+    };
+    let item =
+        item_of(&Source::StoreItems).or_else(|| item_of(&|l| Source::RegionItems(region, l)));
     let (details, review) = match &item {
         Some(s) => (None, s.review.clone()),
         None => (
-            stored(Source::AppDetails)
+            stored(&Source::AppDetails)
                 .iter()
                 .find_map(|s| parse_appdetails(appid, &s.body).ok()?),
-            stored(Source::Reviews)
+            stored(&Source::Reviews)
                 .iter()
                 .find_map(|s| parse_reviews(&s.body).ok()?),
         ),
@@ -135,7 +140,7 @@ mod tests {
             playtime_min: 30,
             last_played: Some(5),
         };
-        let r = row_from_cache(&c, 620, Lang::ZhTw, Some(&play), None);
+        let r = row_from_cache(&c, 620, Lang::ZhTw, Region::Tw, Some(&play), None);
         assert_eq!(r.appid, 620);
         assert_eq!(r.name, "Portal 2");
         assert_eq!(r.kind.as_deref(), Some("game"));
@@ -165,7 +170,7 @@ mod tests {
             last_played: Some(5),
         };
         let o = owned(620, "Portal 2 (owned)", 999, Some(1_700_000_000));
-        let r = row_from_cache(&c, 620, Lang::ZhTw, Some(&play), Some(&o));
+        let r = row_from_cache(&c, 620, Lang::ZhTw, Region::Tw, Some(&play), Some(&o));
         assert_eq!(r.playtime_min, 999);
         assert_eq!(r.last_played, Some(1_700_000_000));
         // The appdetails name comes before OwnedGame.name.
@@ -180,7 +185,7 @@ mod tests {
             last_played: Some(5),
         };
         let o = owned(10, "X", 0, None);
-        let r = row_from_cache(&c, 10, Lang::ZhTw, Some(&play), Some(&o));
+        let r = row_from_cache(&c, 10, Lang::ZhTw, Region::Tw, Some(&play), Some(&o));
         assert_eq!(r.playtime_min, 30);
         assert_eq!(r.last_played, Some(5));
     }
@@ -218,14 +223,14 @@ mod tests {
             last_played: Some(9000),
         };
         let o = owned(10, "X", 60, Some(1000));
-        let r = row_from_cache(&c, 10, Lang::ZhTw, Some(&play), Some(&o));
+        let r = row_from_cache(&c, 10, Lang::ZhTw, Region::Tw, Some(&play), Some(&o));
         assert_eq!((r.playtime_min, r.last_played), (180, Some(9000)));
     }
 
     #[test]
     fn row_from_cache_name_fallback() {
         let c = Cache::open_in_memory().unwrap();
-        let r = row_from_cache(&c, 10, Lang::ZhTw, None, None);
+        let r = row_from_cache(&c, 10, Lang::ZhTw, Region::Tw, None, None);
         assert_eq!(r.name, "App 10");
         assert_eq!(r.kind, None);
         assert!(r.tags.is_empty());
@@ -238,12 +243,12 @@ mod tests {
 
         let o = owned(10, "Owned Name", 7, None);
         assert_eq!(
-            row_from_cache(&c, 10, Lang::ZhTw, None, Some(&o)).name,
+            row_from_cache(&c, 10, Lang::ZhTw, Region::Tw, None, Some(&o)).name,
             "Owned Name"
         );
         let blank = owned(10, "", 7, None);
         assert_eq!(
-            row_from_cache(&c, 10, Lang::ZhTw, None, Some(&blank)).name,
+            row_from_cache(&c, 10, Lang::ZhTw, Region::Tw, None, Some(&blank)).name,
             "App 10"
         );
     }
@@ -253,7 +258,7 @@ mod tests {
         let c = Cache::open_in_memory().unwrap();
         let body = r#"{"5":{"success":true,"data":{"name":"No Type"}}}"#;
         put(&c, 5, Source::AppDetails(Lang::ZhTw), body, now_secs());
-        let r = row_from_cache(&c, 5, Lang::ZhTw, None, None);
+        let r = row_from_cache(&c, 5, Lang::ZhTw, Region::Tw, None, None);
         assert_eq!(r.name, "No Type");
         assert_eq!(r.kind, None);
     }
@@ -279,7 +284,7 @@ mod tests {
         );
         c.put_failed(620, Source::Reviews(Lang::ZhTw), now).unwrap();
         put(&c, 620, Source::StoreItems(Lang::ZhTw), "{oops", now);
-        let r = row_from_cache(&c, 620, Lang::ZhTw, None, None);
+        let r = row_from_cache(&c, 620, Lang::ZhTw, Region::Tw, None, None);
         assert_eq!(r.name, "Portal 2", "stale data is still data");
         assert_eq!(
             r.review.map(|v| v.total),
@@ -291,7 +296,7 @@ mod tests {
             "a GetItems parse failure counts as none, so the fallback source is used"
         );
         c.put_failed(621, Source::Reviews(Lang::ZhTw), now).unwrap();
-        let r = row_from_cache(&c, 621, Lang::ZhTw, None, None);
+        let r = row_from_cache(&c, 621, Lang::ZhTw, Region::Tw, None, None);
         assert_eq!(
             r.review, None,
             "a recent failure without old data counts as no data"
@@ -303,7 +308,7 @@ mod tests {
         let c = Cache::open_in_memory().unwrap();
         let body = r#"{"9":{"success":true,"data":{"type":"game","name":"G","release_date":{"coming_soon":true,"date":"Q4 2027"}}}}"#;
         put(&c, 9, Source::AppDetails(Lang::ZhTw), body, now_secs());
-        let r = row_from_cache(&c, 9, Lang::ZhTw, None, None);
+        let r = row_from_cache(&c, 9, Lang::ZhTw, Region::Tw, None, None);
         assert_eq!(r.release_date.as_deref(), Some("Q4 2027"));
         assert_eq!(r.release_ts, None);
     }
@@ -314,7 +319,7 @@ mod tests {
         let items = split_store_items(fx!("store_items_ok.json")).unwrap();
         let body = &items.iter().find(|(id, _)| *id == 620).unwrap().1;
         put(&c, 620, Source::StoreItems(Lang::ZhTw), body, now_secs());
-        let ids: Vec<u32> = row_from_cache(&c, 620, Lang::ZhTw, None, None)
+        let ids: Vec<u32> = row_from_cache(&c, 620, Lang::ZhTw, Region::Tw, None, None)
             .tags
             .iter()
             .map(|t| t.id)
@@ -328,7 +333,7 @@ mod tests {
         let items = split_store_items(fx!("store_items_ok.json")).unwrap();
         let body = &items.iter().find(|(id, _)| *id == 620).unwrap().1;
         put(&c, 620, Source::StoreItems(Lang::ZhTw), body, now_secs());
-        let r = row_from_cache(&c, 620, Lang::ZhTw, None, None);
+        let r = row_from_cache(&c, 620, Lang::ZhTw, Region::Tw, None, None);
         assert_eq!(r.name, "Portal 2");
         assert_eq!(r.kind.as_deref(), Some("game"));
         assert_eq!(
@@ -344,13 +349,13 @@ mod tests {
         assert_eq!(r.release_date, None);
         assert_eq!(r.release_ts, Some(1_303_186_800));
         assert_eq!(
-            cover_source(&c, 620, Lang::ZhTw).url,
+            cover_source(&c, 620, Region::Tw, Lang::ZhTw).url,
             "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/0123456789abcdef0123456789abcdef01234567/header_tchinese.jpg?t=1700000000"
         );
         // A game not found: the fallback source is used.
         let missing = &items.iter().find(|(id, _)| *id == 12345).unwrap().1;
         put(&c, 620, Source::StoreItems(Lang::ZhTw), missing, now_secs());
-        let r = row_from_cache(&c, 620, Lang::ZhTw, None, None);
+        let r = row_from_cache(&c, 620, Lang::ZhTw, Region::Tw, None, None);
         assert_eq!(r.review.map(|v| v.positive), Some(1234));
         assert_eq!(r.release_date.as_deref(), Some("2011 年 4 月 18 日")); // cjk-ok: tchinese store text from the fixture
     }
@@ -360,7 +365,7 @@ mod tests {
     fn row_from_cache_falls_back_to_other_languages() {
         let c = Cache::open_in_memory().unwrap();
         let now = now_secs();
-        let name = |lang| row_from_cache(&c, 7, lang, None, None).name;
+        let name = |lang| row_from_cache(&c, 7, lang, Region::Tw, None, None).name;
         let item = |lang, name: &str| {
             let body = format!(r#"{{"id":7,"success":1,"name":"{name}"}}"#);
             put(&c, 7, Source::StoreItems(lang), &body, now);
@@ -390,9 +395,9 @@ mod tests {
         let c = portal_cache();
         let german = r#"{"620":{"success":true,"data":{"name":"Portal 2 DE","release_date":
             {"coming_soon":false,"date":"18. Apr. 2011"}}}}"#;
-        let chinese = row_from_cache(&c, 620, Lang::De, None, None);
+        let chinese = row_from_cache(&c, 620, Lang::De, Region::Tw, None, None);
         put(&c, 620, Source::AppDetails(Lang::De), german, now_secs());
-        let mixed = row_from_cache(&c, 620, Lang::De, None, None);
+        let mixed = row_from_cache(&c, 620, Lang::De, Region::Tw, None, None);
         assert_eq!(
             (chinese.name.as_str(), mixed.name.as_str()),
             ("Portal 2", "Portal 2 DE")

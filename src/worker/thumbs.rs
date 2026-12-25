@@ -87,7 +87,7 @@ impl Worker {
     /// The old file of Traditional Chinese is also the shared cover when the store gives that
     /// language the shared one: then it is copied, not downloaded again.
     fn share_old_thumb(&self, appid: u32) -> bool {
-        let source = cover_source(&self.cache, appid, Lang::ZhTw);
+        let source = cover_source(&self.cache, appid, self.region, Lang::ZhTw);
         if source.named_in != Some(Lang::ZhTw) || source.picture != Picture::Shared {
             return false;
         }
@@ -114,7 +114,7 @@ impl Worker {
         if let Some(host) = details_wait {
             return ThumbStep::Deferred(host);
         }
-        let source = cover_source(&self.cache, appid, lang);
+        let source = cover_source(&self.cache, appid, self.region, lang);
         // Without store data in lang, the cover of another language is better than none, but not
         // better than any that is there.
         let of_another = matches!(source.picture, Picture::Of(l) if l != lang);
@@ -208,7 +208,7 @@ impl Worker {
     /// failed within a day, until one is saved. Tells the UI when none is.
     fn download_fallback(&mut self, appid: u32, lang: Lang, failed: Picture) -> ThumbStep {
         let now = now_secs();
-        for cover in fallback_covers(&self.cache, appid, lang) {
+        for cover in fallback_covers(&self.cache, appid, self.region, lang) {
             let tried = cover.picture == failed
                 || (self.cache.thumb_failed_recently(appid, cover.picture, now)).unwrap_or(false);
             if tried {

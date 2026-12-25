@@ -15,7 +15,8 @@ const STORE_HOST: &str = "store.steampowered.com";
 const STORE_INTERVAL: Duration = Duration::from_millis(1500);
 const PENALTY: Duration = Duration::from_secs(60);
 
-/// The texts are in lang; the store region stays Taiwan.
+/// The texts are in lang. Only for games that GetItems has in no region asked (see store_items_url),
+/// so the region stays Taiwan.
 pub fn appdetails_url(appid: u32, lang: Lang) -> String {
     let language = lang.steam();
     format!("https://store.steampowered.com/api/appdetails?appids={appid}&l={language}&cc=tw")
@@ -47,16 +48,21 @@ fn percent_encode(s: &str) -> String {
 }
 
 /// IStoreBrowseService/GetItems: store data of several games at once (name, type, release date, rating, images, tags), needs no key.
-/// The texts are in lang; the store region stays Taiwan.
-pub fn store_items_url(appids: &[u32], lang: Lang) -> String {
+/// The texts are in lang. The region is Taiwan first, whatever region the user set: nearly every game
+/// has the same data in all of them, and one region keeps one copy of it, which stays when the user
+/// changes the region. Some games are locked out of regions, though (Lost Ark, FINAL FANTASY XIV
+/// Online and Path of Exile 2 out of Taiwan on 2026-12-24): there Steam gives only the name, with
+/// success 15, so those are asked for again in the user's region (Source::RegionItems).
+pub fn store_items_url(appids: &[u32], region: Region, lang: Lang) -> String {
     let ids: Vec<String> = appids
         .iter()
         .map(|id| format!(r#"{{"appid":{id}}}"#))
         .collect();
     let input = format!(
-        r#"{{"ids":[{}],"context":{{"language":"{}","country_code":"TW"}},"data_request":{{"include_release":true,"include_reviews":true,"include_assets":true,"include_tag_count":20}}}}"#,
+        r#"{{"ids":[{}],"context":{{"language":"{}","country_code":"{}"}},"data_request":{{"include_release":true,"include_reviews":true,"include_assets":true,"include_tag_count":20}}}}"#,
         ids.join(","),
-        lang.steam()
+        lang.steam(),
+        region.code()
     );
     format!(
         "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json={}",
@@ -137,7 +143,8 @@ pub fn news_url(appid: u32) -> String {
 
 /// IStoreBrowseService/GetDLCForAppsSolr: the appids of a game's DLC, needs no key. Not documented by
 /// Valve. It has the store's items of the type DLC, so no soundtracks, which are of another type.
-/// Without a count it gives only 20 of them (checked on 2026-12-23).
+/// Without a count it gives only 20 of them (checked on 2026-12-23). The region stays Taiwan, where the
+/// list is empty for a game that is locked out of it; App::known_dlc does not take that for "none".
 pub fn dlc_url(appid: u32) -> String {
     let input = format!(
         r#"{{"context":{{"language":"english","country_code":"TW"}},"appids":[{appid}],"count":{MAX_DLC}}}"#
@@ -869,7 +876,7 @@ mod tests {
             "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/?input_json=%7B%22appid%22%3A10%2C%22num_per_page%22%3A1%2C%22languages%22%3A%5B%22all%22%5D%2C%22purchase_type%22%3A1%2C%22display_language%22%3A%22tchinese%22%7D"
         );
         assert_eq!(
-            store_items_url(&[10, 20], Lang::ZhTw),
+            store_items_url(&[10, 20], Region::Tw, Lang::ZhTw),
             "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=%7B%22ids%22%3A%5B%7B%22appid%22%3A10%7D%2C%7B%22appid%22%3A20%7D%5D%2C%22context%22%3A%7B%22language%22%3A%22tchinese%22%2C%22country_code%22%3A%22TW%22%7D%2C%22data_request%22%3A%7B%22include_release%22%3Atrue%2C%22include_reviews%22%3Atrue%2C%22include_assets%22%3Atrue%2C%22include_tag_count%22%3A20%7D%7D"
         );
         assert_eq!(
@@ -1103,7 +1110,7 @@ mod tests {
             for of in [
                 (|l| appdetails_url(10, l)) as fn(Lang) -> String,
                 |l| reviews_url(10, l),
-                |l| store_items_url(&[10], l),
+                |l| store_items_url(&[10], Region::Tw, l),
                 |l| tag_list_url(l),
                 |l| achievements_url("K", 1, 10, l),
             ] {
