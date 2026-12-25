@@ -246,8 +246,10 @@ header + .center {
     white-space: pre-wrap;
 }
 
-.update-buttons {
+.update-head {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 6px;
 }
 

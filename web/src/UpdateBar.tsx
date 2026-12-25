@@ -67,17 +67,9 @@ export function UpdateBar({ run }: { run: Run }) {
     };
     return (
         <section className="update" aria-label={t("update.bar")}>
-            <p>
+            {/* The notes come last: they can be longer than the messages may be high. */}
+            <p className="update-head">
                 <strong>{t("update.available", { version })}</strong>
-            </p>
-            {notes && <p className="notes">{notes}</p>}
-            {event.state === "downloading" && <Progress done={event.done} total={event.total} />}
-            {event.state === "failed" && (
-                <p className="error" role="alert">
-                    {event.message}
-                </p>
-            )}
-            <p className="update-buttons">
                 <button type="button" disabled={busy} onClick={update}>
                     {t("update.now")}
                 </button>
@@ -95,6 +87,13 @@ export function UpdateBar({ run }: { run: Run }) {
                     {t("update.skip")}
                 </button>
             </p>
+            {event.state === "downloading" && <Progress done={event.done} total={event.total} />}
+            {event.state === "failed" && (
+                <p className="error" role="alert">
+                    {event.message}
+                </p>
+            )}
+            {notes && <p className="notes">{notes}</p>}
         </section>
     );
 }
