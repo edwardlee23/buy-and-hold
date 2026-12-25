@@ -16,6 +16,9 @@ use crate::t;
 
 /// After this many games in a row answer "not public", the rest are not asked. A game set private on its own may answer that way too, so one game is not enough.
 const DENIED_LIMIT: u32 = 3;
+/// After this many games in a row answer with a server error (5xx), the user is told: Steam has a problem.
+/// Fewer can be games that Steam has no proper answer for (seen on 2026-12-25 for one without achievements), which the user can do nothing about.
+const SERVER_ERROR_LIMIT: u32 = 3;
 /// Record that an account's queries stopped because it is not public, stored in AchievementsPrivate under this appid (not a real game).
 const ACCOUNT_DENIED: u32 = 0;
 
@@ -28,6 +31,8 @@ pub(super) struct AchievementQueue {
     pending: VecDeque<u32>,
     /// How many games in a row answered "not public".
     denied: u32,
+    /// How many games in a row answered with a server error.
+    server_errors: u32,
     /// The reason nothing could be fetched has already been shown for this account and key.
     told: bool,
 }
@@ -40,6 +45,7 @@ impl Default for AchievementQueue {
             lang: Lang::En,
             pending: VecDeque::new(),
             denied: 0,
+            server_errors: 0,
             told: false,
         }
     }
@@ -54,6 +60,7 @@ impl AchievementQueue {
             lang,
             pending: appids.into(),
             denied: 0,
+            server_errors: 0,
         };
     }
 
@@ -135,7 +142,14 @@ impl Worker {
         let url = http::achievements_url(&self.achievements.key, accountid, appid, lang);
         let fetched = self.http.get_any_status(&url);
         self.note_response(&url, &fetched);
-        let stored = match fetched.and_then(|(status, body)| read_reply(status, body)) {
+        let reply = fetched.and_then(|(status, body)| read_reply(status, body));
+        match reply {
+            Err(FetchError::Http(500..=599)) => self.achievements.server_errors += 1,
+            // Neither says anything about the game: it is asked again.
+            Err(FetchError::RateLimited | FetchError::Network(_)) => {}
+            _ => self.achievements.server_errors = 0,
+        }
+        let stored = match reply {
             Ok((body, Some(list))) => {
                 self.achievements.denied = 0;
                 let done = Achievements::of(&list);
@@ -184,8 +198,10 @@ impl Worker {
                 return;
             }
             Err(e) => {
-                let msg = scrub_key(&self.achievements.key, &e.to_string());
-                self.report_fetch(FetchKind::Achievements, msg);
+                if !(1..SERVER_ERROR_LIMIT).contains(&self.achievements.server_errors) {
+                    let msg = scrub_key(&self.achievements.key, &e.to_string());
+                    self.report_fetch(FetchKind::Achievements, msg);
+                }
                 self.cache.put_failed(appid, src, now_secs())
             }
         };
@@ -322,7 +338,7 @@ mod tests {
     fn failure_keeps_old_data_and_waits_a_day() {
         with_lang(Lang::ZhTw, || {
             for (status, body) in [
-                (500, ""),
+                (404, ""),
                 (400, "{}"),
                 (200, "<html>"),
                 (
@@ -353,6 +369,38 @@ mod tests {
                 assert_eq!(r.net.calls_to(API), 1);
             }
         });
+    }
+
+    /// Steam can answer 500 for one game while it answers for the others: the user is not told, and
+    /// the game waits a day.
+    #[test]
+    fn server_error_for_single_games_is_not_reported() {
+        let mut r = Rig::new();
+        r.net.route(API, reply(200, HALF));
+        for id in [1, 2, 4, 5] {
+            r.net.route(&format!("appid={id}&"), reply(500, ""));
+        }
+        for _ in 0..2 {
+            ask(&mut r, ME, &[1, 2, 3, 4, 5]);
+        }
+        assert_eq!(r.events(), [found(ME, 3, 1, 2)]);
+        assert_eq!(cached(&r, ME, 1), Cached::FailedRecently);
+        assert_eq!(r.net.calls_to(API), 5, "not asked again within 1 day");
+    }
+
+    #[test]
+    fn server_errors_for_games_in_a_row_are_reported() {
+        for status in [500, 503, 599] {
+            let mut r = Rig::new();
+            r.net.route(API, reply(status, ""));
+            ask(&mut r, ME, &[1, 2]);
+            assert_eq!(r.events(), [], "{status}");
+            ask(&mut r, OTHER, &[1, 2, 3, 4]);
+            let evs = r.events();
+            assert_eq!(evs.len(), 1, "{status}");
+            assert_eq!(Rig::errors_containing(&evs, &status.to_string()), 1);
+            assert_eq!(r.net.calls_to(API), 6, "the rest is still asked");
+        }
     }
 
     #[test]
@@ -614,6 +662,22 @@ mod tests {
             r.w.next_achievement();
         }
         assert_eq!(r.events(), [found(ME, 1, 1, 2), found(ME, 2, 1, 2)]);
+    }
+
+    /// A pause between two server errors does not hide that Steam has a problem.
+    #[test]
+    fn rate_limit_keeps_the_count_of_server_errors() {
+        let mut r = Rig::new();
+        r.net.route(API, reply(500, ""));
+        r.net.route("appid=3&", reply(429, ""));
+        ask(&mut r, ME, &[1, 2, 3]);
+        assert_eq!(r.events(), []);
+        r.net.route("appid=3&", reply(500, ""));
+        r.clock.advance(Duration::from_secs(60));
+        while r.w.achievements_ready() {
+            r.w.next_achievement();
+        }
+        assert_eq!(Rig::errors_containing(&r.events(), "500"), 1);
     }
 
     #[test]
