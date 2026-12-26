@@ -1,5 +1,6 @@
 //! Builds one table row from the cache.
 
+use super::source::other_region_asked;
 use crate::cache::{Cache, Source};
 use crate::fetch::parse::{
     OwnedGame, parse_appdetails, parse_release_ts, parse_reviews, parse_store_item,
@@ -19,7 +20,7 @@ pub fn newest_play(owned: Option<&OwnedGame>, local: Option<&LocalPlay>) -> (u32
 
 /// Builds one row from the cache. Stale or recently failed sources still use the content stored before. Every source uses the content in lang first,
 /// and other languages in fallback order when it is missing or not found.
-/// GetItems in the user's region stands in for a game that Taiwan's store does not have.
+/// GetItems in the user's region comes first for a game that Taiwan's store does not have, or no longer has.
 /// Store data and rating: when GetItems has this game only it is used, otherwise appdetails and
 /// GetAppReviews (one row never mixes the two kinds of source). Name: store, then OwnedGame.name, then `App <appid>`;
 /// play data: see newest_play. Fields that fail to parse are None.
@@ -35,8 +36,13 @@ pub fn row_from_cache(
     let item_of = |of: &dyn Fn(Lang) -> Source| {
         (stored(of).iter()).find_map(|s| parse_store_item(&s.body).ok()?)
     };
-    let item =
-        item_of(&Source::StoreItems).or_else(|| item_of(&|l| Source::RegionItems(region, l)));
+    let of_taiwan = || item_of(&Source::StoreItems);
+    let of_region = || item_of(&|l| Source::RegionItems(region, l));
+    let item = if other_region_asked(cache, appid, region, lang) {
+        of_region().or_else(of_taiwan)
+    } else {
+        of_taiwan().or_else(of_region)
+    };
     let (details, review) = match &item {
         Some(s) => (None, s.review.clone()),
         None => (

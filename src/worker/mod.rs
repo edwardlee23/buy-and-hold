@@ -43,7 +43,9 @@ use report::{ErrorKind, ServerErrors};
 
 pub use queue::JobQueue;
 pub use row::{newest_play, row_from_cache};
-pub use source::{fallback_reviews_pending, not_in_taiwan, region_item_pending};
+pub use source::{
+    fallback_reviews_pending, not_in_taiwan, other_region_asked, region_item_pending,
+};
 
 /// Why a list was not fetched. Worded when shown, in the language of that moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -601,7 +603,11 @@ impl Worker {
             }
             Job::Prices(lang, region, ids) => {
                 self.use_lang(lang);
-                self.region = region;
+                if self.region != region {
+                    self.region = region;
+                    // Its store may name other covers; those that failed before are told again, from the cache.
+                    self.thumb_failed.clear();
+                }
                 self.price_ids = ids.iter().copied().collect();
                 // A Refresh of the same batch does not queue duplicates; fresh prices are skipped in process.
                 self.queue.merge(&ids);

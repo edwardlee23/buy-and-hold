@@ -6,14 +6,14 @@ use crate::cache::{Cache, Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http;
 use crate::fetch::parse::{
-    parse_achievement_rates, parse_appdetails, parse_dlc, parse_news, parse_owned_games,
-    parse_player_achievements, parse_players, parse_reviews, parse_store_item, parse_tag_list,
-    parse_wishlist,
+    has_review_data, parse_achievement_rates, parse_appdetails, parse_dlc, parse_news,
+    parse_owned_games, parse_player_achievements, parse_players, parse_reviews, parse_store_item,
+    parse_tag_list, parse_wishlist,
 };
 use crate::i18n::Lang;
 use crate::region::Region;
 use crate::steam::appinfo::LANGUAGES;
-use crate::thumbs::Picture;
+use crate::thumbs::{CoverFrom, Picture};
 
 /// What to do with a single source in this round.
 #[derive(Debug, PartialEq, Eq)]
@@ -90,6 +90,7 @@ pub(super) struct CoverSource {
     pub(super) picture: Picture,
     /// The language of the store data that names it; None for the fixed address.
     pub(super) named_in: Option<Lang>,
+    pub(super) from: CoverFrom,
 }
 
 impl CoverSource {
@@ -99,6 +100,7 @@ impl CoverSource {
             url: http::thumb_url(appid),
             picture: Picture::Shared,
             named_in: None,
+            from: CoverFrom::Fixed,
         }
     }
 }
@@ -129,7 +131,8 @@ pub(super) fn fallback_covers(
     covers
 }
 
-/// The cover that the store data of each language names, in the order of lang.fallbacks().
+/// The cover that the store data of each language names, in the order of lang.fallbacks(). As in
+/// row_from_cache, the user's region comes first for a game that Taiwan's store no longer has.
 fn named_covers(cache: &Cache, appid: u32, region: Region, lang: Lang) -> Vec<CoverSource> {
     let images = |of: &dyn Fn(Lang) -> Source, image: &dyn Fn(&str) -> Option<String>| {
         let stored = cache.in_langs(appid, of, lang).unwrap_or_default();
@@ -140,17 +143,25 @@ fn named_covers(cache: &Cache, appid: u32, region: Region, lang: Lang) -> Vec<Co
         usable.collect::<Vec<_>>()
     };
     let in_item = |b: &str| parse_store_item(b).ok()??.header_image;
-    let mut found = images(&Source::StoreItems, &in_item);
-    found.extend(images(&|l| Source::RegionItems(region, l), &in_item));
-    found.extend(images(&Source::AppDetails, &|b| {
+    let of_taiwan = images(&Source::StoreItems, &in_item);
+    let of_region = images(&|l| Source::RegionItems(region, l), &in_item);
+    let details = images(&Source::AppDetails, &|b| {
         parse_appdetails(appid, b).ok()??.header_image
-    }));
+    });
+    let mut found = [(Region::Tw, of_taiwan), (region, of_region)];
+    if other_region_asked(cache, appid, region, lang) {
+        found.reverse();
+    }
+    let found: Vec<_> = (found.into_iter().chain([(Region::Tw, details)]))
+        .flat_map(|(store, covers)| covers.into_iter().map(move |(l, url)| (store, l, url)))
+        .collect();
     let named = lang.fallbacks().into_iter().filter_map(|l| {
-        let (named_in, url) = found.iter().find(|(named_in, _)| *named_in == l)?;
+        let (store, named_in, url) = found.iter().find(|(_, named_in, _)| *named_in == l)?;
         Some(CoverSource {
             url: url.clone(),
             picture: picture_at(url, *named_in),
             named_in: Some(*named_in),
+            from: CoverFrom::Store(*store),
         })
     });
     named.collect()
@@ -172,19 +183,36 @@ fn picture_at(url: &str, lang: Lang) -> Picture {
     }
 }
 
-/// Taiwan's store does not have this game: it is locked out of the region, or gone.
-pub fn not_in_taiwan(cache: &Cache, appid: u32, lang: Lang) -> bool {
-    item_missing(cache, appid, Source::StoreItems, lang)
+/// Put into the item that Taiwan's store had, at its start, once the store answers that it does not have the game any
+/// more: the old item stays in use where nothing better is known, but it is no answer for another region.
+const GONE: &str = r#"{"gone_from_taiwan":true,"#;
+
+/// The old item of a game that Taiwan's store does not have any more. old is a JSON object that is not empty.
+pub(super) fn mark_gone(old: &str) -> String {
+    match old.trim_start().strip_prefix('{') {
+        Some(rest) if !old.starts_with(GONE) => format!("{GONE}{rest}"),
+        _ => old.to_owned(),
+    }
 }
 
-/// The user's region is asked for this game too.
-pub(super) fn other_region_asked(cache: &Cache, appid: u32, region: Region, lang: Lang) -> bool {
+/// Taiwan's store does not have this game: it is locked out of the region, or gone. The last answer counts, also when an
+/// older item is still kept. Content that cannot be parsed is no item (see item_missing).
+pub fn not_in_taiwan(cache: &Cache, appid: u32, lang: Lang) -> bool {
+    let stored = (cache.in_langs(appid, Source::StoreItems, lang)).unwrap_or_default();
+    let last = stored.first().filter(|s| s.lang == lang);
+    last.is_some_and(|s| {
+        s.body.starts_with(GONE) || !matches!(parse_store_item(&s.body), Ok(Some(_)))
+    })
+}
+
+/// The user's region is asked for this game too, and what it has is used first.
+pub fn other_region_asked(cache: &Cache, appid: u32, region: Region, lang: Lang) -> bool {
     region != Region::Tw && not_in_taiwan(cache, appid, lang)
 }
 
 /// GetItems has the game in none of the regions asked: appdetails and GetAppReviews are used instead.
 pub(super) fn store_item_missing(cache: &Cache, appid: u32, region: Region, lang: Lang) -> bool {
-    not_in_taiwan(cache, appid, lang)
+    item_missing(cache, appid, Source::StoreItems, lang)
         && (region == Region::Tw
             || item_missing(cache, appid, |l| Source::RegionItems(region, l), lang))
 }
@@ -272,7 +300,7 @@ pub(super) fn validate(src: Source, appid: u32, body: &str) -> Result<bool, Fetc
         | Source::Price(_)
         | Source::DlcNames(_) => parse_store_item(body).map(|s| s.is_some()),
         Source::AppDetails(_) => parse_appdetails(appid, body).map(|d| d.is_some()),
-        Source::Reviews(_) => parse_reviews(body).map(|_| true),
+        Source::Reviews(_) => has_review_data(body),
         Source::TagList(_) => parse_tag_list(body).map(|_| true),
         Source::Players => parse_players(body).map(|n| n.is_some()),
         Source::Wishlist => parse_wishlist(body).map(|_| true),

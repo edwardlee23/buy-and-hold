@@ -15,10 +15,11 @@ use super::App;
 use super::data::now_secs;
 use crate::cache::{Cache, Cached, Source as CacheSource};
 use crate::fetch::parse::{parse_appdetails_dlc, parse_dlc, parse_store_item};
-use crate::i18n::lang;
+use crate::i18n::{Lang, lang};
+use crate::region::Region;
 use crate::steam::installed::installed_dlc;
 use crate::t;
-use crate::worker::{Job, not_in_taiwan};
+use crate::worker::{Job, not_in_taiwan, other_region_asked};
 
 /// Matches DlcState in web/src/types.ts.
 #[derive(Debug, PartialEq, Serialize)]
@@ -87,22 +88,32 @@ impl DlcSource {
     }
 }
 
-/// The name in the current language, or in one that stands in for it.
-fn name_of(cache: &Cache, appid: u32) -> Option<String> {
-    let stored = cache
-        .in_langs(appid, CacheSource::StoreItems, lang())
-        .ok()?;
+/// The name in the current language, or in one that stands in for it; from the user's region for a
+/// DLC that Taiwan's store does not have.
+fn name_of(cache: &Cache, appid: u32, region: Region) -> Option<String> {
     let named = |body: &str| {
         let name = parse_store_item(body).ok()??.name;
         (!name.is_empty()).then_some(name)
     };
-    stored.iter().find_map(|s| named(&s.body))
+    let name_in = |of: &dyn Fn(Lang) -> CacheSource| {
+        let stored = cache.in_langs(appid, of, lang()).ok()?;
+        stored.iter().find_map(|s| named(&s.body))
+    };
+    name_in(&CacheSource::StoreItems).or_else(|| name_in(&|l| CacheSource::RegionItems(region, l)))
 }
 
-/// The store has answered for this DLC, and the answer holds.
-fn is_answered(cache: &Cache, appid: u32) -> bool {
-    let stored = cache.get(appid, CacheSource::StoreItems(lang()), now_secs());
-    matches!(stored, Ok(Cached::Fresh(_)))
+/// The stores that are asked for this DLC: Taiwan's, and the one of the user's region when Taiwan's
+/// does not have it.
+fn asked_stores(cache: &Cache, appid: u32, region: Region) -> impl Iterator<Item = CacheSource> {
+    let elsewhere = other_region_asked(cache, appid, region, lang());
+    let in_region = elsewhere.then(|| CacheSource::RegionItems(region, lang()));
+    std::iter::once(CacheSource::StoreItems(lang())).chain(in_region)
+}
+
+/// Each store asked for this DLC has answered, and the answer holds.
+fn is_answered(cache: &Cache, appid: u32, region: Region) -> bool {
+    asked_stores(cache, appid, region)
+        .all(|src| matches!(cache.get(appid, src, now_secs()), Ok(Cached::Fresh(_))))
 }
 
 fn is_due(cache: &Cache, appid: u32, src: CacheSource) -> bool {
@@ -179,7 +190,9 @@ impl App {
             let noted = c.get(game, CacheSource::DlcNames(lang()), now_secs());
             matches!(noted, Ok(Cached::FailedRecently))
         });
-        move |id| !failed && cache.is_some_and(|c| is_due(c, id, CacheSource::StoreItems(lang())))
+        let region = self.settings.region;
+        let due = move |c, id| asked_stores(c, id, region).any(|src| is_due(c, id, src));
+        move |id| !failed && cache.is_some_and(|c| due(c, id))
     }
 
     fn dlc_list(&self, appid: u32, known: Known) -> DlcList {
@@ -201,15 +214,16 @@ impl App {
             return empty(note, false);
         }
         let cache = self.cache.as_ref();
+        let region = self.settings.region;
         let due = self.name_is_due(appid);
         let mut items = Vec::new();
         let (mut without_data, mut not_fetched) = (0, 0);
         for id in known.ids {
-            let name = cache.and_then(|c| name_of(c, id));
+            let name = cache.and_then(|c| name_of(c, id, region));
             if name.is_some() || (self.worker_runs() && due(id)) {
                 let marks = Vec::new();
                 items.push(DlcItem { id, name, marks });
-            } else if cache.is_some_and(|c| is_answered(c, id)) {
+            } else if cache.is_some_and(|c| is_answered(c, id, region)) {
                 without_data += 1;
             } else {
                 not_fetched += 1;
@@ -352,6 +366,52 @@ mod tests {
             put_list(&app, "12", now_secs());
             assert_eq!(app.dlc_state(GAME).count, 1, "a list with DLC counts");
             assert!(app.known_dlc(GAME).complete);
+        });
+    }
+
+    /// The names of DLC that Taiwan's store does not have come from the user's region, and are on
+    /// their way until it has answered.
+    #[test]
+    fn dlc_locked_out_of_taiwan_have_the_names_of_the_region() {
+        with_lang(Lang::En, || {
+            let (mut app, jobs, _ev) = app();
+            app.settings.region = Region::Us;
+            let us = CacheSource::RegionItems(Region::Us, Lang::En);
+            let gone = |id| format!(r#"{{"id":{id},"success":15,"name":""}}"#);
+            for id in [21, 22, 23] {
+                let src = CacheSource::StoreItems(Lang::En);
+                put(&app, id, src, &gone(id), now_secs());
+            }
+            put_list(&app, "21,22,23", now_secs());
+            let list = read(&app);
+            assert_eq!(list.items.len(), 3);
+            assert!(list.awaited);
+            let asked = |app: &mut App| {
+                app.open_dlc(GAME);
+                let ids = jobs.try_iter().find_map(|j| match j {
+                    Job::DlcNames { ids, .. } => Some(ids),
+                    _ => None,
+                });
+                ids.unwrap()
+            };
+            assert_eq!(asked(&mut app), [23, 22, 21]);
+            let named = r#"{"appid":21,"id":21,"success":1,"visible":true,"name":"Pack"}"#;
+            put(&app, 21, us, named, now_secs());
+            put(&app, 22, us, &gone(22), now_secs());
+            let list = read(&app);
+            let (name, on_its_way) = ("Pack", "…");
+            assert_eq!(
+                rows(&list),
+                [(23, on_its_way, String::new()), (21, name, String::new())]
+            );
+            let without = t!("dlc.unnamed", count = 1);
+            assert_eq!(list.hints, [MARKS.to_owned(), without]);
+            assert_eq!(asked(&mut app), [23]);
+            // Taiwan's store has answered: nothing more is asked for there.
+            app.settings.region = Region::Tw;
+            let list = read(&app);
+            assert!(list.items.is_empty() && !list.awaited);
+            assert_eq!(asked(&mut app), [0; 0]);
         });
     }
 

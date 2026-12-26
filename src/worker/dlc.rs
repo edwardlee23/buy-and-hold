@@ -4,7 +4,7 @@
 use super::batch::STORE_BATCH;
 use super::keyless::Asker;
 use super::report::ErrorKind;
-use super::source::{source_kind, validate};
+use super::source::{other_region_asked, source_kind, validate};
 use super::{Event, Worker, now_secs};
 use crate::cache::{Cached, Source};
 use crate::fetch::parse::BadReply;
@@ -36,7 +36,8 @@ impl Worker {
     }
 
     /// Asks for one batch of those that the cache has no fresh answer for, and tells the UI once it
-    /// is in the cache. One that the store has nothing for is not asked again until that expires,
+    /// is in the cache. One that Taiwan's store does not have is asked for once more in the user's
+    /// region. One that the store has nothing for is not asked again until that expires,
     /// and no other source is tried for it. When a whole batch fails (an HTTP error, a reply without
     /// anything of use) nothing is known of any DLC: that is noted for the game, and the names left
     /// are not asked for either until the note expires or the user updates the game.
@@ -50,22 +51,40 @@ impl Worker {
         if matches!(self.cache.get(game, note, now), Ok(Cached::FailedRecently)) {
             return;
         }
-        ids.retain(|&id| {
-            let stored = self.cache.get(id, src, now);
+        let (region, lang) = (self.region, self.lang);
+        let in_region = Source::RegionItems(region, lang);
+        let is_due = |id, of| {
+            let stored = self.cache.get(id, of, now);
             matches!(stored, Ok(Cached::Missing | Cached::Stale(_)))
-        });
-        if ids.is_empty() {
+        };
+        // Those that Taiwan's store has answered for, but not yet the user's region.
+        let region_due =
+            |id| other_region_asked(&self.cache, id, region, lang) && is_due(id, in_region);
+        ids.retain(|&id| is_due(id, src) || region_due(id));
+        let (mut batch, mut rest): (Vec<u32>, Vec<u32>) =
+            ids.iter().partition(|&&id| is_due(id, src));
+        let (asked, store) = if batch.is_empty() {
+            std::mem::swap(&mut batch, &mut rest);
+            (in_region, region)
+        } else {
+            (src, Region::Tw)
+        };
+        if batch.is_empty() {
             return;
         }
         self.dlc_turn = false;
-        let rest = ids.split_off(ids.len().min(STORE_BATCH));
-        let url = http::store_items_url(&ids, Region::Tw, self.lang);
+        rest.splice(..0, batch.split_off(batch.len().min(STORE_BATCH)));
+        let url = http::store_items_url(&batch, store, lang);
         let fetched = self.ask_items(&url);
         self.note_turn(Asker::Panel, src, &fetched);
-        match fetched.and_then(|items| of_use(src, &ids, items)) {
+        match fetched.and_then(|items| of_use(asked, &batch, items)) {
             Ok(items) => {
-                let stored = self.store_items(src, &ids, &items);
+                let stored = self.store_items(asked, &batch, &items);
                 self.keyless_reported.remove(&src);
+                if asked == src {
+                    batch.retain(|&id| other_region_asked(&self.cache, id, region, lang));
+                    rest.extend(batch);
+                }
                 if !rest.is_empty() {
                     self.dlc_names = Some(DlcNames { game, ids: rest });
                 }
@@ -77,7 +96,6 @@ impl Worker {
                 if matches!(e, FetchError::Network(_)) {
                     self.keyless_unreachable(src, &url, &e);
                 }
-                ids.extend(rest);
                 self.dlc_names = Some(DlcNames { game, ids });
             }
             Err(e) => {
@@ -183,6 +201,68 @@ mod tests {
         work(&mut r);
         assert_eq!(r.net.calls_to(API), 1);
         assert_eq!(r.events(), []);
+    }
+
+    /// GetItems has 22 in the United States only, and 21 in neither store.
+    fn locked_out_of_taiwan() -> Rig {
+        let mut r = Rig::new();
+        let none = |id| format!(r#"{{"appid":0,"id":{id},"success":15,"name":""}}"#);
+        let named = r#"{"appid":22,"id":22,"success":1,"visible":true,"name":"Pack"}"#;
+        let reply = |items: [&str; 2]| {
+            let items = items.join(",");
+            Reply::ok(&format!(r#"{{"response":{{"store_items":[{items}]}}}}"#))
+        };
+        r.net.route(API, reply([&none(21), &none(22)]));
+        r.net
+            .route("country_code%22%3A%22US", reply([&none(21), named]));
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Us, vec![]));
+        r
+    }
+
+    /// Those that Taiwan's store does not have are asked for once more, in the user's region.
+    #[test]
+    fn those_locked_out_of_taiwan_are_asked_for_in_the_region() {
+        let mut r = locked_out_of_taiwan();
+        for _ in 0..2 {
+            r.w.handle(names([21, 22]));
+            work(&mut r);
+        }
+        let url = |region| crate::fetch::http::store_items_url(&[21, 22], region, Lang::ZhTw);
+        assert_eq!(
+            *r.net.calls.borrow(),
+            [url(Region::Tw), url(Region::Us)],
+            "once each"
+        );
+        assert_eq!(told(&r), 2);
+        let us = Source::RegionItems(Region::Us, Lang::ZhTw);
+        let pack = r.w.cache.body(22, us).unwrap();
+        assert!(pack.is_some_and(|b| b.contains("Pack")));
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, vec![]));
+        r.w.handle(names([21, 22]));
+        work(&mut r);
+        assert_eq!(r.net.calls_to(API), 2, "Taiwan has answered");
+    }
+
+    /// With a full batch from Taiwan and more to come nothing is lost.
+    #[test]
+    fn the_region_is_asked_after_every_batch_of_taiwan() {
+        let mut r = Rig::new();
+        let none = |id| format!(r#"{{"id":{id},"success":15}}"#);
+        let items: Vec<String> = (1..=70).map(none).collect();
+        let items = items.join(",");
+        r.net.route(
+            API,
+            Reply::ok(&format!(r#"{{"response":{{"store_items":[{items}]}}}}"#)),
+        );
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Us, vec![]));
+        r.w.handle(names(1..=70));
+        work(&mut r);
+        assert_eq!(r.net.calls_to("country_code%22%3A%22TW"), 2);
+        assert_eq!(r.net.calls_to("country_code%22%3A%22US"), 2);
+        for id in [1, 50, 51, 70] {
+            let us = Source::RegionItems(Region::Us, Lang::ZhTw);
+            assert!(r.w.cache.body(id, us).unwrap().is_some(), "{id}");
+        }
     }
 
     /// Hundreds are asked for in batches, and other work goes between them.
