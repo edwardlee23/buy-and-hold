@@ -198,6 +198,10 @@
     "notes.cannot_save": "Die Notizen wurden nicht gelesen, daher kann nichts gespeichert werden",
     "notes.bad_rating": "Die Wertung liegt nicht zwischen 1 und {max} und wurde nicht gespeichert",
     "notes.save_failed": "Die Notiz konnte nicht gespeichert werden: {error}",
+    "target.unknown_regions": {
+        "one": "{count} Zielpreis gilt für eine Shop-Region, die diese Version nicht kennt (von einer neueren Version gespeichert). Er bleibt in der Datei, wird aber weder angezeigt noch gesichert",
+        "other": "{count} Zielpreise gelten für Shop-Regionen, die diese Version nicht kennt (von einer neueren Version gespeichert). Sie bleiben in der Datei, werden aber weder angezeigt noch gesichert"
+    },
     "target.save_failed": "Der Zielpreis konnte nicht gespeichert werden: {error}",
     "notes.bulk_save_failed": "Die Notizen konnten nicht gespeichert werden; keines der {games} Spiele wurde geändert: {error}",
     "notes.file_not_open": "Die Notizdatei konnte nicht geöffnet werden",
@@ -284,6 +288,10 @@
     "backup.without_statuses": {
         "one": "{result}. {count} Notiz hat einen Status, den diese Version nicht kennt; der Status ist nicht in der Sicherung",
         "other": "{result}. {count} Notizen haben einen Status, den diese Version nicht kennt; der Status ist nicht in der Sicherung"
+    },
+    "backup.without_targets": {
+        "one": "{result}. {count} Zielpreis gilt für eine Shop-Region, die diese Version nicht kennt; er ist nicht in der Sicherung",
+        "other": "{result}. {count} Zielpreise gelten für Shop-Regionen, die diese Version nicht kennt; sie sind nicht in der Sicherung"
     },
     "backup.bad_date": "das Datum ist ungültig: {date}",
     "restore.file_not_found": "Die Sicherungsdatei wurde nicht gefunden: {error}",

@@ -198,6 +198,10 @@
     "notes.cannot_save": "The notes could not be read, so nothing can be saved",
     "notes.bad_rating": "The rating is not between 1 and {max}, so it was not saved",
     "notes.save_failed": "Could not save the note: {error}",
+    "target.unknown_regions": {
+        "one": "{count} target price is for a store region that this version does not know (saved by a newer version). It stays in the file, but is not shown or put in backups",
+        "other": "{count} target prices are for store regions that this version does not know (saved by a newer version). They stay in the file, but are not shown or put in backups"
+    },
     "target.save_failed": "Could not save the target price: {error}",
     "notes.bulk_save_failed": "Could not save the notes; none of the {games} games was changed: {error}",
     "notes.file_not_open": "The notes file could not be opened",
@@ -284,6 +288,10 @@
     "backup.without_statuses": {
         "one": "{result}. {count} note has a status that this version does not know; the status is not in the backup",
         "other": "{result}. {count} notes have a status that this version does not know; the status is not in the backup"
+    },
+    "backup.without_targets": {
+        "one": "{result}. {count} target price is for a store region that this version does not know; it is not in the backup",
+        "other": "{result}. {count} target prices are for store regions that this version does not know; they are not in the backup"
     },
     "backup.bad_date": "the date is not valid: {date}",
     "restore.file_not_found": "The backup file was not found: {error}",

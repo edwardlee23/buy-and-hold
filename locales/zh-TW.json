@@ -189,6 +189,9 @@
     "notes.cannot_save": "註記沒有讀到，無法存檔",
     "notes.bad_rating": "自評不在 1–{max} 之間，沒有存檔",
     "notes.save_failed": "註記存檔失敗：{error}",
+    "target.unknown_regions": {
+        "other": "有 {count} 個目標價來自這個版本不認得的商店地區（由較新的版本儲存），留在檔案裡，但不會顯示，也不會放進備份"
+    },
     "target.save_failed": "目標價存檔失敗：{error}",
     "notes.bulk_save_failed": "註記存檔失敗，{games} 款都沒有改：{error}",
     "notes.file_not_open": "註記檔無法開啟",
@@ -269,6 +272,9 @@
     "backup.done_partly": "已備份到 {path}。設定有部分內容讀不懂，沒有備份到",
     "backup.without_statuses": {
         "other": "{result}。有 {count} 筆註記的狀態是這個版本不認得的，狀態沒有備份到"
+    },
+    "backup.without_targets": {
+        "other": "{result}。有 {count} 個目標價來自這個版本不認得的商店地區，沒有備份到"
     },
     "backup.bad_date": "日期不對：{date}",
     "restore.file_not_found": "找不到備份檔：{error}",

@@ -12,6 +12,7 @@
 //! they are, and version 1.2.0 reads and writes a file of this version as its own, without the other
 //! computers' rows, which it leaves alone.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -197,19 +198,58 @@ fn gains(series: &[(NaiveDate, u32)]) -> impl Iterator<Item = (NaiveDate, Range<
     })
 }
 
-/// Whether the records of two computers can be of one total. Steam may give both the same one, and
-/// the records of one computer can be here twice: from a backup without ids and from a later one.
-/// They share a record then, or at least a later total is never the smaller one.
-fn same_total(a: &[(NaiveDate, u32)], b: &[(NaiveDate, u32)]) -> bool {
-    // Both may have a new game at 0 on one day, which says nothing.
-    let shared = |r: &(NaiveDate, u32)| r.1 > 0 && b.binary_search(r).is_ok();
+/// Whether the records of two computers have one in common, a sure sign that they are of one total.
+/// Both may have a new game at 0 on one day, which says nothing.
+fn share_a_record(a: &[(NaiveDate, u32)], b: &[(NaiveDate, u32)]) -> bool {
+    a.iter().any(|r| r.1 > 0 && b.binary_search(r).is_ok())
+}
+
+/// Whether the records of two computers can be of one total: a later one is never the smaller one.
+/// This can also be so by chance.
+fn fit_together(a: &[(NaiveDate, u32)], b: &[(NaiveDate, u32)]) -> bool {
     let never_smaller = |later: &[(NaiveDate, u32)], earlier: &[(NaiveDate, u32)]| {
         later.iter().all(|r| {
             let before = &earlier[..earlier.partition_point(|e| e.0 < r.0)];
             before.last().is_none_or(|e| e.1 <= r.1)
         })
     };
-    a.iter().any(shared) || (never_smaller(a, b) && never_smaller(b, a))
+    never_smaller(a, b) && never_smaller(b, a)
+}
+
+/// The records of one computer up to today, and the days it was read.
+type Computer<'a> = (&'a [(NaiveDate, u32)], Option<&'a BTreeSet<NaiveDate>>);
+
+/// Puts the computers whose records can be of one total together. Steam may give two the same one,
+/// and the records of one computer can be here twice: from a backup without ids and from a later
+/// one. Those that share a record go first: a short copy can also fit the total of another computer
+/// by chance, but the records it was copied from do not, so it must be with them by then.
+fn by_total(computers: Vec<Computer>) -> Vec<Vec<Computer>> {
+    let alone = computers.into_iter().map(|c| vec![c]).collect();
+    let sharing = join(alone, |a, b| {
+        a.iter().any(|a| b.iter().any(|b| share_a_record(a.0, b.0)))
+    });
+    join(sharing, |a, b| {
+        a.iter().all(|a| b.iter().all(|b| fit_together(a.0, b.0)))
+    })
+}
+
+/// Joins the groups that belong together, also those that only a later group connects. The result is
+/// in the order of the first member of each.
+fn join<T>(groups: Vec<Vec<T>>, together: impl Fn(&[T], &[T]) -> bool) -> Vec<Vec<T>> {
+    let mut joined: Vec<Vec<T>> = Vec::new();
+    for mut group in groups {
+        let mut place = joined.len();
+        for i in (0..joined.len()).rev() {
+            if together(&joined[i], &group) {
+                let mut earlier = joined.remove(i);
+                earlier.append(&mut group);
+                group = earlier;
+                place = i;
+            }
+        }
+        joined.insert(place, group);
+    }
+    joined
 }
 
 /// Adds a part of a total to those counted and returns how many of its minutes were not counted
@@ -488,29 +528,26 @@ impl PlayLog {
         start: NaiveDate,
         today: NaiveDate,
     ) -> Option<Vec<(NaiveDate, Recent)>> {
-        let here = (self.series.get(&(appid, source)))
-            .map(|series| (series, self.reads.get(&source).map(|r| &r.days)));
-        let elsewhere = (self.elsewhere.values())
+        let here = (self.series.get(&(appid, source))).map(|series| {
+            (
+                until(series, today),
+                self.reads.get(&source).map(|r| &r.days),
+            )
+        });
+        let mut computers: Vec<Computer> = (self.elsewhere.values())
             .filter(|_| source == PlaySource::Local)
-            .filter_map(|c| Some((c.series.get(&appid)?, Some(&c.days))));
-        // The computers whose records can be of one total are together.
-        let mut totals: Vec<Vec<_>> = Vec::new();
-        for (series, days) in here.into_iter().chain(elsewhere) {
-            let series = until(series, today);
-            if series.is_empty() {
-                continue;
-            }
-            let same = |t: &&mut Vec<(&[_], _)>| t.iter().any(|(s, _)| same_total(s, series));
-            match totals.iter_mut().find(same) {
-                Some(t) => t.push((series, days)),
-                None => totals.push(vec![(series, days)]),
-            }
-        }
-        if totals.is_empty() {
+            .filter_map(|c| Some((until(c.series.get(&appid)?, today), Some(&c.days))))
+            .chain(here)
+            .filter(|(series, _)| !series.is_empty())
+            .collect();
+        if computers.is_empty() {
             return None;
         }
+        // An older copy comes after the records it was copied from, so it does not change the order
+        // in which the totals are compared.
+        computers.sort_by_key(|(series, _)| Reverse(series.last()));
         let mut out = Vec::new();
-        for computers in totals {
+        for computers in by_total(computers) {
             let mut parts = Vec::new();
             for (series, days) in computers {
                 // The day before the period counts too: when reading every day, the time added on
@@ -2673,6 +2710,79 @@ mod tests {
         assert_eq!(h.play(7).unwrap().recent(1, day(TODAY)), Some(sure));
     }
 
+    /// An older copy of another computer's records can fit this computer's total by chance: it
+    /// belongs to the records it was copied from, whichever comes first.
+    #[test]
+    fn an_older_copy_of_another_computer_adds_nothing() {
+        let old = [("2026-11-20", 10), ("2026-12-02", 130)];
+        let all = [("2026-11-20", 10), ("2026-12-02", 130), ("2026-12-14", 200)];
+        // One id sorts before the copy's name and one after it.
+        for id in ["0a", "c0"] {
+            for copy_first in [false, true] {
+                let dir = TempDir::new("older-copy");
+                let (mut h, _) = open(&dir.0.join("history.sqlite"));
+                for (d, m) in [
+                    ("2026-12-01", 100),
+                    ("2026-12-05", 160),
+                    ("2026-12-12", 300),
+                ] {
+                    h.record_play(7, PlaySource::Local, totals([(1, m)]), day(d));
+                }
+                let copy = from_computer("backup-1", 1, &old);
+                if copy_first {
+                    h.merge(copy.clone()).unwrap();
+                }
+                h.merge(from_computer(id, 1, &all)).unwrap();
+                if !copy_first {
+                    assert_eq!(minutes(h.play(7).unwrap(), 1, TODAY), Some(390));
+                    h.merge(copy).unwrap();
+                }
+                let now = minutes(h.play(7).unwrap(), 1, TODAY);
+                assert_eq!(now, Some(390), "{id}, copy first: {copy_first}");
+            }
+        }
+    }
+
+    /// Records c fits both a and b, which are not of one total. A copy of b must not change which
+    /// of them it is counted with.
+    #[test]
+    fn an_older_copy_does_not_change_what_goes_together() {
+        let a = [("2026-11-20", 10), ("2026-12-01", 100), ("2026-12-12", 300)];
+        let b = [("2026-11-21", 20), ("2026-12-02", 130), ("2026-12-14", 200)];
+        let c = [("2026-11-22", 20), ("2026-12-03", 140)];
+        let hours = |computers: &[(&str, &[(&str, u32)])]| {
+            let dir = TempDir::new("older-copy-of-three");
+            let (mut h, _) = open(&dir.0.join("history.sqlite"));
+            for (id, records) in computers {
+                h.merge(from_computer(id, 1, records)).unwrap();
+            }
+            minutes(h.play(7).unwrap(), 1, TODAY)
+        };
+        for (a_id, b_id, c_id) in [("0a", "0b", "0c"), ("0c", "0b", "0a"), ("0a", "d", "c")] {
+            let three = [(a_id, &a[..]), (b_id, &b[..]), (c_id, &c[..])];
+            let alone = hours(&three);
+            let copy = ("backup-1", &b[..2]);
+            let with_copy = hours(&[three[0], three[1], three[2], copy]);
+            assert_eq!(with_copy, alone, "{a_id} {b_id} {c_id}");
+        }
+    }
+
+    /// The first two share no record; the third has one of each, so all three are of one total.
+    #[test]
+    fn records_that_share_with_two_others_join_them() {
+        let dir = TempDir::new("bridge");
+        let (mut h, _) = open(&dir.0.join("history.sqlite"));
+        for (id, records) in [
+            ("a", &[("2026-12-01", 100), ("2026-12-02", 150)][..]),
+            ("b", &[("2026-12-03", 120), ("2026-12-04", 170)]),
+            ("c", &[("2026-12-01", 100), ("2026-12-04", 170)]),
+        ] {
+            h.merge(from_computer(id, 1, records)).unwrap();
+        }
+        // Minutes 101 to 170, each once.
+        assert_eq!(minutes(h.play(7).unwrap(), 1, TODAY), Some(70));
+    }
+
     #[test]
     fn records_of_one_total_are_told_from_those_of_two() {
         let series = |records: &[(&str, u32)]| -> Series {
@@ -2681,6 +2791,7 @@ mod tests {
                 .map(|(d, minutes)| (day(d), *minutes))
                 .collect()
         };
+        let same_total = |a: &Series, b: &Series| share_a_record(a, b) || fit_together(a, b);
         let a = series(&[("2026-12-01", 100), ("2026-12-10", 160)]);
         for (b, want) in [
             (vec![("2026-12-05", 130)], true),
