@@ -21,6 +21,7 @@ test("clearing all of the notes", async () => {
                 account: 1,
                 id: 1,
                 change: { status: null, rating: null, text: "" },
+                editor: expect.any(Number),
             },
         ]),
     );
@@ -289,6 +290,7 @@ test("after a comment fails to save, a status changed elsewhere still shows and 
         account: 1,
         id: 1,
         change: { text: "Review 2" },
+        editor: expect.any(Number),
     });
 });
 

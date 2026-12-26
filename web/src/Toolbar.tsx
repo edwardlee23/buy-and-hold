@@ -82,6 +82,18 @@ export function Toolbar({ ui, run, open }: { ui: Ui; run: Run; open: (d: DialogN
                 >
                     {t("toolbar.refresh")}
                 </button>
+                <button
+                    type="button"
+                    disabled={ui.undo === null}
+                    title={
+                        ui.undo === null
+                            ? t("toolbar.undo_none")
+                            : t("toolbar.undo_hint", { change: ui.undo })
+                    }
+                    onClick={() => run({ type: "undo" })}
+                >
+                    {t("toolbar.undo")}
+                </button>
                 <button type="button" title={t("toolbar.score_hint")} onClick={() => open("score")}>
                     {t("toolbar.score")}
                 </button>

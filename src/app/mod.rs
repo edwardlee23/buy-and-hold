@@ -31,11 +31,12 @@ mod targets;
 #[cfg(test)]
 mod test_app;
 mod thumbs;
+mod undo;
 mod views;
 mod wishlist;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -209,6 +210,9 @@ pub struct App {
     reached: HashSet<Reached>,
     /// When the shown prices with a target were last looked through for old ones.
     targets_checked: i64,
+    /// The last changes of the current account's notes, own tags and target prices, the newest at
+    /// the end (see undo.rs).
+    undo: VecDeque<undo::Step>,
     /// The notes database; None means it could not be opened, so no editing this run.
     note_store: Option<NotesStore>,
     /// Records of daily play time.
@@ -392,6 +396,7 @@ impl App {
             targets: TargetMap::new(),
             reached: HashSet::new(),
             targets_checked: 0,
+            undo: VecDeque::new(),
             note_store,
             history,
             notes_closed_for_update: false,

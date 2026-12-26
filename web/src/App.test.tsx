@@ -283,6 +283,7 @@ test("a double click on a row edits notes, and closing the dialog sends text not
                 account: 1,
                 id: 1,
                 change: { status: "want", text: "Fun" },
+                editor: expect.any(Number),
             },
         ]),
     );
@@ -804,6 +805,7 @@ test("details panel: clicking a tag adds it to the filter, clicking again remove
         account: 1,
         id: 1,
         change: { rating: 3 },
+        editor: expect.any(Number),
     });
 });
 

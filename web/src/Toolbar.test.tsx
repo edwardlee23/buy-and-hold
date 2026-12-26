@@ -10,6 +10,19 @@ test("switching accounts and fetching again", async () => {
     expect(backend.actions()).toEqual([{ type: "account", id: 2 }, { type: "refresh" }]);
 });
 
+test("the undo button says what it takes back, and is off with nothing to undo", async () => {
+    const { backend, user } = await start();
+    const button = screen.getByRole("button", { name: "復原" }) as HTMLButtonElement; // cjk-ok: zh-TW wording
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe("沒有可以復原的註記、標籤或目標價變更"); // cjk-ok: zh-TW wording
+    backend.state.ui.undo = "Status of 200 games";
+    await act(() => backend.changed(false));
+    await waitFor(() => expect(button.disabled).toBe(false));
+    expect(button.title).toBe("復原上一次的變更（Ctrl+Z）：Status of 200 games"); // cjk-ok: zh-TW wording
+    await user.click(button);
+    expect(backend.actions()).toEqual([{ type: "undo" }]);
+});
+
 test("saving, reverting, renaming and deleting views", async () => {
     const ui = sampleUi();
     const { backend, user } = await start({ ...ui, view: { ...ui.view, modified: true } });
@@ -110,6 +123,7 @@ test("what is shown, the app's commands and the filters are separate groups", as
             .map((b) => b.textContent),
     ).toEqual([
         "重新抓取", // cjk-ok: zh-TW wording
+        "復原", // cjk-ok: zh-TW wording
         "分數設定…", // cjk-ok: zh-TW wording
         "備份…", // cjk-ok: zh-TW wording
         "統計…", // cjk-ok: zh-TW wording

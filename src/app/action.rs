@@ -118,6 +118,9 @@ pub enum Action {
         account: u32,
         id: u32,
         change: NoteChange,
+        /// Which open editor of the remark sent it, for undo.rs; tells nothing else.
+        #[serde(default)]
+        editor: Option<u32>,
     },
     /// Change many games at once; counts only when all saves succeed.
     BulkNote {
@@ -145,6 +148,8 @@ pub enum Action {
         region: Region,
         amount: Option<u32>,
     },
+    /// Take back the last change of notes, own tags or target prices; nothing when there is none.
+    Undo,
     /// Force an update of this game.
     Force {
         id: u32,
@@ -418,12 +423,13 @@ impl App {
                 account,
                 id,
                 change,
-            } => ok = self.change_notes(account, &[id], change),
+                editor,
+            } => ok = self.change_notes(account, &[id], change, editor),
             Action::BulkNote {
                 account,
                 ids,
                 change,
-            } => ok = self.change_notes(account, &ids, change),
+            } => ok = self.change_notes(account, &ids, change, None),
             Action::RenameMyTag { account, from, to } => {
                 ok = self.rename_my_tag(account, &from, &to);
             }
@@ -434,6 +440,7 @@ impl App {
                 region,
                 amount,
             } => ok = self.set_target(account, id, region, amount),
+            Action::Undo => ok = self.undo(),
             Action::Force { id } => {
                 self.thumbs.retry(id);
                 self.touch(true);

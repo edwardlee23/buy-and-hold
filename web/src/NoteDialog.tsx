@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { Dialog } from "./Dialog";
 import { t } from "./i18n";
 import { NoteTags } from "./MyTags";
@@ -6,6 +6,9 @@ import type { MyTag, NoteEdit, Run, Ui } from "./types";
 import { useNoteDraft } from "./useNoteDraft";
 
 export const RATINGS = [1, 2, 3, 4, 5];
+
+/** The number of the note fields opened last. */
+let lastEditor = 0;
 
 type Props = {
     edit: NoteEdit;
@@ -33,8 +36,11 @@ export function NoteDialog({
  */
 export function NoteFields({ edit, version, statuses, run }: Props & { version: number }) {
     const { account, id } = edit;
+    // A remark is saved many times while it is typed; the back end undoes the saves of one editor
+    // together.
+    const [editor] = useState(() => ++lastEditor);
     const [note, set] = useNoteDraft(edit.note, version, (change) =>
-        run({ type: "save_note", account, id, change }),
+        run({ type: "save_note", account, id, change, editor }),
     );
     // The edit dialog and the details panel may be open at once; each has its own radio group.
     const group = useId();

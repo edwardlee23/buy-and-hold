@@ -153,6 +153,7 @@ src/score.rs               The "what to play next" score (weighted average with 
 src/notes.rs               Personal notes (status, rating, remark): notes.sqlite access and JSON export and import, own tags included
 src/my_tags.rs             The user's own tags: names and limits, their table in notes.sqlite, merging, renaming
 src/targets.rs             The user's target prices: their table in notes.sqlite (per account, game and store region), merging, which the user was told of
+src/undo.rs                What a change of notes, own tags or target prices replaced (the rows before and after), and writing it back
 src/backup.rs              Backup file format and checks (notes, own tags, target prices, history records and settings of every account; no API key)
 src/history.rs             Daily play time, read dates and price records (history.sqlite), statistics per period and lowest prices
 src/userdb.rs              Opening checks and backups of damaged files for the user databases (shared by notes and records)
@@ -214,6 +215,7 @@ src/app/backup.rs          Backup, the summary before a restore, merging and rep
 src/app/notes.rs           Saving notes and own tags, export and import, reloading on account switch
 src/app/my_tags.rs         Renaming and deleting an own tag, in the filter and the views too, and the list for the filter menu
 src/app/targets.rs         Setting a target price, which games have reached theirs, and which of those are new since the last start
+src/app/undo.rs            The last changes of notes, own tags and target prices, for "Undo": how they are named, dropped and taken back, a renamed tag in the filter and the views included
 src/app/stats.rs           Contents of the statistics window
 src/app/details.rs         Contents of the details panel
 src/app/game_actions.rs    Steam's own actions for a game (play, install, uninstall, verify, back up, its pages) as steam:// addresses, its install folder and its desktop shortcut; which ones a game has

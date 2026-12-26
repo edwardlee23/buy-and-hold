@@ -14,6 +14,7 @@ use serde::Serialize;
 
 use super::App;
 use super::data::now_secs;
+use super::undo::What;
 use crate::model::GameRow;
 use crate::region::Region;
 use crate::t;
@@ -73,15 +74,19 @@ impl App {
         let result = self.store_for(account).and_then(|store| {
             store
                 .set_target(account, appid, region, cents, now_secs())
-                .and_then(|()| store.targets(account))
+                .and_then(|replaced| {
+                    let targets = store.targets(account).map_err(|e| e.to_string())?;
+                    Ok((targets, replaced))
+                })
                 .map_err(|e| t!("target.save_failed", error = e))
         });
         match result {
-            Ok(targets) => {
+            Ok((targets, replaced)) => {
                 if self.current_account().map(|a| a.account_id) == Some(account) {
                     self.targets = targets;
                     self.update_rows(&HashSet::from([appid]));
                 }
+                self.record(replaced, What::Target);
                 true
             }
             Err(e) => {

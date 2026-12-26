@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use super::App;
 use super::data::now_secs;
+use super::undo::What;
 use crate::env::APP_ID;
 use crate::files::{self, is_taken};
 use crate::my_tags::TagMap;
@@ -195,15 +196,10 @@ impl App {
         let (Some(account), Source::Ready(_)) = (self.current_account_id(), &self.notes) else {
             return Err(t!("notes.cannot_edit"));
         };
-        let name = self
-            .rows
-            .iter()
-            .find(|r| r.appid == appid)
-            .map_or_else(|| crate::model::placeholder_name(appid), |r| r.name.clone());
         Ok(NoteEdit {
             account,
             id: appid,
-            name,
+            name: self.game_name(appid),
             note: self.note_of(appid),
             tags: self.my_tags_of(appid),
         })
@@ -223,7 +219,14 @@ impl App {
     /// Changes some fields of one or more notes of account, updating the screen only when all saves succeed. For the current account it rebuilds
     /// those rows (recomputing scores, sorting again). When the edit window sends its last content after the account switched, it still saves to the
     /// original account. Returns whether the save succeeded.
-    pub(super) fn change_notes(&mut self, account: u32, ids: &[u32], change: NoteChange) -> bool {
+    /// `editor` tells the open editors of a remark apart (see undo.rs).
+    pub(super) fn change_notes(
+        &mut self,
+        account: u32,
+        ids: &[u32],
+        change: NoteChange,
+        editor: Option<u32>,
+    ) -> bool {
         if let Some(Some(r)) = change.rating
             && !(1..=RATING_MAX).contains(&r)
         {
@@ -238,7 +241,7 @@ impl App {
                     n => t!("notes.bulk_save_failed", games = n, error = e),
                 })
         });
-        let (notes, tags) = match result {
+        let (notes, tags, replaced) = match result {
             Ok(saved) => saved,
             Err(e) => {
                 self.push_error(e);
@@ -250,6 +253,7 @@ impl App {
             self.my_tags = tags;
             self.update_rows(&ids.iter().copied().collect());
         }
+        self.record(replaced, What::of(&change, editor));
         true
     }
 
@@ -262,7 +266,7 @@ impl App {
             text: Some(Some(note.text)),
             ..NoteChange::default()
         };
-        self.change_notes(account, &[appid], change)
+        self.change_notes(account, &[appid], change, None)
     }
 
     /// Exports the current account's notes; returns the result shown in the window.
@@ -294,6 +298,7 @@ impl App {
             .ok_or_else(|| t!("notes.no_account"))?;
         let store = (self.note_store.as_mut()).ok_or_else(|| t!("notes.file_not_open"))?;
         let (n, tagged) = store.import_json(account, &json, now_secs())?;
+        self.undo.clear();
         self.load_notes();
         self.rebuild_all(false);
         Ok(with_tags(t!("notes.imported", count = n), tagged))
@@ -586,6 +591,7 @@ pub(super) mod tests {
                     text: Some(Some(finished().text)),
                     ..NoteChange::default()
                 },
+                editor: None,
             })
         };
         let bulk = |app: &mut App| {
@@ -866,6 +872,7 @@ pub(super) mod tests {
                         rating: Some(Some(6)),
                         ..NoteChange::default()
                     },
+                    None,
                 );
                 shown.push(app.errors.lines().pop().unwrap());
                 let want = want.map(|text| {

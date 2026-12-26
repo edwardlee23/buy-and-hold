@@ -152,6 +152,8 @@ export type Ui = {
     dropped: string | null;
     /** A message that is not an error, such as where the desktop shortcut was written. */
     notice: string | null;
+    /** The change of notes, own tags or target prices that "undo" takes back; null when none. */
+    undo: string | null;
     count: string;
     /** How many games reached the user's target price since the last start; null when none did. */
     reached: string | null;
@@ -422,13 +424,22 @@ export type Action =
     | { type: "weight"; index: number; value: number }
     | { type: "preset"; index: number }
     | { type: "tag_pref"; id: number; pref: number | null }
-    | { type: "save_note"; account: number; id: number; change: NoteChange & TagChange }
+    /** The saves of a remark with the same editor, a number for one open editor, are undone at once. */
+    | {
+          type: "save_note";
+          account: number;
+          id: number;
+          change: NoteChange & TagChange;
+          editor?: number;
+      }
     | { type: "bulk_note"; account: number; ids: number[]; change: NoteChange & TagChange }
     /** Everywhere in the account, and in the filter and the views. */
     | { type: "rename_my_tag"; account: number; from: string; to: string }
     | { type: "delete_my_tag"; account: number; name: string }
     /** Null clears it. */
     | { type: "set_target"; account: number; id: number; region: Region; amount: number | null }
+    /** Take back the last change of notes, own tags or target prices. */
+    | { type: "undo" }
     | { type: "force"; id: number }
     | { type: "open_steam"; id: number }
     /** A click on the table thumbnail; the back end decides between library and store page. */

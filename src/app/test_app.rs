@@ -119,6 +119,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         targets: Default::default(),
         reached: HashSet::new(),
         targets_checked: 0,
+        undo: Default::default(),
         note_store: Some(crate::notes::NotesStore::open_in_memory().expect("in-memory notes")),
         history: crate::history::History::default(),
         notes_closed_for_update: false,
@@ -761,6 +762,11 @@ mod perf {
         let bulk_insert = best(1, &mut bulk_note);
         let bulk_update = best(5, &mut bulk_note);
         assert!(app.rows.iter().all(|r| r.note.status.is_some()));
+        let undo = best(5, || {
+            assert!(app.act(Action::Undo).ok);
+        });
+        assert!(app.undo_text().is_some_and(|t| t.contains("5000")));
+        println!("Undo ({N} games): {undo:?}");
         println!("ui and table ({N} games): {snapshot:?}");
         println!("BulkNote ({N} games, insert): {bulk_insert:?}");
         println!("BulkNote ({N} games, update): {bulk_update:?}");
@@ -788,7 +794,11 @@ mod perf {
             rebuild_wish < batch_budget,
             "rebuild_all (wishlist) over budget: {rebuild_wish:?}"
         );
-        for (name, d) in [("insert", bulk_insert), ("update", bulk_update)] {
+        for (name, d) in [
+            ("insert", bulk_insert),
+            ("update", bulk_update),
+            ("undo", undo),
+        ] {
             assert!(d < batch_budget, "BulkNote ({name}) over budget: {d:?}");
         }
         // Every action sends it again; the front end needs time too, so the whole action must take less than 200 ms.

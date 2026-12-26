@@ -16,6 +16,7 @@ use crate::my_tags::{self, TagMap, TagRow};
 use crate::region::Region;
 use crate::t;
 use crate::targets::{self, Reached, TargetMap, TargetRow};
+use crate::undo::{Data, Key, Replaced, Row, Rows, Undone, later};
 use crate::userdb::{self, UserData};
 
 /// Status: four fixed values.
@@ -196,14 +197,69 @@ pub struct NoteRow {
 
 /// The content of a row as it is stored, with what this version does not know (a status of a newer
 /// version), so an edit can leave it alone.
-#[derive(Clone, Default, PartialEq)]
-struct Stored {
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Content {
     status: Option<String>,
     rating: Option<i64>,
     text: Option<String>,
 }
 
-impl Stored {
+/// A row as it is stored.
+#[derive(Clone, Debug)]
+pub struct Stored {
+    content: Content,
+    updated_at: i64,
+}
+
+impl Row for Stored {
+    fn read(conn: &Connection, account: u32) -> rusqlite::Result<Rows<Stored>> {
+        conn.prepare(
+            "SELECT appid, status, rating, note, updated_at FROM notes WHERE accountid = ?1",
+        )?
+        .query_map([account], |r| {
+            let content = Content {
+                status: r.get(1)?,
+                rating: r.get(2)?,
+                text: r.get(3)?,
+            };
+            let updated_at = r.get(4)?;
+            Ok((
+                row_key(r.get(0)?),
+                Stored {
+                    content,
+                    updated_at,
+                },
+            ))
+        })?
+        .collect()
+    }
+
+    fn same(&self, other: &Stored) -> bool {
+        self.content == other.content
+    }
+
+    fn at(&self) -> i64 {
+        self.updated_at
+    }
+
+    fn write(
+        conn: &Connection,
+        account: u32,
+        key: &Key,
+        row: Option<&Stored>,
+        at: i64,
+    ) -> rusqlite::Result<()> {
+        let content = row.map(|r| r.content.clone()).unwrap_or_default();
+        put(conn, account, key.0, &content, at)
+    }
+}
+
+/// A game has one note, so nothing but the game is in its key.
+fn row_key(appid: u32) -> Key {
+    (appid, String::new())
+}
+
+impl Content {
     /// What this version knows of it. A status it does not know and a rating outside 1–5 count as
     /// not set.
     fn note(&self) -> Note {
@@ -220,9 +276,9 @@ impl Stored {
     }
 }
 
-impl From<&Note> for Stored {
-    fn from(note: &Note) -> Stored {
-        Stored {
+impl From<&Note> for Content {
+    fn from(note: &Note) -> Content {
+        Content {
             status: note.status.map(|s| s.as_str().to_string()),
             rating: valid_rating(note.rating.map(i64::from)).map(i64::from),
             text: some_text(&note.text),
@@ -403,40 +459,61 @@ impl NotesStore {
     /// user picks another or clears it.
     /// Rows whose content did not change are not written; the others get a later time than before.
     /// The caller checks that a rating is within 1–5. Returns all notes and tags of this account
-    /// after the change.
+    /// after the change, and what it replaced.
     pub fn change(
         &mut self,
         accountid: u32,
         ids: &[u32],
         change: &NoteChange,
         now: i64,
-    ) -> Result<(NoteMap, TagMap), String> {
+    ) -> Result<(NoteMap, TagMap, Replaced), String> {
+        let (after, replaced) = self.recorded(accountid, |tx, before| {
+            for &appid in ids {
+                let row = before.notes.get(&row_key(appid));
+                let old = row.map(|r| r.content.clone()).unwrap_or_default();
+                let mut new = old.clone();
+                if let Some(status) = change.status {
+                    new.status = status.map(|s| s.as_str().to_string());
+                }
+                if let Some(rating) = change.rating {
+                    new.rating = rating.map(i64::from);
+                }
+                if let Some(text) = &change.text {
+                    new.text = text.as_deref().and_then(some_text);
+                }
+                if new != old {
+                    let at = row.map_or(now, |r| later(now, r.updated_at));
+                    put(tx, accountid, appid, &new, at).map_err(text)?;
+                }
+            }
+            let (add, remove) = (&change.add_tags, &change.remove_tags);
+            my_tags::edit(tx, accountid, ids, add, remove, now)
+        })?;
+        Ok((known(after.notes), my_tags::by_game(after.tags), replaced))
+    }
+
+    /// Runs one change of the user's own data as a transaction: a change that fails changes
+    /// nothing. Returns the data after it and what it replaced.
+    fn recorded(
+        &mut self,
+        accountid: u32,
+        change: impl FnOnce(&Connection, &Data) -> Result<(), String>,
+    ) -> Result<(Data, Replaced), String> {
         let tx = self.conn.transaction().map_err(text)?;
-        let mut rows = stored(&tx, accountid).map_err(text)?;
-        for &appid in ids {
-            let old = rows.remove(&appid).unwrap_or_default();
-            let mut new = old.clone();
-            if let Some(status) = change.status {
-                new.status = status.map(|s| s.as_str().to_string());
-            }
-            if let Some(rating) = change.rating {
-                new.rating = rating.map(i64::from);
-            }
-            if let Some(text) = &change.text {
-                new.text = text.as_deref().and_then(some_text);
-            }
-            if new != old {
-                edit_time(&tx, accountid, appid, now)
-                    .and_then(|at| put(&tx, accountid, appid, &new, at))
-                    .map_err(text)?;
-            }
-            rows.insert(appid, new);
-        }
-        let (add, remove) = (&change.add_tags, &change.remove_tags);
-        my_tags::edit(&tx, accountid, ids, add, remove, now)?;
-        let tags = my_tags::load(&tx, accountid).map_err(text)?;
+        let before = Data::read(&tx, accountid).map_err(text)?;
+        change(&tx, &before)?;
+        let after = Data::read(&tx, accountid).map_err(text)?;
         tx.commit().map_err(text)?;
-        Ok((known(rows), tags))
+        let replaced = Replaced::between(accountid, &before, &after);
+        Ok((after, replaced))
+    }
+
+    /// Takes a change back where nothing was changed since, in one transaction.
+    pub fn undo(&mut self, change: &Replaced, now: i64) -> rusqlite::Result<Undone> {
+        let tx = self.conn.transaction()?;
+        let undone = change.restore(&tx, now)?;
+        tx.commit()?;
+        Ok(undone)
     }
 
     /// The user's own tags of one account.
@@ -451,15 +528,19 @@ impl NotesStore {
         from: &str,
         to: &str,
         now: i64,
-    ) -> Result<(), String> {
-        let tx = self.conn.transaction().map_err(text)?;
-        my_tags::rename(&tx, accountid, from, to, now)?;
-        tx.commit().map_err(text)
+    ) -> Result<Replaced, String> {
+        self.recorded(accountid, |tx, _| {
+            my_tags::rename(tx, accountid, from, to, now)
+        })
+        .map(|(_, replaced)| replaced)
     }
 
     /// Takes a tag off every game of the account.
-    pub fn delete_tag(&mut self, accountid: u32, name: &str) -> rusqlite::Result<()> {
-        my_tags::delete(&self.conn, accountid, name)
+    pub fn delete_tag(&mut self, accountid: u32, name: &str) -> Result<Replaced, String> {
+        self.recorded(accountid, |tx, _| {
+            my_tags::delete(tx, accountid, name).map_err(text)
+        })
+        .map(|(_, replaced)| replaced)
     }
 
     /// The target prices of one account.
@@ -475,8 +556,11 @@ impl NotesStore {
         region: Region,
         cents: Option<u32>,
         now: i64,
-    ) -> rusqlite::Result<()> {
-        targets::set(&self.conn, accountid, appid, region, cents, now)
+    ) -> Result<Replaced, String> {
+        self.recorded(accountid, |tx, _| {
+            targets::set(tx, accountid, appid, region, cents, now).map_err(text)
+        })
+        .map(|(_, replaced)| replaced)
     }
 
     /// Records whether the user was told that these targets were reached.
@@ -565,7 +649,7 @@ impl NotesStore {
         }
         let mut imported = 0;
         let tx = self.conn.transaction().map_err(text)?;
-        let mut old = stored(&tx, accountid).map_err(text)?;
+        let mut old = Stored::read(&tx, accountid).map_err(text)?;
         for n in &file.notes {
             let note = Note {
                 status: n.status,
@@ -577,10 +661,11 @@ impl NotesStore {
                 Some(at) => Ok(at),
                 None => edit_time(&tx, accountid, n.appid, now),
             };
-            let mut row = Stored::from(&note);
+            let mut row = Content::from(&note);
             if row.status.is_none() && !note.is_empty() {
                 // The export left it out.
-                row.status = (old.remove(&n.appid)).and_then(Stored::unknown_status);
+                row.status =
+                    (old.remove(&row_key(n.appid))).and_then(|r| r.content.unknown_status());
             }
             at.and_then(|at| put(&tx, accountid, n.appid, &row, at))
                 .map_err(text)?;
@@ -659,31 +744,15 @@ impl NotesStore {
 }
 
 fn load(conn: &Connection, accountid: u32) -> rusqlite::Result<NoteMap> {
-    stored(conn, accountid).map(known)
+    Stored::read(conn, accountid).map(known)
 }
 
 /// What this version knows of the rows, without those where that is nothing.
-fn known(rows: HashMap<u32, Stored>) -> NoteMap {
+fn known(rows: Rows<Stored>) -> NoteMap {
     (rows.into_iter())
-        .map(|(appid, row)| (appid, row.note()))
+        .map(|((appid, _), row)| (appid, row.content.note()))
         .filter(|(_, note)| !note.is_empty())
         .collect()
-}
-
-fn stored(conn: &Connection, accountid: u32) -> rusqlite::Result<HashMap<u32, Stored>> {
-    let mut stmt =
-        conn.prepare("SELECT appid, status, rating, note FROM notes WHERE accountid = ?1")?;
-    let rows = stmt.query_map([accountid], |r| {
-        Ok((
-            r.get(0)?,
-            Stored {
-                status: r.get(1)?,
-                rating: r.get(2)?,
-                text: r.get(3)?,
-            },
-        ))
-    })?;
-    rows.collect()
 }
 
 /// The time to store for an edit made now: later than the one the note has, also when that one is
@@ -693,7 +762,7 @@ fn edit_time(conn: &Connection, accountid: u32, appid: u32, now: i64) -> rusqlit
         .prepare_cached("SELECT updated_at FROM notes WHERE accountid = ?1 AND appid = ?2")?
         .query_row((accountid, appid), |r| r.get(0))
         .optional()?;
-    Ok(old.map_or(now, |old| now.max(old.saturating_add(1))))
+    Ok(old.map_or(now, |old| later(now, old)))
 }
 
 /// Writes or deletes one row (the caller handles the transaction).
@@ -701,24 +770,22 @@ fn put(
     conn: &Connection,
     accountid: u32,
     appid: u32,
-    row: &Stored,
+    row: &Content,
     at: i64,
 ) -> rusqlite::Result<()> {
-    if *row == Stored::default() {
-        conn.execute(
-            "DELETE FROM notes WHERE accountid = ?1 AND appid = ?2",
-            (accountid, appid),
-        )?;
+    if *row == Content::default() {
+        conn.prepare_cached("DELETE FROM notes WHERE accountid = ?1 AND appid = ?2")?
+            .execute((accountid, appid))?;
         return Ok(());
     }
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO notes (accountid, appid, status, rating, note, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT(accountid, appid) DO UPDATE SET
             status = excluded.status, rating = excluded.rating,
             note = excluded.note, updated_at = excluded.updated_at",
-        (accountid, appid, &row.status, row.rating, &row.text, at),
-    )?;
+    )?
+    .execute((accountid, appid, &row.status, row.rating, &row.text, at))?;
     Ok(())
 }
 
@@ -858,14 +925,14 @@ mod tests {
             rating: Some(rating),
             ..NoteChange::default()
         };
-        let (notes, _) = s.change(1, &[10, 11], &rate(Some(3)), 2).unwrap();
+        let (notes, ..) = s.change(1, &[10, 11], &rate(Some(3)), 2).unwrap();
         assert_eq!(notes[&10], note(None, Some(3), ""));
         assert_eq!(notes[&11], note(None, Some(3), "n"));
         assert_eq!(notes, s.load(1).unwrap());
         assert_eq!(stored_status(&s, 10), someday);
         assert_eq!(stored_status(&s, 11), someday);
         // Without anything this version can show, the row still holds the status.
-        let (notes, _) = s.change(1, &[10], &rate(None), 3).unwrap();
+        let (notes, ..) = s.change(1, &[10], &rate(None), 3).unwrap();
         assert!(!notes.contains_key(&10));
         assert_eq!(notes, s.load(1).unwrap());
         assert_eq!(stored_status(&s, 10), someday);

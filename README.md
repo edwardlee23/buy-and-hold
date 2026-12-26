@@ -25,6 +25,7 @@ Buy and Hold reads your Steam collections and play time from the Steam folder on
 - open a game's details: every column, its achievements and how rare they are, its developer's latest announcements, its DLC with those you are known to have marked, its hours over the last year and the prices recorded;
 - choose which columns the table shows, and in what order;
 - keep your own notes and tags per game (status, rating, remark, and tags you name yourself), score the library with weights you choose, and save views;
+- undo your last changes to notes, tags and target prices, also one made to many games at once (until the app closes);
 - follow your play time over time: the app records it every day it runs.
 
 It never changes anything in Steam: Steam's files are only read, and your collections stay as they are.

@@ -26,6 +26,7 @@ mod system;
 pub mod tag_names;
 pub mod targets;
 pub mod thumbs;
+pub mod undo;
 pub mod update;
 pub mod userdb;
 pub mod worker;
