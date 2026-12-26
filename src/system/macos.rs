@@ -48,10 +48,12 @@ pub(crate) fn open_folder(folder: &Path) -> io::Result<()> {
 }
 
 /// Whether a game can get a shortcut on the desktop: not here, so the menu has no such item. The
-/// three below are only what the other systems have, and write nothing.
+/// four below are only what the other systems have, and write nothing.
 pub(crate) const HAS_SHORTCUTS: bool = false;
 
 pub(crate) const SHORTCUT_EXTENSION: &str = "";
+
+pub(crate) const MAX_SHORTCUT_BYTES: usize = usize::MAX;
 
 pub(crate) fn create_shortcut(_path: &Path) -> io::Result<File> {
     Err(io::ErrorKind::Unsupported.into())

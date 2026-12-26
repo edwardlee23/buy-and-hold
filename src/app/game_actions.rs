@@ -502,7 +502,7 @@ mod tests {
             // Offered from the installed list alone, without reading the Steam files.
             assert!(actions(&app, 1).contains(&OpenFolder));
             assert!(actions(&app, 2).contains(&OpenFolder));
-            // Opening game 1's folder is tried (see action::explore's test).
+            // Opening game 1's folder is tried (see system::windows::explore).
             app.act_through(Action::Game {
                 id: 1,
                 action: OpenFolder,
@@ -511,7 +511,7 @@ mod tests {
             assert_eq!(shown.len(), 1, "{shown:?}");
             // Windows' own text follows, in its language.
             assert!(
-                shown[0].starts_with("Could not do \"Open install folder\": "),
+                shown[0].starts_with("Could not do “Open install folder”: "),
                 "{shown:?}"
             );
             app.errors = Default::default();
@@ -680,7 +680,7 @@ mod tests {
         });
     }
 
-    /// Nothing is opened (see action::OPENER): the error says what was tried, or why not.
+    /// Nothing is opened (see system::OPENER): the error says what was tried, or why not.
     #[test]
     fn running_an_action_hands_it_over_only_when_the_game_has_it() {
         with_lang(Lang::En, || {
@@ -697,7 +697,7 @@ mod tests {
             let tried = |e: &[String], what: &str| {
                 assert_eq!(e.len(), 1, "{e:?}");
                 assert!(
-                    e[0].starts_with(&format!("Could not do \"{what}\": ")),
+                    e[0].starts_with(&format!("Could not do “{what}”: ")),
                     "{e:?}"
                 );
             };

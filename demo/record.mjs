@@ -21,6 +21,12 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
+/**
+ * Whether the path rel, from a folder to p, says that p is the folder or in it. A name in it can
+ * start with two dots, so only the parent itself leads out.
+ */
+const isWithin = (rel) => rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+
 /** Where npm run demo puts the demo build. */
 export const DEMO_TARGET = path.join(root, "target", "demo");
 
@@ -31,7 +37,7 @@ export const DEMO_TARGET = path.join(root, "target", "demo");
  */
 export function checkExe(exe, force = false) {
     const rel = path.relative(DEMO_TARGET, exe);
-    const inside = rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+    const inside = rel !== "" && isWithin(rel);
     if (!inside && !force) {
         throw new Error(
             `${exe} is not in ${DEMO_TARGET}: build the demo with npm run demo, or pass --force-exe`,
@@ -121,7 +127,7 @@ function realPath(p) {
  */
 export function checkWork(work) {
     const rel = path.relative(realPath(root), realPath(work));
-    if (rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel))) {
+    if (isWithin(rel)) {
         throw new Error(`${work} is inside the repository: give --work a folder outside it`);
     }
 }

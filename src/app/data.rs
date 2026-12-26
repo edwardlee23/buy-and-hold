@@ -297,6 +297,10 @@ impl App {
                         let count = l.unread_shards;
                         self.push_error(t!("steam_files.appinfo_shards_unread", count = count));
                     }
+                    if l.kept_shards > 0 {
+                        let count = l.kept_shards;
+                        self.push_error(t!("steam_files.appinfo_shards_kept", count = count));
+                    }
                 }
                 // Unlike other files, no appinfo data at all is worth saying: without it the
                 // tags, the last update and many dynamic collections are silently empty. The
@@ -1713,7 +1717,7 @@ mod tests {
                 l.app_meta = Some(Ok(AppMetaLoad {
                     map: HashMap::from([(1, AppMeta::default())]),
                     skipped,
-                    unread_shards: 0,
+                    ..AppMetaLoad::default()
                 }));
                 app.apply_load(l);
                 assert_eq!(app.app_meta.value().unwrap().len(), 1);
@@ -1842,6 +1846,10 @@ mod tests {
                      in it have no tags, last update, features or languages. Click “Refresh” to try again",
                     "2 of Steam’s appinfo files in appcache/appinfo could not be read; the games \
                      in them have no tags, last update, features or languages. Click “Refresh” to try again",
+                    "1 of Steam’s appinfo files in appcache/appinfo could not be read (still using \
+                     the earlier data). Click “Refresh” to try again",
+                    "2 of Steam’s appinfo files in appcache/appinfo could not be read (still using \
+                     the earlier data). Click “Refresh” to try again",
                     "The achievement file of 1 game could not be read. \
                      Click “Refresh” to try again",
                     "The achievement files of 2 games could not be read. \
@@ -1860,6 +1868,8 @@ mod tests {
                     "Steam 的 appinfo 資料（appcache/appinfo.vdf 或 appcache/appinfo 裡的檔案）有 2 款的內容看不懂，已略過；這幾款沒有標籤、最近更新、功能與語言資料", // cjk-ok: zh-TW wording
                     "appcache/appinfo 有 1 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料，可按「重新抓取」再試", // cjk-ok: zh-TW wording
                     "appcache/appinfo 有 2 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料，可按「重新抓取」再試", // cjk-ok: zh-TW wording
+                    "appcache/appinfo 有 1 個 Steam 的 appinfo 檔案讀不到（沿用上次的資料），可按「重新抓取」再試", // cjk-ok: zh-TW wording
+                    "appcache/appinfo 有 2 個 Steam 的 appinfo 檔案讀不到（沿用上次的資料），可按「重新抓取」再試", // cjk-ok: zh-TW wording
                     "有 1 款遊戲的成就統計檔讀不到，可按「重新抓取」再試", // cjk-ok: zh-TW wording
                     "有 2 款遊戲的成就統計檔讀不到，可按「重新抓取」再試", // cjk-ok: zh-TW wording
                     "有 1 款遊戲的成就統計檔讀不到（沿用上次的資料），可按「重新抓取」再試", // cjk-ok: zh-TW wording
@@ -1879,11 +1889,9 @@ mod tests {
                 };
                 for skipped in [1, 2] {
                     send(&mut app, &|l| {
-                        let map = HashMap::new();
                         l.app_meta = Some(Ok(AppMetaLoad {
-                            map,
                             skipped,
-                            unread_shards: 0,
+                            ..AppMetaLoad::default()
                         }));
                     });
                 }
@@ -1891,6 +1899,14 @@ mod tests {
                     send(&mut app, &|l| {
                         l.app_meta = Some(Ok(AppMetaLoad {
                             unread_shards,
+                            ..AppMetaLoad::default()
+                        }));
+                    });
+                }
+                for kept_shards in [1, 2] {
+                    send(&mut app, &|l| {
+                        l.app_meta = Some(Ok(AppMetaLoad {
+                            kept_shards,
                             ..AppMetaLoad::default()
                         }));
                     });

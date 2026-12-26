@@ -74,6 +74,8 @@
     "collection.library": "Entire library",
     "collection.wishlist": "Wishlist",
     "collection.wishlist_unavailable": "Wishlist (unavailable)",
+    "collection.selected_loading": "Selected collection (loading…)",
+    "collection.selected_not_read": "Selected collection (not read)",
     "collection.dynamic": "{name} (dynamic)",
     "collection.dynamic_unsupported": "{name} (dynamic, has unsupported conditions)",
     "collection.dynamic_missing": "{name} (dynamic, {missing})",
@@ -424,8 +426,8 @@
     "game_action.points_shop": "Points Shop",
     "game_action.support": "Steam Support",
     "game_action.more": "More Steam actions",
-    "game_action.unavailable": "\"{action}\" is not available for this game now",
-    "game_action.not_done": "Could not do \"{action}\": {error}",
+    "game_action.unavailable": "“{action}” is not available for this game now",
+    "game_action.not_done": "Could not do “{action}”: {error}",
     "game_action.no_folder": "The install folder of this game was not found",
     "game_action.shortcut_created": "Desktop shortcut created: {path}",
     "game_action.no_desktop": "The desktop folder was not found",
@@ -438,6 +440,10 @@
     "steam_files.appinfo_shards_unread": {
         "one": "{count} of Steam’s appinfo files in appcache/appinfo could not be read; the games in it have no tags, last update, features or languages. Click “Refresh” to try again",
         "other": "{count} of Steam’s appinfo files in appcache/appinfo could not be read; the games in them have no tags, last update, features or languages. Click “Refresh” to try again"
+    },
+    "steam_files.appinfo_shards_kept": {
+        "one": "{count} of Steam’s appinfo files in appcache/appinfo could not be read (still using the earlier data). Click “Refresh” to try again",
+        "other": "{count} of Steam’s appinfo files in appcache/appinfo could not be read (still using the earlier data). Click “Refresh” to try again"
     },
     "steam_files.appinfo_missing": "Steam’s appinfo data was not found (neither appcache/appinfo.vdf nor the files in appcache/appinfo), so there are no tags, last update, features or languages, and dynamic collections that need them cannot be worked out",
     "steam_files.not_read": "Could not read {path}: {error}",

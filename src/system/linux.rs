@@ -109,6 +109,10 @@ pub(crate) const HAS_SHORTCUTS: bool = true;
 /// The extension of a shortcut's file: a desktop entry.
 pub(crate) const SHORTCUT_EXTENSION: &str = "desktop";
 
+/// The longest name of a shortcut in bytes, so that the number and the extension fit into the 255
+/// that file systems allow.
+pub(crate) const MAX_SHORTCUT_BYTES: usize = 200;
+
 /// Creates the file of a shortcut; an error when the name is taken. Desktops start only one that
 /// may be executed.
 pub(crate) fn create_shortcut(path: &Path) -> io::Result<File> {

@@ -72,6 +72,8 @@
     "collection.library": "ライブラリ全体",
     "collection.wishlist": "ウィッシュリスト",
     "collection.wishlist_unavailable": "ウィッシュリスト（取得できません）",
+    "collection.selected_loading": "選択中のコレクション（読み込み中…）",
+    "collection.selected_not_read": "選択中のコレクション（読み取れていません）",
     "collection.dynamic": "{name}（動的）",
     "collection.dynamic_unsupported": "{name}（動的、非対応の条件あり）",
     "collection.dynamic_missing": "{name}（動的、{missing}）",
@@ -413,6 +415,9 @@
     },
     "steam_files.appinfo_shards_unread": {
         "other": "appcache/appinfo にある Steam の appinfo ファイルのうち {count} 個を読み取れませんでした。その中のゲームにはタグ、最終更新、機能、言語の情報がありません。「再取得」を押すともう一度試します"
+    },
+    "steam_files.appinfo_shards_kept": {
+        "other": "appcache/appinfo にある Steam の appinfo ファイルのうち {count} 個を読み取れませんでした（前回のデータを使います）。「再取得」を押すともう一度試します"
     },
     "steam_files.appinfo_missing": "Steam の appinfo データが見つかりません（appcache/appinfo.vdf も appcache/appinfo 内のファイルもありません）。タグ、最終更新、機能、言語の情報がなく、それらを使う動的コレクションも計算できません",
     "steam_files.not_read": "{path} を読み取れませんでした：{error}",

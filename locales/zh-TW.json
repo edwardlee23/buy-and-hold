@@ -72,6 +72,8 @@
     "collection.library": "整個收藏庫",
     "collection.wishlist": "願望清單",
     "collection.wishlist_unavailable": "願望清單（無法取得）",
+    "collection.selected_loading": "選取的收藏（載入中…）",
+    "collection.selected_not_read": "選取的收藏（沒有讀到）",
     "collection.dynamic": "{name}（動態）",
     "collection.dynamic_unsupported": "{name}（動態，含不支援的條件）",
     "collection.dynamic_missing": "{name}（動態，{missing}）",
@@ -364,7 +366,7 @@
     "wishlist.fetch_failed": "取得願望清單失敗：{error}",
     "wishlist.failed_recently": "願望清單先前抓取失敗，1 天內不重試",
     "filter.not_applied": "篩選條件無法套用：{error}",
-    "store.steam_not_opened": "無法在Steam 應用程式開啟商店頁：{error}",
+    "store.steam_not_opened": "無法在 Steam 應用程式開啟商店頁：{error}",
     "store.library_not_opened": "無法在 Steam 收藏庫開啟遊戲：{error}",
     "store.browser_not_opened": "無法在瀏覽器開啟商店頁：{error}",
     "news.not_opened": "無法在瀏覽器開啟新聞：{error}",
@@ -413,6 +415,9 @@
     },
     "steam_files.appinfo_shards_unread": {
         "other": "appcache/appinfo 有 {count} 個 Steam 的 appinfo 檔案讀不到；裡面的遊戲沒有標籤、最近更新、功能與語言資料，可按「重新抓取」再試"
+    },
+    "steam_files.appinfo_shards_kept": {
+        "other": "appcache/appinfo 有 {count} 個 Steam 的 appinfo 檔案讀不到（沿用上次的資料），可按「重新抓取」再試"
     },
     "steam_files.appinfo_missing": "找不到 Steam 的 appinfo 資料（appcache/appinfo.vdf 與 appcache/appinfo 裡的檔案都沒有）：沒有標籤、最近更新、功能與語言資料，要用到它們的動態收藏也算不出來",
     "steam_files.not_read": "讀取 {path} 失敗：{error}",

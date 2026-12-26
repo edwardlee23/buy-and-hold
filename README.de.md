@@ -152,7 +152,7 @@ Dies sind die Schritte unter Windows; was unter Linux und macOS anders ist, steh
 npm ci
 npm run tauri dev      # App starten; Änderungen am Frontend werden sofort neu geladen
 npm run installer      # Installationsprogramm lokal bauen, Ausgabe in target\release\bundle\nsis\
-npm run check          # alle Prüfungen, die die CI ausführt
+npm run check          # alle Prüfungen, die die CI unter Windows ausführt
 ```
 
 Die App schreibt nie in den Steam-Ordner. Dein Steam-Web-API-Schlüssel wird nur in der Windows-Anmeldeinformationsverwaltung gespeichert.

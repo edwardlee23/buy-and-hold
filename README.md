@@ -152,7 +152,7 @@ These are the steps on Windows; [AGENTS.md](AGENTS.md) says what differs on Linu
 npm ci
 npm run tauri dev      # run the app; frontend changes reload at once
 npm run installer      # build an installer locally into target\release\bundle\nsis\
-npm run check          # every check CI runs
+npm run check          # every check CI runs on Windows
 ```
 
 The app never writes to the Steam folder. Your Steam Web API key is stored only in the Windows Credential Manager.

@@ -152,7 +152,7 @@ $key.Close()
 npm ci
 npm run tauri dev      # アプリを実行。フロントエンドの変更はすぐに反映される
 npm run installer      # インストーラーを手元でビルド。出力先は target\release\bundle\nsis\
-npm run check          # CI が実行するすべてのチェック
+npm run check          # CI が Windows で実行するすべてのチェック
 ```
 
 アプリが Steam フォルダーに書き込むことはありません。Steam Web API キーの保存先は Windows の資格情報マネージャーだけです。

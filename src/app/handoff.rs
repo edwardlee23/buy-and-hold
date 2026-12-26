@@ -232,7 +232,7 @@ mod tests {
         for (lang, want) in [
             (
                 Lang::En,
-                "Could not do \"Create desktop shortcut\": no thread",
+                "Could not do “Create desktop shortcut”: no thread",
             ),
             (Lang::ZhTw, "無法「建立桌面捷徑」：no thread"), // cjk-ok: zh-TW wording
         ] {
@@ -343,7 +343,7 @@ mod tests {
         let unread = |what: &str, path: &Path| {
             let lines = open();
             let want = format!(
-                "Could not do \"Open install folder\": Could not {what} {}: ",
+                "Could not do “Open install folder”: Could not {what} {}: ",
                 path.display()
             );
             assert!(lines.len() == 1 && lines[0].starts_with(&want), "{lines:?}");

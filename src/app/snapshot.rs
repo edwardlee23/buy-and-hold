@@ -347,7 +347,7 @@ impl App {
             },
             collections: collection_entries(&menu),
             shown: Shown {
-                label: choice_label(&shown, menu.collections),
+                label: choice_label(&shown, menu.collections, self.collections.is_loading()),
                 choice: shown,
             },
             sort: s
@@ -491,6 +491,33 @@ mod tests {
         assert!(!json.to_string().contains("test-key"));
         app.key = Source::Unavailable(Reason::NoKey);
         assert_eq!(ui(&app)["has_key"], false);
+    }
+
+    /// Until the collections are read, or when they cannot be, the name of the selected one is not
+    /// known: the button says so and never shows Steam's id.
+    #[test]
+    fn the_id_of_a_collection_is_never_its_label() {
+        with_lang(Lang::En, || {
+            let (mut app, _jobs, _ev) = app();
+            let mut named = col("uc-AbC123xyz", &[1, 2], false);
+            named.name = "My favourites".into();
+            app.settings.collection = CollectionChoice::One(named.id.clone());
+            let mut label = |collections| {
+                app.collections = collections;
+                app.rebuild_all(false);
+                ui(&app)["shown"]["label"].as_str().unwrap().to_string()
+            };
+            let not_read = "Selected collection (not read)";
+            assert_eq!(
+                label(Source::Loading { last: None }),
+                "Selected collection (loading…)"
+            );
+            assert_eq!(label(Source::failed("locked")), not_read);
+            assert_eq!(label(Source::Unavailable(Reason::NoSteam)), not_read);
+            assert_eq!(label(Source::Ready(vec![named.clone()])), "My favourites");
+            let last = Some(vec![named.clone()]);
+            assert_eq!(label(Source::Loading { last }), "My favourites");
+        });
     }
 
     #[test]

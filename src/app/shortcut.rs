@@ -8,9 +8,10 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::files::is_taken;
-use crate::system::{SHORTCUT_EXTENSION, create_shortcut, shortcut_text};
+use crate::system::{MAX_SHORTCUT_BYTES, SHORTCUT_EXTENSION, create_shortcut, shortcut_text};
 
-/// The longest name in characters, so that the number and the extension always fit too.
+/// The longest name in characters, so that the number and the extension always fit too. Where the
+/// system counts bytes, MAX_SHORTCUT_BYTES holds as well.
 const MAX_NAME: usize = 100;
 
 /// Names Windows keeps for devices, with any extension.
@@ -78,13 +79,15 @@ impl Shortcut {
         shortcut_text(name, &self.url, icon)
     }
 
-    /// The game's name without what Windows does not allow in a file name.
+    /// The game's name without what Windows does not allow in a file name, and without dots in front.
     fn file_name(&self) -> String {
         let allowed = |c: &char| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c);
         let name: String = self.name.chars().filter(allowed).collect();
         let words: Vec<&str> = name.split_whitespace().collect();
-        let name: String = words.join(" ").chars().take(MAX_NAME).collect();
-        let name = name.trim_end();
+        let name = words.join(" ");
+        // A file whose name starts with a dot is hidden on Linux.
+        let name = name.trim_start_matches(['.', ' ']);
+        let name = shorten(name, MAX_SHORTCUT_BYTES);
         if name.is_empty() || is_device(name) {
             format!("Steam {}", self.appid)
         } else {
@@ -106,6 +109,17 @@ fn fill(
         let _ = std::fs::remove_file(path);
     }
     written
+}
+
+/// The start of the name that has at most MAX_NAME characters and max_bytes bytes, without a blank
+/// at its end.
+fn shorten(name: &str, max_bytes: usize) -> &str {
+    let ends = name.char_indices().map(|(i, c)| i + c.len_utf8());
+    let end = ends
+        .take(MAX_NAME)
+        .take_while(|end| *end <= max_bytes)
+        .last();
+    name[..end.unwrap_or(0)].trim_end()
 }
 
 fn is_device(name: &str) -> bool {
@@ -269,12 +283,41 @@ pub(super) mod tests {
         assert!(!gone.exists());
     }
 
+    /// 120 characters of three bytes each, as in a Chinese name: Linux allows 255 bytes, with the
+    /// number and the extension.
+    #[test]
+    fn a_long_name_in_any_script_fits() {
+        let name = "\u{5b57}".repeat(120);
+        assert_eq!(shorten(&name, usize::MAX), "\u{5b57}".repeat(MAX_NAME));
+        assert_eq!(shorten(&name, 200), "\u{5b57}".repeat(66));
+        assert_eq!(shorten(&name, 198), "\u{5b57}".repeat(66));
+        assert_eq!(shorten("ab\u{5b57}", 4), "ab");
+        assert_eq!(shorten("ab c", 3), "ab");
+        assert_eq!(shorten("ab", 2), "ab");
+        if !HAS_SHORTCUTS {
+            return;
+        }
+        let dir = TempFolder::new("long");
+        for _ in 0..2 {
+            shortcut(&name).write(&dir.0).unwrap();
+        }
+        let files = dir.files();
+        assert_eq!(files.len(), 2);
+        #[cfg(target_os = "linux")]
+        assert!(files.iter().all(|f| f.len() <= 255), "{files:?}");
+    }
+
     #[test]
     fn the_name_is_one_windows_allows() {
         let long = "x".repeat(MAX_NAME);
         for (name, want) in [
             ("Sample: The \"Game\"?", "Sample The Game"),
-            ("..\\..\\a/b|<c>*", "....abc"),
+            ("..\\..\\a/b|<c>*", "abc"),
+            // A name that starts with a dot is a hidden file on Linux.
+            (".hack//Sample", "hackSample"),
+            (". . x.y", "x.y"),
+            ("...", "Steam 620"),
+            (".con", "Steam 620"),
             ("  a \t :  b\n", "a b"),
             ("Sample\u{2122} 2", "Sample\u{2122} 2"),
             ("", "Steam 620"),
