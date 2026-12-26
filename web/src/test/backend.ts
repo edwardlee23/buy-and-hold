@@ -5,6 +5,7 @@ import type {
     AchievementOrder,
     Acted,
     Action,
+    AutomaticBackup,
     Details,
     DlcList,
     GameActionItem,
@@ -57,6 +58,7 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
                 { code: "DE", name: "歐元區（€）" }, // cjk-ok: zh-TW sample state
             ],
             auto_check: true,
+            automatic_backup: true,
         },
         loading: false,
         layout: "Table",
@@ -457,6 +459,7 @@ type Commands = {
     import_notes?: (args: { path: string }) => string;
     backup_path?: () => string;
     export_backup?: (args: { path: string }) => string;
+    automatic_backups?: () => AutomaticBackup[];
     check_backup?: (args: { path: string }) => string[];
     restore_backup?: () => string;
     set_key?: (args: { key: string }) => void;

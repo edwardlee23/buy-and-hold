@@ -22,6 +22,7 @@ const COMMANDS: &[&str] = &[
     "finish_close",
     "backup_path",
     "export_backup",
+    "automatic_backups",
     "check_backup",
     "restore_backup",
     "get_update",

@@ -59,7 +59,7 @@ fn changes<K: Hash + Eq>(
 
 impl App {
     /// All current data; when one database cannot be read there is no backup, so it never looks complete while data is missing.
-    fn collect_backup(&self) -> Result<Backup, String> {
+    pub(super) fn collect_backup(&self) -> Result<Backup, String> {
         let store = (self.note_store.as_ref()).ok_or_else(|| t!("notes.file_not_open"))?;
         Ok(Backup {
             app_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -72,6 +72,22 @@ impl App {
         })
     }
 
+    /// An error when the settings are only defaults because the user's could not be read at the
+    /// start: a backup would look complete without them.
+    pub(super) fn settings_are_the_users(&self) -> Result<(), String> {
+        match &self.settings_loss {
+            None | Some(SettingsLoss::Partial) => Ok(()),
+            Some(SettingsLoss::Unread(None)) => Err(t!("backup.settings_unread")),
+            Some(SettingsLoss::Unread(Some(original))) => Err(t!(
+                "backup.settings_unread_saved",
+                path = original.display()
+            )),
+            Some(SettingsLoss::Corrupt(original)) => {
+                Err(t!("backup.settings_corrupt", path = original.display()))
+            }
+        }
+    }
+
     /// Backs up all data to path; returns the result shown in the window.
     /// `installed_steam` is refused in addition to the App's own Steam folder.
     pub fn export_backup(
@@ -79,20 +95,11 @@ impl App {
         path: &Path,
         installed_steam: Option<&Path>,
     ) -> Result<String, String> {
+        self.settings_are_the_users()?;
         let path_shown = path.display();
         let done = match &self.settings_loss {
-            None => t!("backup.done", path = path_shown),
             Some(SettingsLoss::Partial) => t!("backup.done_partly", path = path_shown),
-            Some(SettingsLoss::Unread(None)) => return Err(t!("backup.settings_unread")),
-            Some(SettingsLoss::Unread(Some(original))) => {
-                return Err(t!(
-                    "backup.settings_unread_saved",
-                    path = original.display()
-                ));
-            }
-            Some(SettingsLoss::Corrupt(original)) => {
-                return Err(t!("backup.settings_corrupt", path = original.display()));
-            }
+            _ => t!("backup.done", path = path_shown),
         };
         export_file(path, &self.steam_roots(installed_steam), || {
             self.collect_backup()?.to_json()
@@ -285,6 +292,7 @@ impl App {
         let before = i18n::lang();
         i18n::apply(self.settings.language);
         self.settings_loss = None;
+        self.retry_automatic_backup();
         self.restored_choice = Some(self.settings.collection.clone());
         let listed = !self.accounts.is_empty();
         let usable = self
@@ -318,7 +326,7 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::Arc;
     use std::sync::mpsc::Receiver;
 
@@ -348,14 +356,14 @@ mod tests {
         CREATE TRIGGER no AFTER INSERT ON notes BEGIN INSERT INTO child VALUES (1); END";
 
     /// One computer: its data is in its own temporary folder; removed when it leaves scope.
-    struct Pc {
-        app: App,
+    pub(in crate::app) struct Pc {
+        pub app: App,
         jobs: Receiver<Job>,
         dir: PathBuf,
     }
 
     impl Pc {
-        fn new(tag: &str) -> Pc {
+        pub fn new(tag: &str) -> Pc {
             Pc::with_id(tag, None)
         }
 
@@ -384,11 +392,11 @@ mod tests {
             Pc { app, jobs, dir }
         }
 
-        fn file(&self, name: &str) -> PathBuf {
+        pub fn file(&self, name: &str) -> PathBuf {
             self.dir.join(name)
         }
 
-        fn note(&mut self, account: u32, appid: u32, text: &str, at: i64) {
+        pub fn note(&mut self, account: u32, appid: u32, text: &str, at: i64) {
             let note = Note {
                 text: text.into(),
                 ..Note::default()
@@ -431,13 +439,13 @@ mod tests {
         }
 
         /// A backup of this computer, saved as name.
-        fn back_up(&self, name: &str) -> PathBuf {
+        pub fn back_up(&self, name: &str) -> PathBuf {
             let path = self.file(name);
             self.app.export_backup(&path, None).unwrap();
             path
         }
 
-        fn restore(&mut self, path: &Path) -> Result<String, String> {
+        pub fn restore(&mut self, path: &Path) -> Result<String, String> {
             self.app.check_backup(path, None)?;
             self.app.restore_backup()
         }
@@ -452,7 +460,7 @@ mod tests {
         }
 
         /// Everything in the three files (without the backup time).
-        fn content(&self) -> serde_json::Value {
+        pub fn content(&self) -> serde_json::Value {
             let mut b = self.app.collect_backup().unwrap();
             b.created_at = 0;
             b.settings = load_settings(&self.app.paths.settings);
@@ -460,7 +468,7 @@ mod tests {
         }
 
         /// Adds something to the database through another connection that makes writes fail.
-        fn sabotage(&self, db: &str, sql: &str) {
+        pub fn sabotage(&self, db: &str, sql: &str) {
             let conn = Connection::open(self.file(db)).unwrap();
             conn.execute_batch(sql).unwrap();
         }
@@ -475,7 +483,7 @@ mod tests {
     }
 
     /// A computer with data for two accounts, whose clock was ahead on one day.
-    fn used(tag: &str) -> Pc {
+    pub(in crate::app) fn used(tag: &str) -> Pc {
         let mut pc = Pc::new(tag);
         pc.note(1, 1, "  Great ending \u{e9}\u{2713}\nsecond line ", 100);
         pc.app.save_note(

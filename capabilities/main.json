@@ -27,6 +27,7 @@
         "allow-finish-close",
         "allow-backup-path",
         "allow-export-backup",
+        "allow-automatic-backups",
         "allow-check-backup",
         "allow-restore-backup",
         "allow-get-update",

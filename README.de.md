@@ -118,12 +118,15 @@ Bei diesem Weg sehen danach gestartete Programme die Änderung erst, wenn du dic
   - `computer-id` enthält eine Zufallszahl, an der die App erkennt, welche Spielzeit-Aufzeichnungen in einer Sicherung von diesem Computer stammen. Sie sagt nichts über dich oder den Computer aus; lass die Datei an ihrem Platz, wenn du die anderen Dateien verschiebst.
   - `settings.json` enthält die Einstellungen und Ansichten; ohne diese Datei startet die App mit den Standardeinstellungen.
   - `before-restore-<Datum-Uhrzeit>.json` ist die Kopie deiner Daten, die vor jeder Wiederherstellung gespeichert wird; lösche sie selbst, wenn du sie nicht mehr brauchst.
+  - `backups\` enthält die Sicherungen, die die App selbst anlegt (siehe unten).
 - Die Dateien von WebView2 liegen in `%LOCALAPPDATA%\buy-and-hold\webview\` und können gelöscht werden.
 - Wenn du die App deinstallierst, bleibt all das erhalten.
 
 ### Sichern und Wiederherstellen
 
 „Sicherung …“ speichert die Notizen, die eigenen Tags, die Zielpreise sowie die Spielzeit- und Preisaufzeichnungen aller Accounts, die Einstellungen und die Ansichten in einer Datei. Die Datei enthält keinen API-Schlüssel, aber die Steam-Account-IDs und alle Notiztexte, die du geschrieben hast: Teile sie nicht öffentlich. Kopiere die `.sqlite`-Dateien nicht, während die App läuft, denn gerade erst geschriebene Daten könnten fehlen.
+
+Die App legt eine solche Sicherung auch selbst an, höchstens einmal am Tag und nur, wenn sich etwas geändert hat, und zwar in `%LOCALAPPDATA%\buy-and-hold\data\backups\`. Sie behält jeweils die neueste der letzten 7 Tage und der letzten 12 Monate, für die es eine gibt, und löscht die älteren. „Sicherung …“ listet sie unter „Automatische Sicherung“ auf: Wähle ein Datum und dann „Datei prüfen“. In „Einstellungen …“ kannst du das ausschalten. Diese Sicherungen liegen auf demselben Datenträger wie deine Daten. Lege deshalb ab und zu auch selbst eine an und bewahre sie an einem anderen Ort auf.
 
 Zum Wiederherstellen wähle „Datei prüfen“, um zu sehen, was die Sicherung enthält, und dann „Wiederherstellen“:
 
