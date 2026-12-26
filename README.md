@@ -126,7 +126,7 @@ Programs started after that see the change once you sign out and in again; the d
 
 "Backup…" saves the notes, your own tags, the target prices, the play time and price records of every account, the settings and the views in one file. The file has no API key, but it has the Steam account IDs and every remark you wrote: do not share it publicly. Do not copy the `.sqlite` files while the app runs, as data written a moment ago could be missing.
 
-The app also makes such a backup by itself, at most one a day and only when something changed, in `%LOCALAPPDATA%\buy-and-hold\data\backups\`. It keeps the newest of each of the last 7 days and of each of the last 12 months that have one, and deletes the older ones. "Backup…" lists them under "Automatic backup": pick a date, then "Check file". You can turn this off in "Settings…". These backups are on the same disk as your data, so also make one by hand from time to time and keep it somewhere else.
+The app also makes such a backup by itself, at most one a day and only when something changed, in `%LOCALAPPDATA%\buy-and-hold\data\backups\`. It keeps the newest of each of the last 7 days and of each of the last 12 months that have one, and also the largest one, and deletes the others. "Backup…" lists them under "Automatic backup": pick a date, then "Check file". You can turn this off in "Settings…". These backups are on the same disk as your data, so also make one by hand from time to time and keep it somewhere else.
 
 To restore, choose "Check file" to see what the backup holds, then "Restore":
 

@@ -9,8 +9,11 @@
 //! counted or deleted, and old ones are deleted only after a new one is on the disk and was found
 //! to be one that can be restored. How many are kept counts days and months that have a backup,
 //! not the time that has passed: after a year without the app, or with a wrong clock, the old
-//! backups are still there.
+//! backups are still there. The largest one is kept too: after a damaged database was set aside, or
+//! many notes were deleted, the small backups that follow would otherwise push out the last full
+//! one within days.
 
+use std::cmp::Reverse;
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
@@ -45,8 +48,16 @@ fn made_at(name: &str) -> Option<NaiveDateTime> {
     (file_name(made) == name).then_some(made)
 }
 
+/// An automatic backup in the folder.
+#[derive(Clone, Copy)]
+struct Stored {
+    made: NaiveDateTime,
+    /// None when it could not be read: the file may be the largest, so it is not deleted.
+    size: Option<u64>,
+}
+
 /// The automatic backups in the folder, the newest first; none when there is no folder yet.
-fn stored(folder: &Path) -> io::Result<Vec<NaiveDateTime>> {
+fn stored(folder: &Path) -> io::Result<Vec<Stored>> {
     let entries = match std::fs::read_dir(folder) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
         entries => entries?,
@@ -55,10 +66,12 @@ fn stored(folder: &Path) -> io::Result<Vec<NaiveDateTime>> {
     for entry in entries {
         let entry = entry?;
         if entry.file_type()?.is_file() {
-            found.extend(entry.file_name().to_str().and_then(made_at));
+            let size = entry.metadata().ok().map(|m| m.len());
+            let made = entry.file_name().to_str().and_then(made_at);
+            found.extend(made.map(|made| Stored { made, size }));
         }
     }
-    found.sort_unstable_by(|a, b| b.cmp(a));
+    found.sort_unstable_by_key(|file| Reverse(file.made));
     Ok(found)
 }
 
@@ -73,19 +86,22 @@ fn is_new<T: PartialEq>(seen: &mut Vec<T>, value: T, limit: usize) -> bool {
 }
 
 /// Which of the backups (the newest first) are no longer kept.
-fn outdated(stored: &[NaiveDateTime], today: NaiveDate) -> Vec<NaiveDateTime> {
-    let ahead = stored.partition_point(|made| made.date() > today);
+fn outdated(stored: &[Stored], today: NaiveDate) -> Vec<NaiveDateTime> {
+    let ahead = stored.partition_point(|file| file.made.date() > today);
     if ahead > 0 && stored.len() <= KEPT_WITH_WRONG_CLOCK {
         return Vec::new();
     }
     let (mut days, mut months) = (Vec::new(), Vec::new());
-    let mut old = stored[ahead..].to_vec();
-    old.retain(|made| {
+    let past = &stored[ahead..];
+    // Of equal ones the last is taken: from the oldest on, that is the newest.
+    let largest = (past.iter().rev().max_by_key(|file| file.size)).map(|file| file.made);
+    let mut old = past.to_vec();
+    old.retain(|&Stored { made, size }| {
         let of_day = is_new(&mut days, made.date(), DAYS);
         let of_month = is_new(&mut months, (made.year(), made.month()), MONTHS);
-        !of_day && !of_month
+        !of_day && !of_month && Some(made) != largest && size.is_some()
     });
-    old
+    old.into_iter().map(|file| file.made).collect()
 }
 
 /// One automatic backup in the backup window.
@@ -103,7 +119,7 @@ pub fn automatic_backups(folder: &Path) -> Result<Vec<AutomaticBackupItem>, Stri
         path: folder.join(file_name(made)).display().to_string(),
         date: made.format("%Y-%m-%d %H:%M").to_string(),
     };
-    Ok(stored.into_iter().map(item).collect())
+    Ok(stored.into_iter().map(|file| item(file.made)).collect())
 }
 
 /// What App remembers about automatic backups while it runs.
@@ -133,8 +149,8 @@ impl AutomaticBackup {
         let restorable = Backup::parse(json.as_bytes()).map(drop);
         let files = stored(&self.folder).map_err(|e| e.to_string())?;
         // One that cannot be read counts as different: another backup is the safe side.
-        let unchanged = files.first().is_some_and(|&newest| {
-            std::fs::read(self.folder.join(file_name(newest)))
+        let unchanged = files.first().is_some_and(|newest| {
+            std::fs::read(self.folder.join(file_name(newest.made)))
                 .is_ok_and(|old| same_but_time(&old, json.as_bytes()))
         });
         if !unchanged {
@@ -195,7 +211,7 @@ impl App {
     ) -> Result<Option<AutomaticBackup>, String> {
         let folder = self.backup_folder();
         let files = stored(&folder).map_err(|e| e.to_string())?;
-        if files.iter().any(|file| file.date() == made.date()) {
+        if files.iter().any(|file| file.made.date() == made.date()) {
             return Ok(None);
         }
         self.settings_are_the_users()?;
@@ -242,6 +258,26 @@ mod tests {
 
     fn days(texts: &[&str]) -> Vec<NaiveDateTime> {
         texts.iter().map(|text| day(text)).collect()
+    }
+
+    /// Backups of one size.
+    fn sized(made: &[NaiveDateTime], size: u64) -> Vec<Stored> {
+        let size = Some(size);
+        made.iter().map(|&made| Stored { made, size }).collect()
+    }
+
+    fn times(stored: &[Stored]) -> Vec<NaiveDateTime> {
+        stored.iter().map(|file| file.made).collect()
+    }
+
+    /// Makes a backup of this size on each of the days and deletes the old ones after it.
+    fn daily(stored: &mut Vec<Stored>, days: impl Iterator<Item = NaiveDate>, size: u64) {
+        for today in days {
+            let made = today.and_hms_opt(10, 0, 0).unwrap();
+            stored.insert(0, sized(&[made], size)[0]);
+            let old = outdated(stored, today);
+            stored.retain(|file| !old.contains(&file.made));
+        }
     }
 
     /// A computer whose folder of automatic backups is in its own temporary folder.
@@ -357,12 +393,8 @@ mod tests {
     #[test]
     fn a_year_of_daily_backups_leaves_seven_days_and_twelve_months() {
         let first: NaiveDate = "2026-01-01".parse().unwrap();
-        let mut stored: Vec<NaiveDateTime> = Vec::new();
-        for today in first.iter_days().take(400) {
-            stored.insert(0, today.and_hms_opt(10, 0, 0).unwrap());
-            let old = outdated(&stored, today);
-            stored.retain(|made| !old.contains(made));
-        }
+        let mut stored = Vec::new();
+        daily(&mut stored, first.iter_days().take(400), 5);
         let want = days(&[
             "2027-02-04",
             "2027-02-03",
@@ -382,7 +414,39 @@ mod tests {
             "2026-04-30",
             "2026-03-31",
         ]);
-        assert_eq!(stored, want);
+        assert_eq!(times(&stored), want);
+    }
+
+    /// As after a damaged database was set aside: the small backups must not push out the last full
+    /// one, which is not the newest of its month.
+    #[test]
+    fn the_largest_is_kept_until_the_data_has_grown_past_it() {
+        let first: NaiveDate = "2026-12-01".parse().unwrap();
+        let mut days = first.iter_days();
+        let mut stored = Vec::new();
+        let last_full = day("2026-12-10");
+        daily(&mut stored, days.by_ref().take(10), 1000);
+        daily(&mut stored, days.by_ref().take(60), 10);
+        let full: Vec<Stored> = (stored.iter().copied())
+            .filter(|file| file.size == Some(1000))
+            .collect();
+        assert_eq!(times(&full), [last_full]);
+        // Seven days, the ends of two months and the full one.
+        assert_eq!(stored.len(), 10);
+        daily(&mut stored, days.by_ref().take(1), 1000);
+        assert!(!times(&stored).contains(&last_full), "as large as it");
+        assert_eq!(stored.len(), 9);
+    }
+
+    #[test]
+    fn one_of_unknown_size_is_not_deleted() {
+        let days: Vec<_> = (1..=10).map(|d| day(&format!("2026-12-{d:02}"))).collect();
+        let mut stored = sized(&days, 5);
+        stored.reverse();
+        let today = day("2026-12-10").date();
+        assert_eq!(outdated(&stored, today), [days[2], days[1], days[0]]);
+        stored[8].size = None;
+        assert_eq!(outdated(&stored, today), [days[2], days[0]]);
     }
 
     /// Days and months without a backup do not count, however long they are.
@@ -405,6 +469,7 @@ mod tests {
         stored.insert(1, second);
         let mut want = days(&["2024-06-29", "2024-06-01", "2020-01-01"]);
         want.insert(0, second);
+        let stored = sized(&stored, 5);
         assert_eq!(outdated(&stored, day("2027-03-05").date()), want);
         let much_later = day("2050-01-01").date();
         assert_eq!(outdated(&stored, much_later), want, "time alone is nothing");
@@ -421,14 +486,19 @@ mod tests {
                 .map(|d| d.and_hms_opt(10, 0, 0).unwrap()),
         );
         assert_eq!(stored.len(), KEPT_WITH_WRONG_CLOCK);
-        assert_eq!(outdated(&stored, last), []);
+        assert_eq!(outdated(&sized(&stored, 5), last), []);
         stored.push(day("2026-01-01"));
-        let old = outdated(&stored, last);
+        let mut files = sized(&stored, 5);
+        // One ahead does not count as the largest: its content may be older than its date.
+        files[0].size = Some(9);
+        files[70].size = Some(7);
+        let old = outdated(&files, last);
+        assert!(!old.contains(&stored[70]), "the largest up to today");
         assert!(!old.is_empty());
         assert!(!old.contains(&ahead), "those ahead are never deleted");
         assert!(!old.contains(&stored[2]), "nor is today's");
         // Without one ahead there is no reason to wait.
-        assert!(!outdated(&stored[2..20], last).is_empty());
+        assert!(!outdated(&files[2..20], last).is_empty());
     }
 
     #[test]
@@ -457,6 +527,20 @@ mod tests {
         assert_eq!(names(&pc), before, "there is one of today");
         start(&mut pc, "2026-12-11");
         let mut want = before[4..].to_vec();
+        want.push(name("2026-12-11"));
+        assert_eq!(names(&pc), want);
+    }
+
+    #[test]
+    fn the_largest_file_stays_in_the_folder() {
+        let mut pc = ready(used("auto-largest"));
+        let before = ten_days();
+        put(&pc, &before);
+        let full = pc.app.backup_folder().join(&before[1]);
+        std::fs::write(full, vec![b' '; 1_000_000]).unwrap();
+        start(&mut pc, "2026-12-11");
+        let mut want = vec![before[1].clone()];
+        want.extend_from_slice(&before[4..]);
         want.push(name("2026-12-11"));
         assert_eq!(names(&pc), want);
     }
