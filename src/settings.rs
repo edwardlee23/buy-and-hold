@@ -172,11 +172,16 @@ fn view_name(name: &str) -> Result<String, String> {
 }
 
 impl Settings {
-    /// Puts the column settings of a file in order: old titles become codes, a width of 0 (how
-    /// versions before hidden_columns left a column out) means hidden, and unknown or repeated
-    /// codes are dropped.
+    /// Puts the column settings of a file in order: old titles become codes, default widths that
+    /// the user did not choose go, a width of 0 (how versions before hidden_columns left a column
+    /// out) means hidden, and unknown or repeated codes are dropped.
     pub fn clean_columns(&mut self) {
-        let widths = upgrade_column_widths(std::mem::take(&mut self.column_widths));
+        let mut widths = upgrade_column_widths(std::mem::take(&mut self.column_widths));
+        // Later versions save only chosen widths, so a file of theirs lacks some of these columns,
+        // and a width that was set to exactly the default stays.
+        if (OLD_DEFAULT_WIDTHS.iter()).all(|(id, _)| widths.contains_key(*id)) {
+            widths.retain(|id, width| !OLD_DEFAULT_WIDTHS.contains(&(id.as_str(), *width)));
+        }
         let (folded, widths): (HashMap<_, _>, HashMap<_, _>) =
             widths.into_iter().partition(|(_, width)| *width == 0);
         self.column_widths = widths;
@@ -606,6 +611,26 @@ const OLD_COLUMN_TITLES: [(&str, &str); 15] = [
     ("自評", "my_rating"),     // cjk-ok: an old Chinese column title
     ("價格", "price"),         // cjk-ok: an old Chinese column title
     ("折扣", "discount"),      // cjk-ok: an old Chinese column title
+];
+
+/// The default widths of these columns in versions before 1.0.0. Those saved the widths of all
+/// columns once one was dragged, so theirs are not all widths that the user chose.
+const OLD_DEFAULT_WIDTHS: [(&str, u16); 15] = [
+    ("thumbnail", 96),
+    ("name", 260),
+    ("score", 60),
+    ("tags", 240),
+    ("rating", 220),
+    ("updated", 95),
+    ("released", 120),
+    ("playtime", 90),
+    ("recent", 150),
+    ("last_played", 95),
+    ("achievements", 120),
+    ("status", 90),
+    ("my_rating", 90),
+    ("price", 190),
+    ("discount", 70),
 ];
 
 /// Columns added since widths are saved under ids; they never had an old title.
@@ -1250,7 +1275,8 @@ mod tests {
 
     /// Loads a settings file with this text; returns its widths, hidden columns and order.
     fn loaded_columns(text: &str) -> (HashMap<String, u16>, Vec<String>, Vec<String>) {
-        let dir = TempDir::new("columns");
+        // A folder for each test that calls this, as they run at the same time.
+        let dir = TempDir::new(&format!("columns-{:?}", std::thread::current().id()));
         let path = dir.0.join("settings.json");
         std::fs::write(&path, text).unwrap();
         let s = load_settings(&path);
@@ -1282,6 +1308,28 @@ mod tests {
         assert_eq!(order[..4], ["thumbnail", "name", "tags", "rating"]);
         assert_eq!(order.len(), columns::COLUMNS.len());
         assert_eq!(order.iter().filter(|id| *id == "tags").count(), 1);
+    }
+
+    /// Versions before 1.0.0 saved the widths of all columns once one was dragged.
+    #[test]
+    fn default_widths_saved_for_every_column_are_dropped_and_chosen_ones_stay() {
+        let saved = |chosen: &[(&str, u16)]| {
+            let mut all = widths(&OLD_DEFAULT_WIDTHS);
+            all.extend(widths(chosen));
+            all
+        };
+        let loaded = |widths: &HashMap<String, u16>| {
+            loaded_columns(&serde_json::json!({"column_widths": widths, "views": []}).to_string())
+        };
+        let (w, hidden, _) = loaded(&saved(&[("name", 300), ("price", 0)]));
+        assert_eq!(w, widths(&[("name", 300)]));
+        assert_eq!(hidden, ["price"]);
+        // Later versions save only the widths that the user chose, one equal to the default too.
+        let mut some = saved(&[("name", 300)]);
+        some.remove("tags");
+        assert_eq!(loaded(&some).0, some);
+        let one = widths(&[("released", 120)]);
+        assert_eq!(loaded(&one).0, one);
     }
 
     #[test]

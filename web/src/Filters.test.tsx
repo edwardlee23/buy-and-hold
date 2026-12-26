@@ -272,3 +272,42 @@ test("the price limit starts at the amount for the store region", async () => {
         expect(backend.actions()).toEqual([{ type: "filter", filter: { price_max: 20_000 } }]),
     );
 });
+
+test.each([
+    ["saved", true],
+    ["not saved", false],
+])("closing the window sends the price limit being typed: %s", async (_, ok) => {
+    const ui = sampleUi({ lang: "en" });
+    ui.filter.price_max = 400;
+    const { backend, user } = await start(ui);
+    backend.replies.act = () => ({ version: backend.version(), ok });
+    await user.click(screen.getByRole("button", { name: "More filters…" }));
+    const price = screen.getByRole("spinbutton", { name: /^Price/ });
+    await user.clear(price);
+    await user.type(price, "150");
+    await act(() => backend.closing());
+    await waitFor(() => expect(backend.count("finish_close")).toBe(1));
+    expect(backend.actions()).toEqual([filter({ price_max: 150 })]);
+});
+
+test("before an update, the price limit being typed is sent and reported as saved", async () => {
+    const ui = sampleUi({ lang: "en" });
+    ui.filter.price_max = 400;
+    const { backend, user } = await start(ui);
+    await user.click(screen.getByRole("button", { name: "More filters…" }));
+    await user.type(screen.getByRole("spinbutton", { name: /^Price/ }), "0");
+    await act(() => backend.flush());
+    await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: true }]));
+    expect(backend.actions()).toEqual([filter({ price_max: 4000 })]);
+});
+
+test("closing the window sends no invalid price limit", async () => {
+    const ui = sampleUi({ lang: "en" });
+    ui.filter.price_max = 400;
+    const { backend, user } = await start(ui);
+    await user.click(screen.getByRole("button", { name: "More filters…" }));
+    await user.type(screen.getByRole("spinbutton", { name: /^Price/ }), ".5");
+    await act(() => backend.closing());
+    await waitFor(() => expect(backend.count("finish_close")).toBe(1));
+    expect(backend.actions()).toEqual([]);
+});

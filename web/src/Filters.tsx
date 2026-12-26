@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { around, SLOT, t } from "./i18n";
 import { Popover } from "./Popover";
 import type { Filter, FilterItem, Option, Run, Ui } from "./types";
-import { useDraft } from "./useDraft";
+import { useDraft, useSavedCheck } from "./useDraft";
 import { type TagPick, useMyTagPick, useTagPick } from "./useTagPick";
 
 type KeysOf<T> = { [K in keyof Filter]: T extends Filter[K] ? K : never }[keyof Filter];
@@ -364,7 +364,7 @@ function Items({
 /**
  * The number field appears only when checked; unchecked means not set. Invalid input reverts to the
  * value before editing began, shown once the field loses focus. With whenLeft nothing is sent while
- * typing: only a new valid number, on Enter or when the field is left.
+ * typing: only a new valid number, on Enter, when the field is left or before the app ends.
  */
 export function OptionalNumber({
     text,
@@ -394,10 +394,17 @@ export function OptionalNumber({
     const [edit, setEdit] = useState<{ text: string; from: number; next: number | null } | null>(
         null,
     );
+    /** A new valid number that is sent only when the field is left. */
+    const held = whenLeft && edit && edit.next !== shown ? edit.next : null;
     leave.current = () => {
-        if (whenLeft && edit && edit.next !== null && edit.next !== shown) change(edit.next);
+        if (held !== null) change(held);
         setEdit(null);
     };
+    // The window can close with the focus still in the field.
+    useSavedCheck(
+        () => held === null,
+        () => leave.current(),
+    );
     const [label, unit] = around(text).map((part) => part.trim()) as [string, string];
     return (
         <div className="inline">

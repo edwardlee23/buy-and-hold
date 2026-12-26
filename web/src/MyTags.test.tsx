@@ -186,3 +186,32 @@ test("a tag is renamed, and deleted only after the number of games is shown", as
         ]),
     );
 });
+
+test("a name typed on while the tag before is being saved stays", async () => {
+    const { backend, user } = await tagged([]);
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    const panel = within(await screen.findByRole("complementary"));
+    const field = panel.getByRole<HTMLInputElement>("combobox", { name: ADD });
+    await user.type(field, "Co");
+    const release = backend.hold("act");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(backend.actions()).toEqual([save({ add_tags: ["Co"] })]));
+    enter(field, "op");
+    await act(async () => release());
+    expect(field.value).toBe("Coop");
+});
+
+test("the question before deleting a tag goes away when its number of games changes", async () => {
+    const { backend, user } = await start();
+    await user.click(screen.getByRole("button", { name: FILTER }));
+    await user.click(screen.getByRole("button", { name: MANAGE }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.click(dialog.getByRole("button", { name: "刪除自訂標籤Deck" })); // cjk-ok: zh-TW wording
+    expect(dialog.getByRole("alert").textContent).toContain("1 款"); // cjk-ok: zh-TW wording
+    const ui = structuredClone(backend.state.ui);
+    for (const tag of ui.my_tags) tag.games += 5;
+    backend.state.ui = ui;
+    await act(() => backend.changed(false));
+    await dialog.findByText(/6 款/); // cjk-ok: zh-TW wording
+    expect(dialog.queryByRole("alert")).toBeNull();
+});

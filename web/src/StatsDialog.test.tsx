@@ -86,3 +86,17 @@ test('the note on "includes earlier" names the period', async () => {
         expect(await within(dialog).findByText(text)).toBeTruthy();
     }
 });
+
+test("an old period that fails late does not show its reason over the current one", async () => {
+    const { backend, user, dialog } = await open();
+    backend.replies.get_stats = ({ period }) => {
+        if (period === "days90") throw "reading failed";
+        return yearly;
+    };
+    const release = backend.hold("get_stats");
+    await user.click(within(dialog).getByRole("button", { name: "近 90 天" })); // cjk-ok: zh-TW wording
+    await user.click(within(dialog).getByRole("button", { name: "近一年" })); // cjk-ok: zh-TW wording
+    await within(dialog).findByText("120.0 小時", { selector: "strong" }); // cjk-ok: zh-TW wording
+    await act(async () => release());
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+});
