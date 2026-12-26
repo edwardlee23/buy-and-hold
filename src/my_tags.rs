@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::cmp_tag_names;
 use crate::t;
+use crate::undo::{Key, Row, Rows};
 
 /// Longest name, in characters.
 pub const NAME_MAX: usize = 40;
@@ -77,14 +78,76 @@ pub fn rows(conn: &Connection, account: Option<u32>) -> rusqlite::Result<Vec<Tag
 }
 
 pub fn load(conn: &Connection, account: u32) -> rusqlite::Result<TagMap> {
+    let rows = rows(conn, Some(account))?;
+    Ok(collect(rows.into_iter().map(|row| (row.appid, row.name))))
+}
+
+/// The tags in rows that were read already.
+pub fn by_game(rows: Rows<Stored>) -> TagMap {
+    collect(rows.into_iter().map(|((appid, _), row)| (appid, row.name)))
+}
+
+fn collect(rows: impl Iterator<Item = (u32, String)>) -> TagMap {
     let mut tags = TagMap::new();
-    for row in rows(conn, Some(account))? {
-        tags.entry(row.appid).or_default().push(row.name);
+    for (appid, name) in rows {
+        tags.entry(appid).or_default().push(name);
     }
     for names in tags.values_mut() {
         names.sort_by(|a, b| cmp_tag_names(a, b));
     }
-    Ok(tags)
+    tags
+}
+
+/// A row as it is stored; its key has the `key` of the tag.
+#[derive(Clone, Debug)]
+pub struct Stored {
+    name: String,
+    updated_at: i64,
+}
+
+impl Row for Stored {
+    fn read(conn: &Connection, account: u32) -> rusqlite::Result<Rows<Stored>> {
+        conn.prepare("SELECT appid, key, name, updated_at FROM my_tags WHERE accountid = ?1")?
+            .query_map([account], |r| {
+                let row = Stored {
+                    name: r.get(2)?,
+                    updated_at: r.get(3)?,
+                };
+                Ok(((r.get(0)?, r.get(1)?), row))
+            })?
+            .collect()
+    }
+
+    fn same(&self, other: &Stored) -> bool {
+        self.name == other.name
+    }
+
+    fn at(&self) -> i64 {
+        self.updated_at
+    }
+
+    fn write(
+        conn: &Connection,
+        account: u32,
+        (appid, key): &Key,
+        row: Option<&Stored>,
+        at: i64,
+    ) -> rusqlite::Result<()> {
+        match row {
+            Some(row) => conn
+                .prepare_cached(
+                    "INSERT OR REPLACE INTO my_tags (accountid, appid, key, name, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                )?
+                .execute(params![account, appid, key, row.name, at])?,
+            None => conn
+                .prepare_cached(
+                    "DELETE FROM my_tags WHERE accountid = ?1 AND appid = ?2 AND key = ?3",
+                )?
+                .execute(params![account, appid, key])?,
+        };
+        Ok(())
+    }
 }
 
 /// How each account spells its tags: (account, key) → name.
@@ -290,7 +353,7 @@ mod tests {
         add(&mut s, 2, &[10], &["ÜBUNG"]);
         assert_eq!(tags(&s, 1), map(&[(10, &["Übung"]), (20, &["Übung"])]));
         assert_eq!(tags(&s, 2), map(&[(10, &["ÜBUNG"])]));
-        let (_, left) = s.change(1, &[20], &change(&[], &["übung"]), 200).unwrap();
+        let (_, left, _) = s.change(1, &[20], &change(&[], &["übung"]), 200).unwrap();
         assert_eq!(left.len(), 1);
         assert_eq!(tags(&s, 1), map(&[(10, &["Übung"])]));
     }
@@ -300,7 +363,7 @@ mod tests {
         let mut s = NotesStore::open_in_memory().unwrap();
         let mut try_add = |ids: &[u32], name: &str| {
             s.change(1, ids, &change(&[name], &[]), 1)
-                .map(|(_, tags)| tags.values().map(Vec::len).sum::<usize>())
+                .map(|(_, tags, _)| tags.values().map(Vec::len).sum::<usize>())
         };
         for (name, want) in [
             (" ", "a tag needs a name"),

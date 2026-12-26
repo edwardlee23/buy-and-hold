@@ -200,6 +200,8 @@ pub struct Ui<'a> {
     dropped: Option<String>,
     /// A message that is not an error.
     notice: Option<&'a str>,
+    /// What an undo would take back, in words; None with nothing to undo.
+    undo: Option<String>,
     count: String,
     /// How many games on the wishlist reached the user's target price since the last start; None
     /// when none did.
@@ -422,6 +424,7 @@ impl App {
             errors: self.errors.lines(),
             dropped: self.errors.dropped_note(),
             notice: self.notice.as_deref(),
+            undo: self.undo_text(),
             count: count_text(visible.len(), self.rows.len()),
             reached: self.reached_text(),
             note: unavailable_note(&s.filter, &self.filter_context()),

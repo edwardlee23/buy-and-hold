@@ -254,6 +254,7 @@ impl App {
         self.achievements = Source::NotLoaded;
         self.owned = Source::NotLoaded;
         self.wishlist = Source::NotLoaded;
+        self.undo.clear();
         self.load_gen += 1;
         let target = self
             .loader

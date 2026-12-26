@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use super::App;
 use super::data::now_secs;
+use super::undo::What;
 use crate::model::cmp_tag_names;
 use crate::my_tags::key;
 use crate::t;
@@ -56,10 +57,14 @@ impl App {
                 .rename_tag(account, from, to, now_secs())
                 .map_err(|e| t!("my_tags.rename_failed", error = e))
         });
-        if let Err(e) = renamed {
-            self.push_error(e);
-            return false;
-        }
+        let replaced = match renamed {
+            Ok(replaced) => replaced,
+            Err(e) => {
+                self.push_error(e);
+                return false;
+            }
+        };
+        let filters = self.filter_tags();
         let views = self.settings.views.iter_mut().map(|v| &mut v.filter);
         let mut followed = false;
         for filter in std::iter::once(&mut self.settings.filter).chain(views) {
@@ -72,6 +77,13 @@ impl App {
         }
         self.load_notes();
         self.rebuild_all(false);
+        let what = What::Renamed {
+            from: from.trim().to_string(),
+            to: to.trim().to_string(),
+            before: filters,
+            after: self.filter_tags(),
+        };
+        self.record(replaced, what);
         true
     }
 
@@ -83,12 +95,17 @@ impl App {
                 .delete_tag(account, name)
                 .map_err(|e| t!("my_tags.delete_failed", error = e))
         });
-        if let Err(e) = deleted {
-            self.push_error(e);
-            return false;
-        }
+        let replaced = match deleted {
+            Ok(replaced) => replaced,
+            Err(e) => {
+                self.push_error(e);
+                return false;
+            }
+        };
         self.load_notes();
         self.rebuild_all(false);
+        let name = name.trim().to_string();
+        self.record(replaced, What::Deleted { name });
         true
     }
 }

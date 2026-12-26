@@ -257,6 +257,7 @@ impl App {
             self.rebuild_all(false);
             return Err(t!("restore.only_records", error = e));
         }
+        self.undo.clear();
         Ok(())
     }
 

@@ -23,6 +23,10 @@ import { useBackend } from "./useBackend";
 import { flushDrafts, saveDrafts, sendAll, track } from "./useDraft";
 import { useFileJob } from "./useFileJob";
 
+/** Whether typing in the element changes a text, so Ctrl+Z there is the field's own undo. */
+const isTextField = (el: Element) =>
+    el.matches("textarea, input:not([type=checkbox], [type=radio], [type=range])");
+
 function Waiting({ failure }: { failure: string | null }) {
     return (
         <p className="center">
@@ -92,6 +96,20 @@ export function App() {
                 );
         };
     }, []);
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (!e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
+            if (e.key.toLowerCase() !== "z" || isTextField(e.target as Element)) return;
+            // A dialog shows what it read when it opened and would not follow.
+            if (document.querySelector("dialog[open]")) return;
+            e.preventDefault();
+            // Once per press: a key held down would take back everything. Sent even when nothing
+            // seems left to undo, as run first sends input that is still waiting.
+            if (!e.repeat) run({ type: "undo" });
+        };
+        document.addEventListener("keydown", onKey);
+        return () => document.removeEventListener("keydown", onKey);
+    }, [run]);
     const editNote = useCallback((id: number) => {
         // Unsaved notes in the details panel are saved first, so the dialog does not get old
         // contents.

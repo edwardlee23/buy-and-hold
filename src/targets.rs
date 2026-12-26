@@ -15,6 +15,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use crate::region::Region;
+use crate::undo::{Key, Row, Rows};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Target {
@@ -118,6 +119,62 @@ pub fn set(
         )?,
     };
     Ok(())
+}
+
+/// A row as it is stored; its key has the code of the region.
+#[derive(Clone, Debug)]
+pub struct Stored {
+    cents: u32,
+    told: bool,
+    updated_at: i64,
+}
+
+impl Row for Stored {
+    fn read(conn: &Connection, account: u32) -> rusqlite::Result<Rows<Stored>> {
+        conn.prepare(
+            "SELECT appid, region, cents, told, updated_at FROM price_targets WHERE accountid = ?1",
+        )?
+        .query_map([account], |r| {
+            let row = Stored {
+                cents: r.get(2)?,
+                told: r.get(3)?,
+                updated_at: r.get(4)?,
+            };
+            Ok(((r.get(0)?, r.get(1)?), row))
+        })?
+        .collect()
+    }
+
+    /// `told` changes by itself with the price.
+    fn same(&self, other: &Stored) -> bool {
+        self.cents == other.cents
+    }
+
+    fn at(&self) -> i64 {
+        self.updated_at
+    }
+
+    fn write(
+        conn: &Connection,
+        account: u32,
+        (appid, region): &Key,
+        row: Option<&Stored>,
+        at: i64,
+    ) -> rusqlite::Result<()> {
+        match row {
+            Some(row) => conn.execute(
+                "INSERT OR REPLACE INTO price_targets
+                    (accountid, appid, region, cents, updated_at, told)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![account, appid, region, row.cents, at, row.told],
+            )?,
+            None => conn.execute(
+                "DELETE FROM price_targets WHERE accountid = ?1 AND appid = ?2 AND region = ?3",
+                params![account, appid, region],
+            )?,
+        };
+        Ok(())
+    }
 }
 
 /// Adds the rows of a backup: for the same game and region the newer one wins, and on a tie the
