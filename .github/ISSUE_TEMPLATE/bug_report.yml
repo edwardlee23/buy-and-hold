@@ -17,7 +17,7 @@ body:
     id: system
     attributes:
       label: Operating system and its version
-      description: Stable releases are for Windows only. If you run the app on another system, name that one.
+      description: On Linux also name the distribution and the desktop, on macOS the processor (Apple or Intel).
       placeholder: Windows 11 25H2
   - type: textarea
     id: steps

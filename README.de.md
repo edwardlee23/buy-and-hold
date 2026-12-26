@@ -42,14 +42,14 @@ Das Installationsprogramm hat keine Codesignatur. Deshalb hält Windows SmartScr
 
 Ein Steam-Web-API-Schlüssel ist optional. Ohne ihn zeigt die App deine Kollektionen, deine Wunschliste und was sie auf deinem Computer lesen kann. Mit ihm kann sie auch deine gesamte Bibliothek auflisten, dynamische Kollektionen ermitteln und dafür die Bibliotheken von Freunden abrufen. Du bekommst einen Schlüssel unter [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey) und gibst ihn unter „API-Schlüssel …“ ein. Er wird nur in der Windows-Anmeldeinformationsverwaltung gespeichert.
 
-### Linux und macOS (Testversionen)
+### Linux und macOS (experimentell)
 
-Stabile Versionen gibt es nur für Windows. Dateien für Linux und macOS gehören nur zu den Testversionen, die unter [Releases](https://github.com/edwardlee23/buy-and-hold/releases) mit „Pre-release“ gekennzeichnet sind. Beide sind experimentell.
+Die [Releases](https://github.com/edwardlee23/buy-and-hold/releases) nach 1.5.0 enthalten auch Dateien für Linux und macOS. Beide sind experimentell: Sie wurden kaum ausprobiert und funktionieren vielleicht nicht. Wenn etwas nicht geht, [eröffne bitte ein Issue](https://github.com/edwardlee23/buy-and-hold/issues). Einer Version können die Dateien für macOS fehlen, wenn deren Build fehlgeschlagen ist.
 
 - **Linux** (x86-64): Lade die `.AppImage`-Datei herunter, mache sie mit `chmod +x` ausführbar und starte sie. Wenn sie meldet, dass sie FUSE braucht, hilft die [Anleitung von AppImage](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). Bisher wurde sie nur mit Ubuntu 22.04 unter WSL ausprobiert, nicht auf einem gewöhnlichen Linux-Desktop oder einem Steam Deck. Das Kommandozeilenprogramm `bnh` ist eine eigene Datei.
 - **macOS** (ab Version 14): Lade die `.app.tar.gz`-Datei für deinen Prozessor herunter (`aarch64` für Apple-Chips, `x64` für Intel) und entpacke sie. Sie wird nur automatisch gebaut und getestet: Auf einem Mac hat sie noch niemand ausprobiert. Apple hat sie nicht notarisiert, deshalb blockiert macOS sie beim ersten Mal. Wenn du ihr vertraust, erlaube sie unter „Systemeinstellungen“ > „Datenschutz und Sicherheit“ mit „Dennoch öffnen“; [Apple erklärt die Schritte und das Risiko](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac).
 
-Die App sucht nur unter den stabilen Versionen nach Updates; neuere Testversionen musst du selbst herunterladen. Deine Daten liegen unter Linux in `~/.local/share/buy-and-hold` und unter macOS in `~/Library/Application Support/buy-and-hold`. Der API-Schlüssel liegt im Schlüsselbund des Systems (Linux: Secret Service, macOS: Anmeldeschlüsselbund); unter Linux ohne Schlüsselbund vergisst die App ihn beim Schließen.
+Die App aktualisiert sich wie unter Windows selbst; nur `bnh` für Linux musst du neu herunterladen. Deine Daten liegen unter Linux in `~/.local/share/buy-and-hold` und unter macOS in `~/Library/Application Support/buy-and-hold`. Der API-Schlüssel liegt im Schlüsselbund des Systems (Linux: Secret Service, macOS: Anmeldeschlüsselbund); unter Linux ohne Schlüsselbund vergisst die App ihn beim Schließen.
 
 ## Updates und Netzwerkverbindungen
 
