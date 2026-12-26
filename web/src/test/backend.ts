@@ -5,6 +5,7 @@ import type {
     AchievementOrder,
     Acted,
     Action,
+    AutomaticBackup,
     Details,
     DlcList,
     GameActionItem,
@@ -57,6 +58,7 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
                 { code: "DE", name: "歐元區（€）" }, // cjk-ok: zh-TW sample state
             ],
             auto_check: true,
+            automatic_backup: true,
         },
         loading: false,
         layout: "Table",
@@ -457,6 +459,7 @@ type Commands = {
     import_notes?: (args: { path: string }) => string;
     backup_path?: () => string;
     export_backup?: (args: { path: string }) => string;
+    automatic_backups?: () => AutomaticBackup[];
     check_backup?: (args: { path: string }) => string[];
     restore_backup?: () => string;
     set_key?: (args: { key: string }) => void;
@@ -521,8 +524,8 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
         replies,
         version,
         /**
-         * Works out the reply at the next call of cmd, but sends it to the front end only when the
-         * returned function is called.
+         * Works out the reply at the next call of cmd, a failure too, but sends it to the front end
+         * only when the returned function is called.
          */
         hold: (cmd: keyof Commands) => {
             const reply = byName[cmd];
@@ -533,7 +536,9 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
             });
             byName[cmd] = (args) => {
                 byName[cmd] = reply;
-                const early = reply(args);
+                const early = new Promise((done) => done(reply(args)));
+                // Handled only once it is released.
+                early.catch(() => {});
                 return released.then(() => early);
             };
             return () => release();

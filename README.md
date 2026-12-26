@@ -118,12 +118,15 @@ Programs started after that see the change once you sign out and in again; the d
   - `computer-id` holds a random number that says which play time records in a backup are from this computer. It says nothing about you or the computer; leave it where it is when you move the other files.
   - `settings.json` holds the settings and views; without it the app starts with the defaults.
   - `before-restore-<date-time>.json` is the copy of your data saved before each restore; delete it yourself once you no longer need it.
+  - `backups\` holds the backups that the app makes by itself (see below).
 - WebView2's files are in `%LOCALAPPDATA%\buy-and-hold\webview\` and can be deleted.
 - Uninstalling the app leaves all of this in place.
 
 ### Backup and restore
 
 "Backup…" saves the notes, your own tags, the target prices, the play time and price records of every account, the settings and the views in one file. The file has no API key, but it has the Steam account IDs and every remark you wrote: do not share it publicly. Do not copy the `.sqlite` files while the app runs, as data written a moment ago could be missing.
+
+The app also makes such a backup by itself, at most one a day and only when something changed, in `%LOCALAPPDATA%\buy-and-hold\data\backups\`. It keeps the newest of each of the last 7 days and of each of the last 12 months that have one, and also the largest one, and deletes the others. "Backup…" lists them under "Automatic backup": pick a date, then "Check file". You can turn this off in "Settings…". These backups are on the same disk as your data, so also make one by hand from time to time and keep it somewhere else.
 
 To restore, choose "Check file" to see what the backup holds, then "Restore":
 

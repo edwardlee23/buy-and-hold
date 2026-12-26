@@ -109,13 +109,12 @@ export function Table({
 }) {
     const box = useRef<HTMLDivElement>(null);
     const view = useViewport(box);
-    // Earlier versions saved the widths of all columns after one was dragged, so a saved width
-    // equal to the default was most likely not chosen. It would cut off a longer title.
+    // Every saved width is one that the user chose, also one equal to the default: what versions
+    // before 1.0.0 saved for the other columns is dropped on loading (clean_columns in
+    // src/settings.rs).
     const [chosen, setChosen] = useDraft<Record<string, number>>(
         Object.fromEntries(
-            ui.columns.flatMap(({ id, width }) =>
-                width === null || width === WIDTHS[id] ? [] : [[id, width]],
-            ),
+            ui.columns.flatMap(({ id, width }) => (width === null ? [] : [[id, width]])),
         ),
         ui.version,
         (widths) => run({ type: "column_widths", widths }),

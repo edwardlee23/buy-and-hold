@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { expect, test } from "vitest";
 import { sampleRows, sampleUi } from "./test/backend";
 import { start } from "./test/start";
+import type { Action } from "./types";
 
 /** A row whose text in each column names the column. */
 function namedRow() {
@@ -231,4 +232,21 @@ test("Tab stops once per column, and a press on a grip leaves the focus on the l
         target: screen.getAllByRole("separator")[1] as Element,
     });
     expect(document.activeElement).toBe(grid);
+});
+
+test("the keys go past the width that the column had by default", async () => {
+    const ui = sampleUi({ lang: "en" });
+    ui.columns = ui.columns.map((c) => (c.id === "released" ? { ...c, title: "Release date" } : c));
+    const { backend } = await start(ui);
+    const grip = screen.getByRole("separator", { name: "Width of Release date" });
+    const saved: Action[] = [];
+    for (const width of [130, 120, 110]) {
+        fireEvent.keyDown(grip, { key: "ArrowLeft" });
+        saved.push({ type: "column_widths", widths: { released: width } });
+        // The state with the saved width has replaced what the keys set.
+        await waitFor(() => expect(backend.actions()).toEqual(saved));
+        await act(() => backend.changed(false));
+        await act(() => new Promise((done) => setTimeout(done, 100)));
+        expect(grip.getAttribute("aria-valuenow")).toBe(String(width));
+    }
 });

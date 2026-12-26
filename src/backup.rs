@@ -66,6 +66,21 @@ struct DataOut<'a> {
     settings: &'a Settings,
 }
 
+/// Splits the text of a backup at the time it was made, which is left out.
+fn around_time(json: &[u8]) -> Option<(&[u8], &[u8])> {
+    // The first one is the field itself: only the format and the versions come before it.
+    let key = b"\"created_at\":";
+    let start = json.windows(key.len()).position(|part| part == key)? + key.len();
+    let digits = json[start..].iter().take_while(|c| c.is_ascii_digit());
+    Some((&json[..start], &json[start + digits.count()..]))
+}
+
+/// Whether two backup files have the same content apart from the time they were made. Compares the
+/// text, which is much smaller than the parsed rows: the same data always gives the same text.
+pub(crate) fn same_but_time(a: &[u8], b: &[u8]) -> bool {
+    around_time(a).is_some_and(|parts| around_time(b) == Some(parts))
+}
+
 /// The rows are not parsed yet, so an error message can say which row it is.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -320,6 +335,28 @@ mod tests {
             assert_eq!(again["data"][part], sample()["data"][part], "{part}");
         }
         assert_eq!(parse(&again).unwrap().to_json(), b.to_json());
+    }
+
+    #[test]
+    fn only_the_time_may_differ() {
+        let of = |change: fn(&mut Backup)| {
+            let mut b = parse(&sample()).unwrap();
+            change(&mut b);
+            b.to_json().unwrap()
+        };
+        let same = |a: &str, b: &str| same_but_time(a.as_bytes(), b.as_bytes());
+        let first = of(|_| {});
+        assert!(same(&first, &first));
+        assert!(same(&first, &of(|b| b.created_at = 5)));
+        assert!(!same(&first, &of(|b| b.notes[0].rating = Some(3))));
+        assert!(!same(&first, &of(|b| b.app_version = "0.7.0".into())));
+        // A text in the data that looks like the time.
+        let remark = |b: &mut Backup| b.notes[0].note = "\"created_at\":1".into();
+        assert!(!same(&first, &of(remark)));
+        for broken in ["", "{}", &first[..60]] {
+            assert!(!same(&first, broken) && !same(broken, &first), "{broken}");
+        }
+        assert!(!same("", ""), "not backups");
     }
 
     #[test]

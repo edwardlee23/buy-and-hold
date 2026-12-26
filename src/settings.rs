@@ -1,12 +1,12 @@
 //! Reading and writing the user settings (account, collection, sort, filter, named views), stored
 //! in settings.json in the program folder.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::app::columns;
@@ -47,6 +47,7 @@ pub enum Layout {
 pub struct Settings {
     pub layout: Layout,
     /// Column widths the user changed (px), by column code; not part of a view either.
+    #[serde(serialize_with = "sorted")]
     pub column_widths: HashMap<String, u16>,
     /// The codes of the columns left out of the table, which keep their widths; not part of a view.
     pub hidden_columns: Vec<String>,
@@ -73,6 +74,29 @@ pub struct Settings {
     pub region: Region,
     /// Automatic update checks and the skipped version; not part of a view.
     pub update: UpdateSettings,
+    /// Automatic backups; not part of a view.
+    pub backup: BackupSettings,
+}
+
+/// The same widths always give the same text, by which an automatic backup sees that nothing
+/// changed.
+fn sorted<S: Serializer>(widths: &HashMap<String, u16>, s: S) -> Result<S::Ok, S::Error> {
+    widths.iter().collect::<BTreeMap<_, _>>().serialize(s)
+}
+
+/// The backup choices in settings.json; a file from before there were automatic backups has none,
+/// and gets the defaults.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(default)]
+pub struct BackupSettings {
+    /// Make a backup once a day (see app/automatic_backup.rs).
+    pub automatic: bool,
+}
+
+impl Default for BackupSettings {
+    fn default() -> Self {
+        Self { automatic: true }
+    }
 }
 
 /// The store region of a new install.
@@ -172,11 +196,16 @@ fn view_name(name: &str) -> Result<String, String> {
 }
 
 impl Settings {
-    /// Puts the column settings of a file in order: old titles become codes, a width of 0 (how
-    /// versions before hidden_columns left a column out) means hidden, and unknown or repeated
-    /// codes are dropped.
+    /// Puts the column settings of a file in order: old titles become codes, default widths that
+    /// the user did not choose go, a width of 0 (how versions before hidden_columns left a column
+    /// out) means hidden, and unknown or repeated codes are dropped.
     pub fn clean_columns(&mut self) {
-        let widths = upgrade_column_widths(std::mem::take(&mut self.column_widths));
+        let mut widths = upgrade_column_widths(std::mem::take(&mut self.column_widths));
+        // Later versions save only chosen widths, so a file of theirs lacks some of these columns,
+        // and a width that was set to exactly the default stays.
+        if (OLD_DEFAULT_WIDTHS.iter()).all(|(id, _)| widths.contains_key(*id)) {
+            widths.retain(|id, width| !OLD_DEFAULT_WIDTHS.contains(&(id.as_str(), *width)));
+        }
         let (folded, widths): (HashMap<_, _>, HashMap<_, _>) =
             widths.into_iter().partition(|(_, width)| *width == 0);
         self.column_widths = widths;
@@ -608,6 +637,26 @@ const OLD_COLUMN_TITLES: [(&str, &str); 15] = [
     ("折扣", "discount"),      // cjk-ok: an old Chinese column title
 ];
 
+/// The default widths of these columns in versions before 1.0.0. Those saved the widths of all
+/// columns once one was dragged, so theirs are not all widths that the user chose.
+const OLD_DEFAULT_WIDTHS: [(&str, u16); 15] = [
+    ("thumbnail", 96),
+    ("name", 260),
+    ("score", 60),
+    ("tags", 240),
+    ("rating", 220),
+    ("updated", 95),
+    ("released", 120),
+    ("playtime", 90),
+    ("recent", 150),
+    ("last_played", 95),
+    ("achievements", 120),
+    ("status", 90),
+    ("my_rating", 90),
+    ("price", 190),
+    ("discount", 70),
+];
+
 /// Columns added since widths are saved under ids; they never had an old title.
 const NEWER_COLUMNS: [&str; 2] = ["players", "my_tags"];
 
@@ -757,6 +806,27 @@ mod tests {
             (s.account_id, s.update),
             (Some(1), UpdateSettings::default())
         );
+    }
+
+    #[test]
+    fn automatic_backups_are_on_until_turned_off() {
+        let dir = TempDir::new("automatic-backup");
+        let path = dir.0.join("settings.json");
+        for (text, on) in [
+            (r#"{"account_id": 1}"#, true),
+            (r#"{"account_id": 1, "backup": {}}"#, true),
+            (
+                r#"{"account_id": 1, "backup": {"automatic": false}}"#,
+                false,
+            ),
+        ] {
+            std::fs::write(&path, text).unwrap();
+            let (s, problems, _, loss) = load_settings_report(&path);
+            assert_eq!(s.backup.automatic, on, "{text}");
+            assert!(problems.is_empty() && loss.is_none(), "{problems:?}");
+            save_settings(&path, &s).unwrap();
+            assert_eq!(load_settings(&path).backup, s.backup, "{text}");
+        }
     }
 
     #[test]
@@ -1250,7 +1320,8 @@ mod tests {
 
     /// Loads a settings file with this text; returns its widths, hidden columns and order.
     fn loaded_columns(text: &str) -> (HashMap<String, u16>, Vec<String>, Vec<String>) {
-        let dir = TempDir::new("columns");
+        // A folder for each test that calls this, as they run at the same time.
+        let dir = TempDir::new(&format!("columns-{:?}", std::thread::current().id()));
         let path = dir.0.join("settings.json");
         std::fs::write(&path, text).unwrap();
         let s = load_settings(&path);
@@ -1282,6 +1353,28 @@ mod tests {
         assert_eq!(order[..4], ["thumbnail", "name", "tags", "rating"]);
         assert_eq!(order.len(), columns::COLUMNS.len());
         assert_eq!(order.iter().filter(|id| *id == "tags").count(), 1);
+    }
+
+    /// Versions before 1.0.0 saved the widths of all columns once one was dragged.
+    #[test]
+    fn default_widths_saved_for_every_column_are_dropped_and_chosen_ones_stay() {
+        let saved = |chosen: &[(&str, u16)]| {
+            let mut all = widths(&OLD_DEFAULT_WIDTHS);
+            all.extend(widths(chosen));
+            all
+        };
+        let loaded = |widths: &HashMap<String, u16>| {
+            loaded_columns(&serde_json::json!({"column_widths": widths, "views": []}).to_string())
+        };
+        let (w, hidden, _) = loaded(&saved(&[("name", 300), ("price", 0)]));
+        assert_eq!(w, widths(&[("name", 300)]));
+        assert_eq!(hidden, ["price"]);
+        // Later versions save only the widths that the user chose, one equal to the default too.
+        let mut some = saved(&[("name", 300)]);
+        some.remove("tags");
+        assert_eq!(loaded(&some).0, some);
+        let one = widths(&[("released", 120)]);
+        assert_eq!(loaded(&one).0, one);
     }
 
     #[test]

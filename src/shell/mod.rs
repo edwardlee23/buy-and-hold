@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use buy_and_hold::app::handoff::Running;
-use buy_and_hold::app::{App, ThumbDirs};
+use buy_and_hold::app::{App, AutomaticBackup, ThumbDirs};
 use buy_and_hold::env::{APP_NAME, AppEnv, EnvProblem};
 use buy_and_hold::i18n::{Lang, lang};
 use buy_and_hold::worker::Notify;
@@ -99,19 +99,43 @@ fn emit(handle: &AppHandle, changes: Option<bool>) {
     }
 }
 
-/// Push thread: handles new background events, a due settings save or a new day, then notifies the
-/// front end.
+/// Makes an automatic backup on a thread of its own, so that neither the window nor closing it waits
+/// for the disk. When the program ends meanwhile, either no file has the name of the backup and the
+/// next start makes it, or it is whole and the next backup deletes the old ones.
+fn make_backup(handle: &AppHandle, backup: AutomaticBackup) {
+    let done = {
+        let handle = handle.clone();
+        move |result| {
+            let shell = handle.state::<Shell>();
+            shell.update(&handle, |app| app.automatic_backup_done(result));
+        }
+    };
+    let when_made = done.clone();
+    let thread = std::thread::Builder::new()
+        .name("backup".into())
+        .spawn(move || when_made(backup.run()));
+    if let Err(e) = thread {
+        done(Err(e.to_string()));
+    }
+}
+
+/// Push thread: handles new background events, a due settings save, a new day or a due automatic
+/// backup, then notifies the front end.
 fn push(handle: &AppHandle, wake: &Receiver<()>) {
     let shell = handle.state::<Shell>();
     update::auto_check(handle);
     loop {
         let shown = window_shown(handle);
-        let (changes, wait) = {
+        let (changes, wait, backup) = {
             let mut app = shell.lock();
             app.set_window_shown(shown);
             app.tick();
-            (app.take_changes(), app.save_wait())
+            let backup = app.automatic_backup_due();
+            (app.take_changes(), app.save_wait(), backup)
         };
+        if let Some(backup) = backup {
+            make_backup(handle, backup);
+        }
         if changes.is_some() {
             emit(handle, changes);
             std::thread::sleep(PUSH_INTERVAL);
@@ -218,6 +242,7 @@ pub fn run() {
             commands::finish_close,
             commands::backup_path,
             commands::export_backup,
+            commands::automatic_backups,
             commands::check_backup,
             commands::restore_backup,
             commands::get_update,

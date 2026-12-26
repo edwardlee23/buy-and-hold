@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use super::report::{ErrorKind, FetchKind, scrub_key};
+use super::report::{ErrorKind, FetchKind, is_answer, scrub_key};
 use super::{Event, FriendResult, ListError, Worker, now_secs};
 use crate::cache::Cached;
 use crate::fetch::FetchError;
@@ -50,6 +50,23 @@ impl Worker {
             .unwrap_or_else(|| FriendResult::Failed(msg.to_owned()))
     }
 
+    /// The same for one that was asked for: with old data the error goes to the error bar.
+    fn failed_friend(&mut self, accountid: u32, msg: String) -> FriendResult {
+        let Some(stale) = self.stale_friend(accountid) else {
+            return FriendResult::Failed(msg);
+        };
+        self.report_fetch(FetchKind::FriendLibrary, msg);
+        stale
+    }
+
+    /// The friends still in the queue get their answer now, without a request; the next job asks again.
+    fn answer_other_friends(&mut self, msg: &str) {
+        for accountid in std::mem::take(&mut self.friends) {
+            let result = self.unreachable_friend(accountid, msg);
+            self.send(Event::FriendGames { accountid, result });
+        }
+    }
+
     /// Fetches the first friend in the queue; when rate limited, puts it back at the end to try again after the pause.
     pub(super) fn next_friend(&mut self) {
         let Some(accountid) = self.friends.pop_front() else {
@@ -62,8 +79,8 @@ impl Worker {
     }
 
     /// Fetches one friend's game library and stores it in the cache; None when rate limited (including while paused).
-    /// Network errors and an invalid key are not written to the cache; when the fetch fails, old expired data is used for now if there is any.
-    /// A network error answers for all friends still in the queue.
+    /// Network errors, server errors and an invalid key are not written to the cache; when the fetch fails, old expired data is used for now if there is any.
+    /// A network error, or server errors for friends in a row, answer for all friends still in the queue.
     fn fetch_friend(&mut self, accountid: u32) -> Option<FriendResult> {
         let url = http::friend_games_url(&self.friend_key, accountid);
         if self.http.is_paused(&url) {
@@ -71,20 +88,9 @@ impl Worker {
         }
         let fetched = self.http.get_text(&url);
         self.note_response(&url, &fetched);
-        let fail = |w: &mut Self, e: &FetchError| {
-            if let Err(err) = w.cache.put_friend_failed(accountid, now_secs()) {
-                w.report_cache_write(&err);
-            }
-            let msg = scrub_key(&w.friend_key, &e.to_string());
-            match w.stale_friend(accountid) {
-                // Use the old data when there is any, and show the error in the error bar instead.
-                Some(stale) => {
-                    w.report_fetch(FetchKind::FriendLibrary, msg);
-                    stale
-                }
-                None => FriendResult::Failed(msg),
-            }
-        };
+        if is_answer(&fetched) {
+            self.friend_errors.end();
+        }
         Some(
             match fetched.and_then(|body| friend_result(&body).map(|r| (body, r))) {
                 Ok((body, result)) => {
@@ -95,31 +101,34 @@ impl Worker {
                 }
                 Err(FetchError::RateLimited) => return None,
                 // A key problem: no failure is recorded, so it can be fetched again with another key.
-                Err(FetchError::Http(401 | 403)) => match self.stale_friend(accountid) {
-                    Some(stale) => {
-                        self.report_fetch(FetchKind::FriendLibrary, ListError::InvalidKey);
-                        stale
-                    }
-                    None => FriendResult::Failed(ListError::InvalidKey.to_string()),
-                },
+                Err(FetchError::Http(401 | 403)) => {
+                    self.failed_friend(accountid, ListError::InvalidKey.to_string())
+                }
                 Err(e @ FetchError::Network(_)) => {
                     // Not recorded in net_failed: that is for the store data queue.
                     self.down_hosts.insert(host_of(&url));
                     self.net_tried = Instant::now();
                     let msg = scrub_key(&self.friend_key, &e.to_string());
                     self.report(ErrorKind::Network, &msg);
-                    // The others would each wait for the timeout as well, and all other work with
-                    // them. They get their answer now; the next job asks again.
-                    for other in std::mem::take(&mut self.friends) {
-                        let result = self.unreachable_friend(other, &msg);
-                        self.send(Event::FriendGames {
-                            accountid: other,
-                            result,
-                        });
-                    }
+                    // The others would each wait for the timeout as well, and all other work with them.
+                    self.answer_other_friends(&msg);
                     self.unreachable_friend(accountid, &msg)
                 }
-                Err(e) => fail(self, &e),
+                // No failure is recorded: it may be an outage, which says nothing about the friend.
+                Err(e @ FetchError::Http(500..)) => {
+                    let msg = scrub_key(&self.friend_key, &e.to_string());
+                    if self.friend_errors.add(accountid).is_some() {
+                        self.answer_other_friends(&msg);
+                    }
+                    self.failed_friend(accountid, msg)
+                }
+                Err(e) => {
+                    if let Err(e) = self.cache.put_friend_failed(accountid, now_secs()) {
+                        self.report_cache_write(&e);
+                    }
+                    let msg = scrub_key(&self.friend_key, &e.to_string());
+                    self.failed_friend(accountid, msg)
+                }
             },
         )
     }
@@ -250,14 +259,73 @@ mod tests {
         assert!(r.w.friends.is_empty());
     }
 
+    /// During an outage at Steam a few friends are asked, and all get their answer; nothing is noted,
+    /// so the next job asks for all of them.
     #[test]
-    fn friend_server_error_is_failure_not_retried_for_a_day() {
+    fn friends_come_back_after_a_server_error() {
+        for status in [500, 503, 599] {
+            let mut r = Rig::new();
+            r.net.route("GetOwnedGames", Reply::status(status));
+            let ids: Vec<u32> = (FRIEND..FRIEND + 20).collect();
+            let evs = ask_all(&mut r, &ids);
+            assert_eq!(r.net.calls_to("GetOwnedGames"), 3);
+            let results = friend_events(&evs);
+            assert_eq!(results.len(), ids.len());
+            let code = status.to_string();
+            for (id, result) in results {
+                assert!(
+                    matches!(&result, FriendResult::Failed(m) if m.contains(&code)),
+                    "{id}: {result:?}"
+                );
+            }
+            r.net.route("GetOwnedGames", Reply::ok(FRIEND_GAMES));
+            let evs = ask_all(&mut r, &ids);
+            assert_eq!(r.net.calls_to("GetOwnedGames"), 3 + ids.len());
+            let owned = |id: &u32| (*id, FriendResult::Owned(vec![40, 60]));
+            assert_eq!(
+                friend_events(&evs),
+                ids.iter().map(owned).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    /// A server error for single friends does not keep the others from being asked, neither in one
+    /// job nor over several.
+    #[test]
+    fn server_errors_for_single_friends_do_not_stop_the_rest() {
         let mut r = Rig::new();
-        r.net.route(FRIEND_URL, Reply::status(500));
+        r.net.route("GetOwnedGames", Reply::ok(FRIEND_GAMES));
+        let url = |id: u32| format!("steamid={}&", http::STEAMID64_BASE + u64::from(id));
+        for id in [1, 2, 4, 5] {
+            r.net.route(&url(id), Reply::status(500));
+        }
+        ask_all(&mut r, &[1, 2, 3, 4, 5]);
+        assert_eq!(r.net.calls_to("GetOwnedGames"), 5);
+        ask_all(&mut r, &[1, 2]);
+        ask_all(&mut r, &[4, 6]);
+        assert_eq!(r.net.calls_to(&url(6)), 1);
+    }
+
+    /// Asks for these friends until each has its answer.
+    fn ask_all(r: &mut Rig, ids: &[u32]) -> Vec<Event> {
+        r.w.handle(Job::FriendGames {
+            key: "SECRETKEY".into(),
+            accountids: ids.to_vec(),
+        });
+        while !r.w.friends.is_empty() {
+            r.w.next_friend();
+        }
+        r.events()
+    }
+
+    #[test]
+    fn friend_http_error_is_failure_not_retried_for_a_day() {
+        let mut r = Rig::new();
+        r.net.route(FRIEND_URL, Reply::status(404));
         ask_friend(&mut r);
         r.w.next_friend();
         let evs = friend_events(&r.events());
-        assert!(matches!(&evs[..], [(FRIEND, FriendResult::Failed(m))] if m.contains("500")));
+        assert!(matches!(&evs[..], [(FRIEND, FriendResult::Failed(m))] if m.contains("404")));
         ask_friend(&mut r);
         assert_eq!(
             friend_events(&r.events()),
@@ -305,16 +373,7 @@ mod tests {
             .put_friend_ok(FRIEND + 5, FRIEND_GAMES, 0)
             .unwrap();
         let ids: Vec<u32> = (FRIEND..FRIEND + 20).collect();
-        let ask = |r: &mut Rig| {
-            r.w.handle(Job::FriendGames {
-                key: "SECRETKEY".into(),
-                accountids: ids.clone(),
-            });
-            while !r.w.friends.is_empty() {
-                r.w.next_friend();
-            }
-            r.events()
-        };
+        let ask = |r: &mut Rig| ask_all(r, &ids);
         let before = r.w.net_tried;
         let evs = ask(&mut r);
         assert_eq!(r.net.calls_to("GetOwnedGames"), 1);

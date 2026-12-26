@@ -5,6 +5,7 @@ import type {
     AchievementOrder,
     Acted,
     Action,
+    AutomaticBackup,
     Details,
     DlcList,
     GameActionItem,
@@ -35,6 +36,8 @@ export const importNotes = (path: string) => invoke<string>("import_notes", { pa
 
 export const backupPath = () => invoke<string>("backup_path");
 export const exportBackup = (path: string) => invoke<string>("export_backup", { path });
+/** The backups the app made by itself, the newest first. */
+export const automaticBackups = () => invoke<AutomaticBackup[]>("automatic_backups");
 /** Returns a summary of the contents; restoreBackup restores this one. */
 export const checkBackup = (path: string) => invoke<string[]>("check_backup", { path });
 export const restoreBackup = () => invoke<string>("restore_backup");

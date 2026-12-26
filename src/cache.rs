@@ -544,6 +544,15 @@ impl Cache {
         Ok(())
     }
 
+    /// Forgets that the last request failed, as nothing is known from it; the content stays.
+    pub fn clear_failure(&self, appid: u32, src: Source) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE entries SET failed_at = NULL WHERE appid = ?1 AND source = ?2",
+            (appid, src.as_str()),
+        )?;
+        Ok(())
+    }
+
     /// Deletes the owned lists of every account (the API key that fetched them was deleted).
     pub fn remove_owned_lists(&self) -> rusqlite::Result<()> {
         self.conn.execute(

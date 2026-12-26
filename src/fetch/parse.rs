@@ -255,7 +255,8 @@ pub struct WishlistItem {
 }
 
 /// Reply of IWishlistService/GetWishlist. When the wishlist is empty, or the profile's game details are not public,
-/// the reply is `{"response":{}}` either way (the two cannot be told apart): returns `Ok(None)`. Items without an appid are skipped.
+/// the reply is `{"response":{}}` either way (the two cannot be told apart): returns `Ok(None)`. Items without an appid are skipped,
+/// but when no item has one the reply is not understood: an error, so that it does not replace the last list with an empty one.
 pub fn parse_wishlist(json: &str) -> Result<Option<Vec<WishlistItem>>, FetchError> {
     let v = parse_json(json)?;
     let resp = v
@@ -282,6 +283,9 @@ pub fn parse_wishlist(json: &str) -> Result<Option<Vec<WishlistItem>>, FetchErro
             })
         })
         .collect();
+    if list.is_empty() && !items.is_empty() {
+        return Err(missing("appid"));
+    }
     Ok((!list.is_empty()).then_some(list))
 }
 
@@ -431,8 +435,9 @@ pub fn parse_reviews(json: &str) -> Result<Option<Review>, FetchError> {
 }
 
 /// An empty `response` object (private profile) returns `Ok(None)`. A missing list is an account
-/// without games only when `game_count` is 0: anything else is an error, so that a reply that is
-/// not understood does not replace the last list with an empty one.
+/// without games only when `game_count` is 0, and an empty one unless `game_count` says that there are
+/// some. Entries without an appid are skipped, but not when no entry has one. Anything else is an
+/// error, so that a reply that is not understood does not replace the last list with an empty one.
 pub fn parse_owned_games(json: &str) -> Result<Option<Vec<OwnedGame>>, FetchError> {
     let v = parse_json(json)?;
     let resp = v
@@ -442,35 +447,38 @@ pub fn parse_owned_games(json: &str) -> Result<Option<Vec<OwnedGame>>, FetchErro
     if resp.is_empty() {
         return Ok(None);
     }
+    let count = resp.get("game_count").and_then(Value::as_u64);
     let games = match resp.get("games") {
         Some(games) => games.as_array().map(Vec::as_slice),
-        None => (resp.get("game_count").and_then(Value::as_u64) == Some(0)).then_some(&[][..]),
+        None => (count == Some(0)).then_some(&[][..]),
     };
     let games = games.ok_or_else(|| missing("games"))?;
-    Ok(Some(
-        games
-            .iter()
-            .filter_map(|g| {
-                let appid = u32::try_from(g.get("appid")?.as_u64()?).ok()?;
-                Some(OwnedGame {
-                    appid,
-                    name: g
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_owned(),
-                    playtime_min: g
-                        .get("playtime_forever")
-                        .and_then(Value::as_u64)
-                        .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)),
-                    last_played: g
-                        .get("rtime_last_played")
-                        .and_then(Value::as_i64)
-                        .filter(|&t| t > 0),
-                })
+    let list: Vec<OwnedGame> = games
+        .iter()
+        .filter_map(|g| {
+            let appid = u32::try_from(g.get("appid")?.as_u64()?).ok()?;
+            Some(OwnedGame {
+                appid,
+                name: g
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                playtime_min: g
+                    .get("playtime_forever")
+                    .and_then(Value::as_u64)
+                    .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)),
+                last_played: g
+                    .get("rtime_last_played")
+                    .and_then(Value::as_i64)
+                    .filter(|&t| t > 0),
             })
-            .collect(),
-    ))
+        })
+        .collect();
+    if list.is_empty() && (!games.is_empty() || count.unwrap_or(0) > 0) {
+        return Err(missing("appid"));
+    }
+    Ok(Some(list))
 }
 
 /// Reply of GetNumberOfCurrentPlayers: the number of players in the game now. None when Steam has
@@ -1301,9 +1309,17 @@ mod tests {
             r#"{"response":{"game_count":3,"games":{}}}"#,
             r#"{"response":{"game_count":0,"games":{}}}"#,
             r#"{"response":{"error":"x"}}"#,
+            r#"{"response":{"game_count":1,"games":[]}}"#,
+            r#"{"response":{"game_count":0,"games":[{"id":1}]}}"#,
         ] {
             assert!(parse_owned_games(body).is_err(), "{body}");
         }
+        let empty = parse_owned_games(r#"{"response":{"game_count":0,"games":[]}}"#).unwrap();
+        assert_eq!(empty, Some(Vec::new()));
+        // Single entries without an appid are skipped.
+        let body = r#"{"response":{"game_count":2,"games":[{"id":1},{"appid":5}]}}"#;
+        let games = parse_owned_games(body).unwrap().unwrap();
+        assert_eq!(games.iter().map(|g| g.appid).collect::<Vec<_>>(), [5]);
     }
 
     fn price_of(appid: u32) -> Option<Price> {
@@ -1411,6 +1427,7 @@ mod tests {
         assert!(parse_wishlist("{oops").is_err());
         assert!(parse_wishlist("{}").is_err(), "no response");
         assert!(parse_wishlist(r#"{"response":{"items":{}}}"#).is_err());
+        assert!(parse_wishlist(r#"{"response":{"items":[{"id":1}]}}"#).is_err());
         // Items without an appid are skipped.
         let w = parse_wishlist(r#"{"response":{"items":[{"priority":1},{"appid":5}]}}"#)
             .unwrap()

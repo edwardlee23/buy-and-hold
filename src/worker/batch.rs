@@ -1,5 +1,6 @@
 //! Per-game processing: store data, ratings and prices (GetItems batches).
 
+use super::report::is_answer;
 use super::source::{
     Step, is_details, known_empty, other_region_asked, source_kind, source_step, source_url,
     store_item_missing, validate,
@@ -18,6 +19,11 @@ pub(super) const STORE_BATCH: usize = 50;
 /// The name of GetItems in down_hosts and net_failed after a server error: such an outage may be of GetItems
 /// alone, so it does not hold up what else its host is asked for. Network errors go under the host.
 const GET_ITEMS: &str = "GetItems";
+/// The names of appdetails and GetAppReviews there, for the same reason. They are asked for one game at a time, so a server
+/// error may be about the game: only several in a row are taken for an outage (see ServerErrors).
+const APP_DETAILS: &str = "appdetails";
+const APP_REVIEWS: &str = "GetAppReviews";
+
 /// Result of processing one appid.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Outcome {
@@ -124,8 +130,20 @@ impl Worker {
                 }
                 continue;
             }
+            let api = if is_details(src) {
+                APP_DETAILS
+            } else {
+                APP_REVIEWS
+            };
+            if self.skip_down(api, appid) {
+                details_failed |= is_details(src);
+                continue;
+            }
             let fetched = self.http.get_text(&url);
             self.note_response(&url, &fetched);
+            if is_answer(&fetched) {
+                self.server_errors_end(api);
+            }
             let result =
                 fetched.and_then(|body| validate(src, appid, &body).map(|found| (body, found)));
             let stored = match result {
@@ -140,6 +158,16 @@ impl Worker {
                 Err(e @ FetchError::Network(_)) => {
                     self.network_failed(&url, &[appid], &e);
                     details_failed |= is_details(src);
+                    continue;
+                }
+                // Nothing is noted, so the next Refresh asks again; after several in a row a probe does.
+                Err(e @ FetchError::Http(500..)) => {
+                    self.report_fetch(source_kind(src), e);
+                    let errors = self.server_errors.entry(api).or_default();
+                    if let Some(again) = errors.add(appid) {
+                        self.wait_for_probe(api, &again);
+                        details_failed |= is_details(src);
+                    }
                     continue;
                 }
                 Err(e) => {
@@ -182,6 +210,13 @@ impl Worker {
         }
         self.blocked.insert(appid, blocked_hosts);
         Outcome::Deferred { progressed }
+    }
+
+    /// This source answers again: the games that its outage kept back are asked for.
+    fn server_errors_end(&mut self, api: &'static str) {
+        let missed = self.server_errors.entry(api).or_default().end();
+        self.queue.merge(&missed);
+        self.requeue_stuck_on(api);
     }
 
     /// This game plus the games in the queue that also lack src data (missing or stale), at most STORE_BATCH games.
@@ -264,8 +299,7 @@ impl Worker {
     /// On a network error the whole batch is skipped for now, so the other games of the batch do not each send it again. So it is on a server error (5xx), which
     /// says nothing about the games: all others are skipped too, until a probe gets an answer.
     fn fetch_batch(&mut self, src: Source, appid: u32) -> BatchStep {
-        if self.down_hosts.contains(GET_ITEMS) {
-            self.stuck_on(GET_ITEMS, appid);
+        if self.skip_down(GET_ITEMS, appid) {
             return BatchStep::NetworkFailed;
         }
         let batch = self.batch_for(src, appid);
@@ -301,10 +335,7 @@ impl Worker {
     pub(super) fn ask_items(&mut self, url: &str) -> Result<Vec<(u32, String)>, FetchError> {
         let fetched = self.http.get_text(url);
         self.note_response(url, &fetched);
-        if !matches!(
-            fetched,
-            Err(FetchError::Network(_) | FetchError::RateLimited | FetchError::Http(500..))
-        ) {
+        if is_answer(&fetched) {
             self.requeue_stuck_on(GET_ITEMS);
         }
         fetched.and_then(|body| split_store_items(&body))
@@ -453,6 +484,115 @@ mod tests {
                 1
             );
         });
+    }
+
+    /// Games 1 to n, which GetItems does not have.
+    fn rig_with_delisted_games(n: u32) -> Rig {
+        let r = Rig::new();
+        for id in 1..=n {
+            let gone = format!(r#"{{"id":{id},"success":15}}"#);
+            let src = Source::StoreItems(Lang::ZhTw);
+            put(&r.w.cache, id, src, &gone, now_secs());
+        }
+        r
+    }
+
+    /// appdetails and GetAppReviews have an answer for these games.
+    fn serve_fallbacks(r: &Rig, ids: std::ops::RangeInclusive<u32>) {
+        for id in ids {
+            let data = r#"{"success":true,"data":{"type":"game","name":"G"}}"#;
+            let url = format!("api/appdetails?appids={id}&");
+            r.net
+                .route(&url, Reply::ok(&format!(r#"{{"{id}":{data}}}"#)));
+        }
+        r.net
+            .route("GetAppReviews", Reply::ok(fx!("reviews_ok.json")));
+    }
+
+    fn details_calls(r: &Rig) -> usize {
+        r.net.calls_to("api/appdetails")
+    }
+
+    /// The name and the reviews are there for each of the games.
+    fn assert_filled(r: &Rig, ids: std::ops::RangeInclusive<u32>) {
+        for id in ids {
+            let row = row_from_cache(&r.w.cache, id, Lang::ZhTw, Region::Tw, None, None);
+            assert_eq!(
+                (row.name.as_str(), row.review.is_some()),
+                ("G", true),
+                "{id}"
+            );
+        }
+    }
+
+    /// One server error may be about the game alone: nothing is noted, and the next Refresh asks
+    /// again, but no probe does.
+    #[test]
+    fn a_server_error_of_the_fallbacks_is_asked_again_at_the_next_refresh() {
+        let mut r = rig_with_delisted_games(1);
+        r.net.route("api/appdetails", Reply::status(503));
+        r.net.route("GetAppReviews", Reply::status(503));
+        for n in 1..=4 {
+            r.w.handle(Job::Refresh(Lang::ZhTw, vec![1]));
+            drain_queue(&mut r);
+            assert_eq!(details_calls(&r), n);
+            assert_eq!(r.net.calls_to("GetAppReviews"), n);
+            assert!(!r.w.net_failed.contains_key(&1), "always the same game");
+        }
+        assert_eq!(Rig::errors_containing(&r.events(), "503"), 2);
+        serve_fallbacks(&r, 1..=1);
+        r.w.handle(Job::Refresh(Lang::ZhTw, vec![1]));
+        drain_queue(&mut r);
+        assert_filled(&r, 1..=1);
+    }
+
+    /// An outage of the fallbacks: a few requests, and all games are filled in once it is over,
+    /// after a probe or when the user asks, however long it took.
+    #[test]
+    fn an_outage_of_the_fallbacks_leaves_no_game_empty() {
+        for (by_user, probes) in [(false, 1), (false, 7), (true, 1), (true, 30)] {
+            let mut r = rig_with_delisted_games(10);
+            r.net.route("api/appdetails", Reply::status(503));
+            r.net.route("GetAppReviews", Reply::status(503));
+            r.w.handle(Job::Refresh(Lang::ZhTw, (1..=10).collect()));
+            drain_queue(&mut r);
+            assert_eq!(details_calls(&r), 3);
+            assert_eq!(r.net.calls_to("GetAppReviews"), 3);
+            assert!(r.w.needs_probe());
+            for n in 1..=probes {
+                r.w.probe_network();
+                drain_queue(&mut r);
+                assert!(details_calls(&r) <= 3 + n, "one for each probe");
+            }
+            // Each game is tried by a probe twice at most.
+            assert!(details_calls(&r) <= 3 + 3 + 2 * 7);
+            serve_fallbacks(&r, 1..=10);
+            if by_user {
+                r.w.handle(Job::Refresh(Lang::ZhTw, (1..=10).collect()));
+            } else {
+                r.w.probe_network();
+            }
+            drain_queue(&mut r);
+            assert_filled(&r, 1..=10);
+            assert!(!r.w.needs_probe());
+        }
+    }
+
+    /// Games in a row that always get a server error do not keep the others from their data.
+    #[test]
+    fn server_errors_for_a_few_games_do_not_stop_the_rest() {
+        let mut r = rig_with_delisted_games(5);
+        r.net.route("api/appdetails", Reply::status(500));
+        serve_fallbacks(&r, 4..=5);
+        r.w.handle(Job::Refresh(Lang::ZhTw, (1..=5).collect()));
+        drain_queue(&mut r);
+        for _ in 0..20 {
+            r.w.probe_network();
+            drain_queue(&mut r);
+        }
+        assert_filled(&r, 4..=5);
+        assert!(!r.w.needs_probe(), "not asked for ever");
+        assert!(details_calls(&r) < 20, "{}", details_calls(&r));
     }
 
     #[test]

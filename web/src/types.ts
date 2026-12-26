@@ -101,6 +101,8 @@ export type Ui = {
         regions: { code: Region; name: string }[];
         /** Look for a new version in the background after the start. */
         auto_check: boolean;
+        /** Make a backup once a day. */
+        automatic_backup: boolean;
     };
     loading: boolean;
     layout: Layout;
@@ -441,8 +443,17 @@ export type Action =
     | { type: "dismiss_notice" }
     /** Turn the automatic update check on or off. */
     | { type: "auto_check"; on: boolean }
+    /** Turn the automatic backups on or off. */
+    | { type: "automatic_backup"; on: boolean }
     /** Do not offer this version again after an automatic check. */
     | { type: "skip_update"; version: string };
+
+/** A backup the app made by itself. */
+export interface AutomaticBackup {
+    path: string;
+    /** The local date and time it was made. */
+    date: string;
+}
 
 /** A version found by a check; notes are shown as plain text. */
 export type UpdateOffer = { version: string; notes?: string };

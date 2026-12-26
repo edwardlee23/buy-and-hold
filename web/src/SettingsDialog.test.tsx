@@ -69,6 +69,21 @@ test("the store region menu sends the choice and leaves the language as it is", 
     expect(backend.actions()).toEqual([{ type: "region", region: "US" }]);
 });
 
+test("automatic backups can be turned off", async () => {
+    const { backend, user } = await start(sampleUi({ lang: "en" }));
+    await user.click(screen.getByRole("button", { name: "Settings…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Settings" }));
+    const box = dialog.getByRole<HTMLInputElement>("checkbox", {
+        name: "Make a backup automatically once a day",
+    });
+    expect(box.checked).toBe(true);
+    await user.click(box);
+    expect(backend.actions()).toEqual([{ type: "automatic_backup", on: false }]);
+    backend.state.ui.settings.automatic_backup = false;
+    await act(() => backend.changed(false));
+    expect(box.checked).toBe(false);
+});
+
 test("automatic update checks can be turned off, and a check can be asked for", async () => {
     const { backend, user } = await start(sampleUi({ lang: "en" }));
     await user.click(screen.getByRole("button", { name: "Settings…" }));

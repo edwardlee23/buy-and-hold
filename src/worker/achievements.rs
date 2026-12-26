@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::time::Instant;
 
-use super::report::{ErrorKind, FetchKind, scrub_key};
+use super::report::{ErrorKind, FetchKind, ServerErrors, is_answer, scrub_key};
 use super::source::known_empty;
 use super::{Event, ListError, Worker, now_secs};
 use crate::cache::{Cached, Source};
@@ -16,9 +16,8 @@ use crate::t;
 
 /// After this many games in a row answer "not public", the rest are not asked. A game set private on its own may answer that way too, so one game is not enough.
 const DENIED_LIMIT: u32 = 3;
-/// After this many games in a row answer with a server error (5xx), the user is told: Steam has a problem.
-/// Fewer can be games that Steam has no proper answer for (seen on 2026-12-25 for one without achievements), which the user can do nothing about.
-const SERVER_ERROR_LIMIT: u32 = 3;
+/// The name of this source in down_hosts after server errors for games in a row: as GetItems (see batch.rs), it can fail alone.
+const PLAYER_ACHIEVEMENTS: &str = "GetPlayerAchievements";
 /// Record that an account's queries stopped because it is not public, stored in AchievementsPrivate under this appid (not a real game).
 const ACCOUNT_DENIED: u32 = 0;
 
@@ -31,8 +30,8 @@ pub(super) struct AchievementQueue {
     pending: VecDeque<u32>,
     /// How many games in a row answered "not public".
     denied: u32,
-    /// How many games in a row answered with a server error.
-    server_errors: u32,
+    /// The games in a row that answered with a server error.
+    server_errors: ServerErrors,
     /// The reason nothing could be fetched has already been shown for this account and key.
     told: bool,
 }
@@ -45,7 +44,7 @@ impl Default for AchievementQueue {
             lang: Lang::En,
             pending: VecDeque::new(),
             denied: 0,
-            server_errors: 0,
+            server_errors: ServerErrors::default(),
             told: false,
         }
     }
@@ -60,7 +59,7 @@ impl AchievementQueue {
             lang,
             pending: appids.into(),
             denied: 0,
-            server_errors: 0,
+            server_errors: ServerErrors::default(),
         };
     }
 
@@ -98,10 +97,13 @@ impl Worker {
         self.achievements.replace(key, accountid, lang, appids);
     }
 
-    /// There is still something to ask, and the host can be reached; when it cannot, wait for it to recover, or for the main loop to probe it regularly.
+    /// There is still something to ask, and the host can be reached and has no outage; otherwise wait for it to recover, or for the main loop to probe it regularly.
     pub(super) fn achievements_waiting(&self) -> bool {
         let host = host_of(&http::achievements_url("", 0, 0, self.achievements.lang));
-        !self.achievements.is_empty() && !self.down_hosts.contains(&host)
+        let down = [host.as_str(), PLAYER_ACHIEVEMENTS]
+            .iter()
+            .any(|h| self.down_hosts.contains(*h));
+        !self.achievements.is_empty() && !down
     }
 
     /// Can ask now: the host is not paused for rate limiting either.
@@ -111,6 +113,7 @@ impl Worker {
     }
 
     /// Asks for the first game in the queue and stores it in the cache; skipped when the cache has not expired or it failed within 1 day.
+    /// A server error counts as such a failure, but not when games in a row have one: then none of them is noted, and all wait for a probe.
     pub(super) fn next_achievement(&mut self) {
         let Some(appid) = self.achievements.pending.pop_front() else {
             return;
@@ -143,11 +146,9 @@ impl Worker {
         let fetched = self.http.get_any_status(&url);
         self.note_response(&url, &fetched);
         let reply = fetched.and_then(|(status, body)| read_reply(status, body));
-        match reply {
-            Err(FetchError::Http(500..=599)) => self.achievements.server_errors += 1,
-            // Neither says anything about the game: it is asked again.
-            Err(FetchError::RateLimited | FetchError::Network(_)) => {}
-            _ => self.achievements.server_errors = 0,
+        if is_answer(&reply) {
+            // Those that an outage kept from their answer are still in the queue.
+            self.achievements.server_errors.end();
         }
         let stored = match reply {
             Ok((body, Some(list))) => {
@@ -197,11 +198,26 @@ impl Worker {
                 self.tell_once(&ListError::InvalidKey.to_string());
                 return;
             }
-            Err(e) => {
-                if !(1..SERVER_ERROR_LIMIT).contains(&self.achievements.server_errors) {
+            Err(e @ FetchError::Http(500..)) => match self.achievements.server_errors.add(appid) {
+                // The user can do nothing about a single game, and is not told.
+                None => self.cache.put_failed(appid, src, now_secs()),
+                Some(again) => {
+                    self.wait_for_probe(PLAYER_ACHIEVEMENTS, &[]);
                     let msg = scrub_key(&self.achievements.key, &e.to_string());
                     self.report_fetch(FetchKind::Achievements, msg);
+                    let noted = again.iter().map(|&id| self.cache.clear_failure(id, src));
+                    let cleared = noted.collect();
+                    if again.is_empty() {
+                        // It is this one's turn again, so all the others had theirs too.
+                        self.achievements.pending.clear();
+                    }
+                    self.achievements.pending.extend(again);
+                    cleared
                 }
+            },
+            Err(e) => {
+                let msg = scrub_key(&self.achievements.key, &e.to_string());
+                self.report_fetch(FetchKind::Achievements, msg);
                 self.cache.put_failed(appid, src, now_secs())
             }
         };
@@ -270,6 +286,10 @@ mod tests {
             appids: appids.to_vec(),
             retry,
         });
+        ask_rest(r);
+    }
+
+    fn ask_rest(r: &mut Rig) {
         while r.w.achievements_ready() {
             r.w.next_achievement();
         }
@@ -399,8 +419,62 @@ mod tests {
             let evs = r.events();
             assert_eq!(evs.len(), 1, "{status}");
             assert_eq!(Rig::errors_containing(&evs, &status.to_string()), 1);
-            assert_eq!(r.net.calls_to(API), 6, "the rest is still asked");
+            assert_eq!(r.net.calls_to(API), 5, "the rest waits for a probe");
         }
+    }
+
+    /// An outage says nothing about the games: only a few are asked during it, and all of them once
+    /// it is over, after a probe or when the user asks.
+    #[test]
+    fn an_outage_leaves_no_game_empty() {
+        let ids: Vec<u32> = (1..=100).collect();
+        for by_user in [false, true] {
+            let mut r = Rig::new();
+            r.net.route(API, reply(503, ""));
+            ask(&mut r, ME, &ids);
+            assert_eq!(asked(&r), [1, 2, 3]);
+            assert_eq!(cached(&r, ME, 1), Cached::Missing, "no failure is noted");
+            assert!(r.w.needs_probe());
+            let before = r.w.net_tried;
+            r.w.probe_network();
+            ask_rest(&mut r);
+            assert_eq!(asked(&r), [4], "one for each probe");
+            assert!(r.w.net_tried > before);
+            r.net.route(API, reply(200, HALF));
+            if by_user {
+                r.w.handle(Job::Refresh(Lang::ZhTw, vec![]));
+                ask_with(&mut r, ME, &ids, true);
+            } else {
+                r.w.probe_network();
+                ask_rest(&mut r);
+            }
+            let mut after = asked(&r);
+            after.sort_unstable();
+            assert_eq!(after, ids);
+            assert!(!r.w.needs_probe());
+        }
+    }
+
+    /// Games that Steam never has a proper answer for look like an outage when they come one after
+    /// another. The others are asked all the same, and these are not asked for ever.
+    #[test]
+    fn a_few_games_with_server_errors_end_the_probing() {
+        let mut r = Rig::new();
+        r.net.route(API, reply(200, HALF));
+        for id in 1..=3 {
+            r.net.route(&format!("appid={id}&"), reply(500, ""));
+        }
+        ask(&mut r, ME, &[1, 2, 3, 4, 5]);
+        assert_eq!(asked(&r), [1, 2, 3]);
+        r.w.probe_network();
+        ask_rest(&mut r);
+        assert_eq!(asked(&r), [4, 5, 1, 2, 3]);
+        assert!(r.w.needs_probe());
+        r.w.probe_network();
+        ask_rest(&mut r);
+        assert_eq!(asked(&r), [1]);
+        assert!(!r.w.needs_probe());
+        assert!(r.w.achievements.is_empty());
     }
 
     #[test]

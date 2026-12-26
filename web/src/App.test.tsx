@@ -407,7 +407,8 @@ test("a key refused after its dialog was closed is reported until closed or a ke
     const messages = within(screen.getByRole("region", { name: "Messages" }));
     expect(messages.getByRole("alert").textContent).toContain("wrong format");
     // The window that is open covers the message, so an action done there must not remove it.
-    await act(async () => fireEvent.click(within(settings).getByRole("checkbox")));
+    const updates = within(settings).getByRole("checkbox", { name: /updates/ });
+    await act(async () => fireEvent.click(updates));
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     await act(() => backend.changed(false));
     expect(messages.getByRole("alert").textContent).toContain("wrong format");
@@ -1134,24 +1135,23 @@ test("a column is wider when its title needs it; the Chinese titles fit", async 
     expect(defaultWidth("score", "점수")).toBe(72); // cjk-ok: ko wording
 });
 
-test("saved default widths make room for longer titles; a chosen width stays", async () => {
-    // Earlier versions saved the widths of all columns after one was dragged; they had no own tags.
-    const saved = [96, 260, 60, 240, 220, 95, 95, 120, 90, 150, 95, 70, 90, 90, null, 190, 70];
+test("a column without a saved width makes room for a longer title; a chosen width stays", async () => {
+    const chosen: Record<string, number> = { last_played: 95, achievements: 70 };
     const german = new Map([
         ["score", "Punkte"],
         ["last_played", "Zuletzt gespielt"],
         ["achievements", "Errungenschaften"],
     ]);
     const ui = sampleUi({ lang: "de" });
-    ui.columns = ui.columns.map((c, i) => ({
+    ui.columns = ui.columns.map((c) => ({
         ...c,
         title: german.get(c.id) ?? c.title,
-        width: saved[i] ?? null,
+        width: chosen[c.id] ?? null,
     }));
     const { backend } = await start(ui);
     const columns = () => screen.getByRole("grid").style.getPropertyValue("--columns");
     expect(columns()).toBe(
-        "96px 260px 92px 240px 220px 100px 100px 120px 90px 150px 172px 70px 90px 90px 140px 190px 72px",
+        "96px 260px 92px 240px 220px 100px 100px 120px 90px 150px 95px 70px 90px 90px 140px 190px 72px",
     );
 
     const name = screen.getByRole("columnheader", { name: /^名稱/ }); // cjk-ok: zh-TW wording
@@ -1159,9 +1159,9 @@ test("saved default widths make room for longer titles; a chosen width stays", a
     fireEvent.pointerDown(grip, { clientX: 100 });
     fireEvent.pointerMove(grip, { clientX: 140 });
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
-    const widths = { name: 300, achievements: 70 };
+    const widths = { name: 300, last_played: 95, achievements: 70 };
     expect(backend.actions()).toEqual([{ type: "column_widths", widths }]);
     expect(columns()).toBe(
-        "96px 300px 92px 240px 220px 100px 100px 120px 90px 150px 172px 70px 90px 90px 140px 190px 72px",
+        "96px 300px 92px 240px 220px 100px 100px 120px 90px 150px 95px 70px 90px 90px 140px 190px 72px",
     );
 });
