@@ -596,6 +596,20 @@ mod tests {
     }
 
     #[test]
+    fn a_change_to_the_second_account_can_be_undone_while_it_is_shown() {
+        let mut rig = Rig::new("second");
+        assert!(rig.send(json!({"type": "account", "id": 2})));
+        let before = rig.rows();
+        let change =
+            json!({"type": "bulk_note", "account": 2, "ids": [1], "change": {"rating": 1}});
+        assert!(rig.send(change));
+        assert_ne!(rig.rows(), before);
+        assert_ne!(rig.ui("undo"), Value::Null);
+        assert!(rig.undo());
+        assert_eq!(rig.rows(), before);
+    }
+
+    #[test]
     fn a_remark_typed_in_one_editor_is_one_step() {
         let mut rig = Rig::new("typing");
         let start = rig.rows();
@@ -664,6 +678,8 @@ mod tests {
         view(&mut rig, ViewAction::SaveAs("same".into()));
         view(&mut rig, ViewAction::SaveAs("changed".into()));
         pick(&mut rig, json!({"my_tags_excluded": "Short"}));
+        // Its tags are not those of the other views, so each must get its own back.
+        view(&mut rig, ViewAction::SaveAs("other".into()));
         let before = rig.app.settings.clone();
         assert!(rig.send(
             json!({"type": "rename_my_tag", "account": 1, "from": "deck", "to": "Handheld"})
