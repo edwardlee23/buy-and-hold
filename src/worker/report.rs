@@ -12,6 +12,51 @@ use crate::t;
 /// Shortest interval between Event::Error of the same kind of error, so they do not flood the screen.
 const ERROR_COOLDOWN: Duration = Duration::from_secs(30);
 
+/// After this many server errors (5xx) in a row a source is taken to have an outage. Fewer can be about games that Steam
+/// has no proper answer for (seen on 2026-12-25 for the achievements of one without any).
+const SERVER_ERROR_LIMIT: usize = 3;
+
+/// The games (or friends) that one source, asked for one at a time, answered with a server error since its last other
+/// answer, each once.
+#[derive(Default)]
+pub(super) struct ServerErrors(Vec<u32>);
+
+impl ServerErrors {
+    /// One more. None: it may be about this one alone. Otherwise it is an outage, which says nothing about any of them, and
+    /// these are to be asked again after a probe: first all so far, then the one that a probe tried. One that a probe
+    /// tried in vain already is left out until the source answers again or a new job comes: so a few that never get a
+    /// proper answer are not asked for ever.
+    pub(super) fn add(&mut self, id: u32) -> Option<Vec<u32>> {
+        let again = self.0.contains(&id);
+        if !again {
+            self.0.push(id);
+        }
+        match self.0.len() {
+            ..SERVER_ERROR_LIMIT => None,
+            _ if again => Some(Vec::new()),
+            SERVER_ERROR_LIMIT => Some(self.0.clone()),
+            _ => Some(vec![id]),
+        }
+    }
+
+    /// The source gave another answer. When this ends an outage, the ones that it kept from their answer.
+    pub(super) fn end(&mut self) -> Vec<u32> {
+        let mut ids = std::mem::take(&mut self.0);
+        if ids.len() < SERVER_ERROR_LIMIT {
+            ids.clear();
+        }
+        ids
+    }
+}
+
+/// Whether the source works: any answer but a rate limit or a server error, which say nothing about what was asked for.
+pub(super) fn is_answer<T>(result: &Result<T, FetchError>) -> bool {
+    !matches!(
+        result,
+        Err(FetchError::Network(_) | FetchError::RateLimited | FetchError::Http(500..))
+    )
+}
+
 /// Error kinds whose report cooldowns are counted separately.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum ErrorKind {
@@ -119,7 +164,7 @@ impl Worker {
         self.requeue_stuck_on(&host_of(url));
     }
 
-    /// This host (or GetItems, see batch.rs) answers again.
+    /// This host (or one source of it, see batch.rs) answers again.
     pub(super) fn requeue_stuck_on(&mut self, host: &str) {
         self.down_hosts.remove(host);
         let stuck = self
@@ -139,7 +184,7 @@ impl Worker {
         self.report(ErrorKind::Network, &e.to_string());
     }
 
-    /// Nothing more is asked of this host (or GetItems, see batch.rs), and these appids wait, until a probe.
+    /// Nothing more is asked of this host (or of one source of it, see batch.rs), and these appids wait, until a probe.
     pub(super) fn wait_for_probe(&mut self, host: &str, appids: &[u32]) {
         for &appid in appids {
             self.stuck_on(host, appid);
@@ -155,10 +200,14 @@ impl Worker {
 
     /// When the host is known to be unreachable, records the appid and returns true: no request is sent, and it is tried again once the host recovers.
     pub(super) fn skip_down_host(&mut self, url: &str, appid: u32) -> bool {
-        let host = host_of(url);
-        let down = self.down_hosts.contains(&host);
+        self.skip_down(&host_of(url), appid)
+    }
+
+    /// The same for the name of a host, or of one source of it (see batch.rs).
+    pub(super) fn skip_down(&mut self, host: &str, appid: u32) -> bool {
+        let down = self.down_hosts.contains(host);
         if down {
-            self.stuck_on(&host, appid);
+            self.stuck_on(host, appid);
         }
         down
     }

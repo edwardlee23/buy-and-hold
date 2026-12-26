@@ -1,6 +1,6 @@
 //! Whole lists: owned games, tag names, the wishlist.
 
-use super::report::{ErrorKind, FetchKind, scrub_key};
+use super::report::{ErrorKind, FetchKind, is_answer, scrub_key};
 use super::source::{Step, source_kind, source_step, source_url};
 use super::{Event, ListError, NET_RETRY, Worker, now_secs};
 use crate::cache::{Cached, Source};
@@ -78,7 +78,7 @@ impl Worker {
     }
 
     /// Tag name list (stored in the cache under appid 0): the cache is used when fresh; fetched when stale or missing, and the old one is used when the fetch fails (rate limit,
-    /// network error, a failure within one day). After the first two it is asked for again by itself (see tag_names_retry).
+    /// network error, server error, a failure within one day). After the first three it is asked for again by itself (see tag_names_retry).
     fn tag_list(&mut self, src: Source) -> Vec<(u32, String)> {
         let now = now_secs();
         let stale = |w: &Self| {
@@ -103,7 +103,7 @@ impl Worker {
         }
         let fetched = self.http.get_text(&url);
         self.note_response(&url, &fetched);
-        if let Err(FetchError::RateLimited | FetchError::Network(_)) = fetched {
+        if !is_answer(&fetched) {
             self.tag_names_retry = Some(self.http.now() + NET_RETRY);
         }
         match fetched.and_then(|b| parse_tag_list(&b).map(|t| (b, t))) {
@@ -116,6 +116,11 @@ impl Worker {
             Err(FetchError::RateLimited) => stale(self),
             Err(e @ FetchError::Network(_)) => {
                 self.report(ErrorKind::Network, &e.to_string());
+                stale(self)
+            }
+            // An outage says nothing about the list.
+            Err(e @ FetchError::Http(500..)) => {
+                self.report_fetch(source_kind(src), e);
                 stale(self)
             }
             Err(e) => {
@@ -188,7 +193,8 @@ impl Worker {
                 return Ok(None);
             }
             Err(FetchError::RateLimited) => ListError::RateLimited,
-            Err(e @ FetchError::Network(_)) => ListError::Fetch(e),
+            // An outage says nothing about the list either: the next request asks again.
+            Err(e @ (FetchError::Network(_) | FetchError::Http(500..))) => ListError::Fetch(e),
             Err(e) => {
                 if let Err(err) = self
                     .cache
@@ -273,6 +279,9 @@ mod tests {
             r#"{"response":{"game_count":3}}"#,
             r#"{"response":{"game_count":3,"games":{}}}"#,
             r#"{"response":{"error":"x"}}"#,
+            r#"{"response":{"game_count":3,"games":[]}}"#,
+            r#"{"response":{"game_count":3,"games":[{"id":1},{"id":2},{"id":3}]}}"#,
+            r#"{"response":{"games":[{"id":1}]}}"#,
         ] {
             let mut r = Rig::new();
             let good = r#"{"response":{"game_count":1,"games":[{"appid":40}]}}"#;
@@ -349,6 +358,19 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_wishlist_keeps_the_last_list() {
+        let mut r = Rig::new();
+        let good = fx!("wishlist_ok.json");
+        put(&r.w.cache, 1, Source::Wishlist, good, 1);
+        let unreadable = r#"{"response":{"items":[{"id":1}]}}"#;
+        r.net.route("GetWishlist", Reply::ok(unreadable));
+        r.w.handle(Job::Wishlist { steamid64: ME });
+        assert_eq!(wishlist_event(&r), [Ok(Some(vec![400, 620, 70]))]);
+        let kept = r.w.cache.body(1, Source::Wishlist).unwrap();
+        assert_eq!(kept.as_deref(), Some(good));
+    }
+
+    #[test]
     fn emptied_wishlist_does_not_come_back_after_failure() {
         let mut r = Rig::new();
         let old = now_secs() - 2 * 86_400;
@@ -400,10 +422,27 @@ mod tests {
         });
     }
 
+    /// An outage at Steam says nothing about the list: the next request asks again.
+    #[test]
+    fn wishlist_comes_back_after_a_server_error() {
+        for status in [500, 503, 599] {
+            let mut r = Rig::new();
+            r.net.route("GetWishlist", Reply::status(status));
+            r.w.handle(Job::Wishlist { steamid64: ME });
+            let evs = wishlist_event(&r);
+            let code = status.to_string();
+            assert!(matches!(&evs[..], [Err(m)] if m.contains(&code)), "{evs:?}");
+            let list = Reply::ok(fx!("wishlist_ok.json"));
+            r.net.route("GetWishlist", list);
+            r.w.handle(Job::Wishlist { steamid64: ME });
+            assert_eq!(wishlist_event(&r), [Ok(Some(vec![400, 620, 70]))]);
+        }
+    }
+
     #[test]
     fn wishlist_failure_is_not_retried_for_a_day() {
         let mut r = Rig::new();
-        r.net.route("GetWishlist", Reply::status(500));
+        r.net.route("GetWishlist", Reply::status(404));
         r.w.handle(Job::Wishlist { steamid64: ME });
         r.events();
         r.w.handle(Job::Wishlist { steamid64: ME });
@@ -476,7 +515,7 @@ mod tests {
                 old,
                 now_secs() - 31 * 86_400,
             );
-            r.net.route("GetTagList", Reply::status(500));
+            r.net.route("GetTagList", Reply::status(404));
             ask(&mut r);
             let evs = r.events();
             assert!(evs.contains(&Event::TagNames(vec![
@@ -490,15 +529,18 @@ mod tests {
                 2,
                 "not fetched again within a day after a failure"
             );
+            assert!(r.w.tag_names_retry.is_none());
         });
     }
 
-    /// A list that a network error or a rate limit kept back is asked for again: one request at a
+    /// A list that a network error, a server error or a rate limit kept back is asked for again: one request at a
     /// time, not before the wait and the pause are over, and no more once it is there.
     #[test]
     fn tag_lists_kept_back_are_asked_for_again() {
         for (reply, wait) in [
             (Reply::Network, NET_RETRY),
+            (Reply::status(500), NET_RETRY),
+            (Reply::status(599), NET_RETRY),
             (Reply::status(429), Duration::from_secs(60)),
         ] {
             let mut r = Rig::new();

@@ -39,7 +39,7 @@ use batch::Outcome;
 use dlc::DlcNames;
 use keyless::Asker;
 use players::{GameList, LISTS};
-use report::ErrorKind;
+use report::{ErrorKind, ServerErrors};
 
 pub use queue::JobQueue;
 pub use row::{newest_play, row_from_cache};
@@ -306,7 +306,7 @@ struct Worker {
     lang: Lang,
     /// Job::TagNames came and is not answered yet.
     tag_names_wanted: bool,
-    /// The answer lacks a list because of a network error or a rate limit: when to ask for it again,
+    /// The answer lacks a list because of a network error, a server error or a rate limit: when to ask for it again,
     /// by the clock of http. A time of its own and not down_hosts and the probe: while only the tag
     /// list fails, the rest of its host's work goes on.
     tag_names_retry: Option<Instant>,
@@ -315,12 +315,14 @@ struct Worker {
     thumb_failed: HashSet<u32>,
     /// Thumbnails without a result yet after a forced update: downloaded again even when its own folder has an old file, and overwritten only on success.
     thumb_forced: HashSet<u32>,
-    /// Appids that hit a network error, or a server error of GetItems (or were skipped because of one), and the unreachable hosts; nothing is written to the cache, and they are tried again once one of these hosts recovers
+    /// Appids that hit a network error, or a server error of GetItems or of a source with an outage (or were skipped because of one), and the unreachable hosts; nothing is written to the cache, and they are tried again once one of these hosts recovers
     /// (the next successful request), on the regular probe while idle, or on a new Refresh or ForceOne.
     net_failed: HashMap<u32, Vec<String>>,
     /// Hosts unreachable now; no requests are sent there for each game before an answer, a probe, Refresh or ForceOne.
-    /// Also holds "GetItems" after a server error there (see batch.rs).
+    /// Also holds the name of a single source with an outage: "GetItems" after a server error there, others after several in a row (see batch.rs and achievements.rs).
     down_hosts: HashSet<String>,
+    /// The games in a row that had a server error from each source that is asked for one game at a time (see batch.rs).
+    server_errors: HashMap<&'static str, ServerErrors>,
     /// Appid of the last idle probe; the next pick goes on after it, so the same game is not tried over and over.
     last_probe: u32,
     /// Time of the last probe or network error; the next probe waits NET_RETRY.
@@ -334,6 +336,8 @@ struct Worker {
     friends: VecDeque<u32>,
     /// Key for fetching friend game libraries (from the latest FriendGames, cleared by ForgetKey); in memory only.
     friend_key: String,
+    /// The friends in a row that had a server error, of those in the latest FriendGames.
+    friend_errors: ServerErrors,
     /// Appids to fetch prices for (the latest Job::Prices); other appids send no price requests.
     price_ids: HashSet<u32>,
     /// The store region of the last Job::Prices: prices, and the store data of games that Taiwan's
@@ -382,12 +386,14 @@ impl Worker {
             thumb_forced: HashSet::new(),
             net_failed: HashMap::new(),
             down_hosts: HashSet::new(),
+            server_errors: HashMap::new(),
             last_probe: 0,
             net_tried: Instant::now(),
             last_error: HashMap::new(),
             blocked: HashMap::new(),
             friends: VecDeque::new(),
             friend_key: String::new(),
+            friend_errors: ServerErrors::default(),
             price_ids: HashSet::new(),
             region: Region::Tw,
             achievements: AchievementQueue::default(),
@@ -628,6 +634,7 @@ impl Worker {
                 mut accountids,
             } => {
                 self.friend_key = key;
+                self.friend_errors = ServerErrors::default();
                 accountids.sort_unstable();
                 accountids.dedup();
                 for accountid in accountids {
