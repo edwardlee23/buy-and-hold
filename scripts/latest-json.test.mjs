@@ -20,7 +20,6 @@ import {
     cargoVersion,
     folderProblems,
     PLACEHOLDER_PUBKEY,
-    releaseKeys,
     releaseProblems,
     signatureProblems,
     writeLatest,
@@ -99,17 +98,6 @@ test("the files of a release have fixed names without spaces", () => {
         assert.throws(() => assetName("v1.2.3-rc.1", key), /not a file of the release/, key);
 });
 
-test("only a prerelease has files for Linux and macOS", () => {
-    const all = ["windows-x86_64", "linux-x86_64", "darwin-aarch64", "darwin-x86_64", "bnh-linux"];
-    for (const tag of ["v1.2.3-rc.1", "v1.2.3-beta.1"]) assert.deepEqual(releaseKeys(tag), all);
-    assert.deepEqual(releaseKeys("v1.2.3"), ["windows-x86_64"]);
-    assert.equal(run("files", "v1.2.3").stdout, '["windows-x86_64"]\n');
-    assert.deepEqual(JSON.parse(run("files", "v1.2.3-rc.1").stdout), all);
-    assert.throws(() => releaseKeys("1.2.3"), /not a version tag/);
-    for (const key of all.slice(1))
-        assert.throws(() => assetName("v1.2.3", key), /not a file of the release v1\.2\.3: /, key);
-});
-
 test("a build is not signed, and only the first test version looks for the second", () => {
     const usual = "https://example.invalid/latest.json";
     const tauriConf = JSON.stringify({ plugins: { updater: { endpoints: [usual] } } });
@@ -145,18 +133,6 @@ test("a build hands over the files it is there for and nothing else", () => {
         assert.deepEqual(problems(entry(app), entry(bnh), entry(other)), [
             `${other} is not what this build is for`,
         ]);
-    assert.deepEqual(
-        folderProblems(
-            "v1.2.3",
-            ["windows-x86_64"],
-            [
-                entry(assetName("v1.2.3", "windows-x86_64")),
-                entry("Buy-and-Hold_1.2.3_x64.AppImage"),
-            ],
-        ),
-        ["Buy-and-Hold_1.2.3_x64.AppImage is not what this build is for"],
-        "a stable release has no file for Linux",
-    );
 });
 
 test("the command line copies a build's file, but never over another", () => {
@@ -193,7 +169,7 @@ function throwawayKey() {
     return { id, privateKey, pubkey: Buffer.from(text).toString("base64") };
 }
 
-/** The tag of a prerelease, which has the files of every system. */
+/** The tag of the releases in these tests; a stable one has the same files. */
 const PRE = "v1.2.3-rc.1";
 
 /** Signs data the way the Tauri CLI does (prehashed unless "Ed" is asked for), in base64. */
@@ -298,11 +274,13 @@ test("the key and the signature must be strict base64, as the app reads them", (
     assert.match(signatureProblems(installer, spacedSig, key.pubkey, "1.2.3")[0], unreadable);
 });
 
+const SYSTEMS = ["windows-x86_64", "linux-x86_64", "darwin-aarch64", "darwin-x86_64", "bnh-linux"];
+
 /** The files of the release of this tag by name, signed with this key, macOS included. */
 function releaseFiles(key, tag = PRE) {
     const files = {};
     const trusted = `timestamp:1\tfile:x\tversion:${tag.slice(1)}`;
-    for (const system of releaseKeys(tag)) {
+    for (const system of SYSTEMS) {
         const name = assetName(tag, system);
         files[name] = Buffer.from(`the file for ${system}`);
         if (system !== "bnh-linux")
@@ -371,28 +349,23 @@ test("latest.json is not written without a file for Windows or Linux", () => {
     }
 });
 
-test("a stable release is Windows alone", () => {
+test("a stable release has the files of every system", () => {
     const key = throwawayKey();
     const files = releaseFiles(key, "v1.2.3");
     const args = { tag: "v1.2.3", files, notes: "", pubkey: key.pubkey, pubDate: "now" };
     const { problems, json } = writeLatest(args);
     assert.deepEqual(problems, []);
-    assert.deepEqual(Object.keys(json.platforms), ["windows-x86_64"]);
-    for (const name of [
-        "Buy-and-Hold_1.2.3_x64.AppImage",
-        "Buy-and-Hold_1.2.3_aarch64.app.tar.gz",
-        "Buy-and-Hold_1.2.3_x64.app.tar.gz",
-        "bnh_1.2.3_linux_x64",
-    ])
-        assert.deepEqual(writeLatest({ ...args, files: { ...files, [name]: Buffer.from("x") } }), {
-            problems: [`${name} does not belong to the release`],
-            json: null,
-        });
-    const setup = assetName("v1.2.3", "windows-x86_64");
-    assert.deepEqual(writeLatest({ ...args, files: {} }).problems, [
-        `${setup} is missing or empty`,
-        `${setup}.sig is missing or empty`,
-    ]);
+    assert.deepEqual(Object.keys(json.platforms), SYSTEMS.slice(0, 4));
+    assert.deepEqual(
+        writeLatest({ ...args, files: {} }).problems,
+        [
+            "Buy-and-Hold_1.2.3_x64-setup.exe",
+            "Buy-and-Hold_1.2.3_x64-setup.exe.sig",
+            "Buy-and-Hold_1.2.3_x64.AppImage",
+            "Buy-and-Hold_1.2.3_x64.AppImage.sig",
+            "bnh_1.2.3_linux_x64",
+        ].map((name) => `${name} is missing or empty`),
+    );
 });
 
 test("latest.json is not written when one signature is wrong", () => {

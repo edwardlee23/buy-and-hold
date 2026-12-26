@@ -42,14 +42,14 @@ Steam의 어떤 것도 변경하지 않습니다. Steam의 파일은 읽기만 �
 
 Steam Web API 키는 선택 사항입니다. 키가 없으면 모음집, 찜 목록, 컴퓨터에서 읽을 수 있는 정보를 표시합니다. 키가 있으면 전체 라이브러리를 표시하고 동적 모음집을 계산할 수 있으며, 그 계산에 필요한 친구의 라이브러리도 가져올 수 있습니다. [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey)에서 키를 발급받아 “API 키…”에 입력하세요. 키는 Windows 자격 증명 관리자에만 저장됩니다.
 
-### Linux와 macOS(테스트 버전)
+### Linux와 macOS(실험적)
 
-정식 릴리스는 Windows 전용입니다. Linux와 macOS용 파일은 테스트 버전에만 포함되며, [Releases](https://github.com/edwardlee23/buy-and-hold/releases)에 “Pre-release”로 표시됩니다. 둘 다 실험적인 버전입니다.
+1.5.0 이후의 [Releases](https://github.com/edwardlee23/buy-and-hold/releases)에는 Linux와 macOS용 파일도 포함됩니다. 둘 다 실험적인 버전으로, 거의 시험해 보지 않았으며 작동하지 않을 수 있습니다. 문제가 있으면 [이슈를 열어](https://github.com/edwardlee23/buy-and-hold/issues) 알려 주세요.
 
 - **Linux**(x86-64): `.AppImage` 파일을 내려받아 `chmod +x`로 실행 권한을 준 다음 실행하세요. FUSE가 필요하다고 표시되면 [AppImage 도움말](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)을 참고하세요. 지금까지 WSL의 Ubuntu 22.04에서만 실행해 보았고, 일반 Linux 데스크톱이나 Steam Deck에서는 실행해 보지 않았습니다. 명령줄 도구 `bnh`는 별도의 파일입니다.
 - **macOS**(14 이상): 프로세서에 맞는 `.app.tar.gz` 파일(Apple Silicon은 `aarch64`, Intel은 `x64`)을 내려받아 압축을 푸세요. 자동화된 검사로만 빌드하고 테스트하며, Mac에서 실행해 본 사람은 아직 없습니다. Apple의 공증을 받지 않아 처음에는 macOS가 실행을 막습니다. 신뢰할 수 있다고 판단하면 “시스템 설정” > “개인정보 보호 및 보안”에서 “그래도 열기”로 허용하세요. [절차와 위험은 Apple이 설명합니다](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac).
 
-앱은 정식 릴리스에서만 업데이트를 찾으므로 새 테스트 버전은 직접 내려받으세요. 데이터는 Linux에서는 `~/.local/share/buy-and-hold`, macOS에서는 `~/Library/Application Support/buy-and-hold`에 있습니다. API 키는 Linux에서는 시스템 키링(Secret Service), macOS에서는 로그인 키체인에 저장됩니다. 키링이 없는 Linux에서는 앱을 닫으면 키가 사라집니다.
+앱은 Windows에서와 같이 스스로 업데이트합니다. Linux용 `bnh`만 다시 내려받아야 합니다. 데이터는 Linux에서는 `~/.local/share/buy-and-hold`, macOS에서는 `~/Library/Application Support/buy-and-hold`에 있습니다. API 키는 Linux에서는 시스템 키링(Secret Service), macOS에서는 로그인 키체인에 저장됩니다. 키링이 없는 Linux에서는 앱을 닫으면 키가 사라집니다.
 
 ## 업데이트와 네트워크 연결
 
