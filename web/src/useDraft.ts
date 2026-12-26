@@ -10,9 +10,10 @@
 //    the input stays in the field until it changes again or the app is about to end.
 //
 // Before the app ends, sendAll sends what waits, half-composed text too, and through checks what
-// failed. Closing the window cannot be put off for long (CLOSE_WAIT in src/shell/mod.rs), so a
-// second failure there loses the input. An update can wait: saveDrafts looks at every result and at
-// every field shown, and unless all is saved the update is not installed.
+// failed and what a field holds back until it is left (OptionalNumber in Filters.tsx). Closing the
+// window cannot be put off for long (CLOSE_WAIT in src/shell/mod.rs), so a second failure there
+// loses the input. An update can wait: saveDrafts looks at every result and at every field shown,
+// and unless all is saved the update is not installed.
 
 import { useEffect, useRef, useState } from "react";
 
@@ -25,8 +26,8 @@ const waiting = new Set<() => void>();
 const sending = new Set<Promise<boolean>>();
 
 /**
- * One entry per field shown: whether all of its input is saved, and how to send again input whose
- * last send failed.
+ * One entry per field shown: whether all of its input is saved, and how to queue input that is not
+ * in waiting: its last send failed, or the field holds it back until it is left.
  */
 const checks = new Set<{ saved: () => boolean; resend: () => void }>();
 
@@ -40,7 +41,7 @@ export function track(send: Promise<boolean>): Promise<boolean> {
 
 /**
  * Registers check for as long as the field is shown; before the app ends, resend is called to
- * queue input whose last send failed.
+ * queue input that is not in waiting (see checks).
  */
 export function useSavedCheck(check: () => boolean, resend: () => void) {
     const latest = useRef({ check, resend });
@@ -55,8 +56,8 @@ export function useSavedCheck(check: () => boolean, resend: () => void) {
 }
 
 /**
- * Before the app ends: sends all input not sent yet, also during composition, and again input whose
- * last send failed.
+ * Before the app ends: sends all input not sent yet, also during composition or held back by its
+ * field, and again input whose last send failed.
  */
 export function sendAll() {
     for (const field of checks) field.resend();

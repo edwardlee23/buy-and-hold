@@ -105,3 +105,19 @@ test("a collapsed list is not read, and a game without DLC says so", async () =>
     await change(none);
     expect(backend.args("get_dlc")).toHaveLength(1);
 });
+
+test("a list that arrives after another game was opened does not replace that game's", async () => {
+    const { backend, user } = await start();
+    backend.replies.get_details = ({ id }) => ({
+        ...sampleDetails(id),
+        dlc: { count: 1, changes: 0 },
+    });
+    backend.replies.get_dlc = ({ id }) => ({ ...known, note: `DLC of ${id}` });
+    const release = backend.hold("get_dlc");
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    await waitFor(() => expect(backend.count("get_dlc")).toBe(1));
+    await user.click(screen.getByRole("gridcell", { name: "Game 2" }));
+    await screen.findByText("DLC of 2");
+    await act(async () => release());
+    expect(screen.queryByText("DLC of 2")).toBeTruthy();
+});

@@ -129,3 +129,49 @@ test("the line above the list says how many games reached their target price", a
     await act(() => backend.changed(false));
     expect(await screen.findByText(text)).toBeTruthy();
 });
+
+test("details: closing the window sends the amount being typed", async () => {
+    const { backend, user, targets } = await open();
+    targets[1] = { ...none, amount: 400 };
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    const price = await screen.findByRole("spinbutton", { name: /^Target price/ });
+    await user.clear(price);
+    await user.type(price, "150");
+    await act(() => backend.closing());
+    await waitFor(() => expect(backend.count("finish_close")).toBe(1));
+    expect(backend.actions()).toEqual([set(1, 150)]);
+});
+
+test("the target dialog does not come back with its old contents when the account does", async () => {
+    const { backend, user } = await open();
+    fireEvent.contextMenu(screen.getByRole("row", { name: /Game 1/ }));
+    await user.click(screen.getByRole("menuitem", { name: "Set target price…" }));
+    await screen.findByRole("dialog");
+    for (const [id, name] of [
+        [2, "Account B"],
+        [1, "Account A"],
+    ] as const) {
+        backend.state.ui.account = id;
+        await act(() => backend.changed(false));
+        await screen.findByDisplayValue(name);
+        expect(screen.queryByRole("dialog")).toBeNull();
+    }
+});
+
+test("the target dialog opens with the amount just typed in the details panel", async () => {
+    const { backend, user, targets } = await open();
+    targets[1] = { ...none, amount: 400 };
+    backend.replies.act = ({ action }) => {
+        if (action.type === "set_target") targets[1] = { ...none, amount: action.amount };
+        return { version: backend.version(), ok: true };
+    };
+    await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
+    const price = await screen.findByRole("spinbutton", { name: /^Target price/ });
+    // Without a pause, after which the amount would be sent anyway.
+    fireEvent.change(price, { target: { value: "150" } });
+    fireEvent.blur(price);
+    fireEvent.contextMenu(screen.getByRole("row", { name: /Game 1/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Set target price…" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Target price: Game 1" }));
+    expect(dialog.getByRole<HTMLInputElement>("spinbutton").value).toBe("150");
+});

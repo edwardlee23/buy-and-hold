@@ -521,8 +521,8 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
         replies,
         version,
         /**
-         * Works out the reply at the next call of cmd, but sends it to the front end only when the
-         * returned function is called.
+         * Works out the reply at the next call of cmd, a failure too, but sends it to the front end
+         * only when the returned function is called.
          */
         hold: (cmd: keyof Commands) => {
             const reply = byName[cmd];
@@ -533,7 +533,9 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
             });
             byName[cmd] = (args) => {
                 byName[cmd] = reply;
-                const early = reply(args);
+                const early = new Promise((done) => done(reply(args)));
+                // Handled only once it is released.
+                early.catch(() => {});
                 return released.then(() => early);
             };
             return () => release();
