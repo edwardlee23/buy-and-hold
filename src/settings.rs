@@ -1,12 +1,12 @@
 //! Reading and writing the user settings (account, collection, sort, filter, named views), stored
 //! in settings.json in the program folder.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::app::columns;
@@ -47,6 +47,7 @@ pub enum Layout {
 pub struct Settings {
     pub layout: Layout,
     /// Column widths the user changed (px), by column code; not part of a view either.
+    #[serde(serialize_with = "sorted")]
     pub column_widths: HashMap<String, u16>,
     /// The codes of the columns left out of the table, which keep their widths; not part of a view.
     pub hidden_columns: Vec<String>,
@@ -73,6 +74,29 @@ pub struct Settings {
     pub region: Region,
     /// Automatic update checks and the skipped version; not part of a view.
     pub update: UpdateSettings,
+    /// Automatic backups; not part of a view.
+    pub backup: BackupSettings,
+}
+
+/// The same widths always give the same text, by which an automatic backup sees that nothing
+/// changed.
+fn sorted<S: Serializer>(widths: &HashMap<String, u16>, s: S) -> Result<S::Ok, S::Error> {
+    widths.iter().collect::<BTreeMap<_, _>>().serialize(s)
+}
+
+/// The backup choices in settings.json; a file from before there were automatic backups has none,
+/// and gets the defaults.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(default)]
+pub struct BackupSettings {
+    /// Make a backup once a day (see app/automatic_backup.rs).
+    pub automatic: bool,
+}
+
+impl Default for BackupSettings {
+    fn default() -> Self {
+        Self { automatic: true }
+    }
 }
 
 /// The store region of a new install.
@@ -782,6 +806,27 @@ mod tests {
             (s.account_id, s.update),
             (Some(1), UpdateSettings::default())
         );
+    }
+
+    #[test]
+    fn automatic_backups_are_on_until_turned_off() {
+        let dir = TempDir::new("automatic-backup");
+        let path = dir.0.join("settings.json");
+        for (text, on) in [
+            (r#"{"account_id": 1}"#, true),
+            (r#"{"account_id": 1, "backup": {}}"#, true),
+            (
+                r#"{"account_id": 1, "backup": {"automatic": false}}"#,
+                false,
+            ),
+        ] {
+            std::fs::write(&path, text).unwrap();
+            let (s, problems, _, loss) = load_settings_report(&path);
+            assert_eq!(s.backup.automatic, on, "{text}");
+            assert!(problems.is_empty() && loss.is_none(), "{problems:?}");
+            save_settings(&path, &s).unwrap();
+            assert_eq!(load_settings(&path).backup, s.backup, "{text}");
+        }
     }
 
     #[test]

@@ -407,7 +407,8 @@ test("a key refused after its dialog was closed is reported until closed or a ke
     const messages = within(screen.getByRole("region", { name: "Messages" }));
     expect(messages.getByRole("alert").textContent).toContain("wrong format");
     // The window that is open covers the message, so an action done there must not remove it.
-    await act(async () => fireEvent.click(within(settings).getByRole("checkbox")));
+    const updates = within(settings).getByRole("checkbox", { name: /updates/ });
+    await act(async () => fireEvent.click(updates));
     await waitFor(() => expect(backend.actions()).toHaveLength(1));
     await act(() => backend.changed(false));
     expect(messages.getByRole("alert").textContent).toContain("wrong format");

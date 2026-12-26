@@ -77,6 +77,14 @@ export function SettingsDialog({
                     {t("settings.check_now")}
                 </button>
             </p>
+            <label>
+                <input
+                    type="checkbox"
+                    checked={settings.automatic_backup}
+                    onChange={(e) => run({ type: "automatic_backup", on: e.target.checked })}
+                />
+                {t("settings.automatic_backup")}
+            </label>
         </Dialog>
     );
 }

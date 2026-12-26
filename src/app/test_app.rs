@@ -63,6 +63,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
             thumbs: dir.join("thumbs"),
             notes: dir.join("notes.sqlite"),
             history: dir.join("history.sqlite"),
+            backups: dir.join("backups"),
         },
         read_only: false,
         settings: Settings {
@@ -121,6 +122,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         note_store: Some(crate::notes::NotesStore::open_in_memory().expect("in-memory notes")),
         history: crate::history::History::default(),
         notes_closed_for_update: false,
+        backup_attempts: Default::default(),
         pending_restore: None,
         restored_choice: None,
         replaced_choice: None,

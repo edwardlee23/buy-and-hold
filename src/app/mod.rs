@@ -5,6 +5,7 @@
 
 pub mod achievements;
 pub mod action;
+mod automatic_backup;
 mod backup;
 pub(crate) mod columns;
 mod data;
@@ -72,6 +73,7 @@ use crate::targets::{Reached, TargetMap};
 use crate::update;
 use crate::userdb::UserData;
 use crate::worker::{self, Event, FriendResult, Job, KeyVersion, ListError, Notify};
+pub use automatic_backup::{AutomaticBackup, AutomaticBackupItem, automatic_backups};
 pub use backup::default_backup_path;
 use errors::ErrorLog;
 use format::Pending;
@@ -100,6 +102,8 @@ struct DataPaths {
     notes: PathBuf,
     /// Play records; they cannot be fetched again either, so they are not a cache.
     history: PathBuf,
+    /// The folder of the automatic backups.
+    backups: PathBuf,
 }
 
 /// With create, a missing folder is created.
@@ -113,6 +117,7 @@ fn data_paths(dir: &Path, create: bool, errors: &mut Vec<String>) -> DataPaths {
         thumbs: dir.join("thumbs"),
         notes: dir.join("notes.sqlite"),
         history: dir.join("history.sqlite"),
+        backups: dir.join("backups"),
     }
 }
 
@@ -210,6 +215,7 @@ pub struct App {
     history: History,
     /// prepare_update closed the notes database; resume_after_update_failure opens it again.
     notes_closed_for_update: bool,
+    backup_attempts: automatic_backup::Attempts,
     /// A checked backup waiting for the user to confirm the restore.
     pending_restore: Option<Backup>,
     /// The collection selected in the restored settings; kept while it is unknown whether it can be used, and explained once the collections are read.
@@ -389,6 +395,7 @@ impl App {
             note_store,
             history,
             notes_closed_for_update: false,
+            backup_attempts: Default::default(),
             pending_restore: None,
             restored_choice: None,
             replaced_choice: None,

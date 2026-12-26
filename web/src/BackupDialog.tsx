@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { backupPath, checkBackup, exportBackup, restoreBackup } from "./api";
+import { automaticBackups, backupPath, checkBackup, exportBackup, restoreBackup } from "./api";
 import { Dialog } from "./Dialog";
 import { t } from "./i18n";
 import { NotesFileSection } from "./NotesFileDialog";
+import type { AutomaticBackup } from "./types";
 import type { FileJob } from "./useFileJob";
 
 export function BackupDialog({ job, close }: { job: FileJob; close: () => void }) {
@@ -19,9 +20,17 @@ function BackupSection({ job }: { job: FileJob }) {
     const [path, setPath] = useState("");
     /** The checked backup contents; restoring needs a value. */
     const [summary, setSummary] = useState<string[] | null>(null);
+    const [automatic, setAutomatic] = useState<AutomaticBackup[]>([]);
+    /** Why the automatic backups could not be listed. */
+    const [problem, setProblem] = useState<string | null>(null);
     useEffect(() => {
         backupPath().then(setPath, () => {});
+        automaticBackups().then(setAutomatic, (e) => setProblem(String(e)));
     }, []);
+    const choose = (path: string) => {
+        setPath(path);
+        setSummary(null);
+    };
     const run = (work: () => Promise<string | null>) => {
         setSummary(null);
         job.start("all", work);
@@ -37,15 +46,28 @@ function BackupSection({ job }: { job: FileJob }) {
             <p className="hint">{t("backup.private_hint")}</p>
             <label className="block">
                 {t("backup.file")}
-                <input
-                    value={path}
-                    disabled={busy}
-                    onChange={(e) => {
-                        setPath(e.target.value);
-                        setSummary(null);
-                    }}
-                />
+                <input value={path} disabled={busy} onChange={(e) => choose(e.target.value)} />
             </label>
+            {automatic.length > 0 && (
+                <label className="block">
+                    {t("backup.automatic")}
+                    <select
+                        value={automatic.some((b) => b.path === path) ? path : ""}
+                        disabled={busy}
+                        onChange={(e) => choose(e.target.value)}
+                    >
+                        <option value="" disabled>
+                            {t("backup.automatic_choose")}
+                        </option>
+                        {automatic.map((b) => (
+                            <option key={b.path} value={b.path}>
+                                {b.date}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+            )}
+            {problem && <p className="hint">{problem}</p>}
             <div className="inline">
                 <button type="button" disabled={busy} onClick={() => run(() => exportBackup(path))}>
                     {t("backup.start")}

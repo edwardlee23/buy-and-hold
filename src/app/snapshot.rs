@@ -140,6 +140,8 @@ struct Choices {
     regions: Vec<RegionItem>,
     /// Look for a new version in the background after the start.
     auto_check: bool,
+    /// Make a backup once a day.
+    automatic_backup: bool,
 }
 
 #[derive(Serialize)]
@@ -325,6 +327,7 @@ impl App {
                     })
                     .collect(),
                 auto_check: s.update.auto_check,
+                automatic_backup: s.backup.automatic,
             },
             loading: self.loading,
             accounts: self

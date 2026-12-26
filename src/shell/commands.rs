@@ -13,7 +13,7 @@ use buy_and_hold::app::dlc::DlcList;
 use buy_and_hold::app::game_actions::GameActionItem;
 use buy_and_hold::app::handoff::Outcome;
 use buy_and_hold::app::stats::Stats;
-use buy_and_hold::app::{NoteEdit, default_backup_path, default_port_path};
+use buy_and_hold::app::{AutomaticBackupItem, NoteEdit, default_backup_path, default_port_path};
 use buy_and_hold::history::Period;
 use buy_and_hold::steam::paths::steam_root;
 use buy_and_hold::update::UpdateEvent;
@@ -203,6 +203,13 @@ pub fn export_backup(shell: State<Shell>, path: String) -> Result<String, String
     shell
         .lock()
         .export_backup(Path::new(path.trim()), root.as_deref())
+}
+
+/// The backups the app made by itself, the newest first.
+#[tauri::command(async)]
+pub fn automatic_backups(shell: State<Shell>) -> Result<Vec<AutomaticBackupItem>, String> {
+    let folder = shell.lock().backup_folder();
+    buy_and_hold::app::automatic_backups(&folder)
 }
 
 /// Returns a summary of the backup; after confirmation, restore_backup restores this one.

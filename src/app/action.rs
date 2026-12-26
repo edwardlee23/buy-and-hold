@@ -182,6 +182,10 @@ pub enum Action {
     AutoCheck {
         on: bool,
     },
+    /// Turn the automatic backups on or off.
+    AutomaticBackup {
+        on: bool,
+    },
     /// Do not offer this version again after an automatic check.
     SkipUpdate {
         version: String,
@@ -455,6 +459,10 @@ impl App {
             Action::DismissNotice => self.notice = None,
             Action::AutoCheck { on } => {
                 self.settings.update.auto_check = on;
+                self.mark_dirty();
+            }
+            Action::AutomaticBackup { on } => {
+                self.settings.backup.automatic = on;
                 self.mark_dirty();
             }
             Action::SkipUpdate { version } => {
@@ -1210,6 +1218,20 @@ mod tests {
         );
         assert_eq!(app.settings.update.skipped.as_deref(), Some("1.1.0"));
         assert!(app.settings_dirty.is_some(), "saved");
+    }
+
+    #[test]
+    fn automatic_backups_can_be_turned_off_and_on() {
+        let (mut app, _jobs, _ev) = app();
+        for on in [false, true] {
+            app.settings_dirty = None;
+            let action = serde_json::json!({"type": "automatic_backup", "on": on});
+            send(&mut app, action);
+            assert_eq!(app.settings.backup.automatic, on);
+            assert!(app.settings_dirty.is_some(), "saved");
+            let ui = serde_json::to_value(app.ui()).unwrap();
+            assert_eq!(ui["settings"]["automatic_backup"], on);
+        }
     }
 
     /// Nothing is opened: tests have no program for it (see OPENER).
