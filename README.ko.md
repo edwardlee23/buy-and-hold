@@ -45,6 +45,7 @@ Steam Web API 키는 선택 사항입니다. 키가 없으면 모음집, 찜 목
 ### Linux와 macOS(실험적)
 
 1.5.0 이후의 [Releases](https://github.com/edwardlee23/buy-and-hold/releases)에는 Linux와 macOS용 파일도 포함됩니다. 둘 다 실험적인 버전으로, 거의 시험해 보지 않았으며 작동하지 않을 수 있습니다. 문제가 있으면 [이슈를 열어](https://github.com/edwardlee23/buy-and-hold/issues) 알려 주세요.
+
 - **Linux**(x86-64): `.AppImage` 파일을 내려받아 `chmod +x`로 실행 권한을 준 다음 실행하세요. FUSE가 필요하다고 표시되면 [AppImage 도움말](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)을 참고하세요. 지금까지 WSL의 Ubuntu 22.04에서만 실행해 보았고, 일반 Linux 데스크톱이나 Steam Deck에서는 실행해 보지 않았습니다. 명령줄 도구 `bnh`는 별도의 파일입니다.
 - **macOS**(14 이상): 프로세서에 맞는 `.app.tar.gz` 파일(Apple Silicon은 `aarch64`, Intel은 `x64`)을 내려받아 압축을 푸세요. 자동화된 검사로만 빌드하고 테스트하며, Mac에서 실행해 본 사람은 아직 없습니다. Apple의 공증을 받지 않아 처음에는 macOS가 실행을 막습니다. 신뢰할 수 있다고 판단하면 “시스템 설정” > “개인정보 보호 및 보안”에서 “그래도 열기”로 허용하세요. [절차와 위험은 Apple이 설명합니다](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac).
 

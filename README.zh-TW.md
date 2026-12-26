@@ -45,6 +45,7 @@ Steam Web API key 不是必要的。沒有 key 時，程式顯示你的收藏、
 ### Linux 與 macOS（實驗性）
 
 1.5.0 之後的 [Releases](https://github.com/edwardlee23/buy-and-hold/releases) 也附有 Linux 與 macOS 的檔案。兩者都是實驗性的：幾乎沒有人試過，可能無法使用。如果有問題，請[開 issue](https://github.com/edwardlee23/buy-and-hold/issues) 回報。
+
 - **Linux**（x86-64）：下載 `.AppImage` 檔案，用 `chmod +x` 設成可執行，再啟動它。如果它說需要 FUSE，請看 [AppImage 的說明](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)。目前只在 WSL 的 Ubuntu 22.04 上試過，還沒在一般的 Linux 桌面或 Steam Deck 上試過。命令列工具 `bnh` 是另一個檔案。
 - **macOS**（14 以上）：依處理器下載 `.app.tar.gz` 檔案（Apple 晶片選 `aarch64`，Intel 選 `x64`）並解壓縮。它只經過自動化的建置與測試，還沒有人在 Mac 上試過。它沒有經過 Apple 公證，所以第一次開啟時 macOS 會擋下它。如果你信任它，請到「系統設定」>「隱私權與安全性」，按「強制打開」；[Apple 說明了步驟與風險](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)。
 

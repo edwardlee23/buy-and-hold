@@ -45,6 +45,7 @@ A Steam Web API key is optional. Without one the app shows your collections, you
 ### Linux and macOS (experimental)
 
 [Releases](https://github.com/edwardlee23/buy-and-hold/releases) after 1.5.0 also have files for Linux and macOS. Both are experimental: they have hardly been tried and may not work. If something is broken, please [open an issue](https://github.com/edwardlee23/buy-and-hold/issues).
+
 - **Linux** (x86-64): download the `.AppImage` file, make it executable with `chmod +x` and start it. If it says that it needs FUSE, see [AppImage's help](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). So far it has only been tried on Ubuntu 22.04 under WSL, not on a regular Linux desktop or a Steam Deck. The command-line tool `bnh` is a file of its own.
 - **macOS** (14 or later): download the `.app.tar.gz` file for your processor (`aarch64` for Apple silicon, `x64` for Intel) and unpack it. It is built and tested only by automated checks: nobody has tried it on a Mac yet. Apple has not notarized it, so macOS blocks it the first time. If you trust it, allow it under System Settings > Privacy & Security with "Open Anyway"; [Apple explains the steps and the risk](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac).
 
