@@ -70,7 +70,7 @@ impl Thumbs {
 impl App {
     /// No picture will arrive for this game: the download failed, or there is no worker.
     pub(super) fn no_thumb_coming(&self, appid: u32) -> bool {
-        self.jobs.is_none() || self.thumbs.is_failed(appid)
+        !self.worker_runs() || self.thumbs.is_failed(appid)
     }
 }
 

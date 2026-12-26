@@ -30,7 +30,7 @@ impl App {
 
     /// The wishlist the app kept for this account, for an App without a worker, as the owned list:
     /// Unavailable when none was kept, failed with the reason when it cannot be read.
-    fn saved_wishlist(&self, account_id: u32) -> Source<Vec<WishlistItem>> {
+    pub(super) fn saved_wishlist(&self, account_id: u32) -> Source<Vec<WishlistItem>> {
         let Some(cache) = &self.cache else {
             return Source::Unavailable(Reason::NotFound);
         };

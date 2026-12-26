@@ -500,7 +500,7 @@ impl App {
     pub(super) fn build_row(&self, appid: u32, now: i64) -> (GameRow, Pending) {
         let (mut row, mut pending) = self.build_row_data(appid, now);
         self.fill_wishlist(&mut row, &mut pending, now);
-        if self.jobs.is_none() {
+        if !self.worker_runs() {
             // Without a worker nothing more arrives: what is missing is "no data", not pending.
             pending = Pending::default();
         }

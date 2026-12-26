@@ -172,6 +172,8 @@ pub struct App {
     key_store: Arc<dyn KeyStore + Send + Sync>,
     /// The first read of the key, still under way on a thread of its own (see key.rs).
     key_answer: Option<Receiver<KeyRead>>,
+    /// Tells the shell that the background has something new (see App::new).
+    notify: Notify,
     /// This computer has no key store, so a key lives in memory until the app closes.
     key_store_missing: bool,
     /// API key: Ready when there is a key, Unavailable when there surely is none; Failed when reading the key store failed and
@@ -348,6 +350,7 @@ impl App {
         };
         errors.extend(history_problems);
         let loader = root.and_then(|r| {
+            let notify = notify.clone();
             Loader::spawn(r, WATCH_INTERVAL, move || notify())
                 .map_err(|e| errors.push(t!("steam.no_reader", error = e)))
                 .ok()
@@ -375,6 +378,7 @@ impl App {
             friends: FriendLibraries::new(),
             key_store,
             key_answer,
+            notify,
             key_store_missing,
             key,
             cache,
@@ -803,9 +807,48 @@ impl App {
         if let Some(jobs) = &self.jobs
             && jobs.send(job).is_err()
         {
-            self.worker_gone = true;
+            let found_out = !std::mem::replace(&mut self.worker_gone, true);
             self.push_error(t!("fetch.stopped"));
+            if self.stop_waiting() || found_out {
+                self.rebuild_all(false);
+            }
         }
+    }
+
+    /// The worker may still bring something.
+    fn worker_runs(&self) -> bool {
+        self.jobs.is_some() && !self.worker_gone
+    }
+
+    /// The worker is gone, so what it was asked for does not come: the lists from before stay, or
+    /// else those that the app kept are used, as without a worker. Whether a list was waited for.
+    fn stop_waiting(&mut self) -> bool {
+        self.progress = None;
+        self.players_forced.clear();
+        let account = self.current_account().map(|a| a.account_id);
+        let mut waited = false;
+        if self.owned.is_loading()
+            && let Some(id) = account
+        {
+            let kept = self.saved_owned(id);
+            settle(&mut self.owned, kept);
+            waited = true;
+        }
+        if self.wishlist.is_loading()
+            && let Some(id) = account
+        {
+            let kept = self.saved_wishlist(id);
+            settle(&mut self.wishlist, kept);
+            waited = true;
+        }
+        let friends = self.friends.iter().filter(|(_, f)| f.is_loading());
+        let friends: Vec<u32> = friends.map(|(id, _)| *id).collect();
+        for id in friends {
+            let kept = self.saved_friend(id);
+            settle(self.friends.entry(id).or_default(), kept);
+            waited = true;
+        }
+        waited
     }
 
     /// The collections available now (empty when none).
@@ -926,6 +969,7 @@ impl App {
         }
         self.send(Job::FriendGames {
             key,
+            key_version: self.key_version.load(Ordering::Relaxed),
             accountids: ids,
         });
     }
@@ -1007,10 +1051,15 @@ impl App {
                     self.rebuild_all(refresh);
                     updated.clear();
                 }
-                Event::FriendGames { .. } if self.key.value().is_none() => {
-                    // The key was deleted: drop it.
+                Event::FriendGames { key_version, .. }
+                    if key_version != self.key_version.load(Ordering::Relaxed)
+                        || self.key.value().is_none() =>
+                {
+                    // A request sent before the key was replaced or deleted: drop it.
                 }
-                Event::FriendGames { accountid, result } => {
+                Event::FriendGames {
+                    accountid, result, ..
+                } => {
                     let result = match result {
                         FriendResult::Owned(apps) => {
                             Ok(FriendLibrary::Owned(apps.into_iter().collect()))
@@ -1063,6 +1112,7 @@ impl App {
                 loader.reload();
             }
         }
+        self.read_key_again();
         self.send_prices();
         if let Some(ids) = self.visible_appids().filter(|ids| !ids.is_empty()) {
             self.send(Job::Refresh(lang(), ids));
@@ -1084,6 +1134,15 @@ impl App {
         }
         self.request_friends(true);
         self.show_loading_if_waiting();
+    }
+}
+
+/// Ends the wait for a list that does not come: with the one from before, or else with what the app kept.
+fn settle<T>(state: &mut Source<T>, kept: Source<T>) {
+    if state.value().is_some() {
+        state.apply(Err(t!("fetch.stopped")));
+    } else {
+        *state = kept;
     }
 }
 
@@ -1278,6 +1337,7 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let (mut app, jobs, ev_tx) = app();
             let failed = || Event::FriendGames {
+                key_version: 0,
                 accountid: 9,
                 result: FriendResult::Failed("timed out".into()),
             };
@@ -1294,6 +1354,7 @@ mod tests {
                 &mut app,
                 &ev_tx,
                 vec![Event::FriendGames {
+                    key_version: 0,
                     accountid: 9,
                     result: FriendResult::Owned(vec![1]),
                 }],
@@ -1314,6 +1375,7 @@ mod tests {
             &mut app,
             &ev_tx,
             vec![Event::FriendGames {
+                key_version: 0,
                 accountid: 9,
                 result: FriendResult::Private,
             }],
@@ -2448,6 +2510,57 @@ mod tests {
         }
     }
 
+    /// Lists that are asked for when the worker has ended do not come: the ones from before stay,
+    /// or the ones that the app kept in the cache are used.
+    #[test]
+    fn lists_are_not_waited_for_once_the_worker_is_gone() {
+        let wish = |appid| WishlistItem {
+            appid,
+            priority: None,
+            date_added: None,
+        };
+        for before in [false, true] {
+            let (mut app, jobs, _ev) = app();
+            add_collection(&mut app, friend_col("uc-f"));
+            let cache = app.cache.as_ref().unwrap();
+            let games = |id: u32| {
+                format!(r#"{{"response":{{"game_count":1,"games":[{{"appid":{id}}}]}}}}"#)
+            };
+            cache
+                .put_ok(0, CacheSource::Owned(1), &games(5), 1)
+                .unwrap();
+            cache.put_friend_ok(111, &games(6), 1).unwrap();
+            let list = r#"{"response":{"items":[{"appid":7}]}}"#;
+            cache.put_ok(1, CacheSource::Wishlist, list, 1).unwrap();
+            if before {
+                app.owned = Source::Ready(HashMap::new());
+                app.wishlist = Source::Ready(vec![wish(8)]);
+                let private = Source::Ready(FriendLibrary::Private);
+                app.friends.insert(111, private);
+            }
+            app.settings.collection = CollectionChoice::Library;
+            drop(jobs);
+            for _ in 0..2 {
+                app.act(Action::Refresh);
+                assert!(!app.loading, "{before}");
+                let owned = app.owned.value().unwrap();
+                assert_eq!(owned.contains_key(&5), !before);
+                let wanted = wish(if before { 8 } else { 7 });
+                assert_eq!(app.wishlist.value(), Some(&vec![wanted]));
+                let friend = if before {
+                    FriendLibrary::Private
+                } else {
+                    FriendLibrary::Owned([6].into())
+                };
+                assert_eq!(app.friends[&111].value(), Some(&friend));
+                let waiting = app.owned.is_loading()
+                    || app.wishlist.is_loading()
+                    || app.friends[&111].is_loading();
+                assert!(!waiting, "{before}");
+            }
+        }
+    }
+
     #[test]
     fn background_problems_in_both_languages() {
         for (lang, want) in [
@@ -2463,6 +2576,7 @@ mod tests {
             with_lang(lang, || {
                 let (mut app, jobs, ev_tx) = app();
                 let failed = Event::FriendGames {
+                    key_version: 0,
                     accountid: 111,
                     result: FriendResult::Failed("x".into()),
                 };

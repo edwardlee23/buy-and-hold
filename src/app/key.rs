@@ -129,7 +129,7 @@ impl KeyChange {
 }
 
 impl App {
-    /// Takes the first read of the key once it has come. A key saved or deleted meanwhile is newer and stays.
+    /// Takes a read of the key once it has come. A key saved or deleted meanwhile is newer and stays.
     pub(super) fn handle_key_answer(&mut self) {
         let Some(answer) = &self.key_answer else {
             return;
@@ -158,6 +158,14 @@ impl App {
         }
         if let Some(problem) = problem {
             self.push_error(problem);
+        }
+    }
+
+    /// Reads the key again when that failed before: on a thread of its own with every store, as the App is in use by now.
+    pub(super) fn read_key_again(&mut self) {
+        if matches!(self.key, Source::Failed { .. }) {
+            self.key = Source::Loading { last: None };
+            self.key_answer = Some(read_aside(self.key_store.clone(), self.notify.clone()));
         }
     }
 
@@ -197,9 +205,12 @@ impl App {
         if self.key.is_loading() {
             return vec![t!("key.waiting", store = store_name())];
         }
-        let mut lines = vec![match self.key.value() {
-            Some(_) => t!("key.is_set"),
-            None => t!("key.not_set"),
+        // When it could not be read there may be one, but not without any store.
+        let failure = self.key.error().filter(|_| !self.key_store_missing);
+        let mut lines = vec![match (self.key.value(), failure) {
+            (Some(_), _) => t!("key.is_set"),
+            (None, Some(error)) => t!("key.not_read", error = error),
+            (None, None) => t!("key.not_set"),
         }];
         if self.key_store_missing {
             lines.push(memory_only());
@@ -267,13 +278,14 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::mpsc::Sender;
 
+    use super::super::action::Action;
     use super::super::test_app::{FakeKeyStore, add_collection, app, friend_col, refreshed};
     use super::*;
     use crate::fetch::parse::{OwnedGame, WishlistItem};
     use crate::i18n::{Lang, with_lang};
     use crate::settings::CollectionChoice;
     use crate::steam::collections::FriendLibrary;
-    use crate::worker::Event;
+    use crate::worker::{Event, FriendResult};
 
     const KEY: &str = "0123456789ABCDEF0123456789ABCDEF";
 
@@ -376,7 +388,7 @@ mod tests {
             app.set_key(KEY).unwrap();
             assert!(app.loading && app.rows.is_empty(), "{id}");
             let asked = jobs.try_iter().any(|j| {
-                matches!(j, Job::FriendGames { key, accountids } if key == KEY && accountids == [111])
+                matches!(j, Job::FriendGames { key, accountids, .. } if key == KEY && accountids == [111])
             });
             assert!(
                 asked,
@@ -480,6 +492,40 @@ mod tests {
         assert!(!app.loading && app.owned.value().is_some());
     }
 
+    /// The same for a friend's library: what became of a request with the key before is dropped.
+    #[test]
+    fn saving_another_key_drops_a_friends_answer_for_the_one_before() {
+        let (mut app, jobs, ev) = app();
+        FakeKeyStore::install(&mut app);
+        add_collection(&mut app, friend_col("uc-f"));
+        app.set_key(KEY).unwrap();
+        app.set_key(&KEY.replace('0', "1")).unwrap();
+        let versions: Vec<u64> = jobs
+            .try_iter()
+            .filter_map(|j| match j {
+                Job::FriendGames { key_version, .. } => Some(key_version),
+                _ => None,
+            })
+            .collect();
+        let answer = |key_version, result| Event::FriendGames {
+            key_version,
+            accountid: 111,
+            result,
+        };
+        let refused = FriendResult::Failed("The API key is not valid".into());
+        ev.send(answer(versions[0], refused)).unwrap();
+        app.handle_events();
+        assert!(app.friends[&111].is_loading(), "still waits");
+        assert!(app.errors.lines().is_empty(), "{:?}", app.errors.lines());
+        ev.send(answer(versions[1], FriendResult::Private)).unwrap();
+        app.handle_events();
+        assert_eq!(
+            app.friends[&111],
+            Source::Ready(FriendLibrary::Private),
+            "the new one counts"
+        );
+    }
+
     #[test]
     fn store_failure_changes_nothing() {
         let (mut app, jobs, _ev) = app();
@@ -540,6 +586,7 @@ mod tests {
             missing,
         });
         let (first, answer) = start_reading(&app.key_store, false, &notify);
+        app.notify = notify;
         assert!(first.is_none());
         app.key_answer = answer;
         app.key = Source::Loading { last: None };
@@ -608,6 +655,48 @@ mod tests {
         assert!(app.errors.lines().is_empty(), "{:?}", app.errors.lines());
     }
 
+    /// "Refresh" reads a key that could not be read again, also without the App in hand; what the
+    /// store then says is used as at the start.
+    #[test]
+    fn refresh_reads_a_key_again_that_could_not_be_read() {
+        let (mut app, jobs, user, notified) = waiting_app(Ok(()), false);
+        answer(&mut app, &user, &notified, Err("dismissed".into()));
+        app.act(Action::Refresh);
+        assert_eq!(app.key_status(), [t!("key.waiting", store = store_name())]);
+        assert_eq!(app.settings.collection, CollectionChoice::Library);
+        app.act(Action::Refresh);
+        let _ = jobs.try_iter().count();
+        answer(&mut app, &user, &notified, Ok(Some(KEY.into())));
+        assert_eq!(app.key, Source::Ready(KEY.into()));
+        assert_eq!(app.key_status(), ["A key is set"]);
+        let mut sent = jobs.try_iter();
+        assert!(sent.any(|j| matches!(j, Job::OwnedGames { key, .. } if key == KEY)));
+        // A key that is there, or surely not, is not read again.
+        app.act(Action::Refresh);
+        assert!(app.key_answer.is_none());
+        app.delete_key().unwrap();
+        app.act(Action::Refresh);
+        assert!(app.key_answer.is_none());
+    }
+
+    /// Also a store that answers at once is read on a thread of its own then.
+    #[test]
+    fn refresh_reads_any_store_without_the_app_in_hand() {
+        let (mut app, _jobs, _ev) = app();
+        let store = FakeKeyStore::install(&mut app);
+        store.set(KEY).unwrap();
+        app.key = Source::failed("no access");
+        let (told, notified) = channel();
+        app.notify = Arc::new(move || {
+            let _ = told.send(());
+        });
+        app.act(Action::Refresh);
+        assert!(app.key.is_loading());
+        notified.recv_timeout(Duration::from_secs(30)).unwrap();
+        app.tick();
+        assert_eq!(app.key, Source::Ready(KEY.into()));
+    }
+
     /// The user closed the prompt, say.
     #[test]
     fn a_late_failure_is_told_and_keeps_the_choice() {
@@ -619,7 +708,11 @@ mod tests {
             ["Could not read the API key: dismissed"]
         );
         assert_eq!(app.settings.collection, CollectionChoice::Library);
-        assert_eq!(app.key_status(), ["No key is set"]);
+        assert_eq!(
+            app.key_status(),
+            ["Could not read the API key: dismissed"],
+            "there may be one"
+        );
     }
 
     /// The thread ended without an answer.

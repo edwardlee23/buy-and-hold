@@ -122,11 +122,6 @@ fn is_due(cache: &Cache, appid: u32, src: CacheSource) -> bool {
 }
 
 impl App {
-    /// The worker may still bring something.
-    fn worker_runs(&self) -> bool {
-        self.jobs.is_some() && !self.worker_gone
-    }
-
     fn known_dlc(&self, appid: u32) -> Known {
         let cache = self.cache.as_ref();
         let body = cache.and_then(|c| c.body(appid, CacheSource::Dlc).ok()?);

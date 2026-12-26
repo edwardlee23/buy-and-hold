@@ -50,6 +50,14 @@ impl Worker {
             .unwrap_or_else(|| FriendResult::Failed(msg.to_owned()))
     }
 
+    pub(super) fn send_friend(&self, accountid: u32, result: FriendResult) {
+        self.send(Event::FriendGames {
+            accountid,
+            key_version: self.friend_key_version,
+            result,
+        });
+    }
+
     /// The same for one that was asked for: with old data the error goes to the error bar.
     fn failed_friend(&mut self, accountid: u32, msg: String) -> FriendResult {
         let Some(stale) = self.stale_friend(accountid) else {
@@ -63,7 +71,7 @@ impl Worker {
     fn answer_other_friends(&mut self, msg: &str) {
         for accountid in std::mem::take(&mut self.friends) {
             let result = self.unreachable_friend(accountid, msg);
-            self.send(Event::FriendGames { accountid, result });
+            self.send_friend(accountid, result);
         }
     }
 
@@ -73,14 +81,14 @@ impl Worker {
             return;
         };
         match self.fetch_friend(accountid) {
-            Some(result) => self.send(Event::FriendGames { accountid, result }),
+            Some(result) => self.send_friend(accountid, result),
             None => self.friends.push_back(accountid),
         }
     }
 
     /// Fetches one friend's game library and stores it in the cache; None when rate limited (including while paused).
     /// Network errors, server errors and an invalid key are not written to the cache; when the fetch fails, old expired data is used for now if there is any.
-    /// A network error, or server errors for friends in a row, answer for all friends still in the queue.
+    /// A network error, a refused key (401), or server errors for friends in a row, answer for all friends still in the queue.
     fn fetch_friend(&mut self, accountid: u32) -> Option<FriendResult> {
         let url = http::friend_games_url(&self.friend_key, accountid);
         if self.http.is_paused(&url) {
@@ -101,8 +109,13 @@ impl Worker {
                 }
                 Err(FetchError::RateLimited) => return None,
                 // A key problem: no failure is recorded, so it can be fetched again with another key.
-                Err(FetchError::Http(401 | 403)) => {
-                    self.failed_friend(accountid, ListError::InvalidKey.to_string())
+                Err(FetchError::Http(code @ (401 | 403))) => {
+                    let msg = ListError::InvalidKey.to_string();
+                    // 401 is about the key, and so the answer for all. Whether 403 can be about one friend alone is not known.
+                    if code == 401 {
+                        self.answer_other_friends(&msg);
+                    }
+                    self.failed_friend(accountid, msg)
                 }
                 Err(e @ FetchError::Network(_)) => {
                     // Not recorded in net_failed: that is for the store data queue.
@@ -152,7 +165,9 @@ mod tests {
     fn friend_events(evs: &[Event]) -> Vec<(u32, FriendResult)> {
         evs.iter()
             .filter_map(|e| match e {
-                Event::FriendGames { accountid, result } => Some((*accountid, result.clone())),
+                Event::FriendGames {
+                    accountid, result, ..
+                } => Some((*accountid, result.clone())),
                 _ => None,
             })
             .collect()
@@ -160,6 +175,7 @@ mod tests {
 
     fn ask_friend(r: &mut Rig) {
         r.w.handle(Job::FriendGames {
+            key_version: 0,
             key: "SECRETKEY".into(),
             accountids: vec![FRIEND, FRIEND],
         });
@@ -199,6 +215,7 @@ mod tests {
         r.net.route(FRIEND_URL, Reply::ok(FRIEND_GAMES));
         for key in ["OLDKEY", "NEWKEY"] {
             r.w.handle(Job::FriendGames {
+                key_version: 0,
                 key: key.into(),
                 accountids: vec![FRIEND],
             });
@@ -309,6 +326,7 @@ mod tests {
     /// Asks for these friends until each has its answer.
     fn ask_all(r: &mut Rig, ids: &[u32]) -> Vec<Event> {
         r.w.handle(Job::FriendGames {
+            key_version: 0,
             key: "SECRETKEY".into(),
             accountids: ids.to_vec(),
         });
@@ -450,6 +468,61 @@ mod tests {
         }
     }
 
+    /// Steam refuses the key, whoever is asked for: the answer is the same for all friends.
+    #[test]
+    fn a_refused_key_is_asked_with_once() {
+        let mut r = Rig::new();
+        r.net.route("GetOwnedGames", Reply::status(401));
+        r.w.cache
+            .put_friend_ok(FRIEND + 5, FRIEND_GAMES, 0)
+            .unwrap();
+        let ids: Vec<u32> = (FRIEND..FRIEND + 20).collect();
+        for calls in 1..=2 {
+            let evs = ask_all(&mut r, &ids);
+            assert_eq!(r.net.calls_to("GetOwnedGames"), calls, "once in each job");
+            let mut results = friend_events(&evs);
+            results.sort_unstable_by_key(|(id, _)| *id);
+            let want = |&id: &u32| {
+                let result = if id == FRIEND + 5 {
+                    FriendResult::Owned(vec![40, 60])
+                } else {
+                    FriendResult::Failed(ListError::InvalidKey.to_string())
+                };
+                (id, result)
+            };
+            assert_eq!(results, ids.iter().map(want).collect::<Vec<_>>());
+        }
+    }
+
+    /// The key was replaced after the job was sent: nothing is asked with the old one, and the
+    /// answers say which key they are for.
+    #[test]
+    fn a_job_with_an_outdated_key_is_dropped() {
+        let mut r = Rig::new();
+        r.net.route(FRIEND_URL, Reply::ok(FRIEND_GAMES));
+        r.w.key_version
+            .store(3, std::sync::atomic::Ordering::Relaxed);
+        let job = |key_version| Job::FriendGames {
+            key: "K".into(),
+            key_version,
+            accountids: vec![FRIEND],
+        };
+        r.w.handle(job(2));
+        assert!(r.w.friends.is_empty() && r.w.friend_key.is_empty());
+        for _ in 0..2 {
+            // Fetched, then from the cache.
+            r.w.handle(job(3));
+            r.w.next_friend();
+            let want = Event::FriendGames {
+                accountid: FRIEND,
+                key_version: 3,
+                result: FriendResult::Owned(vec![40, 60]),
+            };
+            assert_eq!(r.events(), [want]);
+        }
+        assert_eq!(r.net.calls_to("GetOwnedGames"), 1);
+    }
+
     #[test]
     fn friend_failed_recently_uses_stale_library() {
         let mut r = Rig::new();
@@ -483,6 +556,7 @@ mod tests {
         let mut r = Rig::new();
         r.net.route("https://", Reply::status(429));
         r.w.handle(Job::FriendGames {
+            key_version: 0,
             key: "OLDKEY".into(),
             accountids: vec![FRIEND, FRIEND + 1],
         });
