@@ -541,6 +541,13 @@ button[aria-pressed="true"] {
     }
 }
 
+/* These columns scroll, so nothing in them is made smaller to fit. A label would be: its min-height
+   takes the place of the automatic one, which is that of its content. */
+.details > *,
+dialog > * {
+    flex-shrink: 0;
+}
+
 .details h2 {
     align-items: flex-start;
 }
