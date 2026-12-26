@@ -1,7 +1,7 @@
 name: Dependabot auto-merge
 
-# Minor and patch updates merge themselves (squash) once main's required check
-# passes; majors wait for a person.
+# Minor and patch updates merge themselves (squash) once main's required checks
+# pass; majors wait for a person.
 on: pull_request
 
 permissions:

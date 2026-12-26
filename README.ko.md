@@ -152,7 +152,7 @@ $key.Close()
 npm ci
 npm run tauri dev      # 앱 실행. 프런트엔드 변경 사항은 바로 반영됨
 npm run installer      # 설치 프로그램을 로컬에서 빌드. 출력 위치는 target\release\bundle\nsis\
-npm run check          # CI가 실행하는 모든 검사
+npm run check          # CI가 Windows에서 실행하는 모든 검사
 ```
 
 앱은 Steam 폴더에 어떤 파일도 쓰지 않습니다. Steam Web API 키는 Windows 자격 증명 관리자에만 저장됩니다.

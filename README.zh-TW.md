@@ -152,7 +152,7 @@ $key.Close()
 npm ci
 npm run tauri dev      # 執行，前端改了會即時更新
 npm run installer      # 在本機建置安裝檔，在 target\release\bundle\nsis\
-npm run check          # CI 執行的所有檢查
+npm run check          # CI 在 Windows 執行的所有檢查
 ```
 
 程式從不寫入 Steam 資料夾。你的 Steam Web API key 只存在 Windows 認證管理員。

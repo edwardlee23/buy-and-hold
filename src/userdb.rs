@@ -428,9 +428,13 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), garbage);
         assert!(!bak.exists());
         drop(other);
-        let (conn, problems) = open_or_recover(&path, 5, schema, UserData::Notes);
+        let (conn, problems) = system::retry_for_test(|| {
+            let (conn, problems) = open_or_recover(&path, 5, schema, UserData::Notes);
+            conn.map(|conn| (conn, problems.clone())).ok_or(problems)
+        })
+        .unwrap();
         assert!(problems[0].contains("It was backed up as"), "{problems:?}");
-        assert_eq!(count(&conn.unwrap()), 0);
+        assert_eq!(count(&conn), 0);
         assert_eq!(std::fs::read(&bak).unwrap(), garbage);
     }
 

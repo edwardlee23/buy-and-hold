@@ -177,7 +177,7 @@ test("while installing, the window is covered and the field being typed in loses
 
 test.each([
     ["en", "Downloading… 3.5 MB"],
-    ["de", "Wird heruntergeladen… 3,5 MB"],
+    ["de", "Wird heruntergeladen … 3,5 MB"],
 ] as const)("the size of a download follows the language: %s", async (lang, text) => {
     const { backend } = await start(sampleUi({ lang }));
     await act(() => backend.update({ state: "downloading", ...offer, done: 3_670_016 }));

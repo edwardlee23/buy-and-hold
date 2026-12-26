@@ -178,6 +178,9 @@ test("the work folder must be outside the repository", () => {
     const repo = path.resolve(DEMO_TARGET, "..", "..");
     assert.throws(() => checkWork(repo), /outside it/);
     assert.throws(() => checkWork(path.join(repo, "demo", "work")), /outside it/);
+    assert.throws(() => checkWork(path.join(repo, "..work")), /outside it/);
+    assert.throws(() => checkWork(path.join(repo, "..work", "a")), /outside it/);
+    assert.doesNotThrow(() => checkWork(path.dirname(repo)));
     assert.doesNotThrow(() => checkWork(path.join(os.tmpdir(), "bah-work")));
     assert.doesNotThrow(() => checkWork(repo + "-work"));
 });

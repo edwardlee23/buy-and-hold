@@ -297,7 +297,7 @@ pub(super) mod tests {
         let err = lock_data(&theirs).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::WouldBlock);
         drop(other);
-        lock_data(&theirs).unwrap();
+        super::super::retry_for_test(|| lock_data(&theirs)).unwrap();
     }
 
     #[test]

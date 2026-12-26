@@ -75,6 +75,9 @@ pub struct AppMetaLoad {
     /// header, or the file is locked); their apps have no data. Shards whose header can be
     /// trusted count their apps into skipped instead.
     pub unread_shards: usize,
+    /// Shard files that could not be read again when the user asked for it, whose apps still have
+    /// the data from before.
+    pub kept_shards: usize,
 }
 
 /// common/controller_support.
@@ -958,11 +961,11 @@ impl AppInfoReader {
                     // A file that changed since the stamp is being written: it is read again
                     // once it has settled, so it is not reported now.
                     let settled = std::fs::metadata(&path).is_ok_and(|m| file_stamp(&m) == stamp);
-                    if shard.apps.is_none() && settled {
-                        match apps {
-                            Some(n) => out.skipped += n,
-                            None => out.unread_shards += 1,
-                        }
+                    match (&shard.apps, apps) {
+                        _ if !settled => {}
+                        (Some(_), _) => out.kept_shards += usize::from(retry_failed),
+                        (None, Some(n)) => out.skipped += n,
+                        (None, None) => out.unread_shards += 1,
                     }
                     shard.failed = Some(e);
                 }
@@ -2079,6 +2082,34 @@ pub(crate) mod tests {
         let load = read(&mut reader, &root.0, false).unwrap();
         assert_eq!(tags(&load), [(100, vec![4])]);
         assert!(!reader.vanished());
+    }
+
+    /// While the files are only watched, a damaged shard with data from before is not worth a
+    /// message (Steam may be writing it); when the user asks for a refresh it is.
+    #[test]
+    fn a_refresh_counts_damaged_shards_that_keep_their_data() {
+        let root = ShardRoot::new("kept");
+        root.shard(1, &tagged_shard(1, 100, 1), 0);
+        root.shard(2, &tagged_shard(2, 200, 2), 0);
+        let mut reader = AppInfoReader::default();
+        let mut counts = |retry| {
+            let load = read(&mut reader, &root.0, retry).unwrap();
+            assert_eq!(tags(&load), [(100, vec![1]), (200, vec![2])]);
+            (load.skipped, load.unread_shards, load.kept_shards)
+        };
+        assert_eq!(counts(true), (0, 0, 0));
+        // One whose header cannot be read, and one whose number of apps is known.
+        root.shard(2, b"garbage", 10);
+        assert_eq!(counts(false), (0, 0, 0));
+        assert_eq!(counts(true), (0, 0, 1));
+        let mut damaged = tagged_shard(1, 100, 1);
+        damaged.push(0);
+        root.shard(1, &damaged, 10);
+        assert_eq!(counts(true), (0, 0, 2));
+        assert_eq!(counts(false), (0, 0, 0));
+        root.shard(1, &tagged_shard(1, 100, 1), 20);
+        root.shard(2, &tagged_shard(2, 200, 2), 20);
+        assert_eq!(counts(true), (0, 0, 0));
     }
 
     /// A shard that is back in the next listing is kept, and counts as missing afresh later.

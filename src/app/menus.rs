@@ -232,15 +232,22 @@ pub fn count_text(shown: usize, total: usize) -> String {
     }
 }
 
-pub fn choice_label(choice: &CollectionChoice, collections: &[Collection]) -> String {
+/// Label of the selection. `loading`: the collections are being read; until then, and when they
+/// could not be read, the name of a single one is not known.
+pub fn choice_label(
+    choice: &CollectionChoice,
+    collections: &[Collection],
+    loading: bool,
+) -> String {
     match choice {
         CollectionChoice::AllCollections => t!("collection.all"),
         CollectionChoice::Library => t!("collection.library"),
         CollectionChoice::Wishlist => t!("collection.wishlist"),
-        CollectionChoice::One(id) => collections
-            .iter()
-            .find(|c| &c.id == id)
-            .map_or_else(|| id.clone(), |c| c.name.clone()),
+        CollectionChoice::One(id) => match collections.iter().find(|c| &c.id == id) {
+            Some(c) => c.name.clone(),
+            None if loading => t!("collection.selected_loading"),
+            None => t!("collection.selected_not_read"),
+        },
     }
 }
 
@@ -282,7 +289,7 @@ mod tests {
                 shown_choice(&w, &view(None)),
                 CollectionChoice::AllCollections
             );
-            assert_eq!(choice_label(&w, &[]), "願望清單"); // cjk-ok: zh-TW wording
+            assert_eq!(choice_label(&w, &[], false), "願望清單"); // cjk-ok: zh-TW wording
         });
     }
 
@@ -703,9 +710,12 @@ mod tests {
             (CollectionChoice::Library, "Entire library"),
             (CollectionChoice::Wishlist, "Wishlist"),
             (CollectionChoice::One("a".into()), "Name a"),
-            (CollectionChoice::One("gone".into()), "gone"),
+            (
+                CollectionChoice::One("gone".into()),
+                "Selected collection (not read)",
+            ),
         ] {
-            assert_eq!(choice_label(&choice, &cols), label);
+            assert_eq!(choice_label(&choice, &cols, false), label);
         }
     }
 }

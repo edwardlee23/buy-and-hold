@@ -240,6 +240,10 @@ pub(crate) const HAS_SHORTCUTS: bool = true;
 /// The extension of a shortcut's file: an Internet Shortcut.
 pub(crate) const SHORTCUT_EXTENSION: &str = "url";
 
+/// The longest name of a shortcut in bytes, without the number and the extension. Windows counts
+/// UTF-16 units, so the limit in characters (shortcut.rs) is enough.
+pub(crate) const MAX_SHORTCUT_BYTES: usize = usize::MAX;
+
 /// Creates the file of a shortcut; an error when the name is taken.
 pub(crate) fn create_shortcut(path: &Path) -> std::io::Result<File> {
     File::create_new(path)

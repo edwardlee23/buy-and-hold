@@ -72,6 +72,8 @@
     "collection.library": "전체 라이브러리",
     "collection.wishlist": "찜 목록",
     "collection.wishlist_unavailable": "찜 목록(가져올 수 없음)",
+    "collection.selected_loading": "선택한 모음집(불러오는 중…)",
+    "collection.selected_not_read": "선택한 모음집(읽지 못함)",
     "collection.dynamic": "{name}(동적)",
     "collection.dynamic_unsupported": "{name}(동적, 지원하지 않는 조건 포함)",
     "collection.dynamic_missing": "{name}(동적, {missing})",
@@ -395,8 +397,8 @@
     "game_action.points_shop": "포인트 상점",
     "game_action.support": "Steam 고객지원",
     "game_action.more": "Steam 작업 더 보기",
-    "game_action.unavailable": "지금 이 게임에서는 \"{action}\"을(를) 할 수 없습니다",
-    "game_action.not_done": "\"{action}\"을(를) 하지 못했습니다: {error}",
+    "game_action.unavailable": "지금 이 게임에서는 “{action}”을(를) 할 수 없습니다",
+    "game_action.not_done": "“{action}”을(를) 하지 못했습니다: {error}",
     "game_action.no_folder": "이 게임의 설치 폴더를 찾을 수 없습니다",
     "game_action.shortcut_created": "바탕 화면 바로 가기를 만들었습니다: {path}",
     "game_action.no_desktop": "바탕 화면 폴더를 찾을 수 없습니다",
@@ -407,6 +409,9 @@
     },
     "steam_files.appinfo_shards_unread": {
         "other": "appcache/appinfo에 있는 Steam의 appinfo 파일 중 {count}개를 읽지 못했습니다. 그 안의 게임에는 태그, 최근 업데이트, 기능, 언어 정보가 없습니다. “다시 가져오기”를 누르면 다시 시도합니다"
+    },
+    "steam_files.appinfo_shards_kept": {
+        "other": "appcache/appinfo에 있는 Steam의 appinfo 파일 중 {count}개를 읽지 못했습니다(이전 데이터를 계속 사용합니다). “다시 가져오기”를 누르면 다시 시도합니다"
     },
     "steam_files.appinfo_missing": "Steam의 appinfo 데이터를 찾을 수 없습니다(appcache/appinfo.vdf도 appcache/appinfo 안의 파일도 없습니다). 태그, 최근 업데이트, 기능, 언어 정보가 없고, 이를 쓰는 동적 모음집도 계산할 수 없습니다",
     "steam_files.not_read": "{path}을(를) 읽지 못했습니다: {error}",
