@@ -12,7 +12,7 @@ use crate::i18n::Lang;
 use crate::region::Region;
 use crate::system;
 use crate::t;
-use crate::thumbs::Picture;
+use crate::thumbs::{CoverFrom, Picture};
 use crate::userdb::{self, Leftovers};
 
 /// Error when opening the cache.
@@ -196,12 +196,19 @@ fn with_language(name: impl Into<Cow<'static, str>>, lang: Lang) -> Cow<'static,
 }
 
 /// Where the failed download of a cover is noted in entries. None: in thumb_failures, the table
-/// from before there were other languages.
-fn thumb_source(picture: Picture) -> Option<Cow<'static, str>> {
-    match picture {
-        Picture::Of(Lang::ZhTw) => None,
-        Picture::Of(lang) => Some(with_language("thumb", lang)),
-        Picture::Shared => Some("thumb".into()),
+/// from before there were other languages. Taiwan has no suffix, as for the store data.
+fn thumb_source(picture: Picture, from: CoverFrom) -> Option<Cow<'static, str>> {
+    match (picture, from) {
+        (Picture::Shared, CoverFrom::Fixed) => Some("thumb_fixed".into()),
+        (Picture::Shared, CoverFrom::Store(Region::Tw)) => Some("thumb".into()),
+        (Picture::Shared, CoverFrom::Store(region)) => {
+            Some(format!("thumb_shared_{}", region.code()).into())
+        }
+        (Picture::Of(lang), CoverFrom::Store(region)) if region != Region::Tw => {
+            Some(with_language(format!("thumb_{}", region.code()), lang))
+        }
+        (Picture::Of(Lang::ZhTw), _) => None,
+        (Picture::Of(lang), _) => Some(with_language("thumb", lang)),
     }
 }
 
@@ -611,9 +618,15 @@ impl Cache {
     }
 
     /// Notes when the download of a cover failed. A cover that failed says nothing about those of
-    /// other languages.
-    pub fn put_thumb_failed(&self, appid: u32, picture: Picture, now: i64) -> rusqlite::Result<()> {
-        if let Some(source) = thumb_source(picture) {
+    /// other languages, nor about one that another place names.
+    pub fn put_thumb_failed(
+        &self,
+        appid: u32,
+        picture: Picture,
+        from: CoverFrom,
+        now: i64,
+    ) -> rusqlite::Result<()> {
+        if let Some(source) = thumb_source(picture, from) {
             return self.put_failed_as(appid, &source, now);
         }
         self.conn.execute(
@@ -629,9 +642,10 @@ impl Cache {
         &self,
         appid: u32,
         picture: Picture,
+        from: CoverFrom,
         now: i64,
     ) -> rusqlite::Result<bool> {
-        let failed_at: Option<Option<i64>> = match thumb_source(picture) {
+        let failed_at: Option<Option<i64>> = match thumb_source(picture, from) {
             Some(source) => self
                 .conn
                 .prepare_cached("SELECT failed_at FROM entries WHERE appid = ?1 AND source = ?2")?
@@ -719,6 +733,9 @@ impl Cache {
 
 #[cfg(test)]
 mod tests {
+    /// Where the covers of most tests come from.
+    const TAIWAN: CoverFrom = CoverFrom::Store(Region::Tw);
+
     use rusqlite::StatementStatus;
 
     use super::*;
@@ -1172,13 +1189,18 @@ mod tests {
             ),
             (
                 "SELECT failed_at FROM entries WHERE appid = ?1 AND source = ?2",
-                |c| assert!(!c.thumb_failed_recently(1, Picture::Shared, 0).unwrap()),
+                |c| {
+                    assert!(
+                        !c.thumb_failed_recently(1, Picture::Shared, TAIWAN, 0)
+                            .unwrap()
+                    )
+                },
             ),
             (
                 "SELECT failed_at FROM thumb_failures WHERE appid = ?1",
                 |c| {
                     let own = Picture::Of(Lang::ZhTw);
-                    assert!(!c.thumb_failed_recently(1, own, 0).unwrap());
+                    assert!(!c.thumb_failed_recently(1, own, TAIWAN, 0).unwrap());
                 },
             ),
             (
@@ -1232,30 +1254,35 @@ mod tests {
     fn thumb_failure_lasts_one_day_and_clears_with_expire_app() {
         let c = Cache::open_in_memory().unwrap();
         assert!(
-            !c.thumb_failed_recently(70, Picture::Of(Lang::ZhTw), 1000)
+            !c.thumb_failed_recently(70, Picture::Of(Lang::ZhTw), TAIWAN, 1000)
                 .unwrap()
         );
-        c.put_thumb_failed(70, Picture::Of(Lang::ZhTw), 1000)
+        c.put_thumb_failed(70, Picture::Of(Lang::ZhTw), TAIWAN, 1000)
             .unwrap();
         assert!(
-            c.thumb_failed_recently(70, Picture::Of(Lang::ZhTw), 1000)
+            c.thumb_failed_recently(70, Picture::Of(Lang::ZhTw), TAIWAN, 1000)
                 .unwrap()
         );
         assert!(
-            c.thumb_failed_recently(70, Picture::Of(Lang::ZhTw), 1000 + FAILURE_TTL_SECS - 1)
+            c.thumb_failed_recently(
+                70,
+                Picture::Of(Lang::ZhTw),
+                TAIWAN,
+                1000 + FAILURE_TTL_SECS - 1
+            )
+            .unwrap()
+        );
+        assert!(
+            !c.thumb_failed_recently(70, Picture::Of(Lang::ZhTw), TAIWAN, 1000 + FAILURE_TTL_SECS)
                 .unwrap()
         );
         assert!(
-            !c.thumb_failed_recently(70, Picture::Of(Lang::ZhTw), 1000 + FAILURE_TTL_SECS)
-                .unwrap()
-        );
-        assert!(
-            !c.thumb_failed_recently(71, Picture::Of(Lang::ZhTw), 1000)
+            !c.thumb_failed_recently(71, Picture::Of(Lang::ZhTw), TAIWAN, 1000)
                 .unwrap()
         );
         c.expire_app(70).unwrap();
         assert!(
-            !c.thumb_failed_recently(70, Picture::Of(Lang::ZhTw), 1000)
+            !c.thumb_failed_recently(70, Picture::Of(Lang::ZhTw), TAIWAN, 1000)
                 .unwrap()
         );
     }
@@ -1386,10 +1413,10 @@ mod tests {
     #[test]
     fn future_thumb_failure_allows_retry() {
         let c = Cache::open_in_memory().unwrap();
-        c.put_thumb_failed(82, Picture::Of(Lang::ZhTw), 1_000 + 365 * DAY)
+        c.put_thumb_failed(82, Picture::Of(Lang::ZhTw), TAIWAN, 1_000 + 365 * DAY)
             .unwrap();
         assert!(
-            !c.thumb_failed_recently(82, Picture::Of(Lang::ZhTw), 1_000 + 2 * DAY)
+            !c.thumb_failed_recently(82, Picture::Of(Lang::ZhTw), TAIWAN, 1_000 + 2 * DAY)
                 .unwrap(),
             "a thumbnail failure time in the future should count as past the retry period"
         );
@@ -1636,7 +1663,7 @@ mod tests {
             assert_eq!(at(appid, of(Lang::Ja)), Cached::Missing);
         }
         assert_eq!(at(0, Source::TagList(Lang::En)), Cached::Fresh("e".into()));
-        let failed = |p| c.thumb_failed_recently(10, p, 1_001).unwrap();
+        let failed = |p| c.thumb_failed_recently(10, p, TAIWAN, 1_001).unwrap();
         assert!(failed(Picture::Of(Lang::ZhTw)));
         assert!(!failed(Picture::Of(Lang::En)) && !failed(Picture::Shared));
     }
@@ -1689,20 +1716,47 @@ mod tests {
         assert_eq!(all.len(), 5);
     }
 
+    /// Every place that names a cover has a note of its own.
+    #[test]
+    fn thumb_failures_are_kept_per_place() {
+        let places = [
+            CoverFrom::Fixed,
+            TAIWAN,
+            CoverFrom::Store(Region::Us),
+            CoverFrom::Store(Region::Jp),
+        ];
+        for picture in Picture::order(Lang::ZhTw) {
+            for from in &places[usize::from(picture != Picture::Shared)..] {
+                let c = Cache::open_in_memory().unwrap();
+                c.put_thumb_failed(10, picture, *from, 1_000).unwrap();
+                for other in Picture::order(Lang::ZhTw) {
+                    for place in &places[usize::from(other != Picture::Shared)..] {
+                        let failed = c.thumb_failed_recently(10, other, *place, 1_000);
+                        let same = (other, place) == (picture, from);
+                        assert_eq!(failed.unwrap(), same, "{other:?} {place:?}");
+                    }
+                }
+                c.expire_app(10).unwrap();
+                let failed = c.thumb_failed_recently(10, picture, *from, 1_000);
+                assert!(!failed.unwrap());
+            }
+        }
+    }
+
     #[test]
     fn thumb_failures_are_kept_per_picture() {
         let all = Picture::order(Lang::En);
         for failed in all {
             let c = Cache::open_in_memory().unwrap();
-            c.put_thumb_failed(10, failed, 1_000).unwrap();
+            c.put_thumb_failed(10, failed, TAIWAN, 1_000).unwrap();
             for p in all {
-                let at = |t| c.thumb_failed_recently(10, p, t).unwrap();
+                let at = |t| c.thumb_failed_recently(10, p, TAIWAN, t).unwrap();
                 assert_eq!(at(1_000), p == failed, "{failed:?} {p:?}");
                 assert!(!at(1_000 + FAILURE_TTL_SECS));
             }
-            assert!(!c.thumb_failed_recently(11, failed, 1_000).unwrap());
+            assert!(!c.thumb_failed_recently(11, failed, TAIWAN, 1_000).unwrap());
             c.expire_app(10).unwrap();
-            assert!(!c.thumb_failed_recently(10, failed, 1_000).unwrap());
+            assert!(!c.thumb_failed_recently(10, failed, TAIWAN, 1_000).unwrap());
         }
     }
 }

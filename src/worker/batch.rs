@@ -2,8 +2,8 @@
 
 use super::report::is_answer;
 use super::source::{
-    Step, is_details, known_empty, other_region_asked, source_kind, source_step, source_url,
-    store_item_missing, validate,
+    Step, is_details, known_empty, mark_gone, other_region_asked, source_kind, source_step,
+    source_url, store_item_missing, validate,
 };
 use super::thumbs::ThumbStep;
 use super::{Event, Worker, now_secs};
@@ -271,7 +271,7 @@ impl Worker {
     }
 
     /// Stores the reply fetched for one game; found is whether the reply has this game (see validate). When not found but the cache already has data,
-    /// the old data stays and only the check time is updated. A price's fetch time is shown in the interface and recorded in the price history, so it must not become now;
+    /// the old data stays and only the check time is updated (Taiwan's store data also with a mark, so the user's region is asked too). A price's fetch time is shown in the interface and recorded in the price history, so it must not become now;
     /// instead the failure time is recorded (checked again after 6 hours, see Source::failure_secs).
     fn store(
         &self,
@@ -289,6 +289,9 @@ impl Worker {
         };
         match old {
             Some(_) if matches!(src, Source::Price(_)) => self.cache.put_failed(appid, src, now),
+            Some(old) if matches!(src, Source::StoreItems(_)) => {
+                self.cache.put_ok(appid, src, &mark_gone(&old), now)
+            }
             Some(old) => self.cache.put_ok(appid, src, &old, now),
             None => self.cache.put_ok(appid, src, body, now),
         }
@@ -554,10 +557,16 @@ mod tests {
             let mut r = rig_with_delisted_games(10);
             r.net.route("api/appdetails", Reply::status(503));
             r.net.route("GetAppReviews", Reply::status(503));
+            r.net.route("header.jpg", Reply::status(404));
             r.w.handle(Job::Refresh(Lang::ZhTw, (1..=10).collect()));
             drain_queue(&mut r);
             assert_eq!(details_calls(&r), 3);
             assert_eq!(r.net.calls_to("GetAppReviews"), 3);
+            let covers = r.net.calls_to("header.jpg");
+            assert_eq!(
+                covers, 2,
+                "from the third game on they wait for the store data"
+            );
             assert!(r.w.needs_probe());
             for n in 1..=probes {
                 r.w.probe_network();
@@ -1193,6 +1202,70 @@ mod tests {
         assert_eq!(store_calls_in(&r, Region::Us).len(), 1, "still fresh");
     }
 
+    /// Taiwan's store locks a game out that it had: the data from before stays, and the user's
+    /// region is asked too. What that one has is used there, whatever the language of the old data.
+    #[test]
+    fn a_game_locked_out_of_taiwan_later_is_asked_for_in_the_users_region() {
+        let item = |total: u32| {
+            format!(
+                r#"{{"id":10,"success":1,"name":"G","reviews":{{"summary_filtered":{{"review_count":{total},"percent_positive":90}}}},
+                "assets":{{"asset_url_format":"steam/apps/10/${{FILENAME}}?t=1","header":"{total}/header.jpg"}}}}"#
+            )
+        };
+        let reply =
+            |item: &str| Reply::ok(&format!(r#"{{"response":{{"store_items":[{item}]}}}}"#));
+        let locked = r#"{"id":10,"success":15,"name":"G"}"#;
+        for (old_lang, in_us, want) in [
+            (Lang::En, true, 5000),
+            (Lang::De, true, 5000),
+            (Lang::En, false, 100),
+        ] {
+            let mut r = Rig::new();
+            let old = now_secs() - 8 * 86_400;
+            put(
+                &r.w.cache,
+                10,
+                Source::StoreItems(old_lang),
+                &item(100),
+                old,
+            );
+            r.net.route("country_code%22%3A%22TW", reply(locked));
+            let there = item(5000);
+            let us = if in_us { there.as_str() } else { locked };
+            r.net.route("country_code%22%3A%22US", reply(us));
+            r.net
+                .route("header.jpg", Reply::Status(200, IMAGE.to_vec()));
+            let refresh = |r: &mut Rig, region| {
+                r.w.handle(Job::Prices(Lang::En, region, vec![]));
+                r.w.handle(Job::Refresh(Lang::En, vec![10]));
+                drain_queue(r);
+            };
+            let total = |r: &Rig, region| {
+                let row = row_from_cache(&r.w.cache, 10, Lang::En, region, None, None);
+                row.review.unwrap().total
+            };
+            // Also at the next expiry, when the old data was kept once already.
+            for n in 1..=2 {
+                refresh(&mut r, Region::Us);
+                refresh(&mut r, Region::Us);
+                assert_eq!(store_calls_in(&r, Region::Tw).len(), n);
+                assert_eq!(store_calls_in(&r, Region::Us).len(), n);
+                assert_eq!(total(&r, Region::Us), want, "{old_lang:?}");
+                assert_eq!(total(&r, Region::Tw), 100, "the last that Taiwan had");
+                for src in [
+                    Source::StoreItems(Lang::En),
+                    Source::RegionItems(Region::Us, Lang::En),
+                ] {
+                    r.w.cache.age_for_test(src, 8 * 86_400);
+                }
+            }
+            assert_eq!(r.net.calls_to("GetAppReviews"), 0, "GetItems had it");
+            let cover = format!("/{want}/header.jpg");
+            assert_eq!(r.net.calls_to(&cover), 1, "{old_lang:?}");
+            assert_eq!(r.net.calls_to("header.jpg"), 1);
+        }
+    }
+
     #[test]
     fn with_taiwan_as_the_region_no_other_is_asked() {
         let mut r = locked_out_of_taiwan();
@@ -1267,7 +1340,7 @@ mod tests {
             assert_eq!(row.tags.len(), 3, "{code}");
             assert_eq!(row.release_ts, Some(1_303_186_800), "{code}");
             let want = if gone {
-                Cached::Fresh(old.clone())
+                Cached::Fresh(mark_gone(old))
             } else {
                 Cached::FailedRecently
             };
@@ -1279,6 +1352,33 @@ mod tests {
                 got, want,
                 "{code}: not found only updates the check time, anything else records a failure"
             );
+        }
+    }
+
+    /// Steam has no review data any more: the last rating stays. That a game has no reviews is an
+    /// answer, and replaces it.
+    #[test]
+    fn a_reply_without_review_data_keeps_the_old_rating() {
+        for (reply, want) in [
+            (r#"{"response":{}}"#, Some(1290)),
+            (
+                r#"{"response":{"query_summary":{"total_reviews":0}}}"#,
+                None,
+            ),
+        ] {
+            let mut r = Rig::new();
+            let gone = r#"{"id":620,"success":15}"#;
+            let store = Source::StoreItems(Lang::ZhTw);
+            put(&r.w.cache, 620, store, gone, now_secs());
+            let reviews = Source::Reviews(Lang::ZhTw);
+            let old = now_secs() - 8 * 86_400;
+            put(&r.w.cache, 620, reviews, fx!("reviews_ok.json"), old);
+            r.net.route("GetAppReviews", Reply::ok(reply));
+            r.w.process(620);
+            r.w.process(620);
+            assert_eq!(r.net.calls_to("GetAppReviews"), 1);
+            let row = row_from_cache(&r.w.cache, 620, Lang::ZhTw, Region::Tw, None, None);
+            assert_eq!(row.review.map(|v| v.total), want, "{reply}");
         }
     }
 
@@ -1343,7 +1443,7 @@ mod tests {
                     .get(400, Source::Price(Region::Tw), now_secs())
                     .unwrap(),
                 Cached::FailedRecently,
-                "{code}: checked again after 1 day"
+                "{code}: checked again after 6 hours"
             );
         }
     }

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::i18n::Lang;
+use crate::region::Region;
 
 /// Which cover of a game a file is. Steam makes some covers for one language and one that all
 /// other languages share.
@@ -12,6 +13,15 @@ use crate::i18n::Lang;
 pub enum Picture {
     Of(Lang),
     Shared,
+}
+
+/// Where the address of a cover comes from: a cover that is not at one address may be at another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoverFrom {
+    /// The old address, the same for every game but for the appid.
+    Fixed,
+    /// The store data of this region.
+    Store(Region),
 }
 
 impl Picture {

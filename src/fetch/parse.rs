@@ -407,6 +407,13 @@ pub fn parse_dlc(appid: u32, json: &str) -> Result<Vec<u32>, FetchError> {
     ids.flatten().ok_or_else(|| missing("dlc_appids"))
 }
 
+/// Whether Steam has review data for this app, also when that is 0 reviews (see parse_reviews).
+pub fn has_review_data(json: &str) -> Result<bool, FetchError> {
+    let v = parse_json(json)?;
+    let response = v.get("response").ok_or_else(|| missing("response"))?;
+    Ok(response.get("query_summary").is_some())
+}
+
 /// A review total of 0 or missing returns `Ok(None)`, and so does a `response` without
 /// `query_summary`: Steam answers `{"response":{}}` for an app it has no review data for (a tool,
 /// a delisted or unknown app). Only a reply without `response` is an error.
