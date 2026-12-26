@@ -47,12 +47,16 @@ pub struct Reached {
     pub cents: u32,
 }
 
+fn has_table(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'price_targets'")?
+        .exists([])
+}
+
 /// The targets of one account, or of all, each with `told`. A file that the app has not opened
 /// since it has this table lacks it, and a reader cannot make it: there are no targets then. A
 /// region of a newer version is left out, but its row stays in the file.
 fn read(conn: &Connection, account: Option<u32>) -> rusqlite::Result<Vec<(TargetRow, bool)>> {
-    let made = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'price_targets'";
-    if !conn.prepare(made)?.exists([])? {
+    if !has_table(conn)? {
         return Ok(Vec::new());
     }
     let mut stmt = conn.prepare(
@@ -75,6 +79,22 @@ fn read(conn: &Connection, account: Option<u32>) -> rusqlite::Result<Vec<(Target
         targets.push((row, r.get(5)?));
     }
     Ok(targets)
+}
+
+/// How many targets `read` leaves out because this version does not know their region.
+pub fn unknown_regions(conn: &Connection) -> rusqlite::Result<i64> {
+    if !has_table(conn)? {
+        return Ok(0);
+    }
+    let mut stmt = conn.prepare("SELECT region, COUNT(*) FROM price_targets GROUP BY region")?;
+    let mut rows = stmt.query([])?;
+    let mut count = 0;
+    while let Some(r) = rows.next()? {
+        if Region::from_code(&r.get::<_, String>(0)?).is_none() {
+            count += r.get::<_, i64>(1)?;
+        }
+    }
+    Ok(count)
 }
 
 /// The targets of all accounts, sorted by account and appid.
@@ -405,6 +425,14 @@ mod tests {
         let cents: u32 = conn.query_row(left, [], |r| r.get(0)).unwrap();
         assert_eq!(cents, 7);
         drop((s, conn));
+        let want = "1 target price is for a store region that this version does not know (saved by \
+             a newer version). It stays in the file, but is not shown or put in backups";
+        let (s, problems) = NotesStore::open_or_recover(&path, 5);
+        assert_eq!(problems, [want]);
+        drop(s);
+        let (s, problems) = NotesStore::open_read_only(&path);
+        assert_eq!(problems, [want]);
+        drop(s);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

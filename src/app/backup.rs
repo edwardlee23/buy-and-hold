@@ -29,7 +29,6 @@ use crate::backup::Backup;
 use crate::files;
 use crate::i18n;
 use crate::my_tags::{self, TagRow};
-use crate::notes::NotesStore;
 use crate::settings::{Settings, SettingsLoss};
 use crate::t;
 use crate::targets;
@@ -97,19 +96,22 @@ impl App {
     ) -> Result<String, String> {
         self.settings_are_the_users()?;
         let path_shown = path.display();
-        let done = match &self.settings_loss {
+        let mut done = match &self.settings_loss {
             Some(SettingsLoss::Partial) => t!("backup.done_partly", path = path_shown),
             _ => t!("backup.done", path = path_shown),
         };
         export_file(path, &self.steam_roots(installed_steam), || {
             self.collect_backup()?.to_json()
         })?;
-        match self.note_store.as_ref().map(NotesStore::unknown_statuses) {
-            Some(Ok(count)) if count > 0 => {
-                Ok(t!("backup.without_statuses", result = done, count = count))
+        if let Some(store) = &self.note_store {
+            if let Ok(count @ 1..) = store.unknown_statuses() {
+                done = t!("backup.without_statuses", result = done, count = count);
             }
-            _ => Ok(done),
+            if let Ok(count @ 1..) = store.unknown_target_regions() {
+                done = t!("backup.without_targets", result = done, count = count);
+            }
         }
+        Ok(done)
     }
 
     /// Checks a backup file and keeps it for the confirmation; returns a summary of its content, one item per line.
@@ -341,7 +343,7 @@ pub(super) mod tests {
     use crate::history::{History, Period, PlaySource, Total};
     use crate::i18n::{Lang, LangChoice, with_lang};
     use crate::model::Price;
-    use crate::notes::{Note, NoteChange, NoteStatus};
+    use crate::notes::{Note, NoteChange, NoteStatus, NotesStore};
     use crate::region::Region;
     use crate::settings::{CollectionChoice, backup_path, load_settings, load_settings_report};
     use crate::state::{Reason, Source};
@@ -1297,6 +1299,27 @@ pub(super) mod tests {
             second.display()
         );
         assert_eq!(done, want);
+    }
+
+    #[test]
+    fn a_backup_says_that_it_leaves_out_targets_of_unknown_regions() {
+        let mut pc = Pc::new("newer-region");
+        let rows = "INSERT INTO price_targets VALUES (1, 1, 'XX', 5, 1, 0), (1, 2, 'XX', 5, 1, 0)";
+        pc.sabotage("notes.sqlite", rows);
+        let targets = "2 target prices are for store regions that this version does not know; they \
+             are not in the backup";
+        let path = pc.file("first.json");
+        let done = pc.app.export_backup(&path, None).unwrap();
+        let backed_up = format!("Backed up to {}", path.display());
+        assert_eq!(done, format!("{backed_up}. {targets}"));
+        pc.note(1, 1, "kept", 100);
+        pc.sabotage("notes.sqlite", "UPDATE notes SET status = 'someday'");
+        let path = pc.file("second.json");
+        let done = pc.app.export_backup(&path, None).unwrap();
+        let backed_up = format!("Backed up to {}", path.display());
+        let status = "1 note has a status that this version does not know; the status is not in \
+             the backup";
+        assert_eq!(done, format!("{backed_up}. {status}. {targets}"), "both");
     }
 
     #[test]

@@ -189,6 +189,9 @@
     "notes.cannot_save": "메모를 읽지 못해 저장할 수 없습니다",
     "notes.bad_rating": "평점이 1~{max} 범위를 벗어나 저장하지 않았습니다",
     "notes.save_failed": "메모를 저장하지 못했습니다: {error}",
+    "target.unknown_regions": {
+        "other": "이 버전이 모르는 상점 지역의 목표가가 {count}건 있습니다(더 새 버전에서 저장됨). 파일에는 남지만 표시되거나 백업되지 않습니다"
+    },
     "target.save_failed": "목표가를 저장하지 못했습니다: {error}",
     "notes.bulk_save_failed": "메모를 저장하지 못했습니다. 게임 {games}개 모두 변경하지 않았습니다: {error}",
     "notes.file_not_open": "메모 파일을 열 수 없습니다",
@@ -281,6 +284,9 @@
     "backup.done_partly": "{path}에 백업했습니다. 설정 일부는 읽을 수 없어 백업에 포함되지 않았습니다",
     "backup.without_statuses": {
         "other": "{result}. 이 버전이 모르는 상태의 메모가 {count}건 있으며, 그 상태는 백업에 포함되지 않았습니다"
+    },
+    "backup.without_targets": {
+        "other": "{result}. 이 버전이 모르는 상점 지역의 목표가가 {count}건 있으며, 백업에 포함되지 않았습니다"
     },
     "backup.bad_date": "날짜가 올바르지 않습니다: {date}",
     "automatic_backup.failed": "자동 백업에 실패했습니다: {error}",

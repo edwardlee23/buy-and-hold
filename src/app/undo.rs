@@ -701,6 +701,29 @@ mod tests {
         assert_eq!(rig.app.settings.filter.my_tags, ["Handheld"]);
     }
 
+    /// The rename takes the new name, left from a deleted tag, out of the other list.
+    #[test]
+    fn undoing_a_rename_gives_both_lists_of_the_filter_back() {
+        let mut rig = Rig::new("lists");
+        for item in [
+            json!({"my_tags": "Short"}),
+            json!({"my_tags_excluded": "Deck"}),
+        ] {
+            assert!(rig.send(json!({"type": "filter_item", "item": item, "on": true})));
+        }
+        let (rows, before) = (rig.rows(), rig.app.settings.filter.clone());
+        assert!(rig.send(json!({"type": "delete_my_tag", "account": 1, "name": "Deck"})));
+        assert!(
+            rig.send(json!({"type": "rename_my_tag", "account": 1, "from": "Short", "to": "Deck"}))
+        );
+        assert_eq!(rig.app.settings.filter.my_tags, ["Deck"]);
+        assert!(rig.app.settings.filter.my_tags_excluded.is_empty());
+        assert!(rig.undo());
+        assert_eq!(rig.app.settings.filter, before);
+        assert!(rig.undo());
+        assert_eq!(rig.rows(), rows);
+    }
+
     /// The step is worded when it is shown, not when it is made.
     #[test]
     fn the_step_follows_the_language() {

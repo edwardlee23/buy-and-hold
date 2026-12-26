@@ -269,6 +269,11 @@ impl Content {
             text: self.text.clone().unwrap_or_default(),
         }
     }
+
+    /// The status, when this version does not know it.
+    fn unknown_status(self) -> Option<String> {
+        self.status.filter(|s| NoteStatus::parse(s).is_none())
+    }
 }
 
 impl From<&Note> for Content {
@@ -369,7 +374,7 @@ impl NotesStore {
         });
         match opened {
             Ok(store) => {
-                let problems = store.unknown_status_problem().into_iter().collect();
+                let problems = store.left_out();
                 (Some(store), problems)
             }
             Err(e) => (None, vec![UserData::Notes.not_opened(&e)]),
@@ -387,7 +392,7 @@ impl NotesStore {
     pub fn open_or_recover(path: &Path, now: i64) -> (Option<NotesStore>, Vec<String>) {
         let (conn, mut errors) = userdb::open_or_recover(path, now, SCHEMA, UserData::Notes);
         let store = conn.map(NotesStore::with);
-        errors.extend(store.as_ref().and_then(NotesStore::unknown_status_problem));
+        errors.extend(store.iter().flat_map(NotesStore::left_out));
         (store, errors)
     }
 
@@ -406,13 +411,25 @@ impl NotesStore {
         Ok(count)
     }
 
-    /// The message for the error list about statuses that this version does not know.
-    fn unknown_status_problem(&self) -> Option<String> {
-        match self.unknown_statuses() {
+    /// The number of target prices for store regions that this version does not know; they are left
+    /// out like the statuses above.
+    pub fn unknown_target_regions(&self) -> rusqlite::Result<i64> {
+        targets::unknown_regions(&self.conn)
+    }
+
+    /// The messages for the error list about what this version does not know in the file.
+    fn left_out(&self) -> Vec<String> {
+        let statuses = match self.unknown_statuses() {
             Ok(0) => None,
             Ok(count) => Some(t!("notes.unknown_statuses", count = count)),
             Err(e) => Some(t!("notes.not_read", error = e)),
-        }
+        };
+        let targets = match self.unknown_target_regions() {
+            Ok(0) => None,
+            Ok(count) => Some(t!("target.unknown_regions", count = count)),
+            Err(e) => Some(t!("notes.not_read", error = e)),
+        };
+        statuses.into_iter().chain(targets).collect()
     }
 
     /// Reads all notes of one account that are not empty. A status it does not know and a rating
@@ -586,7 +603,9 @@ impl NotesStore {
 
     /// Imports into one account: the games in the file are overwritten, the others left alone. The
     /// whole batch is one transaction; if any row is wrong or a game is there twice, nothing is
-    /// imported. Its tags are added and none is removed.
+    /// imported. Its tags are added and none is removed. A status that this version does not know
+    /// stays when the file has none for the game, as an export leaves it out; an entry without any
+    /// content still deletes the note.
     /// Returns the number of notes imported, without the entries that have no content, and the
     /// number of games with tags in the file.
     pub fn import_json(
@@ -630,6 +649,7 @@ impl NotesStore {
         }
         let mut imported = 0;
         let tx = self.conn.transaction().map_err(text)?;
+        let mut old = Stored::read(&tx, accountid).map_err(text)?;
         for n in &file.notes {
             let note = Note {
                 status: n.status,
@@ -641,7 +661,13 @@ impl NotesStore {
                 Some(at) => Ok(at),
                 None => edit_time(&tx, accountid, n.appid, now),
             };
-            at.and_then(|at| put(&tx, accountid, n.appid, &(&note).into(), at))
+            let mut row = Content::from(&note);
+            if row.status.is_none() && !note.is_empty() {
+                // The export left it out.
+                row.status =
+                    (old.remove(&row_key(n.appid))).and_then(|r| r.content.unknown_status());
+            }
+            at.and_then(|at| put(&tx, accountid, n.appid, &row, at))
                 .map_err(text)?;
         }
         my_tags::merge(&tx, &tags).map_err(text)?;
@@ -941,6 +967,42 @@ mod tests {
             ])
         );
         assert_eq!(s.load(1).unwrap().len(), 2, "as many as were exported");
+    }
+
+    /// An export leaves out a status that this version does not know, so a note without one in the
+    /// file says nothing about it. An entry without any content still deletes the note.
+    #[test]
+    fn an_import_keeps_unknown_statuses() {
+        let someday = Some("someday".to_string());
+        let mut s = NotesStore::open_in_memory().unwrap();
+        s.conn.execute_batch(NEWER).unwrap();
+        let json = s.export_json(1).unwrap();
+        s.import_json(1, &json, 20).unwrap();
+        assert_eq!(stored_status(&s, 10), someday);
+        assert_eq!(stored_status(&s, 11), someday);
+        assert_eq!(s.export_json(1).unwrap(), json);
+        // Another account's note is not the one that is overwritten.
+        s.import_json(2, &json, 20).unwrap();
+        let theirs = "SELECT status FROM notes WHERE accountid = 2 AND appid = 11";
+        let status: Option<String> = s.conn.query_row(theirs, [], |r| r.get(0)).unwrap();
+        assert_eq!(status, None);
+        s.conn
+            .execute_batch("DELETE FROM notes WHERE accountid = 2")
+            .unwrap();
+        let import = |s: &mut NotesStore, notes: &str| {
+            let json = format!(r#"{{"version": 1, "notes": [{notes}]}}"#);
+            s.import_json(1, &json, 30).unwrap();
+        };
+        // A status that this version knows is overwritten, also with none.
+        import(&mut s, r#"{"appid": 12, "rating": 2}"#);
+        assert_eq!(stored_status(&s, 12), None);
+        import(
+            &mut s,
+            r#"{"appid": 10, "status": "want"}, {"appid": 11}, {"appid": 12, "note": "n"}"#,
+        );
+        assert_eq!(stored_status(&s, 10), Some("want".into()));
+        assert_eq!(s.load(1).unwrap().len(), 2);
+        assert_eq!(s.unknown_statuses().unwrap(), 0, "the empty entry deletes");
     }
 
     #[test]

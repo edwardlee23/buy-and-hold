@@ -236,6 +236,34 @@ mod tests {
         assert_eq!(other[&2], ["Short"], "the other account's");
     }
 
+    /// The filter still names a deleted tag, and another one gets its name.
+    #[test]
+    fn a_tag_renamed_to_a_deleted_one_keeps_its_games() {
+        let mut app = ready();
+        let file = format!("bnh-tag-crossed-{}.json", std::process::id());
+        app.paths.settings = std::env::temp_dir().join(file);
+        tag(&mut app, 1, &[1], &["a"]);
+        tag(&mut app, 1, &[2], &["b"]);
+        pick(&mut app, json!({"my_tags": "a"}), true);
+        pick(&mut app, json!({"my_tags_excluded": "b"}), true);
+        send(
+            &mut app,
+            json!({"type": "view", "action": {"SaveAs": "evening"}}),
+        );
+        let delete = json!({"type": "delete_my_tag", "account": 1, "name": "b"});
+        assert!(send(&mut app, delete));
+        assert_eq!(shown(&app), [1]);
+        let rename = json!({"type": "rename_my_tag", "account": 1, "from": "a", "to": "b"});
+        assert!(send(&mut app, rename));
+        let _ = std::fs::remove_file(&app.paths.settings);
+        assert_eq!(shown(&app), [1]);
+        let view = app.settings.views.iter().find(|v| v.name == "evening");
+        for filter in [&app.settings.filter, &view.unwrap().filter] {
+            assert_eq!(filter.my_tags, ["b"]);
+            assert!(filter.my_tags_excluded.is_empty());
+        }
+    }
+
     #[test]
     fn a_refused_rename_leaves_the_views_too() {
         let mut app = ready();

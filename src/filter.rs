@@ -148,16 +148,17 @@ impl Filter {
     /// filter. If the filter had the new name too, no game had that tag: it is taken only once.
     pub fn rename_my_tag(&mut self, from: &str, to: &str) -> bool {
         let (from, new) = (key(from), key(to));
-        let mut found = false;
-        for list in [&mut self.my_tags, &mut self.my_tags_excluded] {
-            if let Some(i) = list.iter().position(|name| key(name) == from) {
-                list[i] = to.trim().to_string();
-                let mut index = 0..;
-                list.retain(|name| index.next() == Some(i) || key(name) != new);
-                found = true;
+        let lists = [&mut self.my_tags, &mut self.my_tags_excluded];
+        if !lists.iter().any(|l| l.iter().any(|name| key(name) == from)) {
+            return false;
+        }
+        for list in lists {
+            list.retain(|name| key(name) == from || key(name) != new);
+            if let Some(name) = list.iter_mut().find(|name| key(name) == from) {
+                *name = to.trim().to_string();
             }
         }
-        found
+        true
     }
 }
 
@@ -1419,6 +1420,35 @@ mod tests {
                 assert_eq!(this, owned(want.unwrap_or(list)));
                 assert!(other.is_empty());
             }
+        }
+    }
+
+    /// The new name can be left in the filter from a tag that was deleted, on the other side.
+    #[test]
+    fn a_renamed_tag_is_on_one_side_only() {
+        let owned =
+            |names: &[&str]| -> Vec<String> { names.iter().map(|n| n.to_string()).collect() };
+        for (from, to, renamed, other) in [
+            ("a", "b", &["x", "b"][..], &["y"][..]),
+            // Not in the filter: the leftover stays where it is.
+            ("z", "b", &["x", "A"], &["B", "y"]),
+        ] {
+            let mut f = Filter {
+                my_tags: owned(&["x", "A"]),
+                my_tags_excluded: owned(&["B", "y"]),
+                ..Filter::default()
+            };
+            f.rename_my_tag(from, to);
+            assert_eq!(f.my_tags, owned(renamed));
+            assert_eq!(f.my_tags_excluded, owned(other));
+            let mut f = Filter {
+                my_tags: owned(&["B", "y"]),
+                my_tags_excluded: owned(&["x", "A"]),
+                ..Filter::default()
+            };
+            f.rename_my_tag(from, to);
+            assert_eq!(f.my_tags, owned(other));
+            assert_eq!(f.my_tags_excluded, owned(renamed));
         }
     }
 

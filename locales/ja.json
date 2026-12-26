@@ -189,6 +189,9 @@
     "notes.cannot_save": "メモを読み取れていないため、保存できません",
     "notes.bad_rating": "評価が 1～{max} の範囲にないため、保存しませんでした",
     "notes.save_failed": "メモを保存できませんでした：{error}",
+    "target.unknown_regions": {
+        "other": "この版が知らないストア地域の目標価格が {count} 件あります（新しい版で保存されたもの）。ファイルには残りますが、表示もバックアップもされません"
+    },
     "target.save_failed": "目標価格を保存できませんでした：{error}",
     "notes.bulk_save_failed": "メモを保存できませんでした。{games} 本とも変更していません：{error}",
     "notes.file_not_open": "メモのファイルを開けません",
@@ -283,6 +286,9 @@
     "backup.done_partly": "{path} にバックアップしました。設定の一部は読み取れなかったため、バックアップに含まれていません",
     "backup.without_statuses": {
         "other": "{result}。この版が知らない状態のメモが {count} 件あり、その状態はバックアップに含まれていません"
+    },
+    "backup.without_targets": {
+        "other": "{result}。この版が知らないストア地域の目標価格が {count} 件あり、バックアップに含まれていません"
     },
     "backup.bad_date": "日付が正しくありません：{date}",
     "automatic_backup.failed": "自動バックアップに失敗しました：{error}",
