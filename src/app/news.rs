@@ -92,7 +92,7 @@ impl App {
         let stored = cache.and_then(|c| stored(c, appid));
         let next = cache.and_then(|c| c.get(appid, CacheSource::News, now_secs()).ok());
         let awaited =
-            self.jobs.is_some() && matches!(next, Some(Cached::Missing | Cached::Stale(_)));
+            self.worker_runs() && matches!(next, Some(Cached::Missing | Cached::Stale(_)));
         let note = match &stored {
             Some(items) if !items.is_empty() => None,
             Some(_) => Some(t!("news.none")),
@@ -491,6 +491,41 @@ mod tests {
         assert_eq!(shown[1]["link"], false);
         app.jobs = None;
         assert_eq!(details(&app, 1)["news"]["awaited"], false);
+    }
+
+    /// The worker has ended, which is found out while the rows are built or later: nothing is shown
+    /// as on its way any more, and what the user asks for then is not either.
+    #[test]
+    fn nothing_is_on_its_way_once_the_worker_is_gone() {
+        with_lang(Lang::En, || {
+            for found_later in [false, true] {
+                let (mut app, jobs, _ev) = app();
+                app.app_meta = metas();
+                app.settings.filter.min_players = None;
+                app.progress = Some((1, 2));
+                if found_later {
+                    app.rebuild_all(false);
+                    assert_eq!(cell(&app, 2), "…");
+                    drop(jobs);
+                    app.request_news(2);
+                } else {
+                    drop(jobs);
+                    app.rebuild_all(true);
+                }
+                assert!(app.worker_gone && app.progress.is_none());
+                for _ in 0..2 {
+                    let table = serde_json::to_string(&app.table()).unwrap();
+                    assert!(!table.contains('…'), "{table}");
+                    let details = details(&app, 2);
+                    assert_eq!(details["news"]["note"], "Not fetched");
+                    assert_eq!(details["news"]["awaited"], false);
+                    let fields = details["fields"].to_string();
+                    assert!(!fields.contains('…'), "{fields}");
+                    assert!(app.no_thumb_coming(2));
+                    send(&mut app, json!({"type": "force", "id": 2}));
+                }
+            }
+        });
     }
 
     #[test]

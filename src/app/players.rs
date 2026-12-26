@@ -70,10 +70,10 @@ impl App {
             None => (None, false),
         };
         let forced = self.players_forced.contains(&row.appid);
-        if players.is_none() && due && !forced && self.jobs.is_some() && !self.players_wanted() {
+        if players.is_none() && due && !forced && self.worker_runs() && !self.players_wanted() {
             return t!("value.not_fetched");
         }
-        let due = due && self.jobs.is_some();
+        let due = due && self.worker_runs();
         or_status(players.map(group_thousands), forced || due)
     }
 
@@ -209,7 +209,7 @@ impl App {
     /// The user asked for new data of one game: its count comes first, also when no other is
     /// wanted, as the details panel shows it.
     pub(super) fn force_players(&mut self, appid: u32) {
-        if self.jobs.is_some() {
+        if self.worker_runs() {
             self.players_forced.retain(|id| *id != appid);
             self.players_forced.insert(0, appid);
         }

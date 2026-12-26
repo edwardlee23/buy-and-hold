@@ -106,7 +106,12 @@ pub enum Job {
     /// Gets the tag name list (this language and English); one cached within 30 days is reported as it is, without a refetch.
     TagNames(Lang),
     /// Fetches the game libraries of these friends (32-bit accountid); ones cached within 1 day are reported as they are, without a refetch.
-    FriendGames { key: String, accountids: Vec<u32> },
+    FriendGames {
+        key: String,
+        /// As in OwnedGames.
+        key_version: u64,
+        accountids: Vec<u32>,
+    },
     /// This account's wishlist (needs no key); one cached within 1 day is reported as it is, without a refetch.
     Wishlist { steamid64: u64 },
     /// Appids to fetch prices for (games on the wishlist that are not owned); the whole set replaces the last one; empty means fetch none.
@@ -192,6 +197,8 @@ pub enum Event {
     /// One friend's game library.
     FriendGames {
         accountid: u32,
+        /// As in Owned.
+        key_version: u64,
         result: FriendResult,
     },
     /// The wishlist. Ok(None) means empty or not public (they cannot be told apart); Err is the reason for the failure (when there is no old data to keep).
@@ -336,6 +343,8 @@ struct Worker {
     friends: VecDeque<u32>,
     /// Key for fetching friend game libraries (from the latest FriendGames, cleared by ForgetKey); in memory only.
     friend_key: String,
+    /// The version of that key.
+    friend_key_version: u64,
     /// The friends in a row that had a server error, of those in the latest FriendGames.
     friend_errors: ServerErrors,
     /// Appids to fetch prices for (the latest Job::Prices); other appids send no price requests.
@@ -393,6 +402,7 @@ impl Worker {
             blocked: HashMap::new(),
             friends: VecDeque::new(),
             friend_key: String::new(),
+            friend_key_version: 0,
             friend_errors: ServerErrors::default(),
             price_ids: HashSet::new(),
             region: Region::Tw,
@@ -631,9 +641,14 @@ impl Worker {
             } => self.queue_achievements(key, accountid, lang, appids, retry),
             Job::FriendGames {
                 key,
+                key_version,
                 mut accountids,
             } => {
+                if key_version != self.key_version.load(Ordering::Relaxed) {
+                    return;
+                }
                 self.friend_key = key;
+                self.friend_key_version = key_version;
                 self.friend_errors = ServerErrors::default();
                 accountids.sort_unstable();
                 accountids.dedup();
@@ -642,7 +657,7 @@ impl Worker {
                         continue;
                     }
                     match self.cached_friend(accountid) {
-                        Some(result) => self.send(Event::FriendGames { accountid, result }),
+                        Some(result) => self.send_friend(accountid, result),
                         None => self.friends.push_back(accountid),
                     }
                 }
@@ -1348,6 +1363,7 @@ mod tests {
                 matches!(e, Event::FriendGames { .. })
             });
             let want = Event::FriendGames {
+                key_version: 0,
                 accountid: FRIEND,
                 result: FriendResult::Owned(vec![40]),
             };
@@ -1521,6 +1537,7 @@ mod tests {
 
     fn friend_job() -> Job {
         Job::FriendGames {
+            key_version: 0,
             key: "K".into(),
             accountids: vec![FRIEND],
         }

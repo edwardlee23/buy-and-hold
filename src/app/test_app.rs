@@ -95,6 +95,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         // Only create the object; nothing reads or writes the system's store.
         key_store: Arc::new(SystemKeyStore::for_user("test-unused")),
         key_answer: None,
+        notify: Arc::new(|| {}),
         key_store_missing: false,
         key: Source::Ready("test-key".into()),
         cache: Some(Cache::open_in_memory().expect("in-memory cache")),
@@ -306,6 +307,7 @@ mod regressions {
             let send = |r| {
                 ev_tx
                     .send(Event::FriendGames {
+                        key_version: 0,
                         accountid: 111,
                         result: r,
                     })
