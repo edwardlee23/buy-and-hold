@@ -82,6 +82,22 @@ test("the order is chosen with the keyboard, asked of the back end and kept for 
     await waitFor(() => expect(screen.queryByRole("combobox", { name })).toBeNull());
 });
 
+test("a late answer in the order chosen before does not replace the list", async () => {
+    const { backend, user, panel } = await openPanel(rated);
+    backend.replies.get_achievements = ({ order }) =>
+        order === "rarest_first" ? rated().reverse() : rated();
+    const choice = await panel.findByRole("combobox", { name: "成就的排列順序" }); // cjk-ok: zh-TW wording
+    const texts = () => panel.getAllByRole("listitem").map((i) => i.textContent);
+    const locked = texts();
+    const release = backend.hold("get_achievements");
+    await user.selectOptions(choice, "最稀有在前"); // cjk-ok: zh-TW wording
+    await user.selectOptions(choice, "未解鎖在前"); // cjk-ok: zh-TW wording
+    const orders = () => backend.args("get_achievements").map((a) => a.order);
+    await waitFor(() => expect(orders().slice(-2)).toEqual(["rarest_first", "locked_first"]));
+    await act(async () => release());
+    expect(texts()).toEqual(locked);
+});
+
 test("updates to other games do not read again; a change in this game's completion does, and shown hidden achievements stay shown", async () => {
     const { backend, user, panel } = await openPanel();
     const update = async (achievements: string, hours: string) => {

@@ -784,8 +784,8 @@
         "other": "Set status, rating and tags of {count} games"
     },
     "bulk.warning": {
-        "one": "What was set before for this {count} game is replaced, which cannot be undone. The text of the note and the other tags do not change.",
-        "other": "What was set before for these {count} games is replaced, which cannot be undone. The texts of the notes and the other tags do not change."
+        "one": "What was set before for this {count} game is replaced; “Undo” takes this back until the app closes. The text of the note and the other tags do not change.",
+        "other": "What was set before for these {count} games is replaced; “Undo” takes this back until the app closes. The texts of the notes and the other tags do not change."
     },
     "bulk.apply": {
         "one": "Apply to {count} game",
@@ -893,8 +893,8 @@
     "my_tags.delete": "Delete",
     "my_tags.delete_this": "Delete my tag {tag}",
     "my_tags.delete_ask": {
-        "one": "Remove “{tag}” from {count} game? This cannot be undone.",
-        "other": "Remove “{tag}” from {count} games? This cannot be undone."
+        "one": "Remove “{tag}” from {count} game? “Undo” takes this back until the app closes.",
+        "other": "Remove “{tag}” from {count} games? “Undo” takes this back until the app closes."
     },
     "key.title": "Steam Web API key",
     "key.is_set": "A key is set",
@@ -907,7 +907,7 @@
     "backup.title": "Backup and restore",
     "backup.all": "All data",
     "backup.all_hint": "One file with the notes, your own tags, the target prices and the playtime and price records of all accounts, the settings and the views. It does not contain the API key, so that has to be entered again on a new computer.",
-    "backup.private_hint": "The file contains the Steam account IDs, the playtimes, your notes and your own tags of all accounts on this computer. Do not share it publicly.",
+    "backup.private_hint": "The file contains the Steam account IDs, the playtimes, your notes, your own tags and your target prices of all accounts on this computer, and the account IDs of the friends chosen in the filter. Do not share it publicly.",
     "backup.file": "File",
     "backup.automatic": "Automatic backup",
     "backup.automatic_choose": "Choose a date…",

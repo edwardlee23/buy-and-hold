@@ -4,7 +4,7 @@ Pull requests are welcome. For anything larger than a small fix, open an issue f
 
 ## Build and test
 
-Windows only. See [README.md](README.md#development) for what to install, then:
+These are the steps on Windows; [AGENTS.md](AGENTS.md) says what differs on Linux and macOS. See [README.md](README.md#development) for what to install, then:
 
 ```
 npm ci
