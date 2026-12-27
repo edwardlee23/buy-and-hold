@@ -108,12 +108,16 @@ function MyTagFilters({ ui, run, manage }: Props & { manage: () => void }) {
 
 /** The filter by friends who own the game too. Showing it is what asks Steam for the friend list. */
 function FriendFilters({ ui, run }: Props) {
-    const { options, full, note } = ui.friends;
-    // Only when the menu opens: run is another function each time.
-    const first = useRef(run);
+    const { options, full, ask, note } = ui.friends;
+    // When the menu opens, and later only when the back end says that it could not be asked then:
+    // run is another function each time.
+    const latest = useRef(run);
+    latest.current = run;
+    const opened = useRef(false);
     useEffect(() => {
-        first.current({ type: "friend_list" });
-    }, []);
+        if (ask || !opened.current) latest.current({ type: "friend_list" });
+        opened.current = true;
+    }, [ask]);
     return (
         <>
             {options.length > 0 && (

@@ -149,6 +149,7 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
                 { id: 222, name: "Bo", picked: false, state: null },
             ],
             full: null,
+            ask: false,
             note: null,
         },
         features: [{ id: 7, name: "單人" }], // cjk-ok: Steam sample in Traditional Chinese

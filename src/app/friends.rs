@@ -27,6 +27,9 @@ pub struct FriendMenu {
     options: Vec<FriendOption>,
     /// No more friends can be picked, and why; None while more can be.
     full: Option<String>,
+    /// The list was not asked for yet, and can be: a menu that was opened before the key came, or
+    /// stayed open over a change of key or account, asks then.
+    ask: bool,
     /// About the list: that it is on its way, or why there is none.
     note: Option<String>,
 }
@@ -163,6 +166,9 @@ impl App {
             options,
             full: (picked.len() >= MAX_PICKED_FRIENDS)
                 .then(|| t!("filter.friends_full", max = MAX_PICKED_FRIENDS)),
+            ask: matches!(self.friend_list, Source::NotLoaded)
+                && self.key.value().is_some()
+                && self.current_account().is_some(),
             note: self.friend_list_note(),
         }
     }
@@ -346,11 +352,22 @@ mod tests {
         let note = app.friend_menu().note.unwrap();
         assert!(note.contains("need a Steam Web API key"), "{note}");
         assert_eq!(options(&app), [("222".into(), true, None)]);
+        assert!(!app.friend_menu().ask);
         app.key = Source::Loading { last: None };
         assert_eq!(
             app.friend_menu().note.as_deref(),
             Some("Loading the friend list…")
         );
+        open(&mut app);
+        assert_eq!(asked(&jobs).0, 0, "the key is not there yet");
+        assert!(!app.friend_menu().ask);
+        // The key came while the menu is open: the front end asks again.
+        app.key = Source::Ready("test-key".into());
+        assert!(app.friend_menu().ask);
+        open(&mut app);
+        assert_eq!(asked(&jobs).0, 1);
+        assert!(!app.friend_menu().ask, "on its way");
+        app.friend_list = Source::NotLoaded;
         app.accounts.clear();
         assert_eq!(app.friend_menu().note, Some(t!("notes.no_account")));
         app.key = Source::Ready("test-key".into());

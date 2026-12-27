@@ -97,6 +97,8 @@ export type FriendMenu = {
     }[];
     /** Why no more friends can be picked, or null. */
     full: string | null;
+    /** The list was not asked for yet, and can be. */
+    ask: boolean;
     /** That the list is on its way, or why there is none. */
     note: string | null;
 };

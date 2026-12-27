@@ -78,6 +78,21 @@ test("the friend list is asked for when its menu is opened, not before", async (
     await waitFor(() => expect(backend.actions()).toEqual([friendList, friendList]));
 });
 
+test("an open friends menu asks again once the list can be asked for", async () => {
+    const ui = sampleUi({ lang: "en" });
+    ui.friends = { ...ui.friends, options: [], note: "Loading…" };
+    const { backend, user } = await start(ui);
+    await user.click(screen.getByRole("button", { name: ui.friends.text }));
+    await waitFor(() => expect(backend.actions()).toEqual([friendList]));
+    // The key came, or another account was chosen.
+    backend.state.ui.friends = { ...ui.friends, ask: true };
+    await act(() => backend.changed(false));
+    await waitFor(() => expect(backend.actions()).toEqual([friendList, friendList]));
+    backend.state.ui.friends = { ...ui.friends, ask: false };
+    await act(() => backend.changed(false));
+    expect(backend.actions()).toEqual([friendList, friendList]);
+});
+
 test("friends are checked one by one, with the keyboard too, and cleared together", async () => {
     const { backend, user } = await start();
     await user.click(screen.getByRole("button", { name: "好友：全部" })); // cjk-ok: zh-TW wording
@@ -111,6 +126,7 @@ test("the friends menu says what is missing, and stops at the most friends", asy
             { id: 222, name: "Bo", picked: false, state: null },
         ],
         full: "At most 2 friends can be checked",
+        ask: false,
         note: "Could not fetch the friend list: HTTP error: 500",
     };
     const { backend, user } = await start(ui);
