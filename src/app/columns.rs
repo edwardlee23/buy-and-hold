@@ -1,9 +1,10 @@
 //! Table columns and sorting by column header.
 //!
 //! COLUMNS is the one list of columns. The user's choice is kept apart from it, as lists of ids in
-//! the settings: the order, the hidden columns, and those shown that are hidden at first. A saved list is cleaned up and completed when
-//! it is read, so one from a version with other columns still works. The cells of a row stay in the
-//! order of COLUMNS whatever the user chooses, so moving a column does not send the rows again.
+//! the settings: the order, the hidden columns, and those shown that are hidden at first. A saved
+//! list is cleaned up and completed when it is read, so one from a version with other columns still
+//! works. The cells of a row stay in the order of COLUMNS whatever the user chooses, so moving a
+//! column does not send the rows again.
 
 use chrono::NaiveDate;
 
