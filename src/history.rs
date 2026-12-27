@@ -219,10 +219,26 @@ fn fit_together(a: &[(NaiveDate, u32)], b: &[(NaiveDate, u32)]) -> bool {
 /// The records of one computer up to today, and the days it was read.
 type Computer<'a> = (&'a [(NaiveDate, u32)], Option<&'a BTreeSet<NaiveDate>>);
 
+/// Leaves out the records that are all in those of another computer: they are an older copy, from a
+/// backup without ids, or a second computer that saw nothing else, and tell nothing new. Of equal
+/// ones the first is kept. A copy from before the total went down would not fit what the full
+/// records fit, and split a group.
+fn without_copies(computers: Vec<Computer>) -> Vec<Computer> {
+    let is_copy = |i: usize, part: &[(NaiveDate, u32)]| {
+        computers.iter().enumerate().any(|(j, (all, _))| {
+            (all.len() > part.len() || (all.len() == part.len() && j < i))
+                && part.iter().all(|record| all.binary_search(record).is_ok())
+        })
+    };
+    let originals = (computers.iter().enumerate()).filter(|(i, c)| !is_copy(*i, c.0));
+    originals.map(|(_, c)| *c).collect()
+}
+
 /// Puts the computers whose records can be of one total together. Steam may give two the same one,
 /// and the records of one computer can be here twice: from a backup without ids and from a later
-/// one. Those that share a record go first: a short copy can also fit the total of another computer
-/// by chance, but the records it was copied from do not, so it must be with them by then.
+/// one, in which its last day can have a larger total, so without_copies did not find it. Those that
+/// share a record go first: a short copy can also fit the total of another computer by chance, but
+/// the records it was copied from do not, so it must be with them by then.
 fn by_total(computers: Vec<Computer>) -> Vec<Vec<Computer>> {
     let alone = computers.into_iter().map(|c| vec![c]).collect();
     let sharing = join(alone, |a, b| {
@@ -547,7 +563,7 @@ impl PlayLog {
         // in which the totals are compared.
         computers.sort_by_key(|(series, _)| Reverse(series.last()));
         let mut out = Vec::new();
-        for computers in by_total(computers) {
+        for computers in by_total(without_copies(computers)) {
             let mut parts = Vec::new();
             for (series, days) in computers {
                 // The day before the period counts too: when reading every day, the time added on
@@ -2741,6 +2757,46 @@ mod tests {
                 assert_eq!(now, Some(390), "{id}, copy first: {copy_first}");
             }
         }
+    }
+
+    /// The total of the other computer went down after the end of the copy, so the copy fits
+    /// records that the full ones do not fit.
+    #[test]
+    fn a_copy_from_before_a_reset_adds_nothing() {
+        let dir = TempDir::new("copy-before-reset");
+        let (mut h, _) = open(&dir.0.join("history.sqlite"));
+        for (d, m) in [("2026-11-30", 27), ("2026-12-06", 83)] {
+            h.record_play(7, PlaySource::Local, totals([(1, m)]), day(d));
+        }
+        let all = [("2026-11-19", 6), ("2026-11-21", 84), ("2026-11-28", 20)];
+        h.merge(from_computer("b", 1, &all)).unwrap();
+        assert_eq!(minutes(h.play(7).unwrap(), 1, TODAY), Some(78));
+        h.merge(from_computer("backup-1", 1, &all[..2])).unwrap();
+        assert_eq!(minutes(h.play(7).unwrap(), 1, TODAY), Some(78));
+    }
+
+    /// Whether it comes before or after the other one; equal ones are kept once.
+    #[test]
+    fn a_series_that_is_part_of_another_is_left_out() {
+        let series = |records: &[(&str, u32)]| -> Series {
+            records.iter().map(|(d, m)| (day(d), *m)).collect()
+        };
+        let all = series(&[("2026-11-19", 6), ("2026-11-21", 84), ("2026-11-28", 20)]);
+        let other = series(&[("2026-11-19", 6), ("2026-11-22", 84)]);
+        let left = |computers: &[&[(NaiveDate, u32)]]| -> Vec<Series> {
+            let computers = computers.iter().map(|s| (*s, None)).collect();
+            let kept = without_copies(computers);
+            kept.into_iter().map(|(s, _)| s.to_vec()).collect()
+        };
+        assert_eq!(
+            left(&[&all, &all[..2], &other]),
+            [all.clone(), other.clone()]
+        );
+        assert_eq!(
+            left(&[&all[..2], &other, &all]),
+            [other.clone(), all.clone()]
+        );
+        assert_eq!(left(&[&all, &all, &all[1..]]), std::slice::from_ref(&all));
     }
 
     /// Records c fits both a and b, which are not of one total. A copy of b must not change which
