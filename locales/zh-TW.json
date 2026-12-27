@@ -728,7 +728,7 @@
     "bulk.clear": "取消多選",
     "bulk.title": { "other": "設定 {count} 款的狀態、自評與標籤" },
     "bulk.warning": {
-        "other": "這 {count} 款原本的設定會被取代，無法復原。備註文字與其他標籤不變。"
+        "other": "這 {count} 款原本的設定會被取代，關閉程式前可以用「復原」取消。備註文字與其他標籤不變。"
     },
     "bulk.apply": { "other": "套用到 {count} 款" },
     "bulk.unchanged": "不改",
@@ -829,7 +829,9 @@
     "my_tags.rename": "改名",
     "my_tags.delete": "刪除",
     "my_tags.delete_this": "刪除自訂標籤{tag}",
-    "my_tags.delete_ask": { "other": "要從 {count} 款移除「{tag}」嗎？無法復原。" },
+    "my_tags.delete_ask": {
+        "other": "要從 {count} 款移除「{tag}」嗎？關閉程式前可以用「復原」取消。"
+    },
     "key.title": "Steam Web API key",
     "key.is_set": "已設定 key",
     "key.not_set": "尚未設定 key",
@@ -841,7 +843,7 @@
     "backup.title": "備份與還原",
     "backup.all": "全部資料",
     "backup.all_hint": "所有帳號的註記、自訂標籤、目標價、遊玩與價格紀錄，以及設定與檢視，存成一個檔案。不含 API key，換電腦後要重新輸入。",
-    "backup.private_hint": "檔案含這台電腦上所有帳號的 Steam 帳號代號、遊玩時數、自訂標籤與你寫的備註，請不要公開分享。",
+    "backup.private_hint": "檔案含這台電腦上所有帳號的 Steam 帳號代號、遊玩時數、自訂標籤、目標價與你寫的備註，以及篩選中所選好友的帳號代號，請不要公開分享。",
     "backup.file": "檔案",
     "backup.automatic": "自動備份",
     "backup.automatic_choose": "選擇日期…",

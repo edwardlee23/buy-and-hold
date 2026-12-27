@@ -779,8 +779,8 @@
         "other": "Status, Wertung und Tags für {count} Spiele festlegen"
     },
     "bulk.warning": {
-        "one": "Die bisherigen Angaben zu diesem {count} Spiel werden ersetzt; das lässt sich nicht rückgängig machen. Der Notiztext und die anderen Tags bleiben unverändert.",
-        "other": "Die bisherigen Angaben zu diesen {count} Spielen werden ersetzt; das lässt sich nicht rückgängig machen. Die Notiztexte und die anderen Tags bleiben unverändert."
+        "one": "Die bisherigen Angaben zu diesem {count} Spiel werden ersetzt; „Rückgängig“ nimmt das zurück, bis die App geschlossen wird. Der Notiztext und die anderen Tags bleiben unverändert.",
+        "other": "Die bisherigen Angaben zu diesen {count} Spielen werden ersetzt; „Rückgängig“ nimmt das zurück, bis die App geschlossen wird. Die Notiztexte und die anderen Tags bleiben unverändert."
     },
     "bulk.apply": {
         "one": "Auf {count} Spiel anwenden",
@@ -888,8 +888,8 @@
     "my_tags.delete": "Löschen",
     "my_tags.delete_this": "Eigenen Tag {tag} löschen",
     "my_tags.delete_ask": {
-        "one": "„{tag}“ von {count} Spiel entfernen? Das lässt sich nicht rückgängig machen.",
-        "other": "„{tag}“ von {count} Spielen entfernen? Das lässt sich nicht rückgängig machen."
+        "one": "„{tag}“ von {count} Spiel entfernen? „Rückgängig“ nimmt das zurück, bis die App geschlossen wird.",
+        "other": "„{tag}“ von {count} Spielen entfernen? „Rückgängig“ nimmt das zurück, bis die App geschlossen wird."
     },
     "key.title": "Steam-Web-API-Schlüssel",
     "key.is_set": "Ein Schlüssel ist festgelegt",
@@ -902,7 +902,7 @@
     "backup.title": "Sichern und Wiederherstellen",
     "backup.all": "Alle Daten",
     "backup.all_hint": "Eine Datei mit den Notizen, den eigenen Tags, den Zielpreisen und den Spielzeit- und Preisaufzeichnungen aller Accounts sowie den Einstellungen und Ansichten. Der API-Schlüssel ist nicht enthalten und muss auf einem neuen Computer erneut eingegeben werden.",
-    "backup.private_hint": "Die Datei enthält die Steam-Account-IDs, die Spielzeiten, die Notizen und die eigenen Tags aller Accounts auf diesem Computer. Bitte nicht öffentlich teilen.",
+    "backup.private_hint": "Die Datei enthält die Steam-Account-IDs, die Spielzeiten, die Notizen, die eigenen Tags und die Zielpreise aller Accounts auf diesem Computer sowie die Account-IDs der im Filter ausgewählten Freunde. Bitte nicht öffentlich teilen.",
     "backup.file": "Datei",
     "backup.automatic": "Automatische Sicherung",
     "backup.automatic_choose": "Datum wählen …",
