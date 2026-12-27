@@ -351,6 +351,7 @@ mod tests {
             players: None,
             price_trend: None,
             target: None,
+            queue: None,
             score: None,
         }
     }

@@ -51,6 +51,8 @@ export type Filter = {
     on_sale_only: boolean;
     at_low_only: boolean;
     at_target_only: boolean;
+    /** Only games in the user's play queue. */
+    queued_only: boolean;
     price_max: number | null;
     /** The store region that price_max was set in; the backend sets it. */
     price_region: Region | null;
@@ -200,7 +202,7 @@ export type Ui = {
 /** One table row; field names are short to cut the transfer size. */
 export type Row = {
     id: number;
-    /** The text of the 16 columns other than the thumbnail. */
+    /** The text of the 18 columns other than the thumbnail. */
     c: string[];
     /** Thumbnail version; goes up by one after a new download. */
     t: number;
@@ -221,7 +223,13 @@ export type Row = {
      * opens the game's page in the Steam library.
      */
     w?: boolean;
+    /** Where the game can go in the play queue; left out when it is not in it. */
+    q?: { up: boolean; down: boolean };
 };
+
+/** A change of the play queue; add puts the games at the end, in this order. */
+export type QueueChange =
+    { add: number[] } | { remove: number[] } | { up: number } | { down: number } | { top: number };
 
 export type Note = {
     status: NoteStatus | null;
@@ -313,6 +321,8 @@ export type Details = {
     /** The notes; null when not read, with the reason in note_problem. */
     note: NoteEdit | null;
     note_problem: string | null;
+    /** Whether the game is in the play queue. */
+    queued: boolean;
     /** To set the target price with; null when the game has no price here. */
     target: TargetEdit | null;
     /** Steam's own actions for the game, in menu groups; the back end decides which. */
@@ -482,7 +492,8 @@ export type Action =
     | { type: "delete_my_tag"; account: number; name: string }
     /** Null clears it. */
     | { type: "set_target"; account: number; id: number; region: Region; amount: number | null }
-    /** Take back the last change of notes, own tags or target prices. */
+    | { type: "queue"; account: number; change: QueueChange }
+    /** Take back the last change of notes, own tags, target prices or the queue. */
     | { type: "undo" }
     | { type: "force"; id: number }
     | { type: "open_steam"; id: number }

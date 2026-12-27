@@ -271,8 +271,8 @@ pub fn score_share(score: f64) -> u8 {
     score.round().clamp(0.0, 100.0) as u8
 }
 
-/// Text of each column: the 17 columns other than the thumbnail.
-pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 17] {
+/// Text of each column: the 18 columns other than the thumbnail.
+pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 18] {
     // Owned rows (no price wanted): the price and discount columns are blank.
     let price = |f: fn(&Price) -> String| {
         if r.price_wanted {
@@ -323,6 +323,7 @@ pub fn cell_texts(r: &GameRow, p: Pending) -> [String; 17] {
         join(&r.my_tags),
         price(format_price),
         price(format_discount),
+        r.queue.map_or_else(String::new, |place| place.to_string()),
     ]
 }
 
@@ -454,6 +455,7 @@ mod tests {
             players: None,
             price_trend: None,
             target: None,
+            queue: None,
             score: None,
         }
     }

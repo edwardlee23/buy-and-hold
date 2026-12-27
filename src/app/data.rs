@@ -496,6 +496,7 @@ impl App {
     pub(super) fn build_row(&self, appid: u32, now: i64) -> (GameRow, Pending) {
         let (mut row, mut pending) = self.build_row_data(appid, now);
         self.fill_wishlist(&mut row, &mut pending, now);
+        row.queue = self.queue.get(&appid).copied();
         if !self.worker_runs() {
             // Without a worker nothing more arrives: what is missing is "no data", not pending.
             pending = Pending::default();
@@ -634,6 +635,7 @@ impl App {
                     players: None,
                     price_trend: None,
                     target: None,
+                    queue: None,
                     score: None,
                 },
                 Pending::default(),
@@ -769,6 +771,7 @@ mod tests {
             players: None,
             price_trend: None,
             target: None,
+            queue: None,
         };
         let rows = [
             row(1, vec![tag(19, "動作"), tag(492, "獨立")]), // cjk-ok: zh-TW sample tags

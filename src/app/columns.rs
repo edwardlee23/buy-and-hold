@@ -15,7 +15,7 @@ use crate::region::Region;
 use crate::t;
 
 /// Sortable columns, in the order of the "+ add level" menu.
-pub const ALL_FIELDS: [SortField; 19] = [
+pub const ALL_FIELDS: [SortField; 20] = [
     SortField::Name,
     SortField::Score,
     SortField::Tag,
@@ -34,6 +34,7 @@ pub const ALL_FIELDS: [SortField; 19] = [
     SortField::MyTag,
     SortField::Price,
     SortField::Discount,
+    SortField::Queue,
     SortField::WishlistAdded,
 ];
 
@@ -52,7 +53,7 @@ const fn column(id: &'static str, field: Option<SortField>) -> ColumnDef {
 
 /// The table's columns, in the order that they have until the user moves one. The cells of a row
 /// always keep this order (see cell_index).
-pub const COLUMNS: [ColumnDef; 18] = [
+pub const COLUMNS: [ColumnDef; 19] = [
     column("thumbnail", None),
     column("name", Some(SortField::Name)),
     column("score", Some(SortField::Score)),
@@ -71,6 +72,7 @@ pub const COLUMNS: [ColumnDef; 18] = [
     column("my_tags", Some(SortField::MyTag)),
     column("price", Some(SortField::Price)),
     column("discount", Some(SortField::Discount)),
+    column("queue", Some(SortField::Queue)),
 ];
 
 /// How many columns at the start (the thumbnail and the name) are always shown and stay in place.
@@ -82,7 +84,7 @@ fn is_fixed(id: &str) -> bool {
 
 /// Left out of the table until the user shows them: added later, and empty for most games. They
 /// have a list of their own in the settings, as a file from before them does not name them.
-const HIDDEN_AT_FIRST: [&str; 1] = ["finished_on"];
+const HIDDEN_AT_FIRST: [&str; 2] = ["finished_on", "queue"];
 
 pub fn hidden_at_first(id: &str) -> bool {
     HIDDEN_AT_FIRST.contains(&id)
@@ -193,6 +195,7 @@ pub fn column_label(id: &'static str) -> String {
         "my_tags" => t!("column.my_tags"),
         "price" => t!("column.price"),
         "discount" => t!("column.discount"),
+        "queue" => t!("column.queue"),
         other => other.to_string(),
     }
 }
@@ -217,11 +220,12 @@ pub fn field_label(f: SortField) -> String {
         SortField::MyTag => t!("column.my_tags"),
         SortField::Price => t!("column.price"),
         SortField::Discount => t!("column.discount"),
+        SortField::Queue => t!("column.queue"),
         SortField::WishlistAdded => t!("sort.wishlist_added"),
     }
 }
 
-/// Default direction of a new sort level: text, note status (want to play first) and price (cheapest first) ascending;
+/// Default direction of a new sort level: text, note status (want to play first), price (cheapest first) and the queue ascending;
 /// other numbers and dates descending (largest and newest first).
 pub fn default_key(field: SortField) -> SortKey {
     SortKey {
@@ -233,6 +237,7 @@ pub fn default_key(field: SortField) -> SortKey {
                 | SortField::Status
                 | SortField::MyTag
                 | SortField::Price
+                | SortField::Queue
         ),
     }
 }
@@ -274,7 +279,8 @@ pub fn direction_label(key: SortKey) -> String {
         | SortField::Achievements
         | SortField::MyRating
         | SortField::Price
-        | SortField::Discount => {
+        | SortField::Discount
+        | SortField::Queue => {
             if d {
                 t!("sort.dir.high_low")
             } else {
@@ -388,7 +394,7 @@ mod tests {
         let mut want = vec!["thumbnail", "name", "score", "tags", "rating", "players"];
         want.extend(["updated", "released", "playtime", "recent", "last_played"]);
         want.extend(["achievements", "status", "finished_on", "my_rating"]);
-        want.extend(["my_tags", "price", "discount"]);
+        want.extend(["my_tags", "price", "discount", "queue"]);
         assert_eq!(ids(&in_order(&odd))[..2], ["thumbnail", "name"]);
         let got = ids(&in_order(&odd));
         assert_eq!(got.len(), COLUMNS.len());
@@ -397,8 +403,8 @@ mod tests {
         // With only two of them saved, the others still come after the one they follow.
         let two = strings(&["discount", "score"]);
         assert_eq!(
-            ids(&in_order(&two))[..5],
-            ["thumbnail", "name", "discount", "score", "tags"]
+            ids(&in_order(&two))[..6],
+            ["thumbnail", "name", "discount", "queue", "score", "tags"]
         );
     }
 
@@ -423,13 +429,13 @@ mod tests {
             ("name", true),
             ("name", false),
             ("score", true),
-            ("discount", false),
+            ("queue", false),
             ("no_such", true),
         ] {
             assert_eq!(move_from(&[], id, up), None, "{id} {up}");
         }
-        let last = with_moved("discount", 16);
-        assert_eq!(move_from(&[], "discount", true), Some(strings(&last)));
+        let last = with_moved("queue", 17);
+        assert_eq!(move_from(&[], "queue", true), Some(strings(&last)));
     }
 
     #[test]
@@ -472,6 +478,7 @@ mod tests {
                 players: None,
                 price_trend: None,
                 target: None,
+                queue: None,
                 note: Default::default(),
                 my_tags: Vec::new(),
                 score: None,
@@ -555,6 +562,7 @@ mod tests {
             (MyTag, "A to Z", "Z to A"),
             (Price, "Low to high", "High to low"),
             (Discount, "Low to high", "High to low"),
+            (Queue, "Low to high", "High to low"),
             (WishlistAdded, "Oldest first", "Newest first"),
         ];
         assert_eq!(expected.map(|(f, _, _)| f), ALL_FIELDS, "every field, once");
@@ -616,6 +624,7 @@ mod tests {
                 "自訂標籤",         // cjk-ok: zh-TW wording
                 "價格",             // cjk-ok: zh-TW wording
                 "折扣",             // cjk-ok: zh-TW wording
+                "佇列",             // cjk-ok: zh-TW wording
                 "加入願望清單時間", // cjk-ok: zh-TW wording
             ]
         );
@@ -640,6 +649,7 @@ mod tests {
                 "My tags",
                 "Price",
                 "Discount",
+                "Queue",
                 "Added to wishlist",
             ]
         );

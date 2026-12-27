@@ -112,6 +112,8 @@ pub struct GameRow {
     /// The user's target price (only for rows with price_wanted); None when not set in the current
     /// store region.
     pub target: Option<PriceTarget>,
+    /// The place in the user's play queue, from 1.
+    pub queue: Option<u32>,
     /// When it was added to the wishlist (Unix seconds); None when not on the wishlist or without
     /// this field.
     pub wishlist_added: Option<i64>,
@@ -151,6 +153,7 @@ impl GameRow {
             players: None,
             price_trend: None,
             target: None,
+            queue: None,
         }
     }
 
@@ -241,6 +244,8 @@ pub enum SortField {
     Price,
     /// Discount percentage.
     Discount,
+    /// The place in the user's play queue.
+    Queue,
     /// When it was added to the wishlist.
     WishlistAdded,
 }
@@ -348,6 +353,7 @@ fn cmp_key(
             d,
             |x, y| x.cmp(y),
         ),
+        SortField::Queue => cmp_opt(a.queue, b.queue, d, |x, y| x.cmp(y)),
         SortField::WishlistAdded => cmp_opt(a.wishlist_added, b.wishlist_added, d, |x, y| x.cmp(y)),
     }
 }
@@ -483,6 +489,9 @@ pub struct Filter {
     /// do not match.
     #[serde(default)]
     pub at_target_only: bool,
+    /// Only games in the user's play queue.
+    #[serde(default)]
+    pub queued_only: bool,
     /// Highest price (in the main unit, inclusive); games without price data do not match.
     #[serde(default)]
     pub price_max: Option<u32>,
@@ -601,6 +610,7 @@ mod tests {
             players: None,
             price_trend: None,
             target: None,
+            queue: None,
             score: None,
         }
     }
@@ -791,6 +801,7 @@ mod tests {
             SortField::MyTag => [5, 4, 3, 2],
             SortField::Price => [4, 3, 2, 5],
             SortField::Discount => [4, 3, 5, 2],
+            SortField::Queue => [5, 2, 3, 4],
             SortField::WishlistAdded => [4, 5, 2, 3],
         }
     }
@@ -846,6 +857,7 @@ mod tests {
             SortField::MyTag => r.my_tags = vec![["a", "B", "c", "D"][rank].into()],
             SortField::Price => price.final_cents = 10_000 + u64::from(n),
             SortField::Discount => price.discount_pct = 20 + small,
+            SortField::Queue => r.queue = Some(1 + n),
         }
     }
 

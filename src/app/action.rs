@@ -12,6 +12,7 @@ use super::handoff::{Asked, Handoff, Task};
 use crate::i18n::{self, LangChoice};
 use crate::model::{Filter, MAX_PICKED_FRIENDS, NoteStatus, SortField};
 use crate::notes::NoteChange;
+use crate::queue::QueueChange;
 use crate::region::Region;
 use crate::score::{FACTORS, PRESETS, TAG_PREF_MAX, WEIGHT_MAX};
 use crate::settings::{CollectionChoice, Layout, ViewAction};
@@ -150,7 +151,12 @@ pub enum Action {
         region: Region,
         amount: Option<u32>,
     },
-    /// Take back the last change of notes, own tags or target prices; nothing when there is none.
+    /// Put games into the play queue, take them out or move one.
+    Queue {
+        account: u32,
+        change: QueueChange,
+    },
+    /// Take back the last change of notes, own tags, target prices or the queue; nothing when there is none.
     Undo,
     /// Force an update of this game.
     Force {
@@ -449,6 +455,7 @@ impl App {
                 region,
                 amount,
             } => ok = self.set_target(account, id, region, amount),
+            Action::Queue { account, change } => ok = self.change_queue(account, &change),
             Action::Undo => ok = self.undo(),
             Action::Force { id } => {
                 self.thumbs.retry(id);
@@ -896,7 +903,7 @@ mod tests {
         });
         let original = listed(&app);
         let at_first = |c: super::super::columns::ColumnDef| match c.id {
-            "finished_on" => "-finished_on".to_string(),
+            id @ ("finished_on" | "queue") => format!("-{id}"),
             id => id.to_string(),
         };
         assert_eq!(original, COLUMNS.map(at_first));

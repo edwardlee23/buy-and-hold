@@ -26,6 +26,7 @@ use crate::fetch::parse::{self, OWN_FEED};
 use crate::history::{History, PlaySource, Total};
 use crate::i18n::{Lang, LangChoice, set_lang, system_lang};
 use crate::notes::{NoteChange, NoteStatus, NotesStore};
+use crate::queue::QueueChange;
 use crate::region::Region;
 use crate::secrets::KeyStore;
 use crate::settings::{CollectionChoice, Settings, builtin_views, save_settings};
@@ -924,6 +925,9 @@ fn downloaded(dir: &Path, appid: u32) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// How many of the games to be played are in the queue.
+const QUEUED: usize = 3;
+
 fn write_notes(path: &Path, lib: &Library, lang: Lang, now: i64) -> Result<(), String> {
     let mut store = NotesStore::open(path).map_err(|e| e.to_string())?;
     for g in &lib.games {
@@ -950,6 +954,11 @@ fn write_notes(path: &Path, lib: &Library, lang: Lang, now: i64) -> Result<(), S
         };
         store.change(ACCOUNT_ID, &[g.appid], &change, now)?;
     }
+    let wanted = (lib.games.iter())
+        .filter(|g| (g.note.as_ref()).is_some_and(|n| n.status.as_deref() == Some("want")))
+        .map(|g| g.appid)
+        .take(QUEUED);
+    store.change_queue(ACCOUNT_ID, &QueueChange::Add(wanted.collect()), now)?;
     Ok(())
 }
 
@@ -1409,6 +1418,17 @@ mod tests {
             assert_eq!(note.finished_on, day.filter(|_| is_finished), "{appid}");
         }
         assert!(finished > 0);
+    }
+
+    #[test]
+    fn games_to_play_are_in_the_queue() {
+        let dir = TempDir::new("queue");
+        let env = build(&dir.0, Lang::En, NOW, None).unwrap();
+        let store = NotesStore::open(&env.data_dir().join("notes.sqlite")).unwrap();
+        let queue = store.queue(ACCOUNT_ID).unwrap();
+        assert_eq!(queue.len(), QUEUED);
+        let notes = store.load(ACCOUNT_ID).unwrap();
+        assert!((queue.iter()).all(|id| notes[id].status == Some(NoteStatus::Want)));
     }
 
     /// Every wishlist game has a price in the region of each language, so no recording shows an

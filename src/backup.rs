@@ -1,4 +1,4 @@
-//! Backup file: the notes, own tags, target prices, history records and settings of every account, without the API key.
+//! Backup file: the notes, own tags, target prices, play queue, history records and settings of every account, without the API key.
 //!
 //! Only the format and the checks are here; reading and writing the file and restoring are in
 //! src/app/backup.rs. When the format changes so that the old program cannot read it, or would read
@@ -16,6 +16,7 @@ use crate::days;
 use crate::history::{FIRST_DAY, HistoryRows, PlayRow, PlaySource, PriceRow, ReadRow};
 use crate::my_tags::{self, TagRow};
 use crate::notes::{NoteRow, RATING_MAX};
+use crate::queue::{self, QueueRow};
 use crate::settings::Settings;
 use crate::t;
 use crate::targets::TargetRow;
@@ -40,6 +41,7 @@ pub struct Backup {
     pub notes: Vec<NoteRow>,
     pub my_tags: Vec<TagRow>,
     pub targets: Vec<TargetRow>,
+    pub queue: Vec<QueueRow>,
     pub history: HistoryRows,
     pub settings: Settings,
 }
@@ -61,6 +63,7 @@ struct DataOut<'a> {
     notes: &'a [NoteRow],
     my_tags: &'a [TagRow],
     targets: &'a [TargetRow],
+    queue: &'a [QueueRow],
     playtime: &'a [PlayRow],
     reads: &'a [ReadRow],
     prices: &'a [PriceRow],
@@ -91,6 +94,8 @@ struct DataIn {
     my_tags: Vec<Value>,
     #[serde(default)]
     targets: Vec<Value>,
+    #[serde(default)]
+    queue: Vec<Value>,
     playtime: Vec<Value>,
     reads: Vec<Value>,
     prices: Vec<Value>,
@@ -178,6 +183,7 @@ impl Backup {
                 notes: &self.notes,
                 my_tags: &self.my_tags,
                 targets: &self.targets,
+                queue: &self.queue,
                 playtime: &self.history.playtime,
                 reads: &self.history.reads,
                 prices: &self.history.prices,
@@ -211,6 +217,7 @@ impl Backup {
             notes,
             my_tags,
             targets,
+            queue,
             playtime,
             reads,
             prices,
@@ -245,6 +252,22 @@ impl Backup {
                 targets,
                 |t: &TargetRow| (t.account, t.appid, t.region),
                 |t| recorded_time(t.updated_at),
+            )?,
+            queue: rows(
+                |number, e| t!("backup.bad_queue", number = number, error = e),
+                queue,
+                |q: &QueueRow| q.account,
+                |q| {
+                    recorded_time(q.updated_at)?;
+                    if q.games.len() > queue::MAX {
+                        return Err(t!("queue.full", max = queue::MAX));
+                    }
+                    let games: HashSet<_> = q.games.iter().collect();
+                    if games.len() < q.games.len() {
+                        return Err(t!("backup.repeated"));
+                    }
+                    Ok(())
+                },
             )?,
             history: HistoryRows {
                 playtime: rows(
@@ -449,6 +472,35 @@ mod tests {
                 json!([target(1, "US", MAX_TIME + 1)]),
                 "the time is out of range",
             ),
+        ] {
+            let e = parse(&with(bad)).err().unwrap();
+            assert!(e.contains(why), "{e}");
+        }
+    }
+
+    #[test]
+    fn queues_are_carried_and_checked() {
+        assert!(parse(&sample()).unwrap().queue.is_empty(), "none in it");
+        let queue = |account: u32, games: &[u32], at: i64| json!({"account": account, "games": games, "updated_at": at});
+        let with = |queues: Value| {
+            let mut v = sample();
+            v["data"]["queue"] = queues;
+            v
+        };
+        let full: Vec<u32> = (0..200).collect();
+        let queues = json!([queue(1, &[620, 10], 0), queue(2, &full, 7)]);
+        let b = parse(&with(queues.clone())).unwrap();
+        let again: Value = serde_json::from_str(&b.to_json().unwrap()).unwrap();
+        assert_eq!(again["data"]["queue"], queues);
+        let more: Vec<u32> = (0..201).collect();
+        for (bad, why) in [
+            (
+                json!([queue(1, &[1], 1), queue(1, &[2], 2)]),
+                "Queue 2 is not valid",
+            ),
+            (json!([queue(1, &[5, 6, 5], 1)]), "Queue 1 is not valid"),
+            (json!([queue(1, &more, 1)]), "at most 200 games"),
+            (json!([queue(1, &[1], -1)]), "the time is out of range"),
         ] {
             let e = parse(&with(bad)).err().unwrap();
             assert!(e.contains(why), "{e}");

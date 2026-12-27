@@ -4,14 +4,15 @@
 //! is kept. So no change can forget to report a row, at the price of reading some thousand small
 //! rows twice.
 //!
-//! NotesStore (notes.rs) owns the file and the transactions; each of its three tables says here how
-//! its rows are read, compared and written.
+//! NotesStore (notes.rs) owns the file and the transactions; each of its tables of single rows says
+//! here how they are read, compared and written. The play queue is no such table: it is put back as
+//! a whole or not at all (queue.rs).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use rusqlite::Connection;
 
-use crate::{my_tags, notes, targets};
+use crate::{my_tags, notes, queue, targets};
 
 /// A row within its table and account: the game, and what else the primary key has (the key of a
 /// tag, the code of a store region; empty for a note).
@@ -45,6 +46,7 @@ pub struct Data {
     pub notes: Rows<notes::Stored>,
     pub tags: Rows<my_tags::Stored>,
     targets: Rows<targets::Stored>,
+    pub queue: queue::Queue,
 }
 
 impl Data {
@@ -53,6 +55,7 @@ impl Data {
             notes: Row::read(conn, account)?,
             tags: Row::read(conn, account)?,
             targets: Row::read(conn, account)?,
+            queue: queue::read(conn, account)?,
         })
     }
 }
@@ -72,6 +75,7 @@ pub struct Replaced {
     notes: Vec<Swap<notes::Stored>>,
     tags: Vec<Swap<my_tags::Stored>>,
     targets: Vec<Swap<targets::Stored>>,
+    queue: Option<queue::Replaced>,
 }
 
 /// The games whose rows an undo wrote, and those it left alone as they were changed since.
@@ -88,6 +92,7 @@ impl Replaced {
             notes: swaps(&before.notes, &after.notes),
             tags: swaps(&before.tags, &after.tags),
             targets: swaps(&before.targets, &after.targets),
+            queue: queue::Replaced::between(&before.queue, &after.queue),
         }
     }
 
@@ -103,7 +108,8 @@ impl Replaced {
         let notes = self.notes.iter().map(|s| s.key.0);
         let tags = self.tags.iter().map(|s| s.key.0);
         let targets = self.targets.iter().map(|s| s.key.0);
-        notes.chain(tags).chain(targets).collect()
+        let queue = self.queue.iter().flat_map(|q| q.games());
+        notes.chain(tags).chain(targets).chain(queue).collect()
     }
 
     /// Makes one change of this and the next one to the same single note, where that goes on from
@@ -131,6 +137,14 @@ impl Replaced {
         restore(conn, self.account, &self.notes, now, &mut undone)?;
         restore(conn, self.account, &self.tags, now, &mut undone)?;
         restore(conn, self.account, &self.targets, now, &mut undone)?;
+        if let Some(queue) = &self.queue {
+            let games = if queue.restore(conn, self.account, now)? {
+                &mut undone.restored
+            } else {
+                &mut undone.left
+            };
+            games.extend(queue.games());
+        }
         Ok(undone)
     }
 }

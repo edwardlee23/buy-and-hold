@@ -690,7 +690,7 @@ const OLD_DEFAULT_WIDTHS: [(&str, u16); 15] = [
 ];
 
 /// Columns added since widths are saved under ids; they never had an old title.
-const NEWER_COLUMNS: [&str; 3] = ["players", "my_tags", "finished_on"];
+const NEWER_COLUMNS: [&str; 4] = ["players", "my_tags", "finished_on", "queue"];
 
 /// Converts widths saved under the old column titles to column ids. Ids stay, and win over
 /// the old title of the same column; unknown keys are dropped.
@@ -1596,6 +1596,7 @@ mod tests {
                 players: None,
                 price_trend: None,
                 target: None,
+                queue: None,
                 score: None,
             };
             let rows = vec![

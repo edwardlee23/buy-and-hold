@@ -119,6 +119,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         notes: Source::NotLoaded,
         my_tags: Default::default(),
         targets: Default::default(),
+        queue: Default::default(),
         reached: HashSet::new(),
         targets_checked: 0,
         undo: Default::default(),
