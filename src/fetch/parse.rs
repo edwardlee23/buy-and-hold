@@ -5,7 +5,7 @@ use crate::model::{Price, Review};
 use crate::region::Region;
 use crate::steam::achievements::Achievement;
 use crate::t;
-use chrono::TimeZone;
+use chrono::{DateTime, Datelike, TimeZone};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -75,7 +75,8 @@ pub struct StoreItem {
     pub kind: String,
     /// Release time (Unix seconds); None when not set or when the planned date is only a quarter or a year.
     pub release_ts: Option<i64>,
-    /// The store's own release date text (such as "Q1 2028"); None when there is none.
+    /// The store's own release date text, or else the planned month, quarter or year (such as "Q1 2028") in the
+    /// current language; None when there is neither.
     pub release_note: Option<String>,
     /// URL of the store banner image; None when there is none.
     pub header_image: Option<String>,
@@ -139,6 +140,38 @@ fn store_item_found(item: &Value) -> Result<bool, FetchError> {
     }
 }
 
+/// The name in the answer about a game that is locked out of the store region that was asked. It is all that
+/// Steam tells about it there, so parse_store_item has nothing.
+pub fn locked_out_name(json: &str) -> Option<String> {
+    let v = parse_json(json).ok()?;
+    if v.get("success").and_then(Value::as_u64) != Some(15) {
+        return None;
+    }
+    let name = v.get("name")?.as_str()?.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// The planned release in words, as precise as Steam says (display). Steam gives a time on the last day of the
+/// period, at midnight in its own time zone (seen on 2026-12-27): in UTC that is the same day, also in summer.
+fn planned_release(ts: i64, display: &str) -> Option<String> {
+    let day = DateTime::from_timestamp(ts, 0)?;
+    let year = day.year();
+    match display {
+        "date_month" => {
+            let months = t!("release.months");
+            let month = months.split('|').nth(usize::try_from(day.month0()).ok()?)?;
+            Some(t!("release.month", month = month, year = year))
+        }
+        "date_quarter" => Some(t!(
+            "release.quarter",
+            quarter = day.month0() / 3 + 1,
+            year = year
+        )),
+        "date_year" => Some(t!("release.year", year = year)),
+        _ => None,
+    }
+}
+
 /// The JSON of one game (as split_store_items splits it); returns `Ok(None)` when not found or delisted.
 pub fn parse_store_item(json: &str) -> Result<Option<StoreItem>, FetchError> {
     let v = parse_json(json)?;
@@ -160,11 +193,15 @@ pub fn parse_store_item(json: &str) -> Result<Option<StoreItem>, FetchError> {
         .and_then(Value::as_bool)
         .unwrap_or(false);
     // When the planned date is only a quarter or a year, steam_release_date is only an estimate and is not used for sorting.
-    let exact = !coming_soon || rel_text("coming_soon_display").is_none_or(|d| d == "date_full");
-    let release_ts = rel
+    let display = rel_text("coming_soon_display").filter(|&d| coming_soon && d != "date_full");
+    let release = rel
         .and_then(|r| r.get("steam_release_date"))
         .and_then(Value::as_i64)
-        .filter(|&t| t > 0 && exact);
+        .filter(|&t| t > 0);
+    let release_ts = release.filter(|_| display.is_none());
+    let release_note = rel_text("custom_release_date_message")
+        .map(str::to_owned)
+        .or_else(|| planned_release(release?, display?));
     let assets = v.get("assets");
     let asset = |key: &str| {
         assets
@@ -212,7 +249,7 @@ pub fn parse_store_item(json: &str) -> Result<Option<StoreItem>, FetchError> {
         name: text("name").trim().to_owned(),
         kind: store_kind(v.get("type").and_then(Value::as_u64).unwrap_or(0)).to_owned(),
         release_ts,
-        release_note: rel_text("custom_release_date_message").map(str::to_owned),
+        release_note,
         header_image,
         review,
         tag_ids,
@@ -1035,7 +1072,10 @@ mod tests {
             .map(|(id, _)| id)
             .collect();
         // A game not found has appid 0, so the id from the request is used.
-        assert_eq!(ids, [620, 323180, 5000001, 12345]);
+        assert_eq!(
+            ids,
+            [620, 323180, 5000001, 5000002, 5000003, 5000004, 12345]
+        );
     }
 
     #[test]
@@ -1080,6 +1120,74 @@ mod tests {
         );
         assert_eq!(s.release_note.as_deref(), Some("2028 年第 1 季")); // cjk-ok: tchinese store text from the fixture
         assert_eq!(s.review, None, "no reviews block");
+    }
+
+    /// Steam gives no text of its own for most planned months, quarters and years.
+    #[test]
+    fn a_planned_month_quarter_or_year_is_worded_in_the_language_of_the_app() {
+        for (lang, month, quarter, year) in [
+            (Lang::En, "September 2027", "Q1 2027", "2027"),
+            (Lang::ZhTw, "2027 年 9 月", "2027 年第 1 季", "2027 年"), // cjk-ok: zh-TW wording
+            (Lang::Ja, "2027年9月", "2027年第1四半期", "2027年"),      // cjk-ok: ja wording
+            (Lang::De, "September 2027", "1. Quartal 2027", "2027"),
+            (Lang::Ko, "2027년 9월", "2027년 1분기", "2027년"), // cjk-ok: ko wording
+        ] {
+            with_lang(lang, || {
+                for (appid, want) in [(5000002, month), (5000003, quarter), (5000004, year)] {
+                    let s = store_item(appid).unwrap();
+                    assert_eq!(s.release_note.as_deref(), Some(want), "{lang:?}");
+                    assert_eq!(s.release_ts, None, "not used for sorting");
+                }
+            });
+        }
+    }
+
+    /// The day counts as it is in UTC, wherever the user is: at either end of a period one of the
+    /// two seconds is in another one everywhere else.
+    #[test]
+    fn a_planned_date_is_the_same_in_every_time_zone() {
+        let note = |ts: i64, display: &str| {
+            let body = format!(
+                r#"{{"id":7,"success":1,"release":{{"steam_release_date":{ts},"is_coming_soon":true,"coming_soon_display":"{display}"}}}}"#
+            );
+            parse_store_item(&body).unwrap().unwrap().release_note
+        };
+        for (ts, month, quarter, year) in [
+            (1_806_537_599, "March 2027", "Q1 2027", "2027"),
+            (1_806_537_600, "April 2027", "Q2 2027", "2027"),
+            (1_830_297_599, "December 2027", "Q4 2027", "2027"),
+            (1_830_297_600, "January 2028", "Q1 2028", "2028"),
+        ] {
+            assert_eq!(note(ts, "date_month").as_deref(), Some(month));
+            assert_eq!(note(ts, "date_quarter").as_deref(), Some(quarter));
+            assert_eq!(note(ts, "date_year").as_deref(), Some(year));
+        }
+        for (ts, display) in [
+            (0, "date_year"),
+            (-1, "date_year"),
+            (i64::MAX, "date_year"),
+            (1_806_537_600, "text_comingsoon"),
+            (1_806_537_600, "date_full"),
+        ] {
+            assert_eq!(note(ts, display), None, "{ts} {display}");
+        }
+    }
+
+    /// The names of all months, in every language.
+    #[test]
+    fn every_month_has_a_name() {
+        for lang in Lang::ALL {
+            with_lang(lang, || {
+                let names = t!("release.months");
+                let names: Vec<&str> = names.split('|').collect();
+                assert_eq!(names.len(), 12, "{lang:?}");
+                for (i, name) in names.into_iter().enumerate() {
+                    let numbered = name.starts_with(&(i + 1).to_string());
+                    let want = u32::try_from(i + 1).ok();
+                    assert!(numbered || month_from_name(name) == want, "{name}");
+                }
+            });
+        }
     }
 
     #[test]

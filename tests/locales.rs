@@ -39,6 +39,8 @@ const SAME_AS_ENGLISH: &[(&str, &str)] = &[
     ("de", "note.text_mark"),
     ("de", "region.jp"),
     ("de", "region.tw"),
+    ("de", "release.month"),
+    ("de", "release.year"),
     ("de", "restore.summary.accounts"),
     ("de", "settings.problem_and_backup"),
     ("de", "settings.region_option"),

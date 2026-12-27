@@ -32,7 +32,7 @@ async function openDialog(automatic: () => typeof AUTOMATIC = () => []) {
 
 test("backs up all data and tells what the file holds", async () => {
     const { backend, user, all } = await openDialog();
-    expect(all.getByText(/Steam 帳號代號.*請不要公開分享/)).toBeTruthy(); // cjk-ok: zh-TW wording
+    expect(all.getByText(/Steam 帳號代號.*目標價.*好友.*請不要公開分享/)).toBeTruthy(); // cjk-ok: zh-TW wording
     await user.click(all.getByRole("button", { name: "備份" })); // cjk-ok: zh-TW wording
     expect((await all.findByRole("status")).textContent).toBe("Backed up");
     expect(backend.args("export_backup")).toEqual([{ path: PATH }]);
@@ -76,6 +76,22 @@ test("picking an automatic backup fills in its path for the check", async () => 
 
     await user.type(input, "2");
     expect(menu.selectedIndex, "another file now").toBe(0);
+});
+
+test("another file cannot be chosen while one is checked", async () => {
+    const { backend, user, all, input } = await openDialog(() => AUTOMATIC);
+    const menu = await all.findByRole<HTMLSelectElement>("combobox", { name: "自動備份" }); // cjk-ok: zh-TW wording
+    const release = backend.hold("check_backup");
+    await user.click(all.getByRole("button", { name: "檢查檔案" })); // cjk-ok: zh-TW wording
+    await user.type(input, "2");
+    await user.selectOptions(menu, "2026-12-25 10:00");
+    expect((input as HTMLInputElement).value).toBe(PATH);
+    await act(async () => release());
+    // The path shown is that of the summary.
+    expect(await all.findByRole("button", { name: "還原" })).toBeTruthy(); // cjk-ok: zh-TW wording
+    expect(backend.args("check_backup")).toEqual([{ path: PATH }]);
+    await user.type(input, "2");
+    expect((input as HTMLInputElement).value).toBe(`${PATH}2`);
 });
 
 test("without automatic backups there is no menu; a problem with the list is shown", async () => {

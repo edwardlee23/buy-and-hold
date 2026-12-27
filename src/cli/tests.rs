@@ -47,9 +47,11 @@ impl KeyStore for Keys {
     }
 }
 
-/// A Secret Service that cannot be read: still locked, or not there at all.
+/// A Secret Service that cannot be read: still locked, or not there at all. Without waits, a store
+/// that answers at once, as on Windows.
 struct NoSecretService {
     missing: bool,
+    waits: bool,
 }
 
 impl KeyStore for NoSecretService {
@@ -63,7 +65,7 @@ impl KeyStore for NoSecretService {
         Err("read-only".into())
     }
     fn may_wait(&self) -> bool {
-        true
+        self.waits
     }
     fn is_missing(&self) -> bool {
         self.missing
@@ -1272,7 +1274,8 @@ fn own_tags_choose_games_and_are_shown() {
 
     let run = pc.bnh(&["list", "--my-tag", "nope", "--my-tag", "deck"]);
     assert_eq!(run.code, 1);
-    assert_eq!(run.err, "None of your own tags has this name: nope\n");
+    let said = "None of your own tags has this name: nope\n";
+    assert!(run.err.ends_with(said), "{}", run.err);
 
     let table = pc.bnh(&["list"]).out;
     assert!(table.lines().next().unwrap().contains("My tags"), "{table}");
@@ -1526,6 +1529,77 @@ fn problems_while_reading_are_warned_about() {
     assert!(!run.err.trim().is_empty(), "the damaged records are said");
 }
 
+/// What was asked for may be in the file that could not be read, so that is said too, once.
+#[test]
+fn what_is_not_found_in_an_unreadable_file_says_why() {
+    let pc = Pc::new("unreadable");
+    let steam = pc.root.join("steam");
+    let users = include_str!("../../tests/fixtures/loginusers.vdf");
+    for (path, content, args, said, why) in [
+        (
+            collections_path(&steam, ACCOUNT),
+            "not json",
+            &["list", "--collection", "Action Pack"][..],
+            "There is no collection “Action Pack”",
+            "cloud-storage-namespace-1.json",
+        ),
+        (
+            collections_path(&steam, ACCOUNT),
+            "not json",
+            &["show", "80"],
+            "Nothing is known about a game with the AppID 80",
+            "cloud-storage-namespace-1.json",
+        ),
+        (
+            pc.data().join("notes.sqlite"),
+            "not a database, long enough to tell",
+            &["list", "--my-tag", "Deck"],
+            "None of your own tags has this name: Deck",
+            "Could not open the notes file",
+        ),
+        (
+            steam.join("config/loginusers.vdf"),
+            &users[..users.len() / 2],
+            &["list", "--account", "2"],
+            "There is no Steam account “2”",
+            "loginusers.vdf",
+        ),
+    ] {
+        let before = std::fs::read(&path).unwrap();
+        std::fs::write(&path, content).unwrap();
+        let run = pc.bnh(args);
+        std::fs::write(&path, before).unwrap();
+        assert_eq!((run.code, run.out.as_str()), (1, ""), "{args:?}");
+        assert!(run.err.contains(said), "{args:?}: {}", run.err);
+        assert_eq!(run.err.matches(why).count(), 1, "{args:?}: {}", run.err);
+        // With the file as it was there is nothing to say but that, if anything.
+        let err = pc.bnh(args).err;
+        assert!(!err.contains(why), "{args:?}: {err}");
+    }
+}
+
+/// A key that could not be read says nothing about the list, which may well have been kept.
+#[test]
+fn a_kept_list_is_not_said_to_be_missing_when_the_key_cannot_be_read() {
+    let pc = Pc::new("key-error");
+    let owned = r#"{"response":{"games":[{"appid":10}]}}"#;
+    let cache = pc.cache();
+    cache.put_ok(0, Source::Owned(ACCOUNT), owned, NOW).unwrap();
+    drop(cache);
+    let mut env = pc.env_with(Access::ReadOnly);
+    env.key_store = Box::new(NoSecretService {
+        missing: false,
+        waits: false,
+    });
+    let args = ["bnh", "list", "--library"].map(OsString::from);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = super::run(args.into_iter(), env, &mut out, &mut err);
+    let err = String::from_utf8(err).unwrap();
+    let reason = "Could not read the API key: no answer\n";
+    assert_eq!((code, err.matches(reason).count()), (1, 1), "{err}");
+    assert!(!err.contains("has not kept"), "{err}");
+}
+
 #[test]
 fn other_output_errors_are_said() {
     let pc = Pc::new("full");
@@ -1740,7 +1814,10 @@ fn a_key_that_cannot_be_read_is_explained() {
     let pc = Pc::new("no-secret-service");
     let run = |args: &[&str], missing| {
         let mut env = pc.env_with(Access::ReadOnly);
-        env.key_store = Box::new(NoSecretService { missing });
+        env.key_store = Box::new(NoSecretService {
+            missing,
+            waits: true,
+        });
         let args = std::iter::once("bnh").chain(args.iter().copied());
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let code = super::run(args.map(OsString::from), env, &mut out, &mut err);
@@ -1752,7 +1829,9 @@ fn a_key_that_cannot_be_read_is_explained() {
         assert_eq!((code, err.contains(reason)), (0, !missing), "{err}");
     }
     for missing in [false, true] {
-        assert_eq!(run(&["list", "--library"], missing), (1, reason.to_owned()));
+        let (code, err) = run(&["list", "--library"], missing);
+        assert_eq!((code, err.matches(reason).count()), (1, 1), "{err}");
+        assert!(err.ends_with(reason), "{err}");
     }
     pc.settings(|s| s.filter.friends = vec![222]);
     for (missing, said) in [

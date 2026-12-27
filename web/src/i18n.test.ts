@@ -50,6 +50,16 @@ test("the language decides the texts and the language of the page", () => {
     expect(document.documentElement.lang).toBe("ja");
 });
 
+test("the questions about many games name the button that takes the change back", () => {
+    for (const lang of ["en", "zh-TW", "ja", "de", "ko"] as const) {
+        setLang(lang);
+        for (const count of [1, 2]) {
+            expect(t("bulk.warning", { count })).toContain(t("toolbar.undo"));
+            expect(t("my_tags.delete_ask", { tag: "Deck", count })).toContain(t("toolbar.undo"));
+        }
+    }
+});
+
 test("around gives the text on both sides of a value", () => {
     setLang("en");
     expect(around(t("filter.hours_min", { value: SLOT }))).toEqual([
