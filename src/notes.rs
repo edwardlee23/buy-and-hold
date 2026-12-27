@@ -1767,6 +1767,9 @@ mod tests {
             assert!(error.contains(bad), "{error}");
         }
         assert_eq!(s.load(1).unwrap()[&10], got);
+        let first = r#"{"appid": 12, "status": "finished", "finished_on": "1970-01-01"}"#;
+        import(&mut s, first).unwrap();
+        assert_eq!(s.load(1).unwrap()[&12].finished_on, Some(FIRST_DAY));
         import(&mut s, r#"{"appid": 10}"#).unwrap();
         assert!(
             s.all()
