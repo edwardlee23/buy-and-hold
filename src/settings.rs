@@ -269,6 +269,7 @@ impl Settings {
             for ids in [
                 &mut f.tag_ids,
                 &mut f.tag_excluded,
+                &mut f.friends,
                 &mut f.features,
                 &mut f.languages,
             ] {
@@ -889,6 +890,28 @@ mod tests {
         )
         .unwrap();
         assert_eq!(load_settings(&path).account_id, Some(7));
+    }
+
+    /// Files from before the filter by friends have none; one that was edited brings no more than
+    /// the app allows, and a friend nobody knows stays.
+    #[test]
+    fn picked_friends_are_bounded_and_older_files_have_none() {
+        let dir = TempDir::new("friends");
+        let path = dir.0.join("settings.json");
+        let old = r#"{"filter": {"min_rating": 80}, "views": [{"name": "A", "filter": {}}]}"#;
+        std::fs::write(&path, old).unwrap();
+        let (s, msgs, _, _) = load_settings_report(&path);
+        assert!(msgs.is_empty(), "{msgs:?}");
+        assert_eq!((s.filter.min_rating, s.filter.friends.len()), (Some(80), 0));
+        assert!(s.views[0].filter.friends.is_empty());
+
+        let ids: Vec<u32> = [7, 7].into_iter().chain(100..200).collect();
+        let edited = serde_json::json!({"filter": {"friends": ids}}).to_string();
+        std::fs::write(&path, edited).unwrap();
+        let friends = load_settings(&path).filter.friends;
+        let want: Vec<u32> = [7].into_iter().chain(100..119).collect();
+        assert_eq!(friends, want);
+        assert_eq!(friends.len(), crate::model::MAX_PICKED_FRIENDS);
     }
 
     #[test]
@@ -1623,6 +1646,11 @@ mod tests {
         }
         s.filter.my_tags.reverse();
         s.filter.my_tags_excluded.reverse();
+        assert!(!s.view_modified(), "in any order");
+        s.filter.friends = vec![2, 1];
+        assert!(s.view_modified(), "friends count too");
+        assert_eq!(s.view_action(ViewAction::Save), Ok(false));
+        s.filter.friends.reverse();
         assert!(!s.view_modified(), "in any order");
         s.score.weights.tags = 9;
         assert!(s.view_modified(), "score weights count too");

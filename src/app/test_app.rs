@@ -92,6 +92,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         owned: Source::NotLoaded,
         wishlist: Source::NotLoaded,
         friends: FriendLibraries::new(),
+        friend_list: Source::NotLoaded,
         // Only create the object; nothing reads or writes the system's store.
         key_store: Arc::new(SystemKeyStore::for_user("test-unused")),
         key_answer: None,
@@ -702,6 +703,7 @@ mod perf {
             region: crate::region::Region::Tw,
             meta: app.app_meta.value(),
             installed: app.installed.value(),
+            friends: None,
         };
         let plain = Filter::default();
         let search = Filter {

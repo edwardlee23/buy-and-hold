@@ -97,6 +97,8 @@
     "my_tag_filter.excluded": "自訂標籤：排除{excluded}",
     "my_tag_filter.any_excluded": "自訂標籤：{tags}，排除{excluded}",
     "my_tag_filter.all_excluded": "自訂標籤：同時有{tags}，排除{excluded}",
+    "friend_filter.none": "好友：全部",
+    "friend_filter.all": "好友：{friends}",
     "games.all": {
         "other": "共 {count} 款"
     },
@@ -106,6 +108,8 @@
     "fetch.progress": "抓取中 {done}/{total}",
     "details.price_history": "價格紀錄",
     "details.languages": "語言",
+    "details.friends": "擁有的好友",
+    "details.no_friend": "已知遊戲庫的好友都沒有",
     "deck.unsupported": "不支援",
     "deck.playable": "可遊玩",
     "deck.verified": "已驗證",
@@ -178,6 +182,19 @@
     "filter.no_install_data": "（安裝資料讀不到，「已安裝」條件暫不套用）",
     "filter.no_appinfo_or_install_data": "（appinfo 讀不到，功能與硬體、語言條件暫不套用；安裝資料讀不到，「已安裝」條件暫不套用）",
     "filter.price_other_region": "（價格上限是以{currency}設定的，在其他商店地區暫不套用）",
+    "filter.friends_no_key": "（沒有 API key，「好友」條件暫不套用）",
+    "filter.friends_loading": {
+        "other": "（等待 {count} 位所選好友的遊戲庫，抓到之前「好友」條件先略過）"
+    },
+    "filter.friends_private": {
+        "other": "（{count} 位所選好友的遊戲庫未公開，「好友」條件略過）"
+    },
+    "filter.friends_failed": {
+        "other": "（{count} 位所選好友的遊戲庫抓取失敗，「好友」條件略過）"
+    },
+    "filter.friends_not_kept": {
+        "other": "（程式沒有存下 {count} 位所選好友的遊戲庫，「好友」條件略過）"
+    },
     "note.status.want": "想玩",
     "note.status.playing": "玩到一半",
     "note.status.finished": "玩完",
@@ -375,6 +392,14 @@
     "fetch.no_thread": "無法建立背景抓取執行緒，本次不抓取網路資料：{error}",
     "friends.fetch_failed": "抓取好友的遊戲庫失敗：{error}",
     "friends.failed_recently": "先前抓取失敗，1 天內不重試",
+    "friends.list_refused": "Steam 拒絕了請求。好友名單可能不是公開的：請看 Steam 隱私設定的「好友名單」；如果已經公開，請檢查 API key",
+    "friends.list_failed": "抓取好友名單失敗：{error}",
+    "friends.list_loading": "載入好友名單中…",
+    "friends.no_key": "好友名單和好友的遊戲庫需要 Steam Web API key",
+    "friends.none": "好友名單是空的",
+    "friends.library_private": "遊戲庫未公開",
+    "friends.library_failed": "遊戲庫抓取失敗",
+    "friends.library_loading": "載入遊戲庫中…",
     "wishlist.fetch_failed": "取得願望清單失敗：{error}",
     "wishlist.failed_recently": "願望清單先前抓取失敗，1 天內不重試",
     "filter.not_applied": "篩選條件無法套用：{error}",
@@ -639,6 +664,8 @@
     "filter.all": "全部符合",
     "filter.exclude": "排除",
     "filter.exclude_tag": "排除{tag}",
+    "filter.friends_hint": "勾選的好友全都擁有的遊戲",
+    "filter.friends_full": "最多勾選 {max} 位好友",
     "filter.status": "狀態",
     "filter.installed": "已安裝",
     "filter.hidden_statuses": "隱藏註記狀態（符合任一個就隱藏）",

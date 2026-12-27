@@ -312,6 +312,7 @@ impl App {
         } else {
             self.load_notes();
             self.fix_choice();
+            self.request_friends(false);
             self.rebuild_all(true);
         }
         if i18n::lang() != before {

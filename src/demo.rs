@@ -21,7 +21,7 @@ use serde_json::json;
 
 use crate::cache::{Cache, Source};
 use crate::env::{Access, AppEnv, EnvProblem};
-use crate::fetch::parse::OWN_FEED;
+use crate::fetch::parse::{self, OWN_FEED};
 use crate::history::{History, PlaySource, Total};
 use crate::i18n::{Lang, LangChoice, set_lang, system_lang};
 use crate::notes::{NoteChange, NoteStatus, NotesStore};
@@ -200,6 +200,7 @@ struct Wish {
 #[derive(Deserialize)]
 struct Friend {
     accountid: u32,
+    name: String,
     games: Vec<u32>,
 }
 
@@ -850,6 +851,17 @@ fn write_data(
             .put_friend_ok(f.accountid, &body, now)
             .map_err(|e| e.to_string())?;
     }
+    let friends: Vec<parse::Friend> = (lib.friends.iter())
+        .map(|f| parse::Friend {
+            id: f.accountid,
+            name: f.name.clone(),
+        })
+        .collect();
+    put(
+        0,
+        Source::Friends(ACCOUNT_ID),
+        &parse::friends_to_keep(&friends),
+    )?;
     let items: Vec<_> = (lib.wishlist.iter().enumerate())
         .map(|(i, w)| json!({"appid": w.appid, "priority": i, "date_added": now - w.added * DAY}))
         .collect();
@@ -1586,6 +1598,33 @@ mod tests {
         assert_eq!(ui["errors"], serde_json::json!([]));
         let text = rows.to_string();
         assert!(text.contains("$17.99"), "{text}");
+    }
+
+    /// Everything of the filter by friends is in the demo's folder: their names without the menu
+    /// being opened, and their libraries.
+    #[test]
+    fn friends_have_names_and_libraries_without_network() {
+        let dir = TempDir::new("friends");
+        let mut app = App::load_blocking(build(&dir.0, Lang::En, NOW, None).unwrap()).unwrap();
+        let send = |app: &mut App, action| app.act(serde_json::from_value(action).unwrap());
+        send(&mut app, json!({"type": "friend_list"}));
+        for f in &library().friends {
+            let item = json!({"friends": f.accountid});
+            send(
+                &mut app,
+                json!({"type": "filter_item", "item": item, "on": true}),
+            );
+        }
+        let (ui, rows) = json_of(&app);
+        assert_eq!(ui["friends"]["text"], "Friends: Mossy Lantern, Pixel Otter");
+        assert_eq!(ui["friends"]["note"], json!(null));
+        assert_eq!(ui["note"], json!(null), "both libraries are known");
+        let mut ids: Vec<u64> = (rows.as_array().unwrap().iter())
+            .map(|r| r["id"].as_u64().unwrap())
+            .collect();
+        ids.sort_unstable();
+        assert_eq!(ids, [105_600, 548_430, 1_426_210]);
+        assert_eq!(ui["errors"], json!([]));
     }
 
     /// Games played lately have hours in the last 30 days, and the last record is the play time

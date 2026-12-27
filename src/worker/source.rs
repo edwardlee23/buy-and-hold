@@ -6,9 +6,9 @@ use crate::cache::{Cache, Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http;
 use crate::fetch::parse::{
-    has_review_data, parse_achievement_rates, parse_appdetails, parse_dlc, parse_news,
-    parse_owned_games, parse_player_achievements, parse_players, parse_reviews, parse_store_item,
-    parse_tag_list, parse_wishlist,
+    has_review_data, kept_friends, parse_achievement_rates, parse_appdetails, parse_dlc,
+    parse_news, parse_owned_games, parse_player_achievements, parse_players, parse_reviews,
+    parse_store_item, parse_tag_list, parse_wishlist,
 };
 use crate::i18n::Lang;
 use crate::region::Region;
@@ -50,7 +50,7 @@ pub(super) fn source_kind(src: Source) -> FetchKind {
         Source::News => FetchKind::News,
         Source::Dlc => FetchKind::Dlc,
         // Never queued per game; the same request as a friend's library.
-        Source::Owned(_) => FetchKind::FriendLibrary,
+        Source::Owned(_) | Source::Friends(_) => FetchKind::FriendLibrary,
     }
 }
 
@@ -79,6 +79,8 @@ pub(super) fn source_url(src: Source, appid: u32) -> String {
         }
         // Never queued per game, only there to name the source; lists.rs sends the real request.
         Source::Owned(accountid) => http::friend_games_url("", accountid),
+        // The same, for friend_list.rs.
+        Source::Friends(accountid) => http::friend_list_url("", accountid),
     }
 }
 
@@ -312,6 +314,7 @@ pub(super) fn validate(src: Source, appid: u32, body: &str) -> Result<bool, Fetc
             parse_player_achievements(body).map(|_| true)
         }
         Source::Owned(_) => parse_owned_games(body).map(|games| games.is_some()),
+        Source::Friends(_) => kept_friends(body).map(|_| true),
     }
 }
 

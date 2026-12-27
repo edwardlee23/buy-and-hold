@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use super::batch::block_on;
 use super::{Event, Worker};
 use crate::fetch::FetchError;
-use crate::fetch::http::{host_of, redact_key};
+use crate::fetch::http::{hide_steamids, host_of, redact_key};
 use crate::t;
 
 /// Shortest interval between Event::Error of the same kind of error, so they do not flood the screen.
@@ -115,9 +115,10 @@ impl FetchKind {
     }
 }
 
-/// Removes the key from an error message: both the key= parameter and the key itself are replaced.
+/// Removes the key from an error message: both the key= parameter and the key itself are replaced. The
+/// SteamID64s go too: the requests that need the key name an account, the user's or a friend's.
 pub(super) fn scrub_key(key: &str, msg: &str) -> String {
-    let msg = redact_key(msg);
+    let msg = hide_steamids(&redact_key(msg));
     if key.is_empty() {
         msg
     } else {
@@ -254,6 +255,8 @@ mod tests {
     fn scrub_key_hides_key_everywhere() {
         let msg = scrub_key("SECRETKEY", "GET ?key=SECRETKEY&x=1 failed: SECRETKEY");
         assert!(!msg.contains("SECRETKEY"), "{msg}");
+        let msg = scrub_key("K1", "GET ?steamid=76561197960265839 failed");
+        assert_eq!(msg, "GET ?steamid=*** failed");
     }
 
     #[test]

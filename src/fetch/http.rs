@@ -170,6 +170,29 @@ pub fn friend_games_url(key: &str, accountid: u32) -> String {
     )
 }
 
+/// ISteamUser/GetFriendList: the accounts that are friends of one. HTTP 401 when the list is not public,
+/// and for a wrong key too.
+pub fn friend_list_url(key: &str, accountid: u32) -> String {
+    let steamid64 = STEAMID64_BASE + u64::from(accountid);
+    format!(
+        "https://api.steampowered.com/ISteamUser/GetFriendList/v1/?key={key}&steamid={steamid64}&relationship=friend"
+    )
+}
+
+/// The most accounts that one request for names may have.
+pub const MAX_SUMMARIES: usize = 100;
+
+/// ISteamUser/GetPlayerSummaries: the public profiles of these accounts, at most MAX_SUMMARIES.
+pub fn player_summaries_url(key: &str, accountids: &[u32]) -> String {
+    let ids: Vec<String> = (accountids.iter())
+        .map(|id| (STEAMID64_BASE + u64::from(*id)).to_string())
+        .collect();
+    format!(
+        "https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key={key}&steamids={}",
+        ids.join(",")
+    )
+}
+
 /// Fixed thumbnail URL without a version hash. shared.cloudflare.steamstatic.com redirects (301) to this host
 /// (confirmed 2026-12-16); redirects are not followed, so it is used directly.
 pub fn thumb_url(appid: u32) -> String {
@@ -233,6 +256,26 @@ pub fn redact_key(url: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// Replaces every SteamID64 in a text with `***`.
+pub fn hide_steamids(text: &str) -> String {
+    const DIGITS: usize = 17;
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
+        let (before, digits) = rest.split_at(start);
+        let end = (digits.find(|c: char| !c.is_ascii_digit())).unwrap_or(digits.len());
+        let (number, after) = digits.split_at(end);
+        out.push_str(before);
+        out.push_str(if number.len() == DIGITS {
+            "***"
+        } else {
+            number
+        });
+        rest = after;
+    }
+    out + rest
 }
 
 /// Takes the host of a URL (without the port, in lower case); throttling is keyed by it.
@@ -771,6 +814,30 @@ mod tests {
         assert_eq!(
             redact_key("https://x.com/api?a=1&key=ZZ"),
             "https://x.com/api?a=1&key=***"
+        );
+    }
+
+    #[test]
+    fn steamids_are_hidden_and_other_numbers_stay() {
+        assert_eq!(
+            hide_steamids("a=76561197960265839,76561197960265950&n=12 x7"),
+            "a=***,***&n=12 x7"
+        );
+        assert_eq!(hide_steamids("no number"), "no number");
+        assert_eq!(hide_steamids("76561197960265839"), "***");
+        assert_eq!(hide_steamids("1234567890123456"), "1234567890123456");
+        assert_eq!(hide_steamids("123456789012345678"), "123456789012345678");
+    }
+
+    #[test]
+    fn friend_urls_name_the_accounts() {
+        assert_eq!(
+            friend_list_url("K", 1),
+            "https://api.steampowered.com/ISteamUser/GetFriendList/v1/?key=K&steamid=76561197960265729&relationship=friend"
+        );
+        assert_eq!(
+            player_summaries_url("K", &[1, 111]),
+            "https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=K&steamids=76561197960265729,76561197960265839"
         );
     }
 

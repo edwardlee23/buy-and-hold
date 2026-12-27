@@ -138,6 +138,13 @@ impl App {
                 .and_then(deck_text)
                 .unwrap_or_else(|| t!("value.no_data")),
         });
+        if let Some(friends) = self.friends_with(appid) {
+            fields.push(Field {
+                id: "friends",
+                label: t!("details.friends"),
+                value: friends,
+            });
+        }
         let (note, note_problem) = match self.note_edit(appid) {
             Ok(note) => (Some(note), None),
             Err(e) => (None, Some(e)),

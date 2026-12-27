@@ -1,8 +1,8 @@
 //! Data model, multi-level sorting and filtering.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::filter::{Bounds, FilterContext, extra_matches};
+use crate::filter::{Bounds, FilterContext, extra_matches, friends_libraries};
 use crate::history::PriceTrend;
 use crate::my_tags::key;
 pub use crate::notes::{Note, NoteStatus};
@@ -409,6 +409,10 @@ pub struct Filter {
     /// cleared once the English tag list of Steam has arrived.
     #[serde(default, rename = "tags", skip_serializing_if = "Vec::is_empty")]
     pub legacy_tags: Vec<String>,
+    /// Accountids of friends who must all own the game too (see filter.rs), at most
+    /// MAX_PICKED_FRIENDS.
+    #[serde(default, deserialize_with = "picked_friends")]
+    pub friends: Vec<u32>,
     /// The "more filters" follow (see filter.rs). Only games installed on this computer.
     #[serde(default)]
     pub installed_only: bool,
@@ -475,6 +479,20 @@ pub struct Filter {
     pub price_region: Option<Region>,
 }
 
+/// The most friends the filter takes: the library of each is a request of its own.
+pub const MAX_PICKED_FRIENDS: usize = 20;
+
+/// Each friend once, and no more than allowed, whatever a file says.
+fn picked_friends<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u32>, D::Error> {
+    let mut friends: Vec<u32> = Vec::new();
+    for id in Vec::<u32>::deserialize(d)? {
+        if friends.len() < MAX_PICKED_FRIENDS && !friends.contains(&id) {
+            friends.push(id);
+        }
+    }
+    Ok(friends)
+}
+
 impl Filter {
     /// The store region whose prices price_max is in; None without a price_max.
     pub fn price_max_region(&self) -> Option<Region> {
@@ -517,6 +535,7 @@ pub fn filter_rows<'a>(rows: &'a [GameRow], f: &Filter, ctx: &FilterContext) -> 
     let bounds = Bounds::of(f, chrono::Local::now().date_naive());
     let keys = |names: &[String]| -> Vec<String> { names.iter().map(|n| key(n)).collect() };
     let (mine, mine_excluded) = (keys(&f.my_tags), keys(&f.my_tags_excluded));
+    let libraries = friends_libraries(f, ctx);
     rows.iter()
         .filter(|r| query.is_empty() || r.name.to_lowercase().contains(&query))
         .filter(|r| !f.unplayed_only || r.playtime_min == 0)
@@ -529,6 +548,7 @@ pub fn filter_rows<'a>(rows: &'a [GameRow], f: &Filter, ctx: &FilterContext) -> 
             let has = |wanted: &String| r.my_tags.iter().any(|name| key(name) == *wanted);
             tags_match(has, &mine, f.my_tags_all, &mine_excluded)
         })
+        .filter(|r| libraries.iter().all(|games| games.contains(&r.appid)))
         .filter(|r| extra_matches(r, f, ctx, &bounds))
         .collect()
 }

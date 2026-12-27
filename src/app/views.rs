@@ -28,6 +28,7 @@ impl App {
                 if !changed {
                     return true;
                 }
+                self.request_friends(false);
                 let reason = self.unusable_reason(&self.settings.collection);
                 // fix_choice changes only the current state; it keeps the selection when the collections cannot be read for now.
                 if self.fix_choice() {

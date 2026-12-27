@@ -10,7 +10,7 @@ use super::columns::{COLUMNS, can_hide, default_key, header_click, moved};
 use super::game_actions::GameAction;
 use super::handoff::{Asked, Handoff, Task};
 use crate::i18n::{self, LangChoice};
-use crate::model::{Filter, NoteStatus, SortField};
+use crate::model::{Filter, MAX_PICKED_FRIENDS, NoteStatus, SortField};
 use crate::notes::NoteChange;
 use crate::region::Region;
 use crate::score::{FACTORS, PRESETS, TAG_PREF_MAX, WEIGHT_MAX};
@@ -77,6 +77,8 @@ pub enum Action {
         item: FilterItem,
         on: bool,
     },
+    /// The menu of the filter by friends was opened: the only thing that asks Steam who they are.
+    FriendList,
     /// Clear the conditions of "more filters".
     ClearExtra,
     /// Move this sort level one level up or down.
@@ -206,6 +208,8 @@ pub enum FilterItem {
     /// The same for the user's own tags.
     MyTags(String),
     MyTagsExcluded(String),
+    /// A friend (accountid) who must own the game too; one more than MAX_PICKED_FRIENDS is not taken.
+    Friends(u32),
     Features(u32),
     Languages(u32),
     HiddenStatuses(NoteStatus),
@@ -354,12 +358,18 @@ impl App {
                     FilterItem::MyTagsExcluded(name) => {
                         f.set_my_tag(&name, false, on);
                     }
+                    FilterItem::Friends(id) => {
+                        if !on || f.friends.len() < MAX_PICKED_FRIENDS {
+                            set_item(&mut f.friends, id, on);
+                        }
+                    }
                     FilterItem::Features(id) => set_item(&mut f.features, id, on),
                     FilterItem::Languages(id) => set_item(&mut f.languages, id, on),
                     FilterItem::HiddenStatuses(s) => set_item(&mut f.hidden_statuses, s, on),
                 }
                 self.filter_changed();
             }
+            Action::FriendList => self.request_friend_list(),
             Action::ClearExtra => {
                 self.settings.filter.clear_extra();
                 self.filter_changed();
@@ -490,6 +500,7 @@ impl App {
 
     fn filter_changed(&mut self) {
         self.mark_dirty();
+        self.request_friends(false);
         self.touch(true);
         self.players_change();
     }

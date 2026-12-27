@@ -11244,6 +11244,7 @@
  "friends": [
   {
    "accountid": 2,
+   "name": "Pixel Otter",
    "games": [
     413150,
     892970,
@@ -11260,6 +11261,7 @@
   },
   {
    "accountid": 3,
+   "name": "Mossy Lantern",
    "games": [
     367520,
     548430,

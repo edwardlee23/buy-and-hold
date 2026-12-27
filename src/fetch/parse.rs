@@ -1,12 +1,14 @@
 //! Parses the replies of the Steam store, reviews, tag list and Web API (pure functions, no network).
 
+use super::http::STEAMID64_BASE;
 use crate::model::{Price, Review};
 use crate::region::Region;
 use crate::steam::achievements::Achievement;
 use crate::t;
 use chrono::TimeZone;
+use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 /// Why external data was not fetched. Worded when shown, in the language of that moment.
@@ -488,6 +490,97 @@ pub fn parse_owned_games(json: &str) -> Result<Option<Vec<OwnedGame>>, FetchErro
     Ok(Some(list))
 }
 
+/// One friend of an account. That is all the app keeps of what Steam tells about them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Friend {
+    /// The 32-bit accountid.
+    pub id: u32,
+    /// Empty when Steam gave none.
+    pub name: String,
+}
+
+/// More friends than an account can have.
+pub const MAX_FRIENDS: usize = 2_000;
+
+/// Steam allows 32 characters.
+const MAX_NAME_CHARS: usize = 64;
+
+/// Reply of GetFriendList: the accountids of the friends, each once. One that is not public is no
+/// reply but HTTP 401.
+pub fn parse_friend_list(json: &str) -> Result<Vec<u32>, FetchError> {
+    let v = parse_json(json)?;
+    let list = v
+        .get("friendslist")
+        .and_then(Value::as_object)
+        .ok_or_else(|| missing("friendslist"))?;
+    if list.is_empty() {
+        return Ok(Vec::new());
+    }
+    let friends = list
+        .get("friends")
+        .and_then(Value::as_array)
+        .ok_or_else(|| missing("friends"))?;
+    let mut seen = HashSet::new();
+    let ids: Vec<u32> = (friends.iter().filter_map(account_of))
+        .filter(|id| seen.insert(*id))
+        .take(MAX_FRIENDS)
+        .collect();
+    if ids.is_empty() && !friends.is_empty() {
+        return Err(missing("steamid"));
+    }
+    Ok(ids)
+}
+
+/// Reply of GetPlayerSummaries: the names by accountid. An account that Steam does not know is not
+/// in it.
+pub fn parse_player_names(json: &str) -> Result<HashMap<u32, String>, FetchError> {
+    let v = parse_json(json)?;
+    let players = v
+        .get("response")
+        .and_then(|r| r.get("players"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| missing("players"))?;
+    let named = players.iter().filter_map(|p| {
+        let name = p.get("personaname").and_then(Value::as_str)?;
+        Some((account_of(p)?, person_name(name)))
+    });
+    Ok(named.collect())
+}
+
+/// The accountid of an entry with a SteamID64 of an individual account.
+fn account_of(v: &Value) -> Option<u32> {
+    let id: u64 = v.get("steamid")?.as_str()?.parse().ok()?;
+    u32::try_from(id.checked_sub(STEAMID64_BASE)?).ok()
+}
+
+/// The friends as the cache keeps them.
+pub fn friends_to_keep(friends: &[Friend]) -> String {
+    serde_json::to_string(friends).unwrap_or_default()
+}
+
+/// The friends that the cache kept. Read by hand: an error of serde could quote a name.
+pub fn kept_friends(json: &str) -> Result<Vec<Friend>, FetchError> {
+    let v = parse_json(json)?;
+    let list = v.as_array().ok_or_else(|| missing("friends"))?;
+    let friend = |f: &Value| {
+        Some(Friend {
+            id: u32::try_from(f.get("id")?.as_u64()?).ok()?,
+            name: person_name(f.get("name").and_then(Value::as_str).unwrap_or_default()),
+        })
+    };
+    Ok(list.iter().filter_map(friend).take(MAX_FRIENDS).collect())
+}
+
+/// A name that somebody else chose, as short plain text on one line. Without the characters that
+/// change the direction of the text: they would turn around what stands next to the name.
+fn person_name(s: &str) -> String {
+    let directs = |c: char| matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let text: String = s.chars().filter(|c| !directs(*c)).collect();
+    let words = text.split(|c: char| c.is_whitespace() || c.is_control());
+    let words: Vec<&str> = words.filter(|w| !w.is_empty()).collect();
+    words.join(" ").chars().take(MAX_NAME_CHARS).collect()
+}
+
 /// Reply of GetNumberOfCurrentPlayers: the number of players in the game now. None when Steam has
 /// no count, that is for any result other than 1 (42 for an app it does not know).
 pub fn parse_players(json: &str) -> Result<Option<u32>, FetchError> {
@@ -794,6 +887,7 @@ pub fn parse_release_ts(s: &str, tz: &impl TimeZone) -> Option<i64> {
 mod tests {
     use super::*;
     use crate::i18n::{Lang, with_lang};
+    use serde_json::json;
 
     macro_rules! fx {
         ($n:literal) => {
@@ -1298,6 +1392,110 @@ mod tests {
         ] {
             assert!(parse(&unknown).is_err(), "{unknown}");
         }
+    }
+
+    /// The SteamID64 of an invented account.
+    fn steamid(accountid: u32) -> String {
+        (STEAMID64_BASE + u64::from(accountid)).to_string()
+    }
+
+    #[test]
+    fn friend_lists_are_account_ids() {
+        let list = |ids: &[u32]| {
+            let friends: Vec<Value> = (ids.iter())
+                .map(|id| json!({"steamid": steamid(*id), "relationship": "friend", "friend_since": 1}))
+                .collect();
+            json!({"friendslist": {"friends": friends}}).to_string()
+        };
+        assert_eq!(
+            parse_friend_list(&list(&[222, 111, 222])).unwrap(),
+            [222, 111],
+            "each once"
+        );
+        assert_eq!(parse_friend_list(&list(&[])).unwrap(), [0u32; 0]);
+        assert_eq!(
+            parse_friend_list(r#"{"friendslist":{}}"#).unwrap(),
+            [0u32; 0]
+        );
+        let many: Vec<u32> = (1..=u32::try_from(MAX_FRIENDS).unwrap() + 5).collect();
+        assert_eq!(parse_friend_list(&list(&many)).unwrap().len(), MAX_FRIENDS);
+    }
+
+    /// A reply that is not understood is an error, not a list without friends; one entry that is
+    /// not an account is left out.
+    #[test]
+    fn a_strange_friend_list_is_an_error() {
+        for bad in [
+            "",
+            "<html>",
+            "{}",
+            r#"{"friendslist":[]}"#,
+            r#"{"friendslist":{"friends":{}}}"#,
+            r#"{"friendslist":{"other":1}}"#,
+            r#"{"friendslist":{"friends":[{"steamid":"12"},{"steamid":"x"},{}]}}"#,
+        ] {
+            assert!(parse_friend_list(bad).is_err(), "{bad}");
+        }
+        let mixed = json!({"friendslist": {"friends": [
+            {"steamid": "12"}, {"steamid": steamid(111)}, {"steamid": u64::MAX.to_string()}]}});
+        assert_eq!(parse_friend_list(&mixed.to_string()).unwrap(), [111]);
+    }
+
+    #[test]
+    fn player_names_are_plain_short_text() {
+        let long = "x".repeat(500);
+        let players: Vec<Value> = [
+            (111, "Ada"),
+            (112, "  Bo\n\tb\u{0}\u{1b}[31m  "),
+            (
+                113,
+                "\u{202e}live\u{202c} \u{2066}x\u{2069}\u{200f}\u{200e}\u{61c}",
+            ),
+            (114, "\u{202e}\u{7}"),
+            (115, long.as_str()),
+        ]
+        .into_iter()
+        .map(|(id, name)| json!({"steamid": steamid(id), "personaname": name, "realname": "R"}))
+        .collect();
+        let body = json!({"response": {"players": players}}).to_string();
+        let names = parse_player_names(&body).unwrap();
+        assert_eq!(names[&111], "Ada");
+        assert_eq!(names[&112], "Bo b [31m");
+        assert_eq!(names[&113], "live x");
+        assert_eq!(names[&114], "", "nothing is left of it");
+        assert_eq!(names[&115].chars().count(), MAX_NAME_CHARS);
+        assert!(
+            parse_player_names(r#"{"response":{"players":[]}}"#)
+                .unwrap()
+                .is_empty()
+        );
+        for bad in ["", "{}", r#"{"response":{}}"#] {
+            assert!(parse_player_names(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// The cache holds an account ID and a name, and the names are cleaned when read too.
+    #[test]
+    fn kept_friends_are_read_back() {
+        let friends = [(111, "Ada"), (222, "")].map(|(id, name)| Friend {
+            id,
+            name: name.into(),
+        });
+        let kept = friends_to_keep(&friends);
+        assert_eq!(
+            serde_json::from_str::<Value>(&kept).unwrap(),
+            json!([{"id": 111, "name": "Ada"}, {"id": 222, "name": ""}])
+        );
+        assert_eq!(kept_friends(&kept).unwrap(), friends);
+        let edited = json!([{"id": 5, "name": "a\u{202e}b"}, {"name": "no id"}]).to_string();
+        assert_eq!(
+            kept_friends(&edited).unwrap(),
+            [Friend {
+                id: 5,
+                name: "ab".into()
+            }]
+        );
+        assert!(kept_friends("{}").is_err());
     }
 
     #[test]

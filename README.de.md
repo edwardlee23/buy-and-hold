@@ -19,7 +19,7 @@ Sortiere und filtere deine Steam-Bibliothek und versieh sie mit Notizen: eine De
 
 Buy and Hold liest deine Steam-Kollektionen und Spielzeiten aus dem Steam-Ordner auf deinem Computer, ergänzt Rezensionen, Erscheinungsdaten, Tags, Preise und weitere Spalten aus dem Steam-Shop und der Web-API und zeigt die ganze Bibliothek in einer Tabelle oder als Karten. Du kannst:
 
-- nach mehreren Spalten gleichzeitig sortieren (Umschalt+Klick auf eine Spaltenüberschrift fügt eine Ebene hinzu) und nach Name, Tags, Spielstatus, Funktionen, Sprachen, Rezensionen, Spielzeit und mehr filtern;
+- nach mehreren Spalten gleichzeitig sortieren (Umschalt+Klick auf eine Spaltenüberschrift fügt eine Ebene hinzu) und nach Name, Tags, Spielstatus, Funktionen, Sprachen, Rezensionen, Spielzeit, Freunden, die ein Spiel auch besitzen, und mehr filtern;
 - deine Kollektionen, auch die dynamischen, die gesamte Bibliothek und die Wunschliste mit ihren Preisen und Rabatten ansehen;
 - für ein Spiel der Wunschliste einen Zielpreis festlegen: Die App markiert die Spiele, die ihn erreicht haben, zeigt auf Wunsch nur diese und sagt, wie viele seit dem letzten Start dazugekommen sind;
 - die Details eines Spiels öffnen: alle Spalten, seine Errungenschaften und wie selten sie sind, die neuesten Ankündigungen des Entwicklers, seine DLCs (markiert sind die, von denen bekannt ist, dass du sie besitzt oder installiert hast), die Spielzeit der letzten 12 Monate und die erfassten Preise;
@@ -40,7 +40,7 @@ Du brauchst Windows 10 oder 11 in der 64-Bit-Version. Lade die Datei `…_x64-se
 
 Das Installationsprogramm hat keine Codesignatur. Deshalb hält Windows SmartScreen es möglicherweise mit der Meldung „Der Computer wurde durch Windows geschützt“ auf. Vergewissere dich, dass du es von der Releases-Seite dieses Repositorys heruntergeladen hast, und wähle dann „Weitere Informationen“ und „Trotzdem ausführen“.
 
-Ein Steam-Web-API-Schlüssel ist optional. Ohne ihn zeigt die App deine Kollektionen, deine Wunschliste und was sie auf deinem Computer lesen kann. Mit ihm kann sie auch deine gesamte Bibliothek auflisten, dynamische Kollektionen ermitteln und dafür die Bibliotheken von Freunden abrufen. Du bekommst einen Schlüssel unter [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey) und gibst ihn unter „API-Schlüssel …“ ein. Er wird nur in der Windows-Anmeldeinformationsverwaltung gespeichert.
+Ein Steam-Web-API-Schlüssel ist optional. Ohne ihn zeigt die App deine Kollektionen, deine Wunschliste und was sie auf deinem Computer lesen kann. Mit ihm kann sie auch deine gesamte Bibliothek auflisten, dynamische Kollektionen ermitteln, dafür die Bibliotheken von Freunden abrufen und nur die Spiele zeigen, die auch von dir ausgewählte Freunde besitzen. Du bekommst einen Schlüssel unter [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey) und gibst ihn unter „API-Schlüssel …“ ein. Er wird nur in der Windows-Anmeldeinformationsverwaltung gespeichert.
 
 ### Linux und macOS (experimentell)
 
@@ -57,7 +57,7 @@ Um nach einer neuen Version zu suchen, lädt die App höchstens einmal am Tag `l
 
 Davon abgesehen verbindet sich die App nur mit Steam:
 
-- `store.steampowered.com` und `api.steampowered.com` für Shop-Daten, Rezensionen, Tags, Preise, die aktuelle Spielerzahl jedes Spiels, den Anteil der Spieler mit den einzelnen Errungenschaften eines Spiels, das du öffnest, dessen DLCs und ihre Namen, die Ankündigungen der Entwickler (zu einem Spiel, das du öffnest, und zu Spielen, deren letztes Update nicht in den lokalen Daten von Steam steht) und deine Wunschliste sowie, mit einem Schlüssel, deine eigenen Spiele, Errungenschaften und die Bibliotheken von Freunden. Die Anfragen für deine eigenen Listen enthalten deine SteamID, und die, die den Schlüssel brauchen, enthalten ihn, wie es die Web-API verlangt;
+- `store.steampowered.com` und `api.steampowered.com` für Shop-Daten, Rezensionen, Tags, Preise, die aktuelle Spielerzahl jedes Spiels, den Anteil der Spieler mit den einzelnen Errungenschaften eines Spiels, das du öffnest, dessen DLCs und ihre Namen, die Ankündigungen der Entwickler (zu einem Spiel, das du öffnest, und zu Spielen, deren letztes Update nicht in den lokalen Daten von Steam steht) und deine Wunschliste sowie, mit einem Schlüssel, deine eigenen Spiele, Errungenschaften, die Bibliotheken der Freunde, die du im Filter „Freunde“ auswählst oder die eine dynamische Kollektion nennt, und, nur wenn du diesen Filter öffnest, deine Freundesliste mit den Namen der Freunde. Die Anfragen für deine eigenen Listen enthalten deine SteamID, die zu Freunden deren SteamID, und die, die den Schlüssel brauchen, enthalten ihn, wie es die Web-API verlangt;
 - die Bildserver von Steam für Titelbilder, die nicht schon im Cache von Steam auf deinem Computer liegen.
 
 An jeden dieser Server sendet die App höchstens eine Anfrage pro Sekunde. Was sie abgerufen hat, bewahrt sie in einem Cache auf und fragt erst wieder an, wenn ein Eintrag abgelaufen ist. Telemetrie gibt es nicht.
@@ -125,7 +125,7 @@ Bei diesem Weg sehen danach gestartete Programme die Änderung erst, wenn du dic
 
 ### Sichern und Wiederherstellen
 
-„Sicherung …“ speichert die Notizen, die eigenen Tags, die Zielpreise sowie die Spielzeit- und Preisaufzeichnungen aller Accounts, die Einstellungen und die Ansichten in einer Datei. Die Datei enthält keinen API-Schlüssel, aber die Steam-Account-IDs und alle Notiztexte, die du geschrieben hast: Teile sie nicht öffentlich. Kopiere die `.sqlite`-Dateien nicht, während die App läuft, denn gerade erst geschriebene Daten könnten fehlen.
+„Sicherung …“ speichert die Notizen, die eigenen Tags, die Zielpreise sowie die Spielzeit- und Preisaufzeichnungen aller Accounts, die Einstellungen und die Ansichten in einer Datei. Die Datei enthält keinen API-Schlüssel, aber die Steam-Account-IDs, auch die der im Filter ausgewählten Freunde, und alle Notiztexte, die du geschrieben hast: Teile sie nicht öffentlich. Kopiere die `.sqlite`-Dateien nicht, während die App läuft, denn gerade erst geschriebene Daten könnten fehlen.
 
 Die App legt eine solche Sicherung auch selbst an, höchstens einmal am Tag und nur, wenn sich etwas geändert hat, und zwar in `%LOCALAPPDATA%\buy-and-hold\data\backups\`. Sie behält jeweils die neueste der letzten 7 Tage und der letzten 12 Monate, für die es eine gibt, dazu die größte, und löscht die übrigen. „Sicherung …“ listet sie unter „Automatische Sicherung“ auf: Wähle ein Datum und dann „Datei prüfen“. In „Einstellungen …“ kannst du das ausschalten. Diese Sicherungen liegen auf demselben Datenträger wie deine Daten. Lege deshalb ab und zu auch selbst eine an und bewahre sie an einem anderen Ort auf.
 

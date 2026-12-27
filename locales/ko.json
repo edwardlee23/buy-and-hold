@@ -97,6 +97,8 @@
     "my_tag_filter.excluded": "내 태그: {excluded} 제외",
     "my_tag_filter.any_excluded": "내 태그: {tags} ({excluded} 제외)",
     "my_tag_filter.all_excluded": "내 태그: {tags} 모두 포함 ({excluded} 제외)",
+    "friend_filter.none": "친구: 전체",
+    "friend_filter.all": "친구: {friends}",
     "games.all": {
         "other": "총 {count}개"
     },
@@ -106,6 +108,8 @@
     "fetch.progress": "가져오는 중 {done}/{total}",
     "details.price_history": "가격 기록",
     "details.languages": "언어",
+    "details.friends": "보유한 친구",
+    "details.no_friend": "라이브러리를 아는 친구 중에는 없음",
     "deck.unsupported": "지원되지 않음",
     "deck.playable": "플레이 가능",
     "deck.verified": "완벽 호환",
@@ -178,6 +182,19 @@
     "filter.no_install_data": "(설치 정보를 읽을 수 없어 “설치됨” 조건을 적용하지 않습니다)",
     "filter.no_appinfo_or_install_data": "(appinfo와 설치 정보를 읽을 수 없어 기능, 하드웨어, 언어, “설치됨” 조건을 적용하지 않습니다)",
     "filter.price_other_region": "(가격 상한은 {currency}(으)로 설정되어 다른 상점 지역에서는 적용하지 않습니다)",
+    "filter.friends_no_key": "(API 키가 없어 “친구” 조건을 적용하지 않습니다)",
+    "filter.friends_loading": {
+        "other": "(선택한 친구 {count}명의 라이브러리를 기다리는 중이며, 받을 때까지 “친구” 조건에서 제외합니다)"
+    },
+    "filter.friends_private": {
+        "other": "(선택한 친구 {count}명의 라이브러리가 비공개라서 “친구” 조건에서 제외합니다)"
+    },
+    "filter.friends_failed": {
+        "other": "(선택한 친구 {count}명의 라이브러리를 가져오지 못해 “친구” 조건에서 제외합니다)"
+    },
+    "filter.friends_not_kept": {
+        "other": "(선택한 친구 {count}명의 라이브러리가 앱에 저장되어 있지 않아 “친구” 조건에서 제외합니다)"
+    },
     "note.status.want": "하고 싶음",
     "note.status.playing": "플레이 중",
     "note.status.finished": "완료",
@@ -375,6 +392,14 @@
     "fetch.no_thread": "백그라운드 가져오기를 시작하지 못해 이번에는 온라인 데이터를 가져오지 않습니다: {error}",
     "friends.fetch_failed": "친구의 라이브러리를 가져오지 못했습니다: {error}",
     "friends.failed_recently": "이전에 가져오지 못해 1일 동안 다시 시도하지 않습니다",
+    "friends.list_refused": "Steam에서 요청을 거부했습니다. 친구 목록이 공개가 아닐 수 있습니다. Steam 개인정보 보호 설정의 “친구 목록”을 확인하세요. 이미 공개라면 API 키를 확인하세요",
+    "friends.list_failed": "친구 목록을 가져오지 못했습니다: {error}",
+    "friends.list_loading": "친구 목록을 불러오는 중…",
+    "friends.no_key": "친구 목록과 친구의 라이브러리에는 Steam Web API 키가 필요합니다",
+    "friends.none": "친구 목록이 비어 있습니다",
+    "friends.library_private": "라이브러리가 비공개",
+    "friends.library_failed": "라이브러리를 가져오지 못함",
+    "friends.library_loading": "라이브러리를 불러오는 중…",
     "wishlist.fetch_failed": "찜 목록을 가져오지 못했습니다: {error}",
     "wishlist.failed_recently": "이전에 찜 목록을 가져오지 못해 1일 동안 다시 시도하지 않습니다",
     "filter.not_applied": "필터를 적용하지 못했습니다: {error}",
@@ -639,6 +664,8 @@
     "filter.all": "모두 일치",
     "filter.exclude": "제외",
     "filter.exclude_tag": "{tag} 제외",
+    "filter.friends_hint": "선택한 친구가 모두 보유한 게임",
+    "filter.friends_full": "친구는 최대 {max}명까지 선택할 수 있습니다",
     "filter.status": "상태",
     "filter.installed": "설치됨",
     "filter.hidden_statuses": "다음 메모 상태의 게임 숨기기(하나라도 일치)",

@@ -101,6 +101,9 @@ pub enum Source {
     /// One account's (32-bit accountid) last GetOwnedGames reply, under appid 0, for readers that
     /// cannot fetch it (bnh). The app fetches it again at every start all the same. Never holds the key.
     Owned(u32),
+    /// One account's (32-bit accountid) friends, under appid 0: only their accountids and names, not
+    /// Steam's reply, which tells more about them (see friends_to_keep).
+    Friends(u32),
 }
 
 impl Source {
@@ -116,7 +119,11 @@ impl Source {
             | Source::AchievementsPrivate(_)
             | Source::Dlc
             | Source::DlcNames(_) => 7 * 86_400,
-            Source::Wishlist | Source::Owned(_) | Source::AchievementRates | Source::News => 86_400,
+            Source::Wishlist
+            | Source::Owned(_)
+            | Source::Friends(_)
+            | Source::AchievementRates
+            | Source::News => 86_400,
             Source::Price(_) => 6 * 3_600,
             Source::Players => 3_600,
         }
@@ -178,12 +185,15 @@ impl Source {
                 format!("achievements_private_{accountid}").into()
             }
             Source::Owned(accountid) => format!("{OWNED_PREFIX}{accountid}").into(),
+            Source::Friends(accountid) => format!("{FRIENDS_PREFIX}{accountid}").into(),
         }
     }
 }
 
 /// The start of every account's `Source::Owned` value.
 const OWNED_PREFIX: &str = "owned_";
+/// The start of every account's `Source::Friends` value.
+const FRIENDS_PREFIX: &str = "friend_list_";
 
 /// Traditional Chinese has no suffix: before there were other languages everything was in it, and
 /// those records stay valid.
@@ -560,12 +570,21 @@ impl Cache {
         Ok(())
     }
 
-    /// Deletes the owned lists of every account (the API key that fetched them was deleted).
-    pub fn remove_owned_lists(&self) -> rusqlite::Result<()> {
-        self.conn.execute(
-            "DELETE FROM entries WHERE source GLOB ?1 || '*'",
-            (OWNED_PREFIX,),
-        )?;
+    /// Deletes the owned lists and the friend lists of every account (the API key that fetched them
+    /// was deleted).
+    pub fn remove_key_lists(&self) -> rusqlite::Result<()> {
+        self.remove_lists(OWNED_PREFIX)?;
+        self.remove_friend_lists()
+    }
+
+    /// Deletes the friend lists of every account.
+    pub fn remove_friend_lists(&self) -> rusqlite::Result<()> {
+        self.remove_lists(FRIENDS_PREFIX)
+    }
+
+    fn remove_lists(&self, prefix: &str) -> rusqlite::Result<()> {
+        self.conn
+            .execute("DELETE FROM entries WHERE source GLOB ?1 || '*'", (prefix,))?;
         Ok(())
     }
 
@@ -834,6 +853,35 @@ mod tests {
                 Cached::FailedRecently
             ]
         );
+    }
+
+    #[test]
+    fn friend_lists_are_kept_a_day_and_go_with_the_key() {
+        let c = Cache::open_in_memory().unwrap();
+        let fill = || {
+            for source in [Source::Friends(1), Source::Friends(2), Source::Owned(1)] {
+                c.put_ok(0, source, "x", 1_000).unwrap();
+            }
+            c.put_ok(10, Source::Players, "x", 1_000).unwrap();
+        };
+        let left = || {
+            [
+                (0, Source::Friends(1)),
+                (0, Source::Friends(2)),
+                (0, Source::Owned(1)),
+                (10, Source::Players),
+            ]
+            .map(|(id, source)| c.body(id, source).unwrap().is_some())
+        };
+        fill();
+        let at = |t| c.get(0, Source::Friends(1), 1_000 + t).unwrap();
+        assert_eq!(at(DAY - 1), Cached::Fresh("x".into()));
+        assert_eq!(at(DAY), Cached::Stale("x".into()));
+        c.remove_friend_lists().unwrap();
+        assert_eq!(left(), [false, false, true, true]);
+        fill();
+        c.remove_key_lists().unwrap();
+        assert_eq!(left(), [false, false, false, true]);
     }
 
     #[test]

@@ -254,6 +254,9 @@ impl App {
         self.achievements = Source::NotLoaded;
         self.owned = Source::NotLoaded;
         self.wishlist = Source::NotLoaded;
+        // Those of this account's collections are asked for once they are read (apply_load).
+        self.friends.clear();
+        self.load_friend_list();
         self.undo.clear();
         self.load_gen += 1;
         let target = self
@@ -280,6 +283,7 @@ impl App {
         }
         self.load_api_achievements();
         self.request_achievements(false);
+        self.request_friends(false);
         self.load_notes();
         self.rebuild_all(true);
     }
