@@ -493,6 +493,18 @@ mod tests {
         v
     }
 
+    /// The ids of picked friends are in a backup, no names; one from before them has none.
+    #[test]
+    fn picked_friends_are_carried() {
+        let mut v = sample();
+        assert!(parse(&v).unwrap().settings.filter.friends.is_empty());
+        v["data"]["settings"]["filter"] = json!({"friends": [222, 111]});
+        let backup = parse(&v).unwrap();
+        assert_eq!(backup.settings.filter.friends, [222, 111]);
+        let again = Backup::parse(backup.to_json().unwrap().as_bytes()).unwrap();
+        assert_eq!(again.settings.filter.friends, [222, 111]);
+    }
+
     #[test]
     fn column_choices_are_carried_and_cleaned() {
         let mut v = without_regions();

@@ -40,6 +40,7 @@ cargo is usually in `%USERPROFILE%\.cargo\bin\cargo.exe` and may not be on PATH:
 - Throttling: at most 1 request per second per host, and 1 per 1.5 seconds to store.steampowered.com; on HTTP 429 (or a 403 from the store, or `null` from appdetails) that host pauses for 60 seconds.
 - Steam data follows the interface language: a worker job carries its language, and a reply is stored under the language of its request. When a language has no data, the others stand in (`Lang::fallbacks`: the current language, English, Traditional Chinese, then the rest). Traditional Chinese cache keys and thumbnail file names have no suffix and must not be changed, so old data stays readable. The store region does not depend on the language: GetItems is asked for Taiwan first, and once more in the user's region (`Source::RegionItems`, a cache key of its own) only for a game that Taiwan's store does not have. DLC lists are Taiwan's.
 - Play time from Steam's local file belongs to the computer that read it: each installation has a random id (in `history.sqlite`, with a copy in `computer-id`), backups carry it, and what another computer read stays in tables of its own (`src/history.rs`). The difference between the totals of two computers is never time played. A restore never takes over an id.
+- Friends are other people. The app asks Steam who they are only when the user opens the menu of the filter by friends, and for the library only of a friend picked there (at most 20) or named by a dynamic collection. The cache keeps their account ids and names, never Steam's replies, which tell more; no error, log or output of `bnh` has a name or id of a friend, and a new or deleted API key drops names, list and libraries. A refused friend list (HTTP 401) is usually one that is not public: it is never reported as a wrong key. A library that is not known never counts as one without games: the filter leaves it out and says so.
 - Prices follow the store region (`src/region.rs`, the `region` setting, taken from the Windows region on a new install): a worker price job carries its region, and a reply is stored under the region of its request. The Taiwan cache key `price` has no suffix. Price records, backups and the price cap all record the region, are compared only within one region, and are never converted between currencies; data from before regions existed counts as Taiwan. Price text (symbol, its position, decimals, thousands separator) depends only on the region, never on the interface language.
 - When sorting, missing values always go last (ascending or descending).
 - The rules (sorting, filtering, column texts, whether a menu item can be chosen) are all in Rust, in `src/app/`; the front end only shows things and collects input. `src/app/snapshot.rs`, `src/app/action.rs` and `web/src/types.ts` are one contract and change together.
@@ -148,7 +149,7 @@ src/env.rs                 AppEnv: the app's names, data location, Steam folder,
 src/i18n.rs                Interface language (Lang, system language, current language) and t! for texts
 src/region.rs              Steam store region (Region, the Windows region as the default on a new install): which store the prices come from and how each currency is written
 src/model.rs               GameRow, sorting, filtering
-src/filter.rs              Extra conditions of the custom filter (installed, features, languages, value thresholds)
+src/filter.rs              Extra conditions of the custom filter (installed, features, languages, value thresholds) and the libraries of the picked friends
 src/score.rs               The "what to play next" score (weighted average with user-set weights)
 src/notes.rs               Personal notes (status, rating, remark): notes.sqlite access and JSON export and import, own tags included
 src/my_tags.rs             The user's own tags: names and limits, their table in notes.sqlite, merging, renaming
@@ -175,6 +176,7 @@ src/worker/row.rs          Builds one table row from the cache
 src/worker/source.rs       URLs, cache checks and reply validation of each source
 src/worker/batch.rs        Per-game processing: store data, ratings and prices (GetItems batches)
 src/worker/friends.rs      Friends' game libraries
+src/worker/friend_list.rs  Who the user's friends are and their names, when the menu of the filter by friends is opened
 src/worker/achievements.rs Fills in achievements with the Web API (played games without a local stats file)
 src/worker/panel.rs        What the details panel shows of its game from sources without a key (how many players have each achievement, the news, which DLC there is): asked before everything else
 src/worker/dlc.rs          Names of the DLC of the game shown in the details panel, in GetItems batches that take turns with the other work
@@ -206,6 +208,7 @@ src/app/views.rs           Applies view actions to App (rebuilds the list after 
 src/app/players.rs         Which games the number of players now is asked for, and what is shown of it
 src/app/dlc.rs             A game's DLC list in the details panel: which there are, their names, and which are known to be owned or installed (never "not owned": no source tells an app that)
 src/app/news.rs            A game's news: the list in the details panel, opening an item, and the last update of a game that Steam's local data has none for
+src/app/friends.rs         The filter by friends: its menu, their names, which of them have the game in the details panel
 src/app/wishlist.rs        Wishlist (fetching, menu state, appids to price, price column)
 src/app/thumbs.rs          Thumbnail reads, versions and failure records
 src/app/key.rs             Reading, saving and deleting the API key, without waiting for a locked key store; the key in memory where there is no store

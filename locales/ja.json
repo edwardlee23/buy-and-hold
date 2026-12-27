@@ -97,6 +97,8 @@
     "my_tag_filter.excluded": "マイタグ：{excluded}を除外",
     "my_tag_filter.any_excluded": "マイタグ：{tags}（{excluded}を除外）",
     "my_tag_filter.all_excluded": "マイタグ：{tags}をすべて含む（{excluded}を除外）",
+    "friend_filter.none": "フレンド：すべて",
+    "friend_filter.all": "フレンド：{friends}",
     "games.all": {
         "other": "全 {count} 本"
     },
@@ -106,6 +108,8 @@
     "fetch.progress": "取得中 {done}/{total}",
     "details.price_history": "価格の記録",
     "details.languages": "言語",
+    "details.friends": "所有しているフレンド",
+    "details.no_friend": "ライブラリが分かっているフレンドは誰も所有していません",
     "deck.unsupported": "非対応",
     "deck.playable": "プレイ可能",
     "deck.verified": "確認済み",
@@ -178,6 +182,19 @@
     "filter.no_install_data": "（インストール情報を読み取れないため、「インストール済み」の条件は適用していません）",
     "filter.no_appinfo_or_install_data": "（appinfo とインストール情報を読み取れないため、機能・ハードウェア、言語、「インストール済み」の条件は適用していません）",
     "filter.price_other_region": "（価格の上限は{currency}で設定されているため、ほかのストア地域では適用しません）",
+    "filter.friends_no_key": "（API キーがないため、「フレンド」の条件は適用していません）",
+    "filter.friends_loading": {
+        "other": "（選択したフレンド {count} 人のライブラリを待っています。届くまで「フレンド」の条件から外しています）"
+    },
+    "filter.friends_private": {
+        "other": "（選択したフレンド {count} 人のライブラリが非公開のため、「フレンド」の条件から外しています）"
+    },
+    "filter.friends_failed": {
+        "other": "（選択したフレンド {count} 人のライブラリを取得できないため、「フレンド」の条件から外しています）"
+    },
+    "filter.friends_not_kept": {
+        "other": "（選択したフレンド {count} 人のライブラリがアプリに保存されていないため、「フレンド」の条件から外しています）"
+    },
     "note.status.want": "プレイしたい",
     "note.status.playing": "プレイ中",
     "note.status.finished": "クリア済み",
@@ -377,6 +394,14 @@
     "fetch.no_thread": "バックグラウンドの取得を開始できないため、今回はオンラインのデータを取得しません：{error}",
     "friends.fetch_failed": "フレンドのライブラリを取得できませんでした：{error}",
     "friends.failed_recently": "前回取得できなかったため、1 日間は再試行しません",
+    "friends.list_refused": "Steam が要求を拒否しました。フレンドリストが公開されていない可能性があります。Steam のプライバシー設定の「フレンドリスト」を確認してください。公開している場合は API キーを確認してください",
+    "friends.list_failed": "フレンドリストを取得できませんでした：{error}",
+    "friends.list_loading": "フレンドリストを読み込み中…",
+    "friends.no_key": "フレンドリストとフレンドのライブラリには Steam Web API キーが必要です",
+    "friends.none": "フレンドリストは空です",
+    "friends.library_private": "ライブラリが非公開",
+    "friends.library_failed": "ライブラリを取得できません",
+    "friends.library_loading": "ライブラリを読み込み中…",
     "wishlist.fetch_failed": "ウィッシュリストを取得できませんでした：{error}",
     "wishlist.failed_recently": "前回ウィッシュリストを取得できなかったため、1 日間は再試行しません",
     "filter.not_applied": "絞り込み条件を適用できませんでした：{error}",
@@ -641,6 +666,8 @@
     "filter.all": "すべてに一致",
     "filter.exclude": "除外",
     "filter.exclude_tag": "{tag}を除外",
+    "filter.friends_hint": "選択したフレンド全員が所有しているゲーム",
+    "filter.friends_full": "選択できるフレンドは {max} 人までです",
     "filter.status": "ステータス",
     "filter.installed": "インストール済み",
     "filter.hidden_statuses": "次のメモのステータスを非表示（いずれかに一致）",

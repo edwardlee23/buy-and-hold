@@ -102,6 +102,8 @@
     "my_tag_filter.excluded": "My tags: not {excluded}",
     "my_tag_filter.any_excluded": "My tags: {tags}; not {excluded}",
     "my_tag_filter.all_excluded": "My tags: all of {tags}; not {excluded}",
+    "friend_filter.none": "Friends: any",
+    "friend_filter.all": "Friends: {friends}",
     "games.all": {
         "one": "{count} game",
         "other": "{count} games"
@@ -113,6 +115,8 @@
     "fetch.progress": "Fetching {done}/{total}",
     "details.price_history": "Price history",
     "details.languages": "Languages",
+    "details.friends": "Friends who own it",
+    "details.no_friend": "None of those whose library is known",
     "deck.unsupported": "Unsupported",
     "deck.playable": "Playable",
     "deck.verified": "Verified",
@@ -186,6 +190,23 @@
     "filter.no_install_data": "(The install data cannot be read, so the “Installed” filter is not applied)",
     "filter.no_appinfo_or_install_data": "(appinfo and the install data cannot be read, so the feature, hardware, language and “Installed” filters are not applied)",
     "filter.price_other_region": "(The price limit was set in {currency}, so it is not applied in another store region)",
+    "filter.friends_no_key": "(Without an API key the “Friends” filter is not applied)",
+    "filter.friends_loading": {
+        "one": "(Waiting for the library of {count} chosen friend; until it is here, the “Friends” filter leaves it out)",
+        "other": "(Waiting for the libraries of {count} chosen friends; until they are here, the “Friends” filter leaves them out)"
+    },
+    "filter.friends_private": {
+        "one": "(The library of {count} chosen friend is not public, so the “Friends” filter leaves it out)",
+        "other": "(The libraries of {count} chosen friends are not public, so the “Friends” filter leaves them out)"
+    },
+    "filter.friends_failed": {
+        "one": "(The library of {count} chosen friend could not be fetched, so the “Friends” filter leaves it out)",
+        "other": "(The libraries of {count} chosen friends could not be fetched, so the “Friends” filter leaves them out)"
+    },
+    "filter.friends_not_kept": {
+        "one": "(The app has not kept the library of {count} chosen friend, so the “Friends” filter leaves it out)",
+        "other": "(The app has not kept the libraries of {count} chosen friends, so the “Friends” filter leaves them out)"
+    },
     "note.status.want": "Want to play",
     "note.status.playing": "Playing",
     "note.status.finished": "Finished",
@@ -402,6 +423,14 @@
     "fetch.no_thread": "Fetching in the background could not be started, so no online data is fetched this time: {error}",
     "friends.fetch_failed": "Could not fetch the library of a friend: {error}",
     "friends.failed_recently": "it failed before; the next try is a day after that",
+    "friends.list_refused": "Steam refused the request. Your friend list may not be public: see “Friends List” in the privacy settings of Steam. If it is, check the API key",
+    "friends.list_failed": "Could not fetch the friend list: {error}",
+    "friends.list_loading": "Loading the friend list…",
+    "friends.no_key": "The friend list and the libraries of friends need a Steam Web API key",
+    "friends.none": "The friend list is empty",
+    "friends.library_private": "library not public",
+    "friends.library_failed": "library could not be fetched",
+    "friends.library_loading": "loading the library…",
     "wishlist.fetch_failed": "Could not fetch the wishlist: {error}",
     "wishlist.failed_recently": "The wishlist could not be fetched before; the next try is a day after that",
     "filter.not_applied": "The filter could not be applied: {error}",
@@ -675,6 +704,8 @@
     "filter.all": "Match all",
     "filter.exclude": "Exclude",
     "filter.exclude_tag": "Exclude {tag}",
+    "filter.friends_hint": "Games that all checked friends own too",
+    "filter.friends_full": "At most {max} friends can be checked",
     "filter.status": "Status",
     "filter.installed": "Installed",
     "filter.hidden_statuses": "Hide games with any of these note statuses",

@@ -8,6 +8,7 @@ use super::columns::{
     header_hint, in_order,
 };
 use super::format::{ReviewClass, cell_texts, price_hint, review_class, row_mark, score_share};
+use super::friends::FriendMenu;
 use super::menus::{
     CollectionEntry, CollectionView, account_label, choice_label, collection_entries, count_text,
     my_tag_filter_text, shown_choice, tag_filter_text, tag_options, view_title,
@@ -190,6 +191,8 @@ pub struct Ui<'a> {
     /// The filter by the user's own tags, and those tags.
     my_tag_text: String,
     my_tags: Vec<MyTag>,
+    /// The filter by friends who own the game too.
+    friends: FriendMenu,
     features: Vec<Item>,
     languages: Vec<Item>,
     statuses: Vec<Status>,
@@ -251,6 +254,8 @@ impl App {
             meta: self.app_meta.value(),
             installed: self.installed.value(),
             region: self.settings.region,
+            // While the key store has not answered yet, they wait for it.
+            friends: (self.key.value().is_some() || self.key.is_loading()).then_some(&self.friends),
         }
     }
 
@@ -407,6 +412,7 @@ impl App {
             .collect(),
             my_tag_text: my_tag_filter_text(&s.filter),
             my_tags: self.my_tag_list(),
+            friends: self.friend_menu(),
             features: Item::all(&FEATURE_OPTIONS),
             languages: Item::all(&LANGUAGE_OPTIONS),
             statuses: NoteStatus::ALL

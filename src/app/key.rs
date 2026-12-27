@@ -225,6 +225,10 @@ impl App {
         self.key_version.fetch_add(1, Ordering::Relaxed);
         self.touch(false);
         self.friends.clear();
+        if retry {
+            self.forget_friend_list();
+        }
+        self.load_friend_list();
         self.load_api_achievements();
         self.request_owned();
         self.request_achievements(retry);
@@ -232,17 +236,18 @@ impl App {
         self.show_loading_if_waiting();
     }
 
-    /// Clears the key, and the owned games and friends' libraries it brought.
+    /// Clears the key, and the owned games, the friends and their libraries it brought.
     fn forget_key(&mut self) {
         // The key is really deleted: rewrite only when the selection is no longer valid.
         self.key = Source::Unavailable(Reason::NoKey);
         self.key_version.fetch_add(1, Ordering::Relaxed);
         self.owned = Source::Unavailable(Reason::NoKey);
         // Also when there is no worker; the worker deletes them again after a fetch still running.
-        if let Some(Err(e)) = self.cache.as_ref().map(Cache::remove_owned_lists) {
+        if let Some(Err(e)) = self.cache.as_ref().map(Cache::remove_key_lists) {
             self.push_error(t!("cache.not_written", error = e));
         }
         self.friends.clear();
+        self.friend_list = Source::NotLoaded;
         // When the selection did not change the list's appids stay the same: only rebuild the rows (without the owned games' hours), fetch nothing.
         let changed = self.fix_choice();
         self.load_api_achievements();

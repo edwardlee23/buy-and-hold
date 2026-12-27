@@ -19,7 +19,7 @@ Sort, filter and annotate your Steam library. Read-only Windows desktop app and 
 
 Buy and Hold reads your Steam collections and play time from the Steam folder on your computer, fills in ratings, release dates, tags, prices and other columns from the Steam store and Web API, and shows the whole library in one table, or as cards. You can:
 
-- sort by several columns at once (Shift+click a column header to add a level) and filter by name, tags, play state, features, languages, ratings, hours and more;
+- sort by several columns at once (Shift+click a column header to add a level) and filter by name, tags, play state, features, languages, ratings, hours, friends who own a game too and more;
 - see your collections, dynamic ones included, the whole library and the wishlist, with its prices and discounts;
 - set a target price for a game on the wishlist: the app marks the games that have reached it, lists them alone if you like, and says how many are new since the last start;
 - open a game's details: every column, its achievements and how rare they are, its developer's latest announcements, its DLC with those you are known to have marked, its hours over the last year and the prices recorded;
@@ -40,7 +40,7 @@ You need 64-bit Windows 10 or 11. Download the `…_x64-setup.exe` file of the l
 
 The installer is not code-signed, so Windows SmartScreen may stop it with "Windows protected your PC". Check that you downloaded it from this repository's Releases page, then choose "More info" and "Run anyway".
 
-A Steam Web API key is optional. Without one the app shows your collections, your wishlist and what it can read on your computer; with one it can also list your whole library, work out dynamic collections and fetch friends' libraries for them. Get a key at [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey) and enter it under "API key…". It is kept only in the Windows Credential Manager.
+A Steam Web API key is optional. Without one the app shows your collections, your wishlist and what it can read on your computer; with one it can also list your whole library, work out dynamic collections, fetch friends' libraries for them, and show only the games that friends you choose own too. Get a key at [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey) and enter it under "API key…". It is kept only in the Windows Credential Manager.
 
 ### Linux and macOS (experimental)
 
@@ -57,7 +57,7 @@ The app looks for a new version by downloading `latest.json` from this repositor
 
 Besides that, the app connects only to Steam:
 
-- `store.steampowered.com` and `api.steampowered.com` for store data, ratings, tags, prices, the number of players in each game, how many players have each achievement of a game you open, which DLC it has and their names, the developers' announcements (of a game you open, and of games whose last update is not in Steam's local data) and your wishlist and, with a key, your owned games, achievements and friends' libraries. The requests for your own lists carry your SteamID, and those that need the key carry it, as the Web API asks;
+- `store.steampowered.com` and `api.steampowered.com` for store data, ratings, tags, prices, the number of players in each game, how many players have each achievement of a game you open, which DLC it has and their names, the developers' announcements (of a game you open, and of games whose last update is not in Steam's local data) and your wishlist and, with a key, your owned games, achievements, the libraries of the friends you choose in the "Friends" filter or that a dynamic collection names, and, only when you open that filter, your friend list with the friends' names. The requests for your own lists carry your SteamID, those about friends carry theirs, and those that need the key carry it, as the Web API asks;
 - Steam's image servers for covers that are not already in Steam's own cache on your computer.
 
 It sends at most one request per second to each of them, keeps what it fetched in a cache and asks again only once an entry has expired. There is no telemetry.
@@ -125,7 +125,7 @@ Programs started after that see the change once you sign out and in again; the d
 
 ### Backup and restore
 
-"Backup…" saves the notes, your own tags, the target prices, the play time and price records of every account, the settings and the views in one file. The file has no API key, but it has the Steam account IDs and every remark you wrote: do not share it publicly. Do not copy the `.sqlite` files while the app runs, as data written a moment ago could be missing.
+"Backup…" saves the notes, your own tags, the target prices, the play time and price records of every account, the settings and the views in one file. The file has no API key, but it has the Steam account IDs, those of the friends you chose in the filter included, and every remark you wrote: do not share it publicly. Do not copy the `.sqlite` files while the app runs, as data written a moment ago could be missing.
 
 The app also makes such a backup by itself, at most one a day and only when something changed, in `%LOCALAPPDATA%\buy-and-hold\data\backups\`. It keeps the newest of each of the last 7 days and of each of the last 12 months that have one, and also the largest one, and deletes the others. "Backup…" lists them under "Automatic backup": pick a date, then "Check file". You can turn this off in "Settings…". These backups are on the same disk as your data, so also make one by hand from time to time and keep it somewhere else.
 

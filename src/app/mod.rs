@@ -13,6 +13,7 @@ pub mod details;
 pub mod dlc;
 mod errors;
 pub(crate) mod format;
+mod friends;
 pub mod game_actions;
 mod game_history;
 pub mod handoff;
@@ -49,7 +50,7 @@ use crate::backup::Backup;
 use crate::cache::Source as CacheSource;
 use crate::cache::{Cache, CacheError, CacheLocation};
 use crate::env::{Access, AppEnv};
-use crate::fetch::parse::{OwnedGame, WishlistItem, parse_owned_games, parse_tag_list};
+use crate::fetch::parse::{Friend, OwnedGame, WishlistItem, parse_owned_games, parse_tag_list};
 use crate::history::{History, PlaySource};
 use crate::i18n::{Lang, join, lang};
 use crate::model::{GameRow, Tag, migrate_legacy_tags};
@@ -167,8 +168,11 @@ pub struct App {
     owned: Source<HashMap<u32, OwnedGame>>,
     /// The current account's wishlist (no key needed); empty or private is a Failed without old data.
     wishlist: Source<Vec<WishlistItem>>,
-    /// Friends' libraries for the "friend" condition of dynamic collections (by accountid).
+    /// Friends' libraries (by accountid), for the "friend" condition of dynamic collections and the
+    /// filter by friends; only those that one of the two asks for.
     friends: FriendLibraries,
+    /// The current account's friends; asked for only when the user opens their menu (see friends.rs).
+    friend_list: Source<Vec<Friend>>,
     key_store: Arc<dyn KeyStore + Send + Sync>,
     /// The first read of the key, still under way on a thread of its own (see key.rs).
     key_answer: Option<Receiver<KeyRead>>,
@@ -376,6 +380,7 @@ impl App {
             owned: Source::NotLoaded,
             wishlist: Source::NotLoaded,
             friends: FriendLibraries::new(),
+            friend_list: Source::NotLoaded,
             key_store,
             key_answer,
             notify,
@@ -848,6 +853,11 @@ impl App {
             settle(self.friends.entry(id).or_default(), kept);
             waited = true;
         }
+        if self.friend_list.is_loading() {
+            let kept = self.saved_friend_list();
+            settle(&mut self.friend_list, kept);
+            waited = true;
+        }
         waited
     }
 
@@ -934,7 +944,7 @@ impl App {
         }
     }
 
-    /// Asks the worker for friends' libraries in the "friend" conditions of dynamic collections (only friends in the conditions;
+    /// Asks the worker for friends' libraries in the "friend" conditions of dynamic collections and in the filter (only those friends;
     /// not fetched again within 1 day of the cache). With refresh, those with results are asked again too, and failed ones go back to waiting.
     fn request_friends(&mut self, refresh: bool) {
         let Some(key) = self.key.value().cloned() else {
@@ -945,6 +955,7 @@ impl App {
             .iter()
             .filter_map(|c| c.filter.as_ref())
             .flat_map(|f| f.friend_ids())
+            .chain(self.settings.filter.friends.iter().copied())
             .collect();
         ids.sort_unstable();
         ids.dedup();
@@ -1089,6 +1100,11 @@ impl App {
                         updated.insert(appid);
                     }
                 }
+                Event::FriendList {
+                    accountid,
+                    key_version,
+                    result,
+                } => self.friend_list_loaded(accountid, key_version, result),
                 Event::Wishlist { steamid64, result } => self.wishlist_loaded(steamid64, result),
                 Event::TagNames(lists) => self.tag_names_loaded(lists),
                 Event::Error(msg) => self.push_error(msg),

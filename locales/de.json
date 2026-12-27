@@ -102,6 +102,8 @@
     "my_tag_filter.excluded": "Eigene Tags: ohne {excluded}",
     "my_tag_filter.any_excluded": "Eigene Tags: {tags}; ohne {excluded}",
     "my_tag_filter.all_excluded": "Eigene Tags: alle von {tags}; ohne {excluded}",
+    "friend_filter.none": "Freunde: beliebig",
+    "friend_filter.all": "Freunde: {friends}",
     "games.all": {
         "one": "{count} Spiel",
         "other": "{count} Spiele"
@@ -113,6 +115,8 @@
     "fetch.progress": "Abruf {done}/{total}",
     "details.price_history": "Preisverlauf",
     "details.languages": "Sprachen",
+    "details.friends": "Freunde, die es besitzen",
+    "details.no_friend": "Keiner, dessen Bibliothek bekannt ist",
     "deck.unsupported": "Nicht unterstützt",
     "deck.playable": "Spielbar",
     "deck.verified": "Verifiziert",
@@ -186,6 +190,23 @@
     "filter.no_install_data": "(Die Installationsdaten sind nicht lesbar, daher gilt der Filter „Installiert“ nicht)",
     "filter.no_appinfo_or_install_data": "(appinfo und die Installationsdaten sind nicht lesbar, daher gelten die Filter für Funktionen, Hardware, Sprachen und „Installiert“ nicht)",
     "filter.price_other_region": "(Die Preisgrenze wurde in {currency} festgelegt und gilt daher nicht in einer anderen Shop-Region)",
+    "filter.friends_no_key": "(Ohne API-Schlüssel gilt der Filter „Freunde“ nicht)",
+    "filter.friends_loading": {
+        "one": "(Warten auf die Bibliothek von {count} ausgewählten Freund; bis sie da ist, lässt der Filter „Freunde“ sie aus)",
+        "other": "(Warten auf die Bibliotheken von {count} ausgewählten Freunden; bis sie da sind, lässt der Filter „Freunde“ sie aus)"
+    },
+    "filter.friends_private": {
+        "one": "(Die Bibliothek von {count} ausgewählten Freund ist nicht öffentlich, daher lässt der Filter „Freunde“ sie aus)",
+        "other": "(Die Bibliotheken von {count} ausgewählten Freunden sind nicht öffentlich, daher lässt der Filter „Freunde“ sie aus)"
+    },
+    "filter.friends_failed": {
+        "one": "(Die Bibliothek von {count} ausgewählten Freund konnte nicht abgerufen werden, daher lässt der Filter „Freunde“ sie aus)",
+        "other": "(Die Bibliotheken von {count} ausgewählten Freunden konnten nicht abgerufen werden, daher lässt der Filter „Freunde“ sie aus)"
+    },
+    "filter.friends_not_kept": {
+        "one": "(Die App hat die Bibliothek von {count} ausgewählten Freund nicht gespeichert, daher lässt der Filter „Freunde“ sie aus)",
+        "other": "(Die App hat die Bibliotheken von {count} ausgewählten Freunden nicht gespeichert, daher lässt der Filter „Freunde“ sie aus)"
+    },
     "note.status.want": "Vorgemerkt",
     "note.status.playing": "Angefangen",
     "note.status.finished": "Durchgespielt",
@@ -402,6 +423,14 @@
     "fetch.no_thread": "Der Abruf im Hintergrund konnte nicht gestartet werden, daher werden diesmal keine Online-Daten abgerufen: {error}",
     "friends.fetch_failed": "Die Bibliothek eines Freundes konnte nicht abgerufen werden: {error}",
     "friends.failed_recently": "zuletzt fehlgeschlagen; ein neuer Versuch folgt erst einen Tag danach",
+    "friends.list_refused": "Steam hat die Anfrage abgelehnt. Die Freundesliste ist vielleicht nicht öffentlich: siehe „Freundesliste“ in den Datenschutzeinstellungen von Steam. Ist sie öffentlich, bitte den API-Schlüssel prüfen",
+    "friends.list_failed": "Die Freundesliste konnte nicht abgerufen werden: {error}",
+    "friends.list_loading": "Freundesliste wird geladen …",
+    "friends.no_key": "Die Freundesliste und die Bibliotheken von Freunden brauchen einen Steam-Web-API-Schlüssel",
+    "friends.none": "Die Freundesliste ist leer",
+    "friends.library_private": "Bibliothek nicht öffentlich",
+    "friends.library_failed": "Bibliothek nicht abrufbar",
+    "friends.library_loading": "Bibliothek wird geladen …",
     "wishlist.fetch_failed": "Die Wunschliste konnte nicht abgerufen werden: {error}",
     "wishlist.failed_recently": "Die Wunschliste konnte zuletzt nicht abgerufen werden; ein neuer Versuch folgt erst einen Tag danach",
     "filter.not_applied": "Der Filter konnte nicht angewendet werden: {error}",
@@ -675,6 +704,8 @@
     "filter.all": "Alle",
     "filter.exclude": "Ausschließen",
     "filter.exclude_tag": "{tag} ausschließen",
+    "filter.friends_hint": "Spiele, die auch alle markierten Freunde besitzen",
+    "filter.friends_full": "Höchstens {max} Freunde lassen sich markieren",
     "filter.status": "Status",
     "filter.installed": "Installiert",
     "filter.hidden_statuses": "Spiele mit einem dieser Notizstatus ausblenden",

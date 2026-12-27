@@ -88,6 +88,8 @@ impl App {
 
     /// Builds the list again from the current settings.
     pub(crate) fn rebuild(&mut self) {
+        // The filter may have other friends now.
+        self.request_friends(false);
         self.rebuild_all(false);
     }
 

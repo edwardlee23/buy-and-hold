@@ -57,6 +57,100 @@ test("clearing the tags and clearing more filters", async () => {
     ]);
 });
 
+const friendList: Action = { type: "friend_list" };
+const friend = (id: number, on: boolean): Action => ({
+    type: "filter_item",
+    item: { friends: id },
+    on,
+});
+
+test("the friend list is asked for when its menu is opened, not before", async () => {
+    const { backend, user } = await start();
+    const menu = screen.getByRole("button", { name: "好友：全部" }); // cjk-ok: zh-TW wording
+    await user.click(screen.getByRole("button", { name: "更多篩選…" })); // cjk-ok: zh-TW wording
+    expect(backend.actions()).toEqual([]);
+    await user.click(menu);
+    await waitFor(() => expect(backend.actions()).toEqual([friendList]));
+    await act(() => backend.changed(true));
+    expect(backend.actions(), "a new state does not ask again").toEqual([friendList]);
+    await user.click(menu);
+    await user.click(menu);
+    await waitFor(() => expect(backend.actions()).toEqual([friendList, friendList]));
+});
+
+test("an open friends menu asks again once the list can be asked for", async () => {
+    const ui = sampleUi({ lang: "en" });
+    ui.friends = { ...ui.friends, options: [], note: "Loading…" };
+    const { backend, user } = await start(ui);
+    await user.click(screen.getByRole("button", { name: ui.friends.text }));
+    await waitFor(() => expect(backend.actions()).toEqual([friendList]));
+    // The key came, or another account was chosen.
+    backend.state.ui.friends = { ...ui.friends, ask: true };
+    await act(() => backend.changed(false));
+    await waitFor(() => expect(backend.actions()).toEqual([friendList, friendList]));
+    backend.state.ui.friends = { ...ui.friends, ask: false };
+    await act(() => backend.changed(false));
+    expect(backend.actions()).toEqual([friendList, friendList]);
+});
+
+test("friends are checked one by one, with the keyboard too, and cleared together", async () => {
+    const { backend, user } = await start();
+    await user.click(screen.getByRole("button", { name: "好友：全部" })); // cjk-ok: zh-TW wording
+    const box = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+    await user.click(box("Ada"));
+    expect(box("Ada").checked).toBe(true);
+    await user.tab();
+    expect(document.activeElement).toBe(box("Bo"));
+    await user.keyboard(" ");
+    await waitFor(() => expect(backend.actions()).toHaveLength(3));
+    await user.click(box("Ada"));
+    await user.click(screen.getByRole("button", { name: "全部清除" })); // cjk-ok: zh-TW wording
+    await waitFor(() =>
+        expect(backend.actions()).toEqual([
+            friendList,
+            friend(111, true),
+            friend(222, true),
+            friend(111, false),
+            filter({ friends: [] }),
+        ]),
+    );
+});
+
+test("the friends menu says what is missing, and stops at the most friends", async () => {
+    const ui = sampleUi({ lang: "en" });
+    ui.friends = {
+        text: "Friends: Ada, 99",
+        options: [
+            { id: 99, name: "99", picked: true, state: "loading the library…" },
+            { id: 111, name: "Ada", picked: true, state: "library not public" },
+            { id: 222, name: "Bo", picked: false, state: null },
+        ],
+        full: "At most 2 friends can be checked",
+        ask: false,
+        note: "Could not fetch the friend list: HTTP error: 500",
+    };
+    const { backend, user } = await start(ui);
+    await user.click(screen.getByRole("button", { name: "Friends: Ada, 99" }));
+    const boxes = screen.getAllByRole<HTMLInputElement>("checkbox", { name: /^(99|Ada|Bo)$/ });
+    expect(boxes.map((box) => [box.checked, box.disabled])).toEqual([
+        [true, false],
+        [true, false],
+        [false, true],
+    ]);
+    const described = boxes.map((box) => box.getAttribute("aria-describedby"));
+    expect(described.map((id) => id && document.getElementById(id)?.textContent)).toEqual([
+        "loading the library…",
+        "library not public",
+        null,
+    ]);
+    const status = screen.getByText(/^Could not fetch the friend list/).closest("[role=status]");
+    expect(status?.textContent).toContain("At most 2 friends can be checked");
+    backend.state.ui.friends = { ...ui.friends, options: [], full: null, note: "Loading…" };
+    await act(() => backend.changed(false));
+    await waitFor(() => expect(status?.textContent).toBe("Loading…"));
+    expect(screen.queryByRole("checkbox", { name: "Ada" })).toBeNull();
+});
+
 const item = (list: "tag_ids" | "tag_excluded", on: boolean) =>
     ({ type: "filter_item", item: { [list]: 19 }, on }) as Action;
 

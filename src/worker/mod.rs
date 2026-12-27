@@ -5,6 +5,7 @@
 mod achievements;
 mod batch;
 mod dlc;
+mod friend_list;
 mod friends;
 mod keyless;
 mod lists;
@@ -29,7 +30,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::cache::{Cache, CacheLocation, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http::Http;
-use crate::fetch::parse::{OwnedGame, WishlistItem};
+use crate::fetch::parse::{Friend, OwnedGame, WishlistItem};
 use crate::i18n::Lang;
 use crate::region::Region;
 use crate::steam::achievements::Achievements;
@@ -60,6 +61,9 @@ pub enum ListError {
     WishlistFailedRecently,
     /// As above, for the library of a friend.
     FriendFailedRecently,
+    /// HTTP 401 or 403 for the friend list: it is not public, or the key is wrong. Never taken for the
+    /// second, as the first is common.
+    FriendListRefused,
     InvalidSteamId,
     Fetch(FetchError),
 }
@@ -72,6 +76,7 @@ impl fmt::Display for ListError {
             Self::RateLimited => t!("fetch.api_limited"),
             Self::WishlistFailedRecently => t!("wishlist.failed_recently"),
             Self::FriendFailedRecently => t!("friends.failed_recently"),
+            Self::FriendListRefused => t!("friends.list_refused"),
             Self::InvalidSteamId => t!("steam.bad_id"),
             Self::Fetch(e) => e.to_string(),
         })
@@ -113,6 +118,14 @@ pub enum Job {
         /// As in OwnedGames.
         key_version: u64,
         accountids: Vec<u32>,
+    },
+    /// The friends of this account (32-bit accountid) and their names, for the menu of the filter by
+    /// friends: sent only when the user opens it. One fetched within 1 day is reported as it is.
+    FriendList {
+        key: String,
+        /// As in OwnedGames.
+        key_version: u64,
+        accountid: u32,
     },
     /// This account's wishlist (needs no key); one cached within 1 day is reported as it is, without a refetch.
     Wishlist { steamid64: u64 },
@@ -202,6 +215,13 @@ pub enum Event {
         /// As in Owned.
         key_version: u64,
         result: FriendResult,
+    },
+    /// The friends of an account; no error names one of them.
+    FriendList {
+        accountid: u32,
+        /// As in Owned.
+        key_version: u64,
+        result: Result<Vec<Friend>, ListError>,
     },
     /// The wishlist. Ok(None) means empty or not public (they cannot be told apart); Err is the reason for the failure (when there is no old data to keep).
     Wishlist {
@@ -579,8 +599,8 @@ impl Worker {
                 self.send_progress();
             }
             Job::ForgetKey => {
-                // The App deleted them too; an owned list fetched meanwhile is gone only now.
-                if let Err(e) = self.cache.remove_owned_lists() {
+                // The App deleted them too; a list fetched meanwhile is gone only now.
+                if let Err(e) = self.cache.remove_key_lists() {
                     self.report_cache_write(&e);
                 }
                 self.friends.clear();
@@ -606,6 +626,19 @@ impl Worker {
                     key_version,
                     result,
                 });
+            }
+            Job::FriendList {
+                key,
+                key_version,
+                accountid,
+            } => {
+                if let Some(result) = self.friend_list(&key, key_version, accountid) {
+                    self.send(Event::FriendList {
+                        accountid,
+                        key_version,
+                        result,
+                    });
+                }
             }
             Job::Wishlist { steamid64 } => {
                 let result = self.fetch_wishlist(steamid64);
@@ -1614,6 +1647,7 @@ mod tests {
                 ListError::RateLimited,
                 ListError::WishlistFailedRecently,
                 ListError::FriendFailedRecently,
+                ListError::FriendListRefused,
                 ListError::InvalidSteamId,
                 ListError::Fetch(FetchError::Http(500)),
             ]
@@ -1628,6 +1662,8 @@ mod tests {
                 "Steam is limiting the API requests for now. Try again later",
                 "The wishlist could not be fetched before; the next try is a day after that",
                 "it failed before; the next try is a day after that",
+                "Steam refused the request. Your friend list may not be public: see “Friends List” in \
+                 the privacy settings of Steam. If it is, check the API key",
                 "The SteamID is not valid",
                 "HTTP error: 500",
             ]
@@ -1640,8 +1676,9 @@ mod tests {
                 "API 暫時限流，稍後再試",                            // cjk-ok: zh-TW wording
                 "願望清單先前抓取失敗，1 天內不重試",                // cjk-ok: zh-TW wording
                 "先前抓取失敗，1 天內不重試",                        // cjk-ok: zh-TW wording
-                "SteamID 無效",                                      // cjk-ok: zh-TW wording
-                "HTTP 錯誤：500",                                    // cjk-ok: zh-TW wording
+                "Steam 拒絕了請求。好友名單可能不是公開的：請看 Steam 隱私設定的「好友名單」；如果已經公開，請檢查 API key", // cjk-ok: zh-TW wording
+                "SteamID 無效",   // cjk-ok: zh-TW wording
+                "HTTP 錯誤：500", // cjk-ok: zh-TW wording
             ]
         );
     }

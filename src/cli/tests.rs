@@ -767,6 +767,60 @@ fn a_minimum_without_recent_counts_is_explained() {
     assert!(!run.err.contains(note), "{}", run.err);
 }
 
+/// The filter by friends works from the libraries that the app kept, and a missing one is said,
+/// without telling whose.
+#[test]
+fn games_of_friends_are_listed_from_the_cache() {
+    let pc = Pc::new("friends");
+    let library = |games: &[u32]| {
+        let games: Vec<Value> = games.iter().map(|id| json!({"appid": id})).collect();
+        json!({"response": {"game_count": games.len(), "games": games}}).to_string()
+    };
+    let friend = |id, games: &[u32]| (pc.cache().put_friend_ok(id, &library(games), NOW)).unwrap();
+    friend(222, &[10, 20]);
+    friend(333, &[20, 30]);
+    pc.settings(|s| {
+        s.filter.clear_extra();
+        s.filter.friends = vec![222];
+        s.views.push(View {
+            name: "Both".into(),
+            filter: crate::model::Filter {
+                friends: vec![222, 333],
+                ..Default::default()
+            },
+            ..View::default()
+        });
+        s.views.push(View {
+            name: "Unknown".into(),
+            filter: crate::model::Filter {
+                friends: vec![222, 444],
+                ..Default::default()
+            },
+            ..View::default()
+        });
+    });
+    let list = |args: &[&str]| {
+        let run = pc.bnh(&[&["list", "--json"], args].concat());
+        let mut ids = run.ids();
+        ids.sort_unstable();
+        (ids, run.err)
+    };
+    let missing = "has not kept the library of 1 chosen friend";
+    let (ids, err) = list(&[]);
+    assert_eq!(ids, [10, 20]);
+    assert!(!err.contains("friend"), "{err}");
+    let (ids, err) = list(&["--view", "Both"]);
+    assert_eq!(ids, [20]);
+    assert!(!err.contains("friend"), "{err}");
+    let (ids, err) = list(&["--view", "Unknown"]);
+    assert_eq!(ids, [10, 20]);
+    assert!(err.contains(missing), "{err}");
+    assert!(!err.contains("444"), "{err}");
+    let (ids, err) = list(&["--no-filter"]);
+    assert_eq!(ids.len(), 4);
+    assert!(!err.contains("friend"), "{err}");
+}
+
 /// The same for the conditions on the last update, which none of these games has.
 #[test]
 fn conditions_without_known_updates_are_explained() {

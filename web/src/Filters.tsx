@@ -8,10 +8,10 @@
 // - The one state the back end does not know is the text of a number being typed
 //   (OptionalNumber): half a number is not a condition yet.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { around, SLOT, t } from "./i18n";
 import { Popover } from "./Popover";
-import type { Filter, FilterItem, Option, Run, Ui } from "./types";
+import type { Filter, FilterItem, FriendMenu, Option, Run, Ui } from "./types";
 import { useDraft, useSavedCheck } from "./useDraft";
 import { type TagPick, useMyTagPick, useTagPick } from "./useTagPick";
 
@@ -50,6 +50,9 @@ export function Filters({ ui, run, manageTags }: Props & { manageTags: () => voi
                         }}
                     />
                 )}
+            </Popover>
+            <Popover label={ui.friends.text} className="wide">
+                {() => <FriendFilters ui={ui} run={run} />}
             </Popover>
             <Popover
                 label={
@@ -100,6 +103,68 @@ function MyTagFilters({ ui, run, manage }: Props & { manage: () => void }) {
                 </button>
             )}
         </>
+    );
+}
+
+/** The filter by friends who own the game too. Showing it is what asks Steam for the friend list. */
+function FriendFilters({ ui, run }: Props) {
+    const { options, full, ask, note } = ui.friends;
+    // When the menu opens, and later only when the back end says that it could not be asked then:
+    // run is another function each time.
+    const latest = useRef(run);
+    latest.current = run;
+    const opened = useRef(false);
+    useEffect(() => {
+        if (ask || !opened.current) latest.current({ type: "friend_list" });
+        opened.current = true;
+    }, [ask]);
+    return (
+        <>
+            {options.length > 0 && (
+                <>
+                    <p>{t("filter.friends_hint")}</p>
+                    <button
+                        type="button"
+                        onClick={() => run({ type: "filter", filter: { friends: [] } })}
+                    >
+                        {t("filter.clear_tags")}
+                    </button>
+                </>
+            )}
+            <div role="status">
+                {note && <p>{note}</p>}
+                {full && <p>{full}</p>}
+            </div>
+            {options.map((friend) => (
+                <Friend key={friend.id} friend={friend} ui={ui} run={run} />
+            ))}
+        </>
+    );
+}
+
+function Friend({ friend, ui, run }: Props & { friend: FriendMenu["options"][number] }) {
+    const state = useId();
+    const [picked, pick] = useDraft(friend.picked, ui.version, (on) =>
+        run({ type: "filter_item", item: { friends: friend.id }, on }),
+    );
+    return (
+        <div className="tag-filter">
+            <label>
+                <input
+                    type="checkbox"
+                    checked={picked}
+                    disabled={!picked && ui.friends.full !== null}
+                    aria-describedby={friend.state ? state : undefined}
+                    onChange={(e) => pick(e.target.checked)}
+                />
+                {friend.name}
+            </label>
+            {friend.state && (
+                <span id={state} className="hint">
+                    {friend.state}
+                </span>
+            )}
+        </div>
     );
 }
 

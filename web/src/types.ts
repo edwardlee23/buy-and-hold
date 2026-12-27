@@ -26,6 +26,8 @@ export type Filter = {
     my_tags: string[];
     my_tags_all: boolean;
     my_tags_excluded: string[];
+    /** Accountids of friends who must all own the game too. */
+    friends: number[];
     installed_only: boolean;
     features: number[];
     languages: number[];
@@ -58,6 +60,7 @@ export type FilterItem =
     | { tag_excluded: number }
     | { my_tags: string }
     | { my_tags_excluded: string }
+    | { friends: number }
     | { features: number }
     | { languages: number }
     | { hidden_statuses: NoteStatus };
@@ -79,6 +82,25 @@ export type Column = {
     can_hide: boolean;
     can_move_up: boolean;
     can_move_down: boolean;
+};
+
+/** The filter by friends (FriendMenu in src/app/friends.rs). */
+export type FriendMenu = {
+    text: string;
+    options: {
+        id: number;
+        /** The id when the name is not known. */
+        name: string;
+        picked: boolean;
+        /** Why the library is not applied, or null. */
+        state: string | null;
+    }[];
+    /** Why no more friends can be picked, or null. */
+    full: string | null;
+    /** The list was not asked for yet, and can be. */
+    ask: boolean;
+    /** That the list is on its way, or why there is none. */
+    note: string | null;
 };
 
 /** One of the user's own tags in the filter menu (MyTag in src/app/my_tags.rs). */
@@ -133,6 +155,7 @@ export type Ui = {
     tag_options: Option[];
     my_tag_text: string;
     my_tags: MyTag[];
+    friends: FriendMenu;
     features: Option[];
     languages: Option[];
     statuses: { value: NoteStatus; label: string }[];
@@ -415,6 +438,8 @@ export type Action =
     /** Carries only the fields to change; the rest stay. */
     | { type: "filter"; filter: Partial<Filter> }
     | { type: "filter_item"; item: FilterItem; on: boolean }
+    /** The menu of the filter by friends was opened; asks Steam who they are. */
+    | { type: "friend_list" }
     | { type: "clear_extra" }
     | { type: "move_sort"; field: string; forward: boolean }
     | { type: "flip_sort"; field: string }

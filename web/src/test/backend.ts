@@ -109,6 +109,7 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
             my_tags: [],
             my_tags_all: false,
             my_tags_excluded: [],
+            friends: [],
             installed_only: false,
             features: [],
             languages: [],
@@ -141,6 +142,16 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
             { name: "Deck", games: 1, included: false, excluded: false },
             { name: "Short", games: 2, included: false, excluded: false },
         ],
+        friends: {
+            text: "好友：全部", // cjk-ok: zh-TW sample state
+            options: [
+                { id: 111, name: "Ada", picked: false, state: null },
+                { id: 222, name: "Bo", picked: false, state: null },
+            ],
+            full: null,
+            ask: false,
+            note: null,
+        },
         features: [{ id: 7, name: "單人" }], // cjk-ok: Steam sample in Traditional Chinese
         languages: [{ id: 7, name: "繁體中文" }], // cjk-ok: Steam sample in Traditional Chinese
         statuses: [
@@ -381,6 +392,11 @@ function apply(ui: Ui, action: Action) {
                         : tag,
                 );
                 break;
+            }
+            if (key === "friends") {
+                ui.friends.options = ui.friends.options.map((friend) =>
+                    friend.id === item ? { ...friend, picked: action.on } : friend,
+                );
             }
             const list = filter[key as "tag_ids"].filter((x) => x !== item);
             if (key === "tag_ids" || key === "tag_excluded") {

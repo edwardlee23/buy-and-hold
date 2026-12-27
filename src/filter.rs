@@ -12,8 +12,9 @@ use chrono::{Datelike, Local, Months, NaiveDate, NaiveTime, TimeZone};
 use crate::model::{Filter, GameRow};
 use crate::my_tags::key;
 use crate::region::Region;
+use crate::state::Source;
 use crate::steam::appinfo::AppMetaMap;
-use crate::steam::collections::{Cond, GameFacts};
+use crate::steam::collections::{Cond, FriendLibraries, FriendLibrary, GameFacts};
 use crate::t;
 
 /// Gives a label in the current language.
@@ -81,6 +82,9 @@ pub struct FilterContext<'a> {
     pub installed: Option<&'a HashSet<u32>>,
     /// The store region whose prices the rows have.
     pub region: Region,
+    /// Friends' libraries; one that was asked for and is not in it is on its way. None without an
+    /// API key.
+    pub friends: Option<&'a FriendLibraries>,
 }
 
 impl Filter {
@@ -124,6 +128,7 @@ impl Filter {
             my_tags: std::mem::take(&mut self.my_tags),
             my_tags_all: self.my_tags_all,
             my_tags_excluded: std::mem::take(&mut self.my_tags_excluded),
+            friends: std::mem::take(&mut self.friends),
             legacy_tags: std::mem::take(&mut self.legacy_tags),
             name_query: std::mem::take(&mut self.name_query),
             ..Filter::default()
@@ -178,10 +183,61 @@ pub fn unavailable_note(f: &Filter, ctx: &FilterContext) -> Option<String> {
     let price = (f.price_max_region())
         .filter(|r| *r != ctx.region)
         .map(|r| t!("filter.price_other_region", currency = r.currency_name()));
-    match (data, price) {
-        (Some(data), Some(price)) => Some(format!("{data} {price}")),
-        (data, price) => data.or(price),
+    let mut notes: Vec<String> = data.into_iter().chain(price).collect();
+    notes.extend(friends_notes(f, ctx));
+    (!notes.is_empty()).then(|| notes.join(" "))
+}
+
+/// The libraries of the picked friends, as far as they are known: a game has to be in all of them.
+/// One that is not known is not applied, as it does not say that the friend has no games;
+/// friends_notes says so.
+pub(crate) fn friends_libraries<'a>(f: &Filter, ctx: &FilterContext<'a>) -> Vec<&'a HashSet<u32>> {
+    let Some(known) = ctx.friends else {
+        return Vec::new();
+    };
+    let library = |id| match known.get(id).and_then(Source::value) {
+        Some(FriendLibrary::Owned(games)) => Some(games),
+        Some(FriendLibrary::Private) | None => None,
+    };
+    f.friends.iter().filter_map(library).collect()
+}
+
+/// What the libraries of picked friends that are not applied wait for or lack. How many, not who:
+/// bnh prints it, and an output may be kept.
+fn friends_notes(f: &Filter, ctx: &FilterContext) -> Vec<String> {
+    if f.friends.is_empty() {
+        return Vec::new();
     }
+    let Some(known) = ctx.friends else {
+        return vec![t!("filter.friends_no_key")];
+    };
+    let [mut loading, mut private, mut failed, mut not_kept] = [0; 4];
+    for id in &f.friends {
+        match known.get(id) {
+            Some(library) => match (library.value(), library) {
+                (Some(FriendLibrary::Owned(_)), _) => {}
+                (Some(FriendLibrary::Private), _) => private += 1,
+                (None, Source::Failed { .. }) => failed += 1,
+                (None, Source::Unavailable(_)) => not_kept += 1,
+                (None, _) => loading += 1,
+            },
+            None => loading += 1,
+        }
+    }
+    let mut notes = Vec::new();
+    if loading > 0 {
+        notes.push(t!("filter.friends_loading", count = loading));
+    }
+    if private > 0 {
+        notes.push(t!("filter.friends_private", count = private));
+    }
+    if failed > 0 {
+        notes.push(t!("filter.friends_failed", count = failed));
+    }
+    if not_kept > 0 {
+        notes.push(t!("filter.friends_not_kept", count = not_kept));
+    }
+    notes
 }
 
 /// The year of the release date in the local time zone.
@@ -420,6 +476,7 @@ mod tests {
             region: Region::Tw,
             meta: Some(&metas),
             installed: Some(&inst),
+            friends: None,
         };
         let mut f = Filter {
             features: vec![13],
@@ -439,6 +496,7 @@ mod tests {
             region: Region::Tw,
             meta: Some(&metas),
             installed: Some(&inst),
+            friends: None,
         };
         let mut f = Filter {
             languages: vec![7],
@@ -456,6 +514,7 @@ mod tests {
             region: Region::Tw,
             meta: Some(&metas),
             installed: Some(&inst),
+            friends: None,
         };
         let f = Filter {
             installed_only: true,
@@ -471,6 +530,7 @@ mod tests {
             region: Region::Tw,
             meta: Some(&metas),
             installed: Some(&inst),
+            friends: None,
         };
         let f = Filter {
             installed_only: true,
@@ -489,6 +549,7 @@ mod tests {
                 region: Region::Tw,
                 meta: None,
                 installed: Some(&inst),
+                friends: None,
             };
             let f = Filter {
                 features: vec![12],
@@ -520,6 +581,7 @@ mod tests {
                 region: Region::Tw,
                 meta: Some(&HashMap::new()),
                 installed: Some(&inst),
+                friends: None,
             };
             assert_eq!(unavailable_note(&f, &ok), None);
             assert_eq!(
@@ -538,6 +600,7 @@ mod tests {
                 region: Region::Tw,
                 meta: Some(&metas),
                 installed: None,
+                friends: None,
             };
             let f = Filter {
                 installed_only: true,
@@ -546,6 +609,104 @@ mod tests {
             assert_eq!(ids(&rows, &f, &ctx), [1, 2, 3]);
             assert!(unavailable_note(&f, &ctx).unwrap().contains("安裝")); // cjk-ok: zh-TW wording
         });
+    }
+
+    /// The library of a friend whose games these are.
+    fn owned(games: &[u32]) -> Source<FriendLibrary> {
+        Source::Ready(FriendLibrary::Owned(games.iter().copied().collect()))
+    }
+
+    /// The games of the filter by these friends, and what the note says, in English.
+    fn with_friends(picked: &[u32], known: Option<&FriendLibraries>) -> (Vec<u32>, String) {
+        let (rows, _, _) = sample();
+        let ctx = FilterContext {
+            friends: known,
+            ..Default::default()
+        };
+        let f = Filter {
+            friends: picked.to_vec(),
+            ..Filter::default()
+        };
+        let note = with_lang(Lang::En, || unavailable_note(&f, &ctx));
+        (ids(&rows, &f, &ctx), note.unwrap_or_default())
+    }
+
+    #[test]
+    fn every_picked_friend_must_own_the_game() {
+        let known = FriendLibraries::from([(111, owned(&[1, 2])), (222, owned(&[2, 3]))]);
+        let shown = |picked: &[u32]| with_friends(picked, Some(&known));
+        assert_eq!(shown(&[]), (vec![1, 2, 3], String::new()));
+        assert_eq!(shown(&[111]), (vec![1, 2], String::new()));
+        assert_eq!(shown(&[222, 111]), (vec![2], String::new()));
+        let none = FriendLibraries::from([(111, owned(&[]))]);
+        assert_eq!(with_friends(&[111], Some(&none)), (vec![], String::new()));
+    }
+
+    /// A library that is not known never counts as one without games. The other friends still
+    /// count, and the note says what is missing, without an id.
+    #[test]
+    fn unknown_libraries_are_left_out_and_said() {
+        for (library, said) in [
+            (None, "Waiting for the library of 1 chosen friend"),
+            (Some(Source::NotLoaded), "Waiting for the library"),
+            (Some(Source::Loading { last: None }), "Waiting for the"),
+            (
+                Some(Source::Ready(FriendLibrary::Private)),
+                "The library of 1 chosen friend is not public",
+            ),
+            (Some(Source::failed("x")), "could not be fetched"),
+            (
+                Some(Source::Unavailable(crate::state::Reason::NotFound)),
+                "has not kept the library of 1 chosen friend",
+            ),
+        ] {
+            let mut known = FriendLibraries::from([(111, owned(&[1, 2]))]);
+            known.extend(library.map(|l| (222, l)));
+            let (games, note) = with_friends(&[222], Some(&known));
+            assert_eq!(games, [1, 2, 3], "{note}");
+            assert!(note.contains(said), "{note}");
+            assert!(!note.contains("222"), "{note}");
+            assert_eq!(with_friends(&[222, 111], Some(&known)), (vec![1, 2], note));
+        }
+    }
+
+    /// Loading again and a failure keep the older copy: it counts, and there is nothing to say.
+    #[test]
+    fn an_older_library_counts() {
+        let mut loading = owned(&[3]);
+        loading.start_loading();
+        let mut failed = loading.clone();
+        failed.apply(Err("x"));
+        assert!(failed.error().is_some());
+        for library in [loading, failed] {
+            let known = FriendLibraries::from([(111, library)]);
+            assert_eq!(with_friends(&[111], Some(&known)), (vec![3], String::new()));
+        }
+    }
+
+    #[test]
+    fn friends_need_a_key_and_the_note_counts_them() {
+        let (games, note) = with_friends(&[111], None);
+        assert_eq!(games, [1, 2, 3]);
+        assert!(note.contains("Without an API key"), "{note}");
+        assert_eq!(with_friends(&[], None).1, "");
+        let private = || Source::Ready(FriendLibrary::Private);
+        let known = FriendLibraries::from([(1, private()), (2, private())]);
+        let (_, note) = with_friends(&[1, 2, 3], Some(&known));
+        assert!(note.contains("the library of 1 chosen"), "{note}");
+        assert!(note.contains("The libraries of 2 chosen"), "{note}");
+    }
+
+    /// They have a menu of their own, so clearing "more filters" leaves them.
+    #[test]
+    fn clearing_more_filters_keeps_the_friends() {
+        let mut f = Filter {
+            friends: vec![111],
+            installed_only: true,
+            ..Filter::default()
+        };
+        f.clear_extra();
+        assert_eq!((f.friends, f.installed_only), (vec![111], false));
     }
 
     fn reviewed(appid: u32, positive: u32, total: u32) -> GameRow {
@@ -1524,6 +1685,7 @@ mod tests {
                 region: Region::Tw,
                 meta: Some(&metas),
                 installed: None,
+                friends: None,
             };
             for (n, label) in FEATURE_OPTIONS {
                 let f = Filter {
@@ -1557,6 +1719,7 @@ mod tests {
             region: Region::Tw,
             meta: Some(&metas),
             installed: Some(&inst),
+            friends: None,
         };
         let f = Filter {
             installed_only: true,
