@@ -67,6 +67,48 @@
    },
    {
     "item_type": 0,
+    "id": 5000002,
+    "success": 1,
+    "visible": true,
+    "name": "Month Game",
+    "appid": 5000002,
+    "type": 0,
+    "release": {
+     "steam_release_date": 1822287600,
+     "is_coming_soon": true,
+     "coming_soon_display": "date_month"
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 5000003,
+    "success": 1,
+    "visible": true,
+    "name": "Quarter Game",
+    "appid": 5000003,
+    "type": 0,
+    "release": {
+     "steam_release_date": 1806476400,
+     "is_coming_soon": true,
+     "coming_soon_display": "date_quarter"
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 5000004,
+    "success": 1,
+    "visible": true,
+    "name": "Year Game",
+    "appid": 5000004,
+    "type": 0,
+    "release": {
+     "steam_release_date": 1830240000,
+     "is_coming_soon": true,
+     "coming_soon_display": "date_year"
+    }
+   },
+   {
+    "item_type": 0,
     "id": 12345,
     "success": 15,
     "visible": false,
