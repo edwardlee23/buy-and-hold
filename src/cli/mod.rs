@@ -432,7 +432,7 @@ fn execute(
     }
     warn(err, new.into_iter().map(ToString::to_string));
     if let Some(name) = &o.account {
-        let id = find_account(app.accounts(), name)?;
+        let id = find_account(app.accounts(), name).map_err(|e| with_problems(&app, err, e))?;
         app.use_account(id);
     }
     match out_path(o).filter(|_| command != Command::Export) {
@@ -492,6 +492,17 @@ fn warn(err: &mut dyn Write, lines: impl IntoIterator<Item = String>) {
     for line in lines {
         let _ = writeln!(err, "{}", one_line(&line));
     }
+}
+
+/// Says what went wrong while reading before a failure: what was not found may be in a file that
+/// could not be read. Not what the failure itself says.
+fn with_problems(app: &App, err: &mut dyn Write, failure: Failure) -> Failure {
+    let mut problems = app.problems();
+    if let Failure::Run(why) = &failure {
+        problems.retain(|p| p != why);
+    }
+    warn(err, problems);
+    failure
 }
 
 /// An account by its ID or SteamID64, else by its name ignoring case. The IDs come first: the
@@ -649,9 +660,9 @@ fn list(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), Failure> {
-    apply_options(app, o)?;
+    apply_options(app, o).map_err(|e| with_problems(app, err, e))?;
     if let Some(why) = app.choice_problem() {
-        return Err(Failure::Run(why));
+        return Err(with_problems(app, err, Failure::Run(why)));
     }
     // A list asked for is not the saved one, so what became of that does not matter.
     let asked = o.view.is_some() || o.at_target || CHOICES.iter().any(|c| o.given.contains(c));
@@ -956,8 +967,10 @@ fn show(
     err: &mut dyn Write,
 ) -> Result<(), Failure> {
     let appid = o.appid.unwrap_or_default();
-    let row =
-        (app.game(appid)).ok_or_else(|| Failure::Run(t!("cli.game_not_found", appid = appid)))?;
+    let Some(row) = app.game(appid) else {
+        let failure = Failure::Run(t!("cli.game_not_found", appid = appid));
+        return Err(with_problems(app, err, failure));
+    };
     warn(err, app.problems());
     if o.json {
         let play = app.play_of(appid, Period::Year).map(|p| p.bars);

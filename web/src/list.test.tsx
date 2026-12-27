@@ -35,9 +35,12 @@ test("the rows are as high in the style sheet as the list counts them", () => {
     expect(css.match(/--row-height: (.+);/)?.[1]).toBe(`${ROW_HEIGHT}px`);
 });
 
-test("nothing in the details panel or a dialog is made smaller to fit", () => {
-    // The field of a remark was 8 px high. There is no layout in these tests.
-    expect(css).toMatch(/\.details > \*,\s+dialog > \* \{\s+flex-shrink: 0;/);
+test("nothing in the details panel, a dialog or a menu is made smaller to fit", () => {
+    // The field of a remark was 8 px high, and a long name in a long menu lay over the next entry.
+    // There is no layout in these tests.
+    expect(css).toMatch(
+        /\.details > \*,\s+dialog > \*,\s+\.panel > \*,\s+\.menu > \* \{\s+flex-shrink: 0;/,
+    );
 });
 
 test("releasing after dragging to select text is not a click", async () => {

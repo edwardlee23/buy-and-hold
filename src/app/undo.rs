@@ -10,6 +10,7 @@
 use super::App;
 use super::data::now_secs;
 use crate::model::Filter;
+use crate::my_tags::key;
 use crate::notes::NoteChange;
 use crate::t;
 use crate::undo::Replaced;
@@ -165,10 +166,8 @@ impl App {
             0 => done,
             left => t!("undo.left", result = done, count = left),
         });
-        if let What::Renamed { before, after, .. } = &step.what
-            && !undone.restored.is_empty()
-        {
-            self.restore_filter_tags(before, after);
+        if !undone.restored.is_empty() {
+            self.restore_filter_tags(&step.what);
         }
         self.load_notes();
         self.update_rows(&undone.restored);
@@ -184,26 +183,41 @@ impl App {
             .collect()
     }
 
-    /// Gives the filter and the views their tags from before a rename, except those whose tags
-    /// were changed since.
-    fn restore_filter_tags(&mut self, before: &FilterTags, after: &FilterTags) {
+    /// Gives the filter and the views the old name of a renamed tag again. One whose tags are still
+    /// as the rename left them gets exactly those from before. In the others, changed or saved
+    /// since, the new name is replaced, as no game has that tag any more. One that named the new tag
+    /// already, such as another account's, keeps it; a view renamed since is not recognized as one.
+    fn restore_filter_tags(&mut self, step: &What) {
+        let What::Renamed {
+            from,
+            to,
+            before,
+            after,
+        } = step
+        else {
+            return;
+        };
         let mut changed = false;
-        for ((view, old), (_, new)) in before.iter().zip(after) {
-            let filter = match view {
-                None => Some(&mut self.settings.filter),
-                Some(name) => (self.settings.views.iter_mut())
-                    .find(|v| v.name == *name)
-                    .map(|v| &mut v.filter),
-            };
-            let Some(names) = filter.map(tag_names) else {
-                continue;
-            };
-            if old != new && names.iter().zip(new).all(|(now, new)| **now == *new) {
-                for (now, old) in names.into_iter().zip(old) {
-                    now.clone_from(old);
+        let views = self.settings.views.iter_mut();
+        let views = views.map(|v| (Some(&v.name), &mut v.filter));
+        for (view, filter) in std::iter::once((None, &mut self.settings.filter)).chain(views) {
+            let known = (before.iter().zip(after))
+                .find(|((name, _), _)| name.as_ref() == view)
+                .map(|((_, old), (_, new))| (old, new));
+            if let Some((old, new)) = known {
+                let names = tag_names(filter);
+                if old != new && names.iter().zip(new).all(|(now, new)| **now == *new) {
+                    for (now, old) in names.into_iter().zip(old) {
+                        now.clone_from(old);
+                    }
+                    changed = true;
+                    continue;
                 }
-                changed = true;
+                if old == new && old.iter().flatten().any(|name| key(name) == key(to)) {
+                    continue;
+                }
             }
+            changed |= filter.rename_my_tag(to, from);
         }
         if changed {
             // At once, as when the tag was renamed.
@@ -710,8 +724,10 @@ mod tests {
             views[i].filter.my_tags.push("more".into());
             views[i].clone()
         };
-        let changed = changed(&mut rig);
+        let mut changed = changed(&mut rig);
         assert!(rig.undo());
+        // What was added since stays.
+        changed.filter.my_tags = vec!["deck".into(), "more".into()];
         let after = &rig.app.settings;
         assert_eq!(after.filter, before.filter);
         assert_eq!(
@@ -734,6 +750,52 @@ mod tests {
         rig.sql("DELETE FROM my_tags WHERE key = 'handheld'");
         assert!(rig.undo());
         assert_eq!(rig.app.settings.filter.my_tags, ["Handheld"]);
+    }
+
+    /// Views renamed, first saved or changed between the renaming of the tag and its undo.
+    #[test]
+    fn undoing_a_rename_reaches_views_named_or_saved_since() {
+        let mut rig = Rig::new("views-since");
+        let pick = |rig: &mut Rig, item: Value, on: bool| {
+            assert!(rig.send(json!({"type": "filter_item", "item": item, "on": on})));
+        };
+        let view = |rig: &mut Rig, action: ViewAction| {
+            assert!(rig.app.act(Action::View { action }).ok);
+        };
+        // It names the new tag before there is one, such as another account's.
+        pick(&mut rig, json!({"my_tags": "handheld"}), true);
+        view(&mut rig, ViewAction::SaveAs("had it".into()));
+        pick(&mut rig, json!({"my_tags": "handheld"}), false);
+        pick(&mut rig, json!({"my_tags": "Deck"}), true);
+        view(&mut rig, ViewAction::SaveAs("v".into()));
+        assert!(rig.send(
+            json!({"type": "rename_my_tag", "account": 1, "from": "Deck", "to": "Handheld"})
+        ));
+        view(&mut rig, ViewAction::Rename("w".into()));
+        view(&mut rig, ViewAction::SaveAs("new".into()));
+        pick(&mut rig, json!({"my_tags": "Handheld"}), false);
+        pick(&mut rig, json!({"my_tags_excluded": "Handheld"}), true);
+        view(&mut rig, ViewAction::SaveAs("chosen".into()));
+        view(&mut rig, ViewAction::Switch("had it".into()));
+        pick(&mut rig, json!({"my_tags_excluded": "Short"}), true);
+        view(&mut rig, ViewAction::Save);
+        view(&mut rig, ViewAction::Switch("new".into()));
+        assert!(rig.undo());
+        assert_eq!(rig.app.visible().len(), 2);
+        assert!(rig.app.settings_dirty.is_none(), "saved");
+        let tags = |name: &str| {
+            let views = &rig.app.settings.views;
+            let filter = &views.iter().find(|v| v.name == name).unwrap().filter;
+            [filter.my_tags.join(","), filter.my_tags_excluded.join(",")]
+        };
+        assert_eq!(tags("w"), ["Deck", ""]);
+        assert_eq!(tags("new"), ["Deck", ""]);
+        assert_eq!(tags("chosen"), ["", "Deck"]);
+        assert_eq!(tags("had it"), ["handheld", "Short"]);
+        for name in ["w", "new"] {
+            view(&mut rig, ViewAction::Switch(name.into()));
+            assert_eq!(rig.app.visible().len(), 2, "{name}");
+        }
     }
 
     /// The rename takes the new name, left from a deleted tag, out of the other list.

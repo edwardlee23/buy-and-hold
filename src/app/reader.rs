@@ -156,8 +156,8 @@ impl App {
     fn owned_problem(&self) -> String {
         match &self.owned {
             Source::Failed { error, .. } => error.to_string(),
-            // A locked store is common on Linux, and then the list may well be there.
-            _ => match self.key.error().filter(|_| self.key_store.may_wait()) {
+            // The list is not read without the key, so it may well have been kept.
+            _ => match self.key.error() {
                 Some(error) => t!("key.not_read", error = error),
                 None => t!("cli.owned.not_saved"),
             },

@@ -179,8 +179,8 @@ fn spawn_check(handle: AppHandle, manual: bool) {
     });
 }
 
-/// A release without a file for this system, as stable ones have none for Linux and macOS, or when
-/// its build failed, is no update for it rather than a failure.
+/// A release without a file for this system, as when the build for macOS failed, is no update for it
+/// rather than a failure.
 fn checked(result: &Result<Option<Update>, Error>) -> Checked {
     match result {
         Ok(Some(u)) => Checked::Found(offer_of(u)),

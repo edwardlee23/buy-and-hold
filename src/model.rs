@@ -81,7 +81,7 @@ pub struct GameRow {
     /// when its developer last announced something (see app/news.rs).
     pub last_update: Option<i64>,
     /// Text for display: the original string of appdetails, or the custom release text of GetItems
-    /// (such as a planned quarter); when None, the date of release_ts is shown.
+    /// or its planned month, quarter or year; when None, the date of release_ts is shown.
     pub release_date: Option<String>,
     /// For sorting; None when it cannot be parsed.
     pub release_ts: Option<i64>,

@@ -1052,6 +1052,22 @@ test("before an update, input whose send failed is sent again", async () => {
     expect(backend.actions()).toEqual([filter, filter]);
 });
 
+test("before an update, input whose send failed does not replace what was typed after it", async () => {
+    const { backend } = await start();
+    const saved = backend.replies.act;
+    backend.replies.act = () => ({ version: backend.version(), ok: false });
+    const search = screen.getByRole("searchbox", { name: "搜尋名稱" }) as HTMLInputElement; // cjk-ok: zh-TW wording
+    fireEvent.change(search, { target: { value: "old" } });
+    await waitFor(() => expect(backend.actions()).toHaveLength(1));
+    await act(async () => {});
+    backend.replies.act = saved;
+    fireEvent.change(search, { target: { value: "new" } });
+    await act(() => backend.flush());
+    await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: true }]));
+    expect(backend.actions().slice(1)).toEqual([{ type: "filter", filter: { name_query: "new" } }]);
+    expect(search.value).toBe("new");
+});
+
 test("before an update, input whose send failed and is refused again is reported and stays", async () => {
     const { backend } = await start();
     backend.replies.act = () => ({ version: backend.version(), ok: false });

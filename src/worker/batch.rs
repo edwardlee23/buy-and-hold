@@ -695,7 +695,7 @@ mod tests {
         with_lang(Lang::ZhTw, || {
             let mut r = Rig::new();
             r.serve_all_ok();
-            r.net.route("steamstatic", Reply::status(500));
+            r.net.route("steamstatic", Reply::status(403));
             let thumb = force_one_with_old_data(&mut r);
             assert_eq!(r.w.process(620), Outcome::Finished);
             assert_eq!(
@@ -717,10 +717,17 @@ mod tests {
         let mut r = Rig::new();
         r.serve_all_ok();
         r.net.route("steamstatic", Reply::status(500));
-        force_one_with_old_data(&mut r);
+        let thumb = force_one_with_old_data(&mut r);
         r.w.process(620);
         let want = "Could not update an image: HTTP error: 500 (still using the old one)";
         assert!(r.events().contains(&Event::Error(want.into())));
+        assert_old_data_kept(&r, &thumb);
+        // A server error is not the last word: the update is finished later.
+        r.net
+            .route("steamstatic", Reply::Status(200, IMAGE.to_vec()));
+        r.w.handle(Job::Refresh(Lang::ZhTw, vec![620]));
+        drain_queue(&mut r);
+        assert_eq!(std::fs::read(&thumb).unwrap(), IMAGE);
     }
 
     #[test]
@@ -1192,11 +1199,14 @@ mod tests {
         let us = row(&r, 10, Region::Us);
         assert_eq!((us.name.as_str(), us.tags.len()), ("Game 10", 1));
         assert_eq!(us.review.unwrap().total, 100);
-        assert_eq!(row(&r, 20, Region::Us).name, "App 20");
+        assert_eq!(row(&r, 20, Region::Us).name, "Game 20", "all it gives");
 
         // The answers are kept apart: Taiwan's own answer is still that it has no such game.
-        assert_eq!(row(&r, 10, Region::Tw).name, "App 10");
-        assert_eq!(row(&r, 10, Region::Jp).name, "App 10");
+        for region in [Region::Tw, Region::Jp] {
+            let there = row(&r, 10, region);
+            assert_eq!((there.name.as_str(), there.kind), ("Game 10", None));
+            assert!(there.tags.is_empty() && there.review.is_none());
+        }
         refresh(&mut r, Region::Us);
         assert_eq!(store_calls_in(&r, Region::Tw).len(), 1, "still fresh");
         assert_eq!(store_calls_in(&r, Region::Us).len(), 1, "still fresh");

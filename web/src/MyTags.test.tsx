@@ -109,6 +109,20 @@ test("the note dialog adds a tag with completion, keeps a refused name, and remo
     ]);
 });
 
+test("a saved tag leaves the field also when the tags cannot be read again", async () => {
+    const { backend, user } = await tagged([]);
+    await user.dblClick(screen.getByRole("gridcell", { name: "Game 1" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const field = dialog.getByRole<HTMLInputElement>("combobox", { name: ADD });
+    backend.replies.get_note = () => {
+        throw "The notes cannot be read";
+    };
+    enter(field, "B");
+    await user.click(dialog.getByRole("button", { name: ADD_BUTTON }));
+    await waitFor(() => expect(field.value).toBe(""));
+    expect(backend.actions()).toEqual([save({ add_tags: ["B"] })]);
+});
+
 test("the details panel shows own tags apart from Steam's; a click filters, and they can be changed", async () => {
     const { backend, user } = await tagged(["Deck"]);
     await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
@@ -174,7 +188,8 @@ test("a tag is renamed, and deleted only after the number of games is shown", as
     enter(name, " OLED");
     await user.click(rename);
     await user.click(row.getByRole("button", { name: "刪除自訂標籤Deck" })); // cjk-ok: zh-TW wording
-    expect(dialog.getByText("要從 1 款移除「Deck」嗎？無法復原。")).toBeTruthy(); // cjk-ok: zh-TW wording
+    const question = "要從 1 款移除「Deck」嗎？關閉程式前可以用「復原」取消。"; // cjk-ok: zh-TW wording
+    expect(dialog.getByText(question)).toBeTruthy();
     await user.click(row.getByRole("button", { name: "取消" })); // cjk-ok: zh-TW wording
     expect(backend.actions()).toHaveLength(1);
     await user.click(row.getByRole("button", { name: "刪除自訂標籤Deck" })); // cjk-ok: zh-TW wording

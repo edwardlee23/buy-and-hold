@@ -139,8 +139,9 @@ pub struct AutomaticBackup {
 }
 
 impl AutomaticBackup {
-    /// Writes the backup unless it would be the same as the newest one, then deletes those that are
-    /// no longer kept. Can take long: run it without the App lock, then call automatic_backup_done.
+    /// Writes the backup unless it would be the same as the newest one up to now, then deletes those
+    /// that are no longer kept. Can take long: run it without the App lock, then call
+    /// automatic_backup_done.
     pub fn run(self) -> Result<(), String> {
         let json = self.data.to_json()?;
         // The rows take more memory than the text, and are not needed any more.
@@ -149,7 +150,9 @@ impl AutomaticBackup {
         let restorable = Backup::parse(json.as_bytes()).map(drop);
         let files = stored(&self.folder).map_err(|e| e.to_string())?;
         // One that cannot be read counts as different: another backup is the safe side.
-        let unchanged = files.first().is_some_and(|newest| {
+        // One dated ahead, from a wrong clock, would look like a change every day until its date.
+        let newest = files.iter().find(|file| file.made <= self.made);
+        let unchanged = newest.is_some_and(|newest| {
             std::fs::read(self.folder.join(file_name(newest.made)))
                 .is_ok_and(|old| same_but_time(&old, json.as_bytes()))
         });
@@ -351,6 +354,42 @@ mod tests {
         start(&mut pc, "2026-12-23");
         assert_eq!(names(&pc).len(), 3, "a setting changed");
         assert!(pc.app.errors.lines().is_empty());
+    }
+
+    /// One start with the clock ahead leaves a file that is the newest by its name for long.
+    #[test]
+    fn one_dated_ahead_does_not_make_every_day_look_changed() {
+        let mut pc = ready(used("auto-ahead"));
+        let ahead = name("2027-12-20");
+        start(&mut pc, "2027-12-20");
+        pc.note(1, 9, "new", 200);
+        for date in ["2026-12-20", "2026-12-21", "2026-12-22"] {
+            start(&mut pc, date);
+        }
+        assert_eq!(names(&pc), [name("2026-12-20"), ahead]);
+    }
+
+    /// Copies of the last one would push the earlier ones out once there are enough files.
+    #[test]
+    fn earlier_versions_outlive_a_file_dated_ahead() {
+        let mut pc = ready(used("auto-ahead-long"));
+        start(&mut pc, "2027-12-20");
+        let first: NaiveDate = "2026-08-01".parse().unwrap();
+        let mut want = Vec::new();
+        for (i, date) in first.iter_days().take(100).enumerate() {
+            let date = date.to_string();
+            if i < 7 {
+                pc.note(1, 9, &format!("version {i}"), 200 + i as i64);
+                want.push(name(&date));
+            }
+            start(&mut pc, &date);
+        }
+        want.push(name("2027-12-20"));
+        assert_eq!(names(&pc), want);
+        for (i, file) in want[..7].iter().enumerate() {
+            let text = std::fs::read_to_string(pc.app.backup_folder().join(file)).unwrap();
+            assert!(text.contains(&format!("version {i}")), "{file}");
+        }
     }
 
     /// The same content in another order in the file would count as a change.

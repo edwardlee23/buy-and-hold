@@ -27,7 +27,7 @@ impl ServerErrors {
     /// tried in vain already is left out until the source answers again or a new job comes: so a few that never get a
     /// proper answer are not asked for ever.
     pub(super) fn add(&mut self, id: u32) -> Option<Vec<u32>> {
-        let again = self.0.contains(&id);
+        let again = self.contains(id);
         if !again {
             self.0.push(id);
         }
@@ -39,9 +39,19 @@ impl ServerErrors {
         }
     }
 
+    /// Whether this one got a server error since the last other answer.
+    pub(super) fn contains(&self, id: u32) -> bool {
+        self.0.contains(&id)
+    }
+
+    /// The source gave another answer: all that it kept from theirs, also when there was no outage.
+    pub(super) fn take(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.0)
+    }
+
     /// The source gave another answer. When this ends an outage, the ones that it kept from their answer.
     pub(super) fn end(&mut self) -> Vec<u32> {
-        let mut ids = std::mem::take(&mut self.0);
+        let mut ids = self.take();
         if ids.len() < SERVER_ERROR_LIMIT {
             ids.clear();
         }
@@ -84,6 +94,7 @@ pub(super) enum FetchKind {
     News,
     Dlc,
     FriendLibrary,
+    Covers,
 }
 
 impl FetchKind {
@@ -101,6 +112,7 @@ impl FetchKind {
             Self::News => t!("fetch.source.news"),
             Self::Dlc => t!("fetch.source.dlc"),
             Self::FriendLibrary => t!("fetch.source.friend_library"),
+            Self::Covers => t!("fetch.source.covers"),
         }
     }
 
