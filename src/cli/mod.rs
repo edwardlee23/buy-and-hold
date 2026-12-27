@@ -693,6 +693,9 @@ fn game_table(rows: &[&GameRow]) -> Vec<String> {
         ids.push("players");
     }
     ids.extend(["released", "playtime", "last_played", "status"]);
+    if rows.iter().any(|r| r.note.finished_day().is_some()) {
+        ids.push("finished_on");
+    }
     if rows.iter().any(|r| !r.my_tags.is_empty()) {
         ids.push("my_tags");
     }
@@ -766,6 +769,8 @@ struct Game<'a> {
     my_tags: &'a [String],
     /// The user's target price in the current store region, which region names too.
     target_price_cents: Option<u32>,
+    /// The day a finished game was finished (YYYY-MM-DD).
+    finished_on: Option<String>,
 }
 
 impl<'a> Game<'a> {
@@ -799,6 +804,7 @@ impl<'a> Game<'a> {
             recent_earlier: r.recent_min.map(|_| r.recent_earlier),
             my_tags: &r.my_tags,
             target_price_cents: r.target.map(|t| t.cents),
+            finished_on: r.note.finished_day().map(|d| d.to_string()),
         }
     }
 
@@ -831,12 +837,13 @@ impl<'a> Game<'a> {
             Cell::opt(self.recent_earlier),
             Cell::text(self.my_tags.join(";")),
             Cell::opt(self.target_price_cents),
+            Cell::opt_text(self.finished_on.as_deref()),
         ]
     }
 }
 
 /// The CSV header: the field names of Game, in its order (a test holds them together).
-const GAME_FIELDS: [&str; 25] = [
+const GAME_FIELDS: [&str; 26] = [
     "appid",
     "name",
     "score",
@@ -862,6 +869,7 @@ const GAME_FIELDS: [&str; 25] = [
     "recent_earlier",
     "my_tags",
     "target_price_cents",
+    "finished_on",
 ];
 
 fn write_json(out: &mut dyn Write, value: &impl Serialize) -> Result<(), Failure> {
@@ -993,6 +1001,9 @@ fn show(
         column_label("status"),
         status.unwrap_or_else(|| t!("note.not_set")),
     );
+    if let Some(day) = row.note.finished_day() {
+        field(column_label("finished_on"), day.to_string());
+    }
     let rating = row.note.rating.map(stars);
     field(
         column_label("my_rating"),
@@ -1047,6 +1058,16 @@ struct StatsOut {
     earlier: bool,
     games: Vec<StatsGame>,
     bars: Vec<PlayOut>,
+    /// The games finished in the period, the latest first.
+    finished: Vec<StatsFinished>,
+}
+
+#[derive(Serialize)]
+struct StatsFinished {
+    appid: u32,
+    name: String,
+    /// YYYY-MM-DD.
+    finished_on: String,
 }
 
 #[derive(Serialize)]
@@ -1094,6 +1115,13 @@ fn stats(app: &App, o: &Options, out: &mut dyn Write, err: &mut dyn Write) -> Re
             earlier: games.iter().any(|g| g.earlier),
             games,
             bars: bars.into_iter().map(PlayOut::from).collect(),
+            finished: (app.finished(period).into_iter())
+                .map(|g| StatsFinished {
+                    appid: g.id,
+                    name: g.name,
+                    finished_on: g.date,
+                })
+                .collect(),
         };
         return write_json(out, &value);
     }
@@ -1106,19 +1134,29 @@ fn stats(app: &App, o: &Options, out: &mut dyn Write, err: &mut dyn Write) -> Re
         Period::All => t!("stats.title.all"),
     };
     let mut lines = vec![title];
-    let Some(since) = shown["since"].as_str() else {
-        lines.push(t!("stats.none"));
-        return write_lines(out, &lines);
+    match shown["since"].as_str() {
+        Some(since) => {
+            lines.push(t!("stats.total", time = text(&shown["total"])));
+            lines.push(t!("stats.since", date = since));
+        }
+        None => lines.push(t!("stats.none")),
+    }
+    let rows = |list: &str, value: &str| -> Vec<Vec<String>> {
+        (shown[list].as_array().into_iter().flatten())
+            .map(|g| vec![text(&g["name"]), text(&g[value])])
+            .collect()
     };
-    lines.push(t!("stats.total", time = text(&shown["total"])));
-    lines.push(t!("stats.since", date = since));
-    let games: Vec<Vec<String>> = (shown["games"].as_array().into_iter().flatten())
-        .map(|g| vec![text(&g["name"]), text(&g["text"])])
-        .collect();
+    let games = rows("games", "text");
     if !games.is_empty() {
         lines.extend([String::new(), t!("stats.top_games")]);
         let header = [column_label("name"), column_label("playtime")];
         lines.extend(table(&header, &games, &[false, true]));
+    }
+    let finished = rows("finished", "date");
+    if !finished.is_empty() {
+        lines.extend([String::new(), t!("stats.finished", count = finished.len())]);
+        let header = [column_label("name"), column_label("finished_on")];
+        lines.extend(table(&header, &finished, &[]));
     }
     write_lines(out, &lines)
 }

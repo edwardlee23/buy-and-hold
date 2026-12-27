@@ -45,7 +45,7 @@ test("each cell stays under its own title after moving and hiding columns", asyn
     const ui = sampleUi();
     const { backend, user } = await start(ui, [namedRow()]);
     const before = byTitle();
-    for (const c of ui.columns.slice(1)) {
+    for (const c of ui.columns.slice(1).filter((c) => c.shown)) {
         expect(before.get(c.title)?.text).toContain(`cell ${c.id}`);
     }
     expect(before.get("價格")).toMatchObject({ hint: "cell price\nthe record" }); // cjk-ok: zh-TW sample state
@@ -222,11 +222,12 @@ test("Tab stops once per column, and a press on a grip leaves the focus on the l
     const grid = screen.getByRole("grid");
     act(() => grid.focus());
     const stops: string[] = [];
-    for (const _ of sampleUi().columns) {
+    const shown = sampleUi().columns.filter((c) => c.shown);
+    for (const _ of shown) {
         await user.tab();
         stops.push(document.activeElement?.closest("[role=columnheader]")?.ariaLabel ?? "");
     }
-    expect(stops).toEqual(sampleUi().columns.map((c) => c.title));
+    expect(stops).toEqual(shown.map((c) => c.title));
     await user.pointer({
         keys: "[MouseLeft]",
         target: screen.getAllByRole("separator")[1] as Element,

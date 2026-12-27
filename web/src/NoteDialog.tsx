@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { DateField } from "./DateField";
 import { Dialog } from "./Dialog";
 import { t } from "./i18n";
 import { NoteTags } from "./MyTags";
@@ -23,7 +24,8 @@ export function NoteDialog({
 }: Props & { known: MyTag[]; close: () => void }) {
     return (
         <Dialog title={t("note.edit_title", { game: props.edit.name })} close={close}>
-            {/* Fetched when the dialog opened and never updated, so the typed text always shows. */}
+            {/* Fetched when the dialog opened and never updated, so the typed text always shows. For
+                the same reason it has no finish date: it would not learn the day filled in. */}
             <NoteFields {...props} version={0} />
             <NoteTags edit={props.edit} known={known} run={props.run} />
         </Dialog>
@@ -32,9 +34,15 @@ export function NoteDialog({
 
 /**
  * The note input fields; every change is saved. The key changes with the account or game, so
- * nothing is saved to the wrong place.
+ * nothing is saved to the wrong place. With today, the finish date of a finished game can be changed.
  */
-export function NoteFields({ edit, version, statuses, run }: Props & { version: number }) {
+export function NoteFields({
+    edit,
+    version,
+    statuses,
+    today,
+    run,
+}: Props & { version: number; today?: string }) {
     const { account, id } = edit;
     // A remark is saved many times while it is typed; the back end undoes the saves of one editor
     // together.
@@ -64,6 +72,22 @@ export function NoteFields({ edit, version, statuses, run }: Props & { version: 
                     />
                 ))}
             </fieldset>
+            {today && note.status === "finished" && (
+                <div className="inline">
+                    {t("column.finished_on")}
+                    <DateField
+                        label={t("column.finished_on")}
+                        value={note.finished_on}
+                        max={today}
+                        change={(finished_on) => set({ finished_on })}
+                    />
+                    {note.finished_on !== null && (
+                        <button type="button" onClick={() => set({ finished_on: null })}>
+                            {t("note.clear_day")}
+                        </button>
+                    )}
+                </div>
+            )}
             <fieldset>
                 <legend>{t("note.rating_label")}</legend>
                 <Radio
@@ -91,7 +115,10 @@ export function NoteFields({ edit, version, statuses, run }: Props & { version: 
                 />
             </label>
             <div className="inline">
-                <button type="button" onClick={() => set({ status: null, rating: null, text: "" })}>
+                <button
+                    type="button"
+                    onClick={() => set({ status: null, rating: null, text: "", finished_on: null })}
+                >
                     {t("note.clear")}
                 </button>
                 {t("note.saved_at_once")}

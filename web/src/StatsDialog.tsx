@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { getStats } from "./api";
 import { BarChart, Total } from "./BarChart";
 import { Dialog } from "./Dialog";
@@ -42,7 +42,7 @@ function chartTitle(unit: Unit): string {
     }
 }
 
-/** Play statistics of one period: total hours and the most played games. */
+/** Statistics of one period: total hours, the most played games and the finished ones. */
 export function StatsDialog({ close }: { close: () => void }) {
     const lang = useLang();
     const [period, setPeriod] = useState<Period>("days30");
@@ -87,12 +87,17 @@ export function StatsDialog({ close }: { close: () => void }) {
                     {failure}
                 </p>
             )}
-            {result && <Content stats={result.stats} earlier={shown.earlier} />}
+            {result && (
+                <>
+                    <PlayTime stats={result.stats} earlier={shown.earlier} />
+                    <Finished games={result.stats.finished} />
+                </>
+            )}
         </Dialog>
     );
 }
 
-function Content({ stats, earlier }: { stats: Stats; earlier: string }) {
+function PlayTime({ stats, earlier }: { stats: Stats; earlier: string }) {
     if (stats.since === null) {
         return <p>{t("stats.none")}</p>;
     }
@@ -112,6 +117,25 @@ function Content({ stats, earlier }: { stats: Stats; earlier: string }) {
                     <TopGames games={stats.games} />
                 </>
             )}
+        </>
+    );
+}
+
+/** Apart from the play time, as the days are the user's own and may be from before the records. */
+function Finished({ games }: { games: Stats["finished"] }) {
+    const title = useId();
+    if (games.length === 0) return <p className="hint">{t("stats.finished_none")}</p>;
+    return (
+        <>
+            <h3 id={title}>{t("stats.finished", { count: games.length })}</h3>
+            <ul className="finished" aria-labelledby={title}>
+                {games.map((g) => (
+                    <li key={g.id}>
+                        <span>{g.name}</span>
+                        <span>{g.date}</span>
+                    </li>
+                ))}
+            </ul>
         </>
     );
 }

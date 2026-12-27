@@ -25,6 +25,7 @@ Buy and Hold liest deine Steam-Kollektionen und Spielzeiten aus dem Steam-Ordner
 - die Details eines Spiels öffnen: alle Spalten, seine Errungenschaften und wie selten sie sind, die neuesten Ankündigungen des Entwicklers, seine DLCs (markiert sind die, von denen bekannt ist, dass du sie besitzt oder installiert hast), die Spielzeit der letzten 12 Monate und die erfassten Preise;
 - wählen, welche Spalten die Tabelle zeigt und in welcher Reihenfolge;
 - zu jedem Spiel eigene Notizen führen (Status, eigene Wertung, Text) und eigene Tags vergeben, die Bibliothek mit selbst gewählten Gewichtungen nach Punkten bewerten und Ansichten speichern;
+- festhalten, wann du ein Spiel durchgespielt hast: Die App trägt den Tag ein, wenn du den Status auf „Durchgespielt“ setzt, und für Spiele von früher gibst du ihn selbst ein. Dafür gibt es eine Spalte und einen Filter, und die Statistik nennt die Spiele, die du in einem Zeitraum durchgespielt hast;
 - die letzten Änderungen an Notizen, Tags und Zielpreisen rückgängig machen, auch wenn sie viele Spiele auf einmal betrafen (bis die App geschlossen wird);
 - verfolgen, wie sich deine Spielzeit entwickelt: Die App erfasst sie an jedem Tag, an dem sie läuft.
 
@@ -114,7 +115,7 @@ Bei diesem Weg sehen danach gestartete Programme die Änderung erst, wenn du dic
 - Der Steam-Web-API-Schlüssel liegt in der Windows-Anmeldeinformationsverwaltung unter `steam-web-api-key.buy-and-hold`. Unter „API-Schlüssel …“ kannst du ihn löschen.
 - Alles andere liegt in `%LOCALAPPDATA%\buy-and-hold\data\`:
   - `cache.sqlite` und `thumbs\` sind ein Cache: Wenn du sie löschst, ruft die App die Daten neu ab.
-  - `notes.sqlite` enthält die Notizen, die du geschrieben hast (Status, eigene Wertung, Text), deine eigenen Tags und deine Zielpreise. **Lösche diese Datei nicht zusammen mit dem Cache**: Sie lässt sich nicht neu abrufen.
+  - `notes.sqlite` enthält die Notizen, die du geschrieben hast (Status, Tag des Durchspielens, eigene Wertung, Text), deine eigenen Tags und deine Zielpreise. **Lösche diese Datei nicht zusammen mit dem Cache**: Sie lässt sich nicht neu abrufen.
   - `history.sqlite` enthält die tägliche Spielzeit und die für deine Wunschliste erfassten Preise. Auch vergangene Tage lassen sich nicht neu abrufen, also **lösche auch diese Datei nicht zusammen mit dem Cache**.
   - `computer-id` enthält eine Zufallszahl, an der die App erkennt, welche Spielzeit-Aufzeichnungen in einer Sicherung von diesem Computer stammen. Sie sagt nichts über dich oder den Computer aus; lass die Datei an ihrem Platz, wenn du die anderen Dateien verschiebst.
   - `settings.json` enthält die Einstellungen und Ansichten; ohne diese Datei startet die App mit den Standardeinstellungen.

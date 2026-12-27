@@ -5,10 +5,11 @@
 //   list follows later.
 // - It sends only what it changes, one field or one item of a list, never the whole filter: the
 //   filter it knows may be older than a change that is still on its way.
-// - The one state the back end does not know is the text of a number being typed
-//   (OptionalNumber): half a number is not a condition yet.
+// - The one state the back end does not know is the text of a number or a date being typed
+//   (OptionalNumber, DateField): half a number is not a condition yet.
 
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { DateField } from "./DateField";
 import { around, SLOT, t } from "./i18n";
 import { Popover } from "./Popover";
 import type { Filter, FilterItem, FriendMenu, Option, Run, Ui } from "./types";
@@ -247,7 +248,7 @@ function MoreFilters({ ui, run }: Props) {
     const f = ui.filter;
     /** text is the whole condition, with SLOT in the place of the number. */
     const number = (
-        key: Exclude<KeysOf<null>, "price_region">,
+        key: KeysOf<number>,
         text: string,
         initial: number,
         min: number,
@@ -262,6 +263,16 @@ function MoreFilters({ ui, run }: Props) {
             min={min}
             max={max}
             whenLeft={whenLeft}
+            send={(v) => run({ type: "filter", filter: { [key]: v } })}
+        />
+    );
+    const date = (key: Exclude<KeysOf<string>, "name_query">, text: string, initial: string) => (
+        <OptionalDate
+            text={text}
+            value={f[key]}
+            version={ui.version}
+            initial={initial}
+            max={ui.today}
             send={(v) => run({ type: "filter", filter: { [key]: v } })}
         />
     );
@@ -325,6 +336,12 @@ function MoreFilters({ ui, run }: Props) {
             {number("hours_max", t("filter.hours_max", { value: SLOT }), 10, 0, 100_000)}
             {number("achievements_min", t("filter.achievements_min", { value: SLOT }), 50, 0, 100)}
             {number("achievements_max", t("filter.achievements_max", { value: SLOT }), 99, 0, 100)}
+            {date(
+                "finished_from",
+                t("filter.finished_from", { value: SLOT }),
+                `${ui.this_year}-01-01`,
+            )}
+            {date("finished_to", t("filter.finished_to", { value: SLOT }), ui.today)}
             <Flag
                 ui={ui}
                 run={run}
@@ -470,22 +487,13 @@ export function OptionalNumber({
         () => held === null,
         () => leave.current(),
     );
-    const [label, unit] = around(text).map((part) => part.trim()) as [string, string];
     return (
-        <div className="inline">
-            <label>
-                <input
-                    type="checkbox"
-                    checked={shown !== null}
-                    onChange={(e) => change(e.target.checked ? initial : null)}
-                />
-                {label}
-            </label>
-            {shown !== null && (
-                <span>
+        <Optional text={text} on={shown !== null} toggle={(on) => change(on ? initial : null)}>
+            {(label) =>
+                shown !== null && (
                     <input
                         type="number"
-                        aria-label={unit ? t("filter.label_with_unit", { label, unit }) : label}
+                        aria-label={label}
                         min={min}
                         max={max}
                         value={edit?.text ?? shown}
@@ -499,6 +507,60 @@ export function OptionalNumber({
                         onKeyDown={(e) => whenLeft && e.key === "Enter" && leave.current()}
                         onBlur={() => leave.current()}
                     />
+                )
+            }
+        </Optional>
+    );
+}
+
+/** The same for a day (DateField); an emptied field unchecks it. */
+function OptionalDate({
+    text,
+    value,
+    version,
+    initial,
+    max,
+    send,
+}: {
+    text: string;
+    value: string | null;
+    version: number;
+    initial: string;
+    max: string;
+    send: (v: string | null) => Promise<number | null>;
+}) {
+    const [shown, change] = useDraft(value, version, send);
+    return (
+        <Optional text={text} on={shown !== null} toggle={(on) => change(on ? initial : null)}>
+            {(label) => <DateField label={label} value={shown} max={max} change={change} />}
+        </Optional>
+    );
+}
+
+/** A condition with a value of its own: the checkbox, and while it is checked the value's field. */
+function Optional({
+    text,
+    on,
+    toggle,
+    children,
+}: {
+    /** The whole condition, with SLOT in the place of the field. */
+    text: string;
+    on: boolean;
+    toggle: (on: boolean) => void;
+    /** Takes what the field is called. */
+    children: (label: string) => ReactNode;
+}) {
+    const [label, unit] = around(text).map((part) => part.trim()) as [string, string];
+    return (
+        <div className="inline">
+            <label>
+                <input type="checkbox" checked={on} onChange={(e) => toggle(e.target.checked)} />
+                {label}
+            </label>
+            {on && (
+                <span>
+                    {children(unit ? t("filter.label_with_unit", { label, unit }) : label)}
                     {unit}
                 </span>
             )}

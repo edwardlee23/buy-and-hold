@@ -27,6 +27,8 @@ type FilterTags = Vec<(Option<String>, TagNames)>;
 pub(super) enum What {
     Status,
     Rating,
+    /// The day a game was finished, without its status.
+    FinishedOn,
     /// A remark; it is saved many times while it is typed, and the saves of one open editor are one
     /// step.
     Text {
@@ -55,13 +57,15 @@ impl What {
             change.status.is_some(),
             change.rating.is_some(),
             change.text.is_some(),
+            change.finished_on.is_some(),
             tags,
         );
         match fields {
-            (true, false, false, false) => What::Status,
-            (false, true, false, false) => What::Rating,
-            (false, false, true, false) => What::Text { editor },
-            (false, false, false, true) => What::Tags,
+            (true, false, false, false, false) => What::Status,
+            (false, true, false, false, false) => What::Rating,
+            (false, false, true, false, false) => What::Text { editor },
+            (false, false, false, true, false) => What::FinishedOn,
+            (false, false, false, false, true) => What::Tags,
             _ => What::Note,
         }
     }
@@ -86,6 +90,7 @@ impl Step {
         match &self.what {
             What::Status => t!("undo.status", games = games),
             What::Rating => t!("undo.rating", games = games),
+            What::FinishedOn => t!("undo.finished_on", games = games),
             What::Text { .. } => t!("undo.text", games = games),
             What::Tags => t!("undo.tags", games = games),
             What::Note => t!("undo.note", games = games),
@@ -260,7 +265,8 @@ mod tests {
             app.note_store = Some(NotesStore::open(&path).unwrap());
             let rig = Rig { app, dir };
             rig.sql(
-                "INSERT INTO notes VALUES (1, 1, 'finished', 4, 'Great ending', 100),
+                "INSERT INTO notes (accountid, appid, status, rating, note, updated_at)
+                    VALUES (1, 1, 'finished', 4, 'Great ending', 100),
                     (1, 2, 'paused', NULL, NULL, 100), (2, 1, 'want', NULL, NULL, 100);
                  INSERT INTO my_tags VALUES (1, 1, 'short', 'Short', 100),
                     (1, 1, 'deck', 'Deck', 100), (1, 2, 'deck', 'Deck', 100),
@@ -292,7 +298,7 @@ mod tests {
             let mut rows = Vec::new();
             for sql in [
                 "SELECT concat_ws('|', 'note', accountid, appid, quote(status), quote(rating),
-                    quote(note)) FROM notes ORDER BY 1",
+                    quote(note), quote(finished_on)) FROM notes ORDER BY 1",
                 "SELECT concat_ws('|', 'tag', accountid, appid, key, name) FROM my_tags ORDER BY 1",
                 "SELECT concat_ws('|', 'target', accountid, appid, region, cents, told)
                     FROM price_targets ORDER BY 1",
@@ -359,6 +365,19 @@ mod tests {
             (bulk(&[1, 2], json!({"rating": 1})), "Rating of 2 games"),
             // The other game has none already.
             (bulk(&[1, 2], json!({"rating": null})), "Rating of App 1"),
+            // Finished now, so it gets a day; App 1 was finished already.
+            (bulk(&[2], json!({"status": "finished"})), "Status of App 2"),
+            (
+                bulk(&[1], json!({"finished_on": "2020-02-29"})),
+                "Finish date of App 1",
+            ),
+            (
+                bulk(
+                    &[1, 2],
+                    json!({"status": "finished", "finished_on": "2020-02-29"}),
+                ),
+                "Note of 2 games",
+            ),
             (bulk(&[1], json!({"text": "New"})), "Remark of App 1"),
             (bulk(&[1, 2], json!({"text": "New"})), "Remark of 2 games"),
             (bulk(&[1], json!({"text": null})), "Remark of App 1"),
@@ -479,8 +498,8 @@ mod tests {
         rig.sql("UPDATE notes SET rating = 1 WHERE accountid = 1 AND appid = 1");
         assert!(rig.undo());
         let rows = rig.rows();
-        assert!(rows.contains(&"note|1|1|'want'|1|'Great ending'".to_string()));
-        assert!(rows.contains(&"note|1|2|'paused'|NULL|NULL".to_string()));
+        assert!(rows.contains(&"note|1|1|'want'|1|'Great ending'|NULL".to_string()));
+        assert!(rows.contains(&"note|1|2|'paused'|NULL|NULL|NULL".to_string()));
         assert_eq!(
             rig.ui("notice"),
             "Undone: Status of 2 games. 1 game has been changed since and was left alone"
@@ -495,7 +514,7 @@ mod tests {
         assert!(rig.app.my_tags_of(2).is_empty());
         // Gone, and there again.
         rig.bulk(&[1], json!({"status": null, "rating": null, "text": null}));
-        rig.sql("INSERT INTO notes VALUES (1, 1, NULL, 5, NULL, 1)");
+        rig.sql("INSERT INTO notes (accountid, appid, rating, updated_at) VALUES (1, 1, 5, 1)");
         assert!(rig.send(
             json!({"type": "set_target", "account": 1, "id": 2, "region": "TW", "amount": 9})
         ));

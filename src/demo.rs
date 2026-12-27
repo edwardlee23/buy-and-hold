@@ -20,6 +20,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::cache::{Cache, Source};
+use crate::days::local_day;
 use crate::env::{Access, AppEnv, EnvProblem};
 use crate::fetch::parse::{self, OWN_FEED};
 use crate::history::{History, PlaySource, Total};
@@ -939,6 +940,11 @@ fn write_notes(path: &Path, lib: &Library, lang: Lang, now: i64) -> Result<(), S
             status: Some(status),
             rating: Some(note.rating),
             text: Some(note.text.as_ref().map(|t| t.get(lang).to_string())),
+            finished_on: Some(
+                g.last_played
+                    .filter(|_| status == Some(NoteStatus::Finished))
+                    .map(|days| local_day(now - days * 86_400)),
+            ),
             add_tags: (note.my_tags.iter())
                 .map(|t| t.get(lang).to_string())
                 .collect(),
@@ -1373,7 +1379,10 @@ mod tests {
             assert_eq!(settings.language, LangChoice::Fixed(lang));
             assert_eq!(settings.region, region);
             assert!(settings.column_widths.is_empty());
-            assert!(settings.hidden_columns.is_empty(), "every column is shown");
+            assert!(
+                settings.hidden_columns.is_empty(),
+                "as in a new installation"
+            );
             assert!(settings.column_order.is_empty());
             let names = |views: &[crate::settings::View]| -> Vec<String> {
                 views.iter().map(|v| v.name.clone()).collect()
@@ -1382,6 +1391,26 @@ mod tests {
             assert!(!want.is_empty());
             assert_eq!(names(&settings.views), names(&want));
         }
+    }
+
+    /// The finished games were finished on the day they were last played.
+    #[test]
+    fn finished_games_have_their_day() {
+        let dir = TempDir::new("finished");
+        let env = build(&dir.0, Lang::En, NOW, None).unwrap();
+        let store = NotesStore::open(&env.data_dir().join("notes.sqlite")).unwrap();
+        let notes = store.load(ACCOUNT_ID).unwrap();
+        let played: HashMap<u32, Option<i64>> = (library().games.iter())
+            .map(|g| (g.appid, g.last_played))
+            .collect();
+        let mut finished = 0;
+        for (appid, note) in notes {
+            let is_finished = note.status == Some(NoteStatus::Finished);
+            finished += usize::from(is_finished);
+            let day = played[&appid].map(|days| local_day(NOW - days * 86_400));
+            assert_eq!(note.finished_on, day.filter(|_| is_finished), "{appid}");
+        }
+        assert!(finished > 0);
     }
 
     /// Every wishlist game has a price in the region of each language, so no recording shows an

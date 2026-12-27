@@ -107,6 +107,8 @@ impl Filter {
                 self.hours_max.is_some(),
                 self.achievements_min.is_some(),
                 self.achievements_max.is_some(),
+                self.finished_from.is_some(),
+                self.finished_to.is_some(),
                 self.on_sale_only,
                 self.at_low_only,
                 self.at_target_only,
@@ -276,7 +278,7 @@ fn year_start(year: i32, year_of: impl Fn(i64) -> Option<i32>) -> i64 {
 }
 
 /// From and to given the wrong way round count as [small, large], so the table is not empty; shared
-/// by years, hours and achievements.
+/// by years, hours, achievements and finish days.
 fn ordered<T: PartialOrd>(from: Option<T>, to: Option<T>) -> (Option<T>, Option<T>) {
     match (from, to) {
         (Some(a), Some(b)) if a > b => (Some(b), Some(a)),
@@ -373,6 +375,8 @@ pub(crate) fn extra_matches(r: &GameRow, f: &Filter, ctx: &FilterContext, bounds
     let rating = r.rating_percent();
     let achieved = r.achievements.map(|a| a.percent());
     let (achievements_min, achievements_max) = ordered(f.achievements_min, f.achievements_max);
+    let finished = r.note.finished_day();
+    let (finished_from, finished_to) = ordered(f.finished_from, f.finished_to);
     // Compares the hours shown in the table (in tenths of an hour), not the exact minutes.
     let tenths = u64::from(r.playtime_tenths());
     let (hours_min, hours_max) = ordered(f.hours_min, f.hours_max);
@@ -397,6 +401,8 @@ pub(crate) fn extra_matches(r: &GameRow, f: &Filter, ctx: &FilterContext, bounds
         && hours_max_ok
         && at_least(achieved, achievements_min.map(u32::from))
         && at_most(achieved, achievements_max.map(u32::from))
+        && at_least(finished, finished_from)
+        && at_most(finished, finished_to)
         && (!f.on_sale_only || r.price.is_some_and(|p| p.on_sale()))
         && (!f.at_low_only || r.price_trend.is_some_and(|t| t.at_low))
         && (!f.at_target_only || r.at_target())
@@ -1012,6 +1018,47 @@ mod tests {
         );
     }
 
+    /// Both ends count, and a day that a game keeps after its status changed does not.
+    #[test]
+    fn finish_days_are_filtered_by_a_range() {
+        use crate::notes::NoteStatus;
+        let day = |text: &str| Some(text.parse::<NaiveDate>().unwrap());
+        let with = |appid, status, finished_on| {
+            let mut r = row(appid);
+            r.note.status = Some(status);
+            r.note.finished_on = finished_on;
+            r
+        };
+        let rows = [
+            with(1, NoteStatus::Finished, day("2025-12-31")),
+            with(2, NoteStatus::Finished, day("2026-01-01")),
+            with(3, NoteStatus::Finished, day("2026-12-31")),
+            with(4, NoteStatus::Finished, None),
+            with(5, NoteStatus::Playing, day("2026-06-01")),
+            row(6),
+        ];
+        for (from, to, want) in [
+            (None, None, &[1, 2, 3, 4, 5, 6][..]),
+            (day("2026-01-01"), None, &[2, 3]),
+            (None, day("2026-01-01"), &[1, 2]),
+            (day("2026-01-01"), day("2026-12-31"), &[2, 3]),
+            // The wrong way round.
+            (day("2026-12-31"), day("2026-01-01"), &[2, 3]),
+        ] {
+            let f = Filter {
+                finished_from: from,
+                finished_to: to,
+                ..Filter::default()
+            };
+            assert_eq!(ids(&rows, &f, &FilterContext::default()), want, "{f:?}");
+        }
+        let f: Filter = serde_json::from_str(r#"{"finished_to": "2026-02-01"}"#).unwrap();
+        assert_eq!((f.finished_from, f.finished_to), (None, day("2026-02-01")));
+        let json = serde_json::to_value(&f).unwrap();
+        assert_eq!(json["finished_to"], "2026-02-01");
+        assert!(json["finished_from"].is_null());
+    }
+
     /// From and to of playtime and achievement completion given the wrong way round also count as
     /// [small, large].
     #[test]
@@ -1523,7 +1570,7 @@ mod tests {
             ..Filter::default()
         };
         assert_eq!(base.extra_count(), 0);
-        let conditions: [fn(&mut Filter); 19] = [
+        let conditions: [fn(&mut Filter); 21] = [
             |f| f.installed_only = true,
             |f| f.hidden_statuses = vec![crate::notes::NoteStatus::Finished],
             |f| f.features = vec![12],
@@ -1539,6 +1586,8 @@ mod tests {
             |f| f.hours_max = Some(2),
             |f| f.achievements_min = Some(10),
             |f| f.achievements_max = Some(90),
+            |f| f.finished_from = Some(crate::days::FIRST_DAY),
+            |f| f.finished_to = Some(crate::days::FIRST_DAY),
             |f| f.on_sale_only = true,
             |f| f.at_low_only = true,
             |f| f.at_target_only = true,

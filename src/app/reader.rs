@@ -8,10 +8,11 @@ use std::path::Path;
 use chrono::NaiveDate;
 
 use super::App;
-use super::data::{local_day, now_secs, row_score};
+use super::data::{now_secs, row_score};
 use super::menus::{count_text, dynamic_entry, shown_choice};
 use super::notes::export_file;
 use super::views::Unusable;
+use crate::days::local_day;
 use crate::filter::unavailable_note;
 use crate::history::{GamePlay, Period, PlayStats, PricePoint};
 use crate::i18n::{Lang, set_lang};

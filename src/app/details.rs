@@ -92,6 +92,7 @@ impl App {
                     SortField::Name
                     | SortField::Tag
                     | SortField::Status
+                    | SortField::FinishedOn
                     | SortField::MyRating
                     | SortField::MyTag,
                 ) => {

@@ -138,7 +138,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         window_shown: true,
         worker_gone: false,
         players_forced: Vec::new(),
-        today: super::data::local_day(super::data::now_secs()),
+        today: crate::days::local_day(super::data::now_secs()),
         changes: None,
         version: 0,
     };

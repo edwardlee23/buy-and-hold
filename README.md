@@ -25,6 +25,7 @@ Buy and Hold reads your Steam collections and play time from the Steam folder on
 - open a game's details: every column, its achievements and how rare they are, its developer's latest announcements, its DLC with those you are known to have marked, its hours over the last year and the prices recorded;
 - choose which columns the table shows, and in what order;
 - keep your own notes and tags per game (status, rating, remark, and tags you name yourself), score the library with weights you choose, and save views;
+- keep the day you finished a game: the app fills it in when you set the status to finished, and you can enter it yourself for games from years ago. It has a column and a filter, and the statistics list the games finished in a period;
 - undo your last changes to notes, tags and target prices, also one made to many games at once (until the app closes);
 - follow your play time over time: the app records it every day it runs.
 
@@ -114,7 +115,7 @@ Programs started after that see the change once you sign out and in again; the d
 - The Steam Web API key is in the Windows Credential Manager, under `steam-web-api-key.buy-and-hold`. You can delete it in "API key…".
 - Everything else is in `%LOCALAPPDATA%\buy-and-hold\data\`:
   - `cache.sqlite` and `thumbs\` are a cache: delete them and the app fetches them again.
-  - `notes.sqlite` holds the notes you wrote (status, rating, remark), your own tags and your target prices. **Do not delete it with the cache**: it cannot be fetched again.
+  - `notes.sqlite` holds the notes you wrote (status, finish date, rating, remark), your own tags and your target prices. **Do not delete it with the cache**: it cannot be fetched again.
   - `history.sqlite` holds the daily play time and the prices recorded for your wishlist. Past days cannot be fetched again either, so **do not delete it with the cache** either.
   - `computer-id` holds a random number that says which play time records in a backup are from this computer. It says nothing about you or the computer; leave it where it is when you move the other files.
   - `settings.json` holds the settings and views; without it the app starts with the defaults.

@@ -606,6 +606,7 @@ mod tests {
                 status: Some(crate::notes::NoteStatus::Abandoned),
                 rating: Some(1),
                 text: "x".into(),
+                ..Default::default()
             },
             ..plain.clone()
         };

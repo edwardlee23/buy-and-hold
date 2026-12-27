@@ -3,9 +3,10 @@
 use serde::Serialize;
 
 use super::App;
-use super::data::{local_day, now_secs};
+use super::data::now_secs;
 use super::format::{format_cents, format_date, format_discount, format_price, format_recent};
 use super::stats::Bar;
+use crate::days::local_day;
 use crate::history::{Period, PricePoint, Unit};
 use crate::model::Price;
 use crate::t;

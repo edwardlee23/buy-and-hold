@@ -405,3 +405,28 @@ test("closing the window sends no invalid price limit", async () => {
     await waitFor(() => expect(backend.count("finish_close")).toBe(1));
     expect(backend.actions()).toEqual([]);
 });
+
+test("the finish dates are a range with a day at each end", async () => {
+    const { backend, user } = await start(sampleUi({ lang: "en" }));
+    const open = () => user.click(screen.getByRole("button", { name: "More filters…" }));
+    const sent = () => backend.actions().map((a) => (a.type === "filter" ? a.filter : a));
+    await open();
+    expect(screen.queryByLabelText("Finished from", { selector: "[type=date]" })).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "Finished from" }));
+    await user.click(screen.getByRole("checkbox", { name: "Finished up to" }));
+    await waitFor(() =>
+        expect(sent()).toEqual([{ finished_from: "2026-01-01" }, { finished_to: "2026-12-16" }]),
+    );
+    const from = screen.getByLabelText<HTMLInputElement>("Finished from", {
+        selector: "[type=date]",
+    });
+    expect([from.value, from.min, from.max]).toEqual(["2026-01-01", "1970-01-01", "2026-12-16"]);
+    // A click outside removes the field before it loses the focus.
+    fireEvent.change(from, { target: { value: "2019-07-01" } });
+    fireEvent.pointerDown(document.body);
+    await waitFor(() => expect(sent().at(-1)).toEqual({ finished_from: "2019-07-01" }));
+    await act(() => backend.changed(false));
+    await open();
+    await user.click(screen.getByRole("checkbox", { name: "Finished from" }));
+    await waitFor(() => expect(sent().at(-1)).toEqual({ finished_from: null }));
+});
