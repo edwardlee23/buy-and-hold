@@ -188,6 +188,7 @@
     "filter.no_appinfo_or_install_data": "（appinfo とインストール情報を読み取れないため、機能・ハードウェア、言語、「インストール済み」の条件は適用していません）",
     "filter.price_other_region": "（価格の上限は{currency}で設定されているため、ほかのストア地域では適用しません）",
     "filter.friends_no_key": "（API キーがないため、「フレンド」の条件は適用していません）",
+    "filter.friends_key_not_read": "（API キーを読み取れなかったため、「フレンド」の条件は適用していません）",
     "filter.friends_loading": {
         "other": "（選択したフレンド {count} 人のライブラリを待っています。届くまで「フレンド」の条件から外しています）"
     },
@@ -511,7 +512,7 @@
     "missing.friends_private": "フレンドのライブラリが非公開",
     "missing.friends_failed": "フレンドのライブラリを取得できません",
     "missing.friends_loading": "フレンドのライブラリを待機中…",
-    "missing.appinfo.reason": "機能・ハードウェア、ストアタグ、言語、アクセシビリティの条件は、Steam の appinfo データ（appcache/appinfo.vdf または appcache/appinfo 内のファイル）から求めます。現在このデータを読み取れないか、形式を解釈できません",
+    "missing.appinfo.reason": "検索テキストと、機能・ハードウェア、ストアタグ、言語、アクセシビリティの条件は、Steam の appinfo データ（appcache/appinfo.vdf または appcache/appinfo 内のファイル）から求めます。現在このデータを読み取れないか、形式を解釈できません",
     "missing.installed.reason": "「インストール済み」の条件は、Steam の steamapps/libraryfolders.vdf と appmanifest から求めます。現在これらを読み取れません",
     "missing.friends_private.reason": "「フレンド」の条件では、選択した各フレンドのライブラリを API キーで取得します。「ゲームの詳細」を公開していないフレンドがいて取得できないため、このコレクションの中身は求めません",
     "missing.friends_failed.reason": "「フレンド」の条件では、選択した各フレンドのライブラリを API キーで取得します。取得できなかったフレンドがいるため（ネットワーク、サーバー、API キーのいずれかの問題）、このコレクションの中身は求めません。ネットワークや API キーの問題を解決してから「再取得」を押すと、もう一度試します。それ以外の失敗（サーバーエラーなど）は 1 日後に再試行します",

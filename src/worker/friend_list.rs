@@ -47,7 +47,7 @@ impl Worker {
         Some(fetched)
     }
 
-    fn outdated(&self, key_version: u64) -> bool {
+    pub(super) fn outdated(&self, key_version: u64) -> bool {
         key_version != self.key_version.load(Ordering::Relaxed)
     }
 
@@ -304,6 +304,28 @@ mod tests {
         r.w.key_version.store(3, Ordering::Relaxed);
         assert!(ask(&mut r).is_empty());
         assert!(r.net.calls.borrow().is_empty());
+    }
+
+    /// The key was replaced or deleted during a request: no names are asked for after it, and
+    /// nothing comes back to the cache, which the App emptied.
+    #[test]
+    fn a_key_replaced_meanwhile_stops_the_list() {
+        for (during, names) in [("GetFriendList", 0), ("GetPlayerSummaries", 1)] {
+            let mut r = Rig::new();
+            r.net.route("GetFriendList", list_of(1..=250));
+            r.net
+                .route("GetPlayerSummaries", names_of(&[(FRIEND, "Ada")]));
+            let version = r.w.key_version.clone();
+            r.net.during(move |url| {
+                if url.contains(during) {
+                    version.store(1, Ordering::Relaxed);
+                }
+            });
+            assert!(ask(&mut r).is_empty(), "{during}");
+            assert_eq!(r.net.calls_to("GetPlayerSummaries"), names, "{during}");
+            let kept = r.w.cache.body(0, Source::Friends(ACCOUNT)).unwrap();
+            assert_eq!(kept, None, "{during}");
+        }
     }
 
     /// Deleting the key also deletes a list that came in the meantime.

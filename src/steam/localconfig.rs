@@ -13,7 +13,7 @@ const FILE_NAME: &str = "localconfig.vdf";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocalPlay {
     pub playtime_min: u32,
-    /// Unix seconds; None when missing or 0.
+    /// Unix seconds; None when missing or 0. As Steam gives it: see last_played_date for one that is no date.
     pub last_played: Option<i64>,
 }
 

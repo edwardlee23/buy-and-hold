@@ -200,16 +200,20 @@ impl App {
         Ok(())
     }
 
+    /// That the key could not be read: then there may be one, but not without any store.
+    pub(super) fn key_problem(&self) -> Option<String> {
+        let error = self.key.error().filter(|_| !self.key_store_missing)?;
+        Some(t!("key.not_read", error = error))
+    }
+
     /// The lines of the key window that say whether there is a key, and what is special about it.
     pub(super) fn key_status(&self) -> Vec<String> {
         if self.key.is_loading() {
             return vec![t!("key.waiting", store = store_name())];
         }
-        // When it could not be read there may be one, but not without any store.
-        let failure = self.key.error().filter(|_| !self.key_store_missing);
-        let mut lines = vec![match (self.key.value(), failure) {
+        let mut lines = vec![match (self.key.value(), self.key_problem()) {
             (Some(_), _) => t!("key.is_set"),
-            (None, Some(error)) => t!("key.not_read", error = error),
+            (None, Some(problem)) => problem,
             (None, None) => t!("key.not_set"),
         }];
         if self.key_store_missing {

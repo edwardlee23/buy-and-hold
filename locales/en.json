@@ -196,6 +196,7 @@
     "filter.no_appinfo_or_install_data": "(appinfo and the install data cannot be read, so the feature, hardware, language and “Installed” filters are not applied)",
     "filter.price_other_region": "(The price limit was set in {currency}, so it is not applied in another store region)",
     "filter.friends_no_key": "(Without an API key the “Friends” filter is not applied)",
+    "filter.friends_key_not_read": "(The API key could not be read, so the “Friends” filter is not applied)",
     "filter.friends_loading": {
         "one": "(Waiting for the library of {count} chosen friend; until it is here, the “Friends” filter leaves it out)",
         "other": "(Waiting for the libraries of {count} chosen friends; until they are here, the “Friends” filter leaves them out)"
@@ -548,7 +549,7 @@
     "missing.friends_private": "the library of a friend is not public",
     "missing.friends_failed": "could not fetch the library of a friend",
     "missing.friends_loading": "waiting for the libraries of friends…",
-    "missing.appinfo.reason": "Conditions on features, hardware, store tags, languages and accessibility are worked out from Steam’s appinfo data (appcache/appinfo.vdf or the files in appcache/appinfo): it cannot be read now, or its format is not understood",
+    "missing.appinfo.reason": "A search text and conditions on features, hardware, store tags, languages and accessibility are worked out from Steam’s appinfo data (appcache/appinfo.vdf or the files in appcache/appinfo): it cannot be read now, or its format is not understood",
     "missing.installed.reason": "The “Installed” condition is worked out from steamapps/libraryfolders.vdf and the appmanifest files of Steam: they cannot be read now",
     "missing.friends_private.reason": "For the “Friends” condition, the library of each chosen friend is fetched with the API key: the game details of at least one friend are not public, so the games in this collection are not worked out",
     "missing.friends_failed.reason": "For the “Friends” condition, the library of each chosen friend is fetched with the API key: this failed for at least one friend (a problem with the network, the server or the API key), so the games in this collection are not worked out. Once a problem with the network or the API key is solved, “Refresh” tries again; after other failures (such as a server error) it is only tried again a day later",

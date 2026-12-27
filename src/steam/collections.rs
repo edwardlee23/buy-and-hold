@@ -374,9 +374,11 @@ impl DynamicFilter {
         self.groups.iter().flat_map(|g| g.conds.iter().copied())
     }
 
-    /// Has conditions that look at appinfo.vdf (features, tags, languages, accessibility).
+    /// Has conditions that look at appinfo.vdf (features, tags, languages, accessibility), or a search text, which
+    /// is looked for in the sort name too. "Installed" does not count, though it leaves out videos by appinfo:
+    /// a video too many is better than no collection.
     pub fn needs_appinfo(&self) -> bool {
-        self.conds().any(Cond::needs_appinfo)
+        !self.search.is_empty() || self.conds().any(Cond::needs_appinfo)
     }
 
     /// Has an "installed" condition.
@@ -1309,6 +1311,21 @@ mod tests {
         assert!(parse_filter_spec(&spec("quest, t", &[])).matches(&sorted));
     }
 
+    /// The sort name comes from appinfo: without it a game could be missing without a word.
+    #[test]
+    fn a_search_needs_appinfo() {
+        let f = parse_filter_spec(&spec("quest, t", &[]));
+        let no_appinfo = Known {
+            appinfo: false,
+            ..Known::ALL
+        };
+        assert!(f.needs_appinfo() && !f.needs_installed());
+        assert_eq!(f.missing_data(no_appinfo), Some(MissingData::AppInfo));
+        assert!(f.computable(Known::ALL) && !f.computable(no_appinfo));
+        let unplayed = parse_filter_spec(&spec("", &[(1, &[4], false)]));
+        assert_eq!(unplayed.missing_data(no_appinfo), None, "without a search");
+    }
+
     #[test]
     fn store_tag_group_is_supported() {
         let f = parse_filter_spec(&spec("", &[(4, &[19, 12095], true)]));
@@ -1718,7 +1735,7 @@ mod tests {
         assert_eq!(
             all.map(MissingData::reason),
             [
-                "Conditions on features, hardware, store tags, languages and accessibility are \
+                "A search text and conditions on features, hardware, store tags, languages and accessibility are \
                  worked out from Steam’s appinfo data (appcache/appinfo.vdf or the files in appcache/appinfo): it \
                  cannot be read now, or its format is not understood",
                 "The “Installed” condition is worked out from steamapps/libraryfolders.vdf and \
@@ -1749,7 +1766,7 @@ mod tests {
             assert_eq!(
                 all.map(MissingData::reason),
                 [
-                    "功能與硬體、商店標籤、語言、輔助功能條件要讀取 Steam 的 appinfo 資料（appcache/appinfo.vdf 或 appcache/appinfo 裡的檔案）才能計算：目前讀不到這些資料，或看不懂它的格式", // cjk-ok: zh-TW wording
+                    "搜尋文字，以及功能與硬體、商店標籤、語言、輔助功能條件，要讀取 Steam 的 appinfo 資料（appcache/appinfo.vdf 或 appcache/appinfo 裡的檔案）才能計算：目前讀不到這些資料，或看不懂它的格式", // cjk-ok: zh-TW wording
                     "「已安裝」條件要讀取 Steam 的 steamapps/libraryfolders.vdf 與 appmanifest 才能計算：目前讀不到", // cjk-ok: zh-TW wording
                     "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲資料不是公開的，抓不到，所以不計算這個收藏的成員", // cjk-ok: zh-TW wording
                     "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲庫抓取失敗（網路、伺服器或 API key 的問題），所以不計算這個收藏的成員。網路或 API key 的問題排除後，按「重新抓取」會再試；其他失敗（例如伺服器錯誤）1 天後才重試", // cjk-ok: zh-TW wording

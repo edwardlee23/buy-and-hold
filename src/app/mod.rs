@@ -50,7 +50,9 @@ use crate::backup::Backup;
 use crate::cache::Source as CacheSource;
 use crate::cache::{Cache, CacheError, CacheLocation};
 use crate::env::{Access, AppEnv};
-use crate::fetch::parse::{Friend, OwnedGame, WishlistItem, parse_owned_games, parse_tag_list};
+use crate::fetch::parse::{
+    Friend, OwnedGame, WishlistItem, kept_library, parse_owned_games, parse_tag_list,
+};
 use crate::history::{History, PlaySource};
 use crate::i18n::{Lang, join, lang};
 use crate::model::{GameRow, Tag, migrate_legacy_tags};
@@ -935,28 +937,30 @@ impl App {
     /// kept or it cannot be read.
     fn saved_friend(&self, accountid: u32) -> Source<FriendLibrary> {
         let body = (self.cache.as_ref()).and_then(|c| c.friend_body(accountid).ok().flatten());
-        match body.as_deref().map(parse_owned_games) {
-            Some(Ok(Some(games))) => Source::Ready(FriendLibrary::Owned(
-                games.into_iter().map(|g| g.appid).collect(),
-            )),
+        match body.as_deref().map(kept_library) {
+            Some(Ok(Some(games))) => {
+                Source::Ready(FriendLibrary::Owned(games.into_iter().collect()))
+            }
             Some(Ok(None)) => Source::Ready(FriendLibrary::Private),
             Some(Err(_)) | None => Source::Unavailable(Reason::NotFound),
         }
     }
 
-    /// Asks the worker for friends' libraries in the "friend" conditions of dynamic collections and in the filter (only those friends;
+    /// The friends in the "friend" conditions of dynamic collections and in the filter.
+    fn wanted_friends(&self) -> impl Iterator<Item = u32> {
+        (self.cols().iter())
+            .filter_map(|c| c.filter.as_ref())
+            .flat_map(|f| f.friend_ids())
+            .chain(self.settings.filter.friends.iter().copied())
+    }
+
+    /// Asks the worker for the libraries of the wanted friends (only those friends;
     /// not fetched again within 1 day of the cache). With refresh, those with results are asked again too, and failed ones go back to waiting.
     fn request_friends(&mut self, refresh: bool) {
         let Some(key) = self.key.value().cloned() else {
             return;
         };
-        let mut ids: Vec<u32> = self
-            .cols()
-            .iter()
-            .filter_map(|c| c.filter.as_ref())
-            .flat_map(|f| f.friend_ids())
-            .chain(self.settings.filter.friends.iter().copied())
-            .collect();
+        let mut ids: Vec<u32> = self.wanted_friends().collect();
         ids.sort_unstable();
         ids.dedup();
         ids.retain(|a| refresh || !self.friends.contains_key(a));
@@ -1067,6 +1071,13 @@ impl App {
                         || self.key.value().is_none() =>
                 {
                     // A request sent before the key was replaced or deleted: drop it.
+                }
+                // Asked for by the account before, or by a filter that was changed since. Without its
+                // entry it is asked for again once it is wanted.
+                Event::FriendGames { accountid, .. }
+                    if !self.wanted_friends().any(|id| id == accountid) =>
+                {
+                    self.friends.remove(&accountid);
                 }
                 Event::FriendGames {
                     accountid, result, ..
@@ -1352,6 +1363,7 @@ mod tests {
     fn friend_library_change_rebuilds_once() {
         with_lang(Lang::ZhTw, || {
             let (mut app, jobs, ev_tx) = app();
+            app.settings.filter.friends = vec![9];
             let failed = || Event::FriendGames {
                 key_version: 0,
                 accountid: 9,
@@ -2545,7 +2557,7 @@ mod tests {
             cache
                 .put_ok(0, CacheSource::Owned(1), &games(5), 1)
                 .unwrap();
-            cache.put_friend_ok(111, &games(6), 1).unwrap();
+            cache.put_friend_ok(111, "[6]", 1).unwrap();
             let list = r#"{"response":{"items":[{"appid":7}]}}"#;
             cache.put_ok(1, CacheSource::Wishlist, list, 1).unwrap();
             if before {
@@ -2591,6 +2603,7 @@ mod tests {
         ] {
             with_lang(lang, || {
                 let (mut app, jobs, ev_tx) = app();
+                app.settings.filter.friends = vec![111];
                 let failed = Event::FriendGames {
                     key_version: 0,
                     accountid: 111,
@@ -3053,9 +3066,7 @@ mod tests {
         let owned = games(r#"{"appid":5},{"appid":6}"#);
         cache.put_ok(0, CacheSource::Owned(1), &owned, 1).unwrap();
         cache.put_ok(1, CacheSource::Wishlist, WISHLIST, 1).unwrap();
-        cache
-            .put_friend_ok(111, &games(r#"{"appid":6}"#), 1)
-            .unwrap();
+        cache.put_friend_ok(111, "[6]", 1).unwrap();
         app.request_owned();
         app.request_wishlist();
         app.request_friends(false);
@@ -3078,7 +3089,7 @@ mod tests {
             app.friends[&111].clone()
         };
         assert_eq!(
-            friend(&mut app, private),
+            friend(&mut app, "null"),
             Source::Ready(FriendLibrary::Private)
         );
         assert_eq!(friend(&mut app, "not json"), not_kept());

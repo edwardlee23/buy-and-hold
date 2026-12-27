@@ -775,11 +775,10 @@ fn a_minimum_without_recent_counts_is_explained() {
 #[test]
 fn games_of_friends_are_listed_from_the_cache() {
     let pc = Pc::new("friends");
-    let library = |games: &[u32]| {
-        let games: Vec<Value> = games.iter().map(|id| json!({"appid": id})).collect();
-        json!({"response": {"game_count": games.len(), "games": games}}).to_string()
+    let friend = |id, games: &[u32]| {
+        let library = crate::fetch::parse::library_to_keep(Some(games));
+        pc.cache().put_friend_ok(id, &library, NOW).unwrap();
     };
-    let friend = |id, games: &[u32]| (pc.cache().put_friend_ok(id, &library(games), NOW)).unwrap();
     friend(222, &[10, 20]);
     friend(333, &[20, 30]);
     pc.settings(|s| {
@@ -1922,6 +1921,48 @@ fn a_key_that_cannot_be_read_is_explained() {
         let (code, err) = run(&["list", "--library"], missing);
         assert_eq!((code, err.matches(reason).count()), (1, 1), "{err}");
         assert!(err.ends_with(reason), "{err}");
+    }
+    pc.settings(|s| s.filter.friends = vec![222]);
+    for (missing, said) in [
+        (
+            false,
+            "The API key could not be read, so the “Friends” filter",
+        ),
+        (true, "Without an API key"),
+    ] {
+        let (code, err) = run(&["list"], missing);
+        assert_eq!((code, err.contains(said)), (0, true), "{err}");
+        assert_eq!(err.contains("Without an API key"), missing, "{err}");
+    }
+}
+
+/// Friends are other people, and an output may be kept.
+#[test]
+fn show_tells_nothing_about_friends() {
+    use crate::fetch::parse::{Friend, friends_to_keep};
+    let pc = Pc::new("show-friends");
+    pc.cache().put_friend_ok(222, "[10]", NOW).unwrap();
+    pc.settings(|s| s.filter.friends = vec![222]);
+    let list = friends_to_keep(&[Friend {
+        id: 222,
+        name: "Ada".into(),
+    }]);
+    for named in [true, false] {
+        let cache = pc.cache();
+        match named {
+            true => cache.put_ok(0, Source::Friends(ACCOUNT), &list, NOW),
+            false => cache.remove(0, Source::Friends(ACCOUNT)),
+        }
+        .unwrap();
+        drop(cache);
+        for args in [&["show", "10"][..], &["show", "10", "--json"]] {
+            let run = pc.bnh(args);
+            assert_eq!(run.code, 0, "{}", run.err);
+            for about in ["Ada", "222", "Friends"] {
+                let said = run.out.contains(about) || run.err.contains(about);
+                assert!(!said, "{about}: {}{}", run.out, run.err);
+            }
+        }
     }
 }
 
