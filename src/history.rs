@@ -2775,7 +2775,7 @@ mod tests {
         assert_eq!(minutes(h.play(7).unwrap(), 1, TODAY), Some(78));
     }
 
-    /// Whether it comes before or after the other one; equal ones are kept once.
+    /// Whether it comes before or after the other one. Of equal ones the first is kept.
     #[test]
     fn a_series_that_is_part_of_another_is_left_out() {
         let series = |records: &[(&str, u32)]| -> Series {
@@ -2797,6 +2797,9 @@ mod tests {
             [other.clone(), all.clone()]
         );
         assert_eq!(left(&[&all, &all, &all[1..]]), std::slice::from_ref(&all));
+        let read = BTreeSet::from([day("2026-11-19")]);
+        let equal = without_copies(vec![(&all[..], Some(&read)), (&all[..], None)]);
+        assert_eq!(equal, [(&all[..], Some(&read))]);
     }
 
     /// Records c fits both a and b, which are not of one total. A copy of b must not change which
