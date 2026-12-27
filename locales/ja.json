@@ -27,6 +27,10 @@
     "date.month": "{year}年{month}月",
     "date.month_short": "{year}/{month}",
     "date.day_short": "{month}/{day}",
+    "release.months": "1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月",
+    "release.month": "{year}年{month}",
+    "release.quarter": "{year}年第{quarter}四半期",
+    "release.year": "{year}年",
     "column.thumbnail": "画像",
     "column.name": "名前",
     "column.score": "スコア",
@@ -384,6 +388,7 @@
     "fetch.source.news": "ニュース",
     "fetch.source.dlc": "DLC の一覧",
     "fetch.source.friend_library": "フレンドのライブラリ",
+    "fetch.source.covers": "画像",
     "fetch.batch_no_data": {
         "other": "今回取得したうち {count} 本のデータがありませんでした。{hours} 時間は再試行しません"
     },

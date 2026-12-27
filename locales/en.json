@@ -29,6 +29,10 @@
     "date.month": "{month}/{year}",
     "date.month_short": "{month}/{year}",
     "date.day_short": "{month}/{day}",
+    "release.months": "January|February|March|April|May|June|July|August|September|October|November|December",
+    "release.month": "{month} {year}",
+    "release.quarter": "Q{quarter} {year}",
+    "release.year": "{year}",
     "column.thumbnail": "Image",
     "column.name": "Name",
     "column.score": "Score",
@@ -412,6 +416,7 @@
     "fetch.source.news": "the news",
     "fetch.source.dlc": "the DLC list",
     "fetch.source.friend_library": "the library of a friend",
+    "fetch.source.covers": "the images",
     "fetch.batch_no_data": {
         "one": "there was no data for {count} game in this batch; the next try is in {hours} h",
         "other": "there was no data for {count} games in this batch; the next try is in {hours} h"

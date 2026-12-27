@@ -29,6 +29,10 @@
     "date.month": "{month}/{year}",
     "date.month_short": "{month}/{year}",
     "date.day_short": "{day}.{month}.",
+    "release.months": "Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember",
+    "release.month": "{month} {year}",
+    "release.quarter": "{quarter}. Quartal {year}",
+    "release.year": "{year}",
     "column.thumbnail": "Bild",
     "column.name": "Name",
     "column.score": "Punkte",
@@ -412,6 +416,7 @@
     "fetch.source.news": "Neuigkeiten",
     "fetch.source.dlc": "DLC-Liste",
     "fetch.source.friend_library": "Bibliothek eines Freundes",
+    "fetch.source.covers": "Bilder",
     "fetch.batch_no_data": {
         "one": "für {count} Spiel dieser Gruppe kamen keine Daten; neuer Versuch erst nach {hours} Std.",
         "other": "für {count} Spiele dieser Gruppe kamen keine Daten; neuer Versuch erst nach {hours} Std."

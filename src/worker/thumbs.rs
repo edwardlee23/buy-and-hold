@@ -1,8 +1,9 @@
 //! Thumbnail downloads.
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
-use super::report::ErrorKind;
+use super::report::{ErrorKind, FetchKind};
 use super::source::{CoverSource, cover_source, fallback_covers};
 use super::{Event, Worker, now_secs};
 use crate::fetch::FetchError;
@@ -32,10 +33,15 @@ fn is_image(bytes: &[u8]) -> bool {
     image::load_from_memory(bytes).is_ok()
 }
 
+/// The name of the covers in down_hosts and net_failed after server errors for games in a row (see ServerErrors).
+/// One name for all image hosts: they are the same service.
+const COVERS: &str = "covers";
+
 pub(super) enum ThumbStep {
     Done,
     /// Deferred; carries the host that caused the delay.
     Deferred(String),
+    /// Network or server error: nothing is noted, and the cover is asked for again later.
     NetworkFailed,
 }
 
@@ -158,7 +164,7 @@ impl Worker {
         if self.http.is_paused(url) {
             return ThumbStep::Deferred(host_of(url));
         }
-        if self.skip_down_host(url, appid) {
+        if self.skip_down_host(url, appid) || self.skip_down(COVERS, appid) {
             return ThumbStep::NetworkFailed;
         }
         let fetched = self.http.get_bytes(url);
@@ -171,17 +177,29 @@ impl Worker {
             }
         });
         match image {
-            Ok(bytes) => match save_thumb(&self.thumbs_dir, appid, picture, &bytes) {
-                Ok(path) => self.send(Event::ThumbReady(appid, path)),
-                Err(e) => {
-                    self.thumb_failed.insert(appid);
-                    self.send(Event::ThumbFailed(appid));
-                    self.send(Event::Error(t!("thumbs.not_saved", error = e)));
+            Ok(bytes) => {
+                match save_thumb(&self.thumbs_dir, appid, picture, &bytes) {
+                    Ok(path) => self.send(Event::ThumbReady(appid, path)),
+                    Err(e) => {
+                        self.thumb_failed.insert(appid);
+                        self.send(Event::ThumbFailed(appid));
+                        self.send(Event::Error(t!("thumbs.not_saved", error = e)));
+                    }
                 }
-            },
+                self.cover_server_errors_end();
+            }
             Err(FetchError::RateLimited) => return ThumbStep::Deferred(host_of(url)),
             Err(e @ FetchError::Network(_)) => {
                 self.network_failed(url, &[appid], &e);
+                return ThumbStep::NetworkFailed;
+            }
+            Err(e @ FetchError::Http(500..)) => {
+                if self.thumb(appid, &[picture]).is_some() {
+                    self.report(ErrorKind::Thumbnail, &t!("thumbs.not_updated", error = e));
+                } else {
+                    self.report_fetch(FetchKind::Covers, e);
+                }
+                self.cover_server_error(appid);
                 return ThumbStep::NetworkFailed;
             }
             Err(e) => {
@@ -209,6 +227,30 @@ impl Worker {
         ThumbStep::Done
     }
 
+    /// A server error says nothing about the cover, so nothing is noted. A single one is asked for again by one probe,
+    /// or when another cover comes; after several in a row all of them wait for a probe.
+    fn cover_server_error(&mut self, appid: u32) {
+        let errors = self.server_errors.entry(COVERS).or_default();
+        let again = errors.contains(appid);
+        match errors.add(appid) {
+            Some(ids) => self.wait_for_probe(COVERS, &ids),
+            None if again => {}
+            None => {
+                self.stuck_on(COVERS, appid);
+                self.net_tried = Instant::now();
+            }
+        }
+    }
+
+    /// A cover came, or is noted as missing: the server works, so those with a server error are asked for again, after
+    /// what is in the queue. Only then, and not at every answer: such a cover is not asked for again itself, so two
+    /// games cannot bring each other back without an end.
+    fn cover_server_errors_end(&mut self) {
+        let missed = self.server_errors.entry(COVERS).or_default().take();
+        self.queue.merge(&missed);
+        self.requeue_stuck_on(COVERS);
+    }
+
     /// Tries the covers of fallback_covers() in turn, except the address that failed and those that
     /// failed within a day, until one is saved. Tells the UI when none is.
     fn download_fallback(&mut self, appid: u32, lang: Lang, failed: &str) -> ThumbStep {
@@ -233,8 +275,9 @@ impl Worker {
 
     /// Notes for a day that this cover could not be downloaded.
     fn note_thumb_failed(&mut self, appid: u32, picture: Picture, from: CoverFrom) {
-        if let Err(e) = (self.cache).put_thumb_failed(appid, picture, from, now_secs()) {
-            self.report_cache_write(&e);
+        match (self.cache).put_thumb_failed(appid, picture, from, now_secs()) {
+            Ok(()) => self.cover_server_errors_end(),
+            Err(e) => self.report_cache_write(&e),
         }
     }
 }
@@ -248,7 +291,7 @@ mod tests {
 
     use super::super::Job;
     use super::super::batch::Outcome;
-    use super::super::test_rig::{IMAGE, RIG_COUNTER, Rig, TempDir, drain_queue};
+    use super::super::test_rig::{IMAGE, RIG_COUNTER, Rig, TempDir, drain_queue, put};
     use super::*;
     use crate::cache::{Cache, Source};
     use crate::fetch::http::testing::Reply;
@@ -317,6 +360,166 @@ mod tests {
         }
         out.sort();
         out
+    }
+
+    /// Store data of these games without the address of a cover: each is asked for at its fixed address.
+    fn without_covers(ids: impl IntoIterator<Item = u32>) -> Rig {
+        let r = Rig::new();
+        for id in ids {
+            let body = format!(r#"{{"id":{id},"success":1,"name":"N"}}"#);
+            put(
+                &r.w.cache,
+                id,
+                Source::StoreItems(Lang::En),
+                &body,
+                now_secs(),
+            );
+        }
+        r
+    }
+
+    /// Goes through the queue, which has to come to its end.
+    fn refresh(r: &mut Rig, ids: impl IntoIterator<Item = u32>) {
+        r.w.handle(Job::Refresh(Lang::En, ids.into_iter().collect()));
+        drain_bounded(r);
+    }
+
+    fn drain_bounded(r: &mut Rig) {
+        for _ in 0..1000 {
+            let Some(id) = r.w.queue.pop() else {
+                return;
+            };
+            r.w.process(id);
+            r.w.queue.finish();
+        }
+        panic!("the queue never ends");
+    }
+
+    /// A server error says nothing about the cover: it is asked for again when the user asks, after
+    /// a restart, after a while, and when another cover comes.
+    #[test]
+    fn a_cover_is_asked_for_again_after_a_server_error() {
+        for status in [500, 503, 599] {
+            for how in ["refresh", "restart", "probe", "another cover"] {
+                let mut r = without_covers([1, 2]);
+                r.net.route("steamstatic", Reply::status(status));
+                refresh(&mut r, [1]);
+                assert_eq!(r.net.calls_to("steamstatic"), 1);
+                let failed = (r.w.cache).thumb_failed_recently(
+                    1,
+                    Picture::Shared,
+                    CoverFrom::Fixed,
+                    now_secs(),
+                );
+                assert!(!failed.unwrap(), "{status}");
+                let events = r.events();
+                assert!(!events.contains(&Event::ThumbFailed(1)));
+                let want = format!("Could not fetch the images: HTTP error: {status}");
+                assert!(events.contains(&Event::Error(want)), "{events:?}");
+                assert!(r.w.needs_probe());
+                serve_covers(&r);
+                match how {
+                    "refresh" => refresh(&mut r, [1]),
+                    "restart" => {
+                        let cache =
+                            std::mem::replace(&mut r.w.cache, Cache::open_in_memory().unwrap());
+                        r = Rig::with_cache(cache);
+                        serve_covers(&r);
+                        refresh(&mut r, [1]);
+                    }
+                    "probe" => {
+                        r.w.probe_network();
+                        drain_bounded(&mut r);
+                    }
+                    _ => {
+                        r.w.queue.merge(&[2]);
+                        drain_bounded(&mut r);
+                    }
+                }
+                assert!(files(&r).contains(&"1_shared.jpg".into()), "{status} {how}");
+                assert!(!r.w.needs_probe(), "{how}");
+            }
+        }
+    }
+
+    /// The image server is down: it is left alone after a few requests, and every cover comes once
+    /// a probe finds it back.
+    #[test]
+    fn an_outage_of_the_image_server_costs_a_few_requests() {
+        let mut r = without_covers(1..=100);
+        r.net.route("steamstatic", Reply::status(503));
+        refresh(&mut r, 1..=100);
+        assert_eq!(r.net.calls_to("steamstatic"), 3);
+        for n in 1..=5 {
+            assert!(r.w.needs_probe());
+            r.w.probe_network();
+            drain_bounded(&mut r);
+            assert_eq!(r.net.calls_to("steamstatic"), 3 + n, "one for each probe");
+        }
+        serve_covers(&r);
+        r.w.probe_network();
+        drain_bounded(&mut r);
+        assert_eq!(files(&r).len(), 100);
+        assert_eq!(r.net.calls_to("steamstatic"), 108);
+        assert!(!r.w.needs_probe());
+    }
+
+    /// Two covers that always get a server error neither hold up the others nor are asked for ever.
+    #[test]
+    fn covers_that_always_get_a_server_error_do_not_stop_the_rest() {
+        let mut r = without_covers(1..=20);
+        serve_covers(&r);
+        for id in ["/apps/1/", "/apps/2/"] {
+            r.net.route(id, Reply::status(500));
+        }
+        refresh(&mut r, 1..=20);
+        for _ in 0..20 {
+            r.w.probe_network();
+            drain_bounded(&mut r);
+        }
+        assert_eq!(files(&r).len(), 18);
+        assert!(!r.w.needs_probe());
+        let calls = r.net.calls_to("steamstatic");
+        assert!(calls < 30, "{calls}");
+    }
+
+    /// The covers of a language are missing while the shared ones get a server error: the answers
+    /// about the first ones do not have the games ask in turn without an end.
+    #[test]
+    fn a_missing_cover_does_not_bring_back_those_with_a_server_error() {
+        let mut r = Rig::new();
+        for id in [1, 2] {
+            for (lang, file) in [(Lang::En, "header_english.jpg"), (Lang::De, "header.jpg")] {
+                let body = format!(
+                    r#"{{"id":{id},"success":1,"name":"N","assets":{{"asset_url_format":"steam/apps/{id}/${{FILENAME}}?t=1","header":"ab/{file}"}}}}"#
+                );
+                put(&r.w.cache, id, Source::StoreItems(lang), &body, now_secs());
+            }
+        }
+        r.net.route("header_english.jpg", Reply::status(404));
+        r.net.route("ab/header.jpg", Reply::status(503));
+        refresh(&mut r, [1, 2]);
+        assert_eq!(r.net.calls_to("ab/header.jpg"), 2);
+        r.net
+            .route("ab/header.jpg", Reply::Status(200, IMAGE.to_vec()));
+        refresh(&mut r, [1, 2]);
+        assert_eq!(files(&r), ["1_shared.jpg", "2_shared.jpg"]);
+    }
+
+    /// A 4xx is an answer about this cover: not asked for again for a day, also after a restart.
+    #[test]
+    fn a_cover_that_is_not_there_is_left_for_a_day() {
+        for status in [400, 403, 404, 499] {
+            let mut r = without_covers([1]);
+            r.net.route("steamstatic", Reply::status(status));
+            for _ in 0..2 {
+                refresh(&mut r, [1]);
+                r.w.thumb_failed.clear();
+            }
+            assert_eq!(r.net.calls_to("steamstatic"), 1, "{status}");
+            assert!(r.events().contains(&Event::ThumbFailed(1)));
+            assert!(!r.w.needs_probe());
+        }
     }
 
     /// AGENTS.md: never write in the Steam folder. After downloading a thumbnail the Steam folder tree is unchanged, and the file appears only in this program's thumbs.

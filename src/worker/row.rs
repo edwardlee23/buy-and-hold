@@ -3,7 +3,7 @@
 use super::source::other_region_asked;
 use crate::cache::{Cache, Source};
 use crate::fetch::parse::{
-    OwnedGame, parse_appdetails, parse_release_ts, parse_reviews, parse_store_item,
+    OwnedGame, locked_out_name, parse_appdetails, parse_release_ts, parse_reviews, parse_store_item,
 };
 use crate::i18n::Lang;
 use crate::model::{GameRow, Tag, placeholder_name};
@@ -22,7 +22,8 @@ pub fn newest_play(owned: Option<&OwnedGame>, local: Option<&LocalPlay>) -> (u32
 /// and other languages in fallback order when it is missing or not found.
 /// GetItems in the user's region comes first for a game that Taiwan's store does not have, or no longer has.
 /// Store data and rating: when GetItems has this game only it is used, otherwise appdetails and
-/// GetAppReviews (one row never mixes the two kinds of source). Name: store, then OwnedGame.name, then `App <appid>`;
+/// GetAppReviews (one row never mixes the two kinds of source). Name: store, then OwnedGame.name, then the one Steam gives for a game that is
+/// locked out of the region, then `App <appid>`;
 /// play data: see newest_play. Fields that fail to parse are None.
 pub fn row_from_cache(
     cache: &Cache,
@@ -68,13 +69,18 @@ pub fn row_from_cache(
         })
         .unwrap_or_default();
 
+    let locked_out =
+        |of: &dyn Fn(Lang) -> Source| (stored(of).iter()).find_map(|s| locked_out_name(&s.body));
     let name = item
         .as_ref()
         .map(|s| s.name.as_str())
         .or(details.as_ref().map(|d| d.name.as_str()))
         .filter(|n| !n.is_empty())
         .or_else(|| owned.map(|o| o.name.as_str()).filter(|n| !n.is_empty()))
-        .map_or_else(|| placeholder_name(appid), str::to_owned);
+        .map(str::to_owned)
+        .or_else(|| locked_out(&Source::StoreItems))
+        .or_else(|| locked_out(&|l| Source::RegionItems(region, l)))
+        .unwrap_or_else(|| placeholder_name(appid));
     let kind = item
         .as_ref()
         .map(|s| s.kind.clone())
@@ -364,6 +370,61 @@ mod tests {
         let r = row_from_cache(&c, 620, Lang::ZhTw, Region::Tw, None, None);
         assert_eq!(r.review.map(|v| v.positive), Some(1234));
         assert_eq!(r.release_date.as_deref(), Some("2011 年 4 月 18 日")); // cjk-ok: tchinese store text from the fixture
+    }
+
+    /// Steam locks a game out of Taiwan, and gives nothing but its name: that is used when no other source has one.
+    #[test]
+    fn a_locked_out_game_has_the_name_that_steam_gives() {
+        let body = |name: &str| {
+            format!(
+                r#"{{"id":10,"success":15,"visible":false,"unvailable_for_country_restriction":true,"name":"{name}","appid":10}}"#
+            )
+        };
+        let c = Cache::open_in_memory().unwrap();
+        let row = |o: Option<&OwnedGame>| row_from_cache(&c, 10, Lang::En, Region::Tw, None, o);
+        put(&c, 10, Source::StoreItems(Lang::En), &body(""), now_secs());
+        assert_eq!(row(None).name, "App 10");
+        put(&c, 10, Source::StoreItems(Lang::De), &body(" "), now_secs());
+        put(
+            &c,
+            10,
+            Source::StoreItems(Lang::Ko),
+            &body("Ko"),
+            now_secs(),
+        );
+        assert_eq!(row(None).name, "Ko", "past languages without one");
+        put(
+            &c,
+            10,
+            Source::StoreItems(Lang::En),
+            &body("Locked"),
+            now_secs(),
+        );
+        let r = row(None);
+        assert_eq!(r.name, "Locked");
+        assert_eq!((r.kind, r.release_date, r.review), (None, None, None));
+        assert_eq!(row(Some(&owned(10, "Owned", 7, None))).name, "Owned");
+        assert_eq!(row(Some(&owned(10, "", 7, None))).name, "Locked");
+        let details = r#"{"10":{"success":true,"data":{"name":"Details"}}}"#;
+        put(&c, 10, Source::AppDetails(Lang::En), details, now_secs());
+        assert_eq!(row(Some(&owned(10, "Owned", 7, None))).name, "Details");
+    }
+
+    /// The user's region does not have the game either, and only its answer has the name.
+    #[test]
+    fn the_name_may_come_from_the_users_region() {
+        let c = Cache::open_in_memory().unwrap();
+        let src = Source::RegionItems(Region::Us, Lang::En);
+        put(
+            &c,
+            10,
+            src,
+            r#"{"id":10,"success":15,"name":"Locked"}"#,
+            now_secs(),
+        );
+        let name = |region| row_from_cache(&c, 10, Lang::En, region, None, None).name;
+        assert_eq!(name(Region::Us), "Locked");
+        assert_eq!(name(Region::Tw), "App 10");
     }
 
     /// Each source falls back by itself, past languages where the game is missing.
