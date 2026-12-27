@@ -26,7 +26,8 @@ use crate::steam::loader::{LoadKind, LocalLoad};
 use crate::t;
 use crate::tag_names::TagNames;
 use crate::worker::{
-    Job, fallback_reviews_pending, newest_play, region_item_pending, row_from_cache,
+    Job, fallback_reviews_pending, last_played_date, newest_play, region_item_pending,
+    row_from_cache,
 };
 
 pub(super) fn now_secs() -> i64 {
@@ -630,7 +631,7 @@ impl App {
                     release_date: None,
                     release_ts: None,
                     playtime_min,
-                    last_played,
+                    last_played: last_played_date(last_played),
                     achievements,
                     note,
                     my_tags,
@@ -1085,6 +1086,50 @@ mod tests {
             app.local = Source::Ready(play.map(|p| (10, p)).into_iter().collect());
             let facts = app.game_facts().unwrap();
             assert_eq!(facts[0].played, want, "{owned:?} {local:?}");
+        }
+    }
+
+    /// Steam gives 86400 for some games that were played before it kept the date: they have no date, but were played.
+    #[test]
+    fn a_last_played_time_before_steam_is_no_date() {
+        use crate::fetch::parse::parse_owned_games;
+        use crate::steam::localconfig::parse_localconfig;
+        let steam = 1_041_379_200; // 2003-01-01
+        for (time, date) in [
+            (86_400, None),
+            (steam - 1, None),
+            (steam, Some(steam)),
+            (1_700_000_000, Some(1_700_000_000)),
+        ] {
+            let owned = |time: i64| {
+                let json = format!(
+                    r#"{{"response":{{"game_count":1,"games":[{{"appid":10,"name":"G","playtime_forever":600,"rtime_last_played":{time}}}]}}}}"#
+                );
+                let games = parse_owned_games(&json).unwrap().unwrap();
+                Source::Ready(games.into_iter().map(|g| (g.appid, g)).collect())
+            };
+            let local = |time: i64| {
+                let vdf = format!(
+                    r#""UserLocalConfigStore" {{ "Software" {{ "Valve" {{ "Steam" {{ "apps" {{ "10" {{ "LastPlayed" "{time}" "Playtime" "600" }} }} }} }} }} }}"#
+                );
+                Source::Ready(parse_localconfig(&vdf).unwrap())
+            };
+            // Each source has it alone, or both do; also without a cache, which builds the row in another way.
+            for (in_owned, in_local) in [(time, 0), (0, time), (time, time)] {
+                for with_cache in [true, false] {
+                    let (mut app, _jobs, _events) = app();
+                    if !with_cache {
+                        app.cache = None;
+                    }
+                    app.owned = owned(in_owned);
+                    app.local = local(in_local);
+                    let row = app.build_row(10, 1_800_000_000).0;
+                    let case = format!("{in_owned} {in_local} {with_cache}");
+                    assert_eq!(row.last_played, date, "{case}");
+                    assert_eq!(row.playtime_min, 600);
+                    assert!(app.game_facts().unwrap()[0].played, "{case}");
+                }
+            }
         }
     }
 

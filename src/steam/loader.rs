@@ -1242,4 +1242,29 @@ mod tests {
             "a manual fetch again retries the appinfo that could not be read"
         );
     }
+
+    /// The file does not change, so only asking again tells that it is still damaged, each time.
+    #[test]
+    fn manual_reload_reports_a_damaged_appinfo_again() {
+        let root = TempRoot::new("loader-damaged-reload");
+        let rel = "appcache/appinfo.vdf";
+        root.write_bytes(rel, &crate::steam::appinfo::tests::sample_file());
+        let loader = Loader::spawn(root.0.clone(), NO_WATCH, || {}).unwrap();
+        loader.load(1, 7, LoadKind::Initial);
+        assert!(matches!(loaded(next(&loader)).app_meta, Some(Ok(_))));
+        root.write_later(rel, b"garbage", 10);
+        for n in 1..=3 {
+            loader.reload();
+            let meta = loaded(next(&loader)).app_meta;
+            assert!(
+                matches!(meta, Some(Err(SteamError::Parse(..)))),
+                "refresh {n}"
+            );
+        }
+        root.write_later(rel, &crate::steam::appinfo::tests::sample_file(), 20);
+        loader.reload();
+        assert!(matches!(loaded(next(&loader)).app_meta, Some(Ok(_))));
+        loader.reload();
+        assert!(loaded(next(&loader)).app_meta.is_none(), "read again well");
+    }
 }
