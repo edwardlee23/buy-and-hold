@@ -766,6 +766,8 @@ mod tests {
         pick(&mut rig, json!({"my_tags": "handheld"}), true);
         view(&mut rig, ViewAction::SaveAs("had it".into()));
         pick(&mut rig, json!({"my_tags": "handheld"}), false);
+        view(&mut rig, ViewAction::SaveAs("later".into()));
+        view(&mut rig, ViewAction::SaveAs("without".into()));
         pick(&mut rig, json!({"my_tags": "Deck"}), true);
         view(&mut rig, ViewAction::SaveAs("v".into()));
         assert!(rig.send(
@@ -779,10 +781,14 @@ mod tests {
         view(&mut rig, ViewAction::Switch("had it".into()));
         pick(&mut rig, json!({"my_tags_excluded": "Short"}), true);
         view(&mut rig, ViewAction::Save);
+        view(&mut rig, ViewAction::Switch("later".into()));
+        pick(&mut rig, json!({"my_tags": "Handheld"}), true);
+        view(&mut rig, ViewAction::Save);
         view(&mut rig, ViewAction::Switch("new".into()));
         assert!(rig.undo());
         assert_eq!(rig.app.visible().len(), 2);
-        assert!(rig.app.settings_dirty.is_none(), "saved");
+        let saved = crate::settings::load_settings(&rig.app.paths.settings);
+        assert_eq!(saved.views, rig.app.settings.views);
         let tags = |name: &str| {
             let views = &rig.app.settings.views;
             let filter = &views.iter().find(|v| v.name == name).unwrap().filter;
@@ -791,6 +797,8 @@ mod tests {
         assert_eq!(tags("w"), ["Deck", ""]);
         assert_eq!(tags("new"), ["Deck", ""]);
         assert_eq!(tags("chosen"), ["", "Deck"]);
+        assert_eq!(tags("later"), ["Deck", ""]);
+        assert_eq!(tags("without"), ["", ""]);
         assert_eq!(tags("had it"), ["handheld", "Short"]);
         for name in ["w", "new"] {
             view(&mut rig, ViewAction::Switch(name.into()));
