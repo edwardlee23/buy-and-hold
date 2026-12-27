@@ -187,6 +187,7 @@
     "filter.no_appinfo_or_install_data": "(appinfo와 설치 정보를 읽을 수 없어 기능, 하드웨어, 언어, “설치됨” 조건을 적용하지 않습니다)",
     "filter.price_other_region": "(가격 상한은 {currency}(으)로 설정되어 다른 상점 지역에서는 적용하지 않습니다)",
     "filter.friends_no_key": "(API 키가 없어 “친구” 조건을 적용하지 않습니다)",
+    "filter.friends_key_not_read": "(API 키를 읽지 못해 “친구” 조건을 적용하지 않습니다)",
     "filter.friends_loading": {
         "other": "(선택한 친구 {count}명의 라이브러리를 기다리는 중이며, 받을 때까지 “친구” 조건에서 제외합니다)"
     },

@@ -84,8 +84,12 @@ pub struct FilterContext<'a> {
     pub region: Region,
     /// Friends' libraries; one that was asked for and is not in it is on its way. None without an
     /// API key.
-    pub friends: Option<&'a FriendLibraries>,
+    pub friends: Option<Result<&'a FriendLibraries, KeyNotRead>>,
 }
+
+/// The API key could not be read, so there may be one.
+#[derive(Clone, Copy, Debug)]
+pub struct KeyNotRead;
 
 impl Filter {
     /// The number of active conditions in "more filters" (not counting the original unplayed,
@@ -192,7 +196,7 @@ pub fn unavailable_note(f: &Filter, ctx: &FilterContext) -> Option<String> {
 /// One that is not known is not applied, as it does not say that the friend has no games;
 /// friends_notes says so.
 pub(crate) fn friends_libraries<'a>(f: &Filter, ctx: &FilterContext<'a>) -> Vec<&'a HashSet<u32>> {
-    let Some(known) = ctx.friends else {
+    let Some(Ok(known)) = ctx.friends else {
         return Vec::new();
     };
     let library = |id| match known.get(id).and_then(Source::value) {
@@ -208,8 +212,10 @@ fn friends_notes(f: &Filter, ctx: &FilterContext) -> Vec<String> {
     if f.friends.is_empty() {
         return Vec::new();
     }
-    let Some(known) = ctx.friends else {
-        return vec![t!("filter.friends_no_key")];
+    let known = match ctx.friends {
+        Some(Ok(known)) => known,
+        Some(Err(KeyNotRead)) => return vec![t!("filter.friends_key_not_read")],
+        None => return vec![t!("filter.friends_no_key")],
     };
     let [mut loading, mut private, mut failed, mut not_kept] = [0; 4];
     for id in &f.friends {
@@ -620,7 +626,7 @@ mod tests {
     fn with_friends(picked: &[u32], known: Option<&FriendLibraries>) -> (Vec<u32>, String) {
         let (rows, _, _) = sample();
         let ctx = FilterContext {
-            friends: known,
+            friends: known.map(Ok),
             ..Default::default()
         };
         let f = Filter {

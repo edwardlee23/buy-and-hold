@@ -843,12 +843,10 @@ fn write_data(
         &owned(&mut lib.games.iter(), &dlc),
     )?;
     for f in &lib.friends {
-        let body = owned(
-            &mut lib.games.iter().filter(|g| f.games.contains(&g.appid)),
-            &[],
-        );
+        let games = lib.games.iter().map(|g| g.appid);
+        let games: Vec<u32> = games.filter(|id| f.games.contains(id)).collect();
         cache
-            .put_friend_ok(f.accountid, &body, now)
+            .put_friend_ok(f.accountid, &parse::library_to_keep(Some(&games)), now)
             .map_err(|e| e.to_string())?;
     }
     let friends: Vec<parse::Friend> = (lib.friends.iter())

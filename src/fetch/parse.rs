@@ -527,6 +527,17 @@ pub fn parse_owned_games(json: &str) -> Result<Option<Vec<OwnedGame>>, FetchErro
     Ok(Some(list))
 }
 
+/// The app ids of a friend's library as the cache keeps them, None for one that is not public. Steam's
+/// reply also tells how much the friend plays, which is nobody's business.
+pub fn library_to_keep(library: Option<&[u32]>) -> String {
+    serde_json::to_string(&library).unwrap_or_default()
+}
+
+/// The library that the cache kept.
+pub fn kept_library(json: &str) -> Result<Option<Vec<u32>>, FetchError> {
+    serde_json::from_value(parse_json(json)?).map_err(|_| missing("appid"))
+}
+
 /// One friend of an account. That is all the app keeps of what Steam tells about them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Friend {
@@ -615,7 +626,23 @@ fn person_name(s: &str) -> String {
     let text: String = s.chars().filter(|c| !directs(*c)).collect();
     let words = text.split(|c: char| c.is_whitespace() || c.is_control());
     let words: Vec<&str> = words.filter(|w| !w.is_empty()).collect();
-    words.join(" ").chars().take(MAX_NAME_CHARS).collect()
+    let name: String = words.join(" ").chars().take(MAX_NAME_CHARS).collect();
+    match name.chars().any(shows) {
+        true => name,
+        false => String::new(),
+    }
+}
+
+/// Whether a character draws anything. Those that do not are Unicode's default ignorable ones, and
+/// the empty braille pattern.
+fn shows(c: char) -> bool {
+    !matches!(c,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+        | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}'
+        | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{1bca0}'..='\u{1bca3}'
+        | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+        && !c.is_whitespace()
 }
 
 /// Reply of GetNumberOfCurrentPlayers: the number of players in the game now. None when Steam has
@@ -1579,6 +1606,29 @@ mod tests {
         );
         for bad in ["", "{}", r#"{"response":{}}"#] {
             assert!(parse_player_names(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// Such a name would be an empty line in the menu.
+    #[test]
+    fn a_name_that_shows_nothing_is_no_name() {
+        let hidden = "\u{200b}".repeat(MAX_NAME_CHARS) + "x";
+        for (name, want) in [
+            ("\u{3164}", ""),
+            ("\u{200b}", ""),
+            ("\u{2800}", ""),
+            ("\u{ad} \u{34f}\u{115f}\u{1160}", ""),
+            (
+                "\u{17b4}\u{17b5}\u{180b}\u{180f}\u{200f}\u{2060}\u{206f}",
+                "",
+            ),
+            ("\u{fe00}\u{fe0f}\u{feff}\u{ffa0}\u{fff0}\u{fffb}", ""),
+            ("\u{1bca0}\u{1bca3}\u{1d173}\u{1d17a}\u{e0000}\u{e0fff}", ""),
+            (hidden.as_str(), ""),
+            ("a\u{200d}b", "a\u{200d}b"),
+            ("\u{2801}", "\u{2801}"),
+        ] {
+            assert_eq!(person_name(name), want, "{name:?}");
         }
     }
 

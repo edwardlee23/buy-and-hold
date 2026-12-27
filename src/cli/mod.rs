@@ -990,7 +990,9 @@ fn show(
     let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
     let mut fields: Vec<Vec<String>> = Vec::new();
     let mut field = |label: String, value: String| fields.push(vec![label, value]);
-    for f in details["fields"].as_array().into_iter().flatten() {
+    let shown = details["fields"].as_array().into_iter().flatten();
+    // Friends are other people, and an output may be kept.
+    for f in shown.filter(|f| f["id"] != "friends") {
         field(text(&f["label"]), text(&f["value"]));
     }
     if let Some(target) = row.target {

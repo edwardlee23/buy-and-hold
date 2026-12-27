@@ -7,7 +7,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use crate::fetch::parse::parse_players;
+use crate::fetch::parse::{library_to_keep, parse_owned_games, parse_players};
 use crate::i18n::Lang;
 use crate::region::Region;
 use crate::system;
@@ -354,7 +354,7 @@ impl Cache {
                 appid INTEGER PRIMARY KEY,
                 failed_at INTEGER NOT NULL
             );
-            -- Friends' game libraries for the friends condition (raw GetOwnedGames replies), keyed by 32-bit accountid.
+            -- Friends' game libraries (parse::library_to_keep), keyed by 32-bit accountid.
             CREATE TABLE IF NOT EXISTS friend_games (
                 accountid INTEGER PRIMARY KEY,
                 body TEXT NULL,
@@ -365,6 +365,7 @@ impl Cache {
             -- appinfo since 2026-12-07; the present one is called game_news) and the SteamSpy source (replaced by official tag IDs) are no longer read; delete them so they take no space.
             DELETE FROM entries WHERE source IN ('reviews', 'news', 'steamspy');",
         )?;
+        reduce_libraries(&conn)?;
         Ok(Cache {
             conn,
             _leftovers: None,
@@ -570,15 +571,16 @@ impl Cache {
         Ok(())
     }
 
-    /// Deletes the owned lists and the friend lists of every account (the API key that fetched them
-    /// was deleted).
+    /// Deletes the owned lists of every account and what is known about friends (the API key that
+    /// fetched them was deleted).
     pub fn remove_key_lists(&self) -> rusqlite::Result<()> {
         self.remove_lists(OWNED_PREFIX)?;
-        self.remove_friend_lists()
+        self.remove_friends()
     }
 
-    /// Deletes the friend lists of every account.
-    pub fn remove_friend_lists(&self) -> rusqlite::Result<()> {
+    /// Deletes the friend lists of every account and the friends' libraries, failures included.
+    pub fn remove_friends(&self) -> rusqlite::Result<()> {
+        self.conn.execute("DELETE FROM friend_games", ())?;
         self.remove_lists(FRIENDS_PREFIX)
     }
 
@@ -712,7 +714,7 @@ impl Cache {
         Ok(body.flatten())
     }
 
-    /// Writes a friend game library reply and clears the failure record.
+    /// Writes a friend game library (parse::library_to_keep) and clears the failure record.
     pub fn put_friend_ok(&self, accountid: u32, body: &str, now: i64) -> rusqlite::Result<()> {
         self.conn.execute(
             "INSERT INTO friend_games (accountid, body, fetched_at, failed_at)
@@ -748,6 +750,32 @@ impl Cache {
             .execute("DELETE FROM thumb_failures WHERE appid = ?1", (appid,))?;
         Ok(())
     }
+}
+
+/// Up to version 1.5.0 Steam's whole replies were kept as friends' libraries, with the time they
+/// played. Only what library_to_keep keeps stays of them.
+fn reduce_libraries(conn: &Connection) -> rusqlite::Result<()> {
+    let replies: Vec<(i64, String)> = conn
+        .prepare("SELECT accountid, body FROM friend_games WHERE body LIKE '{%'")?
+        .query_map((), |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (accountid, reply) in replies {
+        let kept = parse_owned_games(&reply).ok().map(|games| {
+            let ids = games.map(|games| games.iter().map(|g| g.appid).collect::<Vec<_>>());
+            library_to_keep(ids.as_deref())
+        });
+        match kept {
+            Some(body) => conn.execute(
+                "UPDATE friend_games SET body = ?2 WHERE accountid = ?1",
+                (accountid, body),
+            )?,
+            None => conn.execute(
+                "DELETE FROM friend_games WHERE accountid = ?1",
+                (accountid,),
+            )?,
+        };
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -863,7 +891,10 @@ mod tests {
                 c.put_ok(0, source, "x", 1_000).unwrap();
             }
             c.put_ok(10, Source::Players, "x", 1_000).unwrap();
+            c.put_friend_ok(111, "[1]", 1_000).unwrap();
+            c.put_friend_failed(222, 1_000).unwrap();
         };
+        let libraries = || [111, 222].map(|id| c.get_friend(id, 1_000).unwrap());
         let left = || {
             [
                 (0, Source::Friends(1)),
@@ -877,11 +908,46 @@ mod tests {
         let at = |t| c.get(0, Source::Friends(1), 1_000 + t).unwrap();
         assert_eq!(at(DAY - 1), Cached::Fresh("x".into()));
         assert_eq!(at(DAY), Cached::Stale("x".into()));
-        c.remove_friend_lists().unwrap();
+        c.remove_friends().unwrap();
         assert_eq!(left(), [false, false, true, true]);
+        assert_eq!(libraries(), [Cached::Missing, Cached::Missing]);
         fill();
         c.remove_key_lists().unwrap();
         assert_eq!(left(), [false, false, false, true]);
+        assert_eq!(libraries(), [Cached::Missing, Cached::Missing]);
+    }
+
+    /// Up to version 1.5.0 Steam's whole reply was kept, with the time somebody played.
+    #[test]
+    fn libraries_kept_by_older_versions_are_reduced() {
+        let (dir, path) = dir_with_cache("libraries", b"");
+        let c = Cache::open(&path).unwrap();
+        let reply = r#"{"response":{"game_count":2,"games":[{"appid":40,"playtime_forever":5,"rtime_last_played":1700000000},{"appid":60}]}}"#;
+        for (id, body) in [
+            (1, reply),
+            (2, r#"{"response":{}}"#),
+            (3, r#"{"response":{"game_count":0}}"#),
+            (4, r#"{"cut off"#),
+            (5, "[7]"),
+        ] {
+            c.put_friend_ok(id, body, 1_000).unwrap();
+        }
+        drop(c);
+        for _ in 0..2 {
+            let c = Cache::open(&path).unwrap();
+            let fresh = |body: &str| Cached::Fresh(body.into());
+            assert_eq!(
+                [1, 2, 3, 4, 5].map(|id| c.get_friend(id, 1_000 + DAY - 1).unwrap()),
+                [
+                    fresh("[40,60]"),
+                    fresh("null"),
+                    fresh("[]"),
+                    Cached::Missing,
+                    fresh("[7]")
+                ]
+            );
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

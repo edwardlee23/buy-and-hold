@@ -187,6 +187,7 @@
     "filter.no_appinfo_or_install_data": "（appinfo 讀不到，功能與硬體、語言條件暫不套用；安裝資料讀不到，「已安裝」條件暫不套用）",
     "filter.price_other_region": "（價格上限是以{currency}設定的，在其他商店地區暫不套用）",
     "filter.friends_no_key": "（沒有 API key，「好友」條件暫不套用）",
+    "filter.friends_key_not_read": "（讀不到 API key，「好友」條件暫不套用）",
     "filter.friends_loading": {
         "other": "（等待 {count} 位所選好友的遊戲庫，抓到之前「好友」條件先略過）"
     },
