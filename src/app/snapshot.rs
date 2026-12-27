@@ -15,7 +15,9 @@ use super::menus::{
 };
 use super::my_tags::MyTag;
 use super::score_options::{addable_tags, preset_id, preset_label};
-use crate::filter::{FEATURE_OPTIONS, FilterContext, LANGUAGE_OPTIONS, Label, unavailable_note};
+use crate::filter::{
+    FEATURE_OPTIONS, FilterContext, KeyNotRead, LANGUAGE_OPTIONS, Label, unavailable_note,
+};
 use crate::i18n::{self, Lang, LangChoice};
 use crate::model::{Filter, GameRow, NoteStatus, SortField, Tag, filter_rows};
 use crate::region::Region;
@@ -255,7 +257,13 @@ impl App {
             installed: self.installed.value(),
             region: self.settings.region,
             // While the key store has not answered yet, they wait for it.
-            friends: (self.key.value().is_some() || self.key.is_loading()).then_some(&self.friends),
+            friends: match self.key_problem() {
+                Some(_) => Some(Err(KeyNotRead)),
+                None if self.key.value().is_some() || self.key.is_loading() => {
+                    Some(Ok(&self.friends))
+                }
+                None => None,
+            },
         }
     }
 

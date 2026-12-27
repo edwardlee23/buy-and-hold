@@ -191,6 +191,7 @@
     "filter.no_appinfo_or_install_data": "(appinfo and the install data cannot be read, so the feature, hardware, language and “Installed” filters are not applied)",
     "filter.price_other_region": "(The price limit was set in {currency}, so it is not applied in another store region)",
     "filter.friends_no_key": "(Without an API key the “Friends” filter is not applied)",
+    "filter.friends_key_not_read": "(The API key could not be read, so the “Friends” filter is not applied)",
     "filter.friends_loading": {
         "one": "(Waiting for the library of {count} chosen friend; until it is here, the “Friends” filter leaves it out)",
         "other": "(Waiting for the libraries of {count} chosen friends; until they are here, the “Friends” filter leaves them out)"

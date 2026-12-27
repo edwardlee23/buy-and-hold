@@ -627,11 +627,19 @@ pub mod testing {
     pub struct FakeTransport {
         routes: Rc<RefCell<Vec<(String, Reply)>>>,
         pub calls: Rc<RefCell<Vec<String>>>,
+        during: Rc<RefCell<Option<During>>>,
     }
+
+    type During = Box<dyn Fn(&str)>;
 
     impl FakeTransport {
         pub fn route(&self, url_part: &str, reply: Reply) {
             self.routes.borrow_mut().push((url_part.to_string(), reply));
+        }
+
+        /// Runs this during every request from now on, with its URL: what happens meanwhile.
+        pub fn during(&self, f: impl Fn(&str) + 'static) {
+            *self.during.borrow_mut() = Some(Box::new(f));
         }
 
         /// Number of requests whose URL contains url_part.
@@ -647,6 +655,9 @@ pub mod testing {
     impl Transport for FakeTransport {
         fn get(&mut self, url: &str) -> Result<RawResponse, FetchError> {
             self.calls.borrow_mut().push(url.to_string());
+            if let Some(during) = &*self.during.borrow() {
+                during(url);
+            }
             let reply = self
                 .routes
                 .borrow()

@@ -183,6 +183,7 @@
     "filter.no_appinfo_or_install_data": "（appinfo とインストール情報を読み取れないため、機能・ハードウェア、言語、「インストール済み」の条件は適用していません）",
     "filter.price_other_region": "（価格の上限は{currency}で設定されているため、ほかのストア地域では適用しません）",
     "filter.friends_no_key": "（API キーがないため、「フレンド」の条件は適用していません）",
+    "filter.friends_key_not_read": "（API キーを読み取れなかったため、「フレンド」の条件は適用していません）",
     "filter.friends_loading": {
         "other": "（選択したフレンド {count} 人のライブラリを待っています。届くまで「フレンド」の条件から外しています）"
     },

@@ -191,6 +191,7 @@
     "filter.no_appinfo_or_install_data": "(appinfo und die Installationsdaten sind nicht lesbar, daher gelten die Filter für Funktionen, Hardware, Sprachen und „Installiert“ nicht)",
     "filter.price_other_region": "(Die Preisgrenze wurde in {currency} festgelegt und gilt daher nicht in einer anderen Shop-Region)",
     "filter.friends_no_key": "(Ohne API-Schlüssel gilt der Filter „Freunde“ nicht)",
+    "filter.friends_key_not_read": "(Der API-Schlüssel konnte nicht gelesen werden, deshalb gilt der Filter „Freunde“ nicht)",
     "filter.friends_loading": {
         "one": "(Warten auf die Bibliothek von {count} ausgewählten Freund; bis sie da ist, lässt der Filter „Freunde“ sie aus)",
         "other": "(Warten auf die Bibliotheken von {count} ausgewählten Freunden; bis sie da sind, lässt der Filter „Freunde“ sie aus)"

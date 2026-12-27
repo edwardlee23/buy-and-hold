@@ -71,10 +71,10 @@ impl App {
         }
     }
 
-    /// Another key: what the one before could see says nothing about it.
+    /// Another key: what the one before could see, the libraries too, says nothing about it.
     pub(super) fn forget_friend_list(&mut self) {
         self.friend_list = Source::NotLoaded;
-        if let Some(Err(e)) = self.cache.as_ref().map(Cache::remove_friend_lists) {
+        if let Some(Err(e)) = self.cache.as_ref().map(Cache::remove_friends) {
             self.push_error(t!("cache.not_written", error = e));
         }
     }
@@ -176,6 +176,9 @@ impl App {
     fn friend_list_note(&self) -> Option<String> {
         if self.current_account().is_none() {
             return Some(t!("notes.no_account"));
+        }
+        if let Some(problem) = self.key_problem() {
+            return Some(problem);
         }
         // While the key store has not answered yet, the list waits for it.
         if self.key.value().is_none() && !self.key.is_loading() {
@@ -375,6 +378,61 @@ mod tests {
         assert_eq!(asked(&jobs).0, 0, "no account to ask about");
     }
 
+    /// A key that could not be read may well be there: neither the filter nor its menu says that
+    /// there is none. Without any store there is none.
+    #[test]
+    fn a_key_that_could_not_be_read_is_not_said_to_be_missing() {
+        with_lang(Lang::En, || {
+            let (mut app, _jobs, _ev) = app();
+            pick(&mut app, ADA, true);
+            app.key = Source::failed("locked");
+            let said = |app: &App| {
+                let ui = serde_json::to_value(app.ui()).unwrap();
+                let note = ui["note"].as_str().unwrap().to_owned();
+                (note, app.friend_menu().note.unwrap())
+            };
+            let (note, menu) = said(&app);
+            assert!(note.contains("The API key could not be read, so"), "{note}");
+            assert_eq!(menu, "Could not read the API key: locked");
+            app.key_store_missing = true;
+            let (note, menu) = said(&app);
+            assert!(note.contains("Without an API key"), "{note}");
+            assert!(menu.contains("need a Steam Web API key"), "{menu}");
+        });
+    }
+
+    /// A library that comes when neither the filter nor a collection has the friend any more: after
+    /// a switch of accounts, or once the friend is not picked any more.
+    #[test]
+    fn a_library_that_nothing_asks_for_any_more_is_not_taken() {
+        let (mut app, jobs, ev) = app();
+        app.accounts.push(crate::steam::paths::Account {
+            steamid64: 2,
+            account_id: 2,
+            persona_name: String::new(),
+            most_recent: false,
+        });
+        add_collection(&mut app, friend_col("uc-f"));
+        app.request_friends(false);
+        assert_eq!(asked(&jobs).1, [[111]]);
+        act(&mut app, json!({"type": "account", "id": 2}));
+        for result in [
+            FriendResult::Owned(vec![1]),
+            FriendResult::Failed("x".into()),
+        ] {
+            library_came(&mut app, &ev, 111, result);
+            assert_eq!(app.friends_with(1), None);
+            assert!(app.friends.is_empty() && app.errors.lines().is_empty());
+        }
+        pick(&mut app, ADA, true);
+        pick(&mut app, ADA, false);
+        asked(&jobs);
+        library_came(&mut app, &ev, ADA, FriendResult::Owned(vec![1]));
+        assert_eq!(app.friends_with(1), None);
+        pick(&mut app, ADA, true);
+        assert_eq!(asked(&jobs).1, [[ADA]], "asked for again, not awaited");
+    }
+
     /// Only the library of a picked friend is asked for, and only once.
     #[test]
     fn picking_a_friend_asks_for_that_library_only() {
@@ -541,6 +599,9 @@ mod tests {
             let (mut app, jobs, ev) = app();
             FakeKeyStore::install(&mut app);
             keep(&app, &[(ADA, "Ada")]);
+            let library = |app: &App| app.cache.as_ref().unwrap().friend_body(ADA).unwrap();
+            let cache = app.cache.as_ref().unwrap();
+            cache.put_friend_ok(ADA, "[1]", 1).unwrap();
             app.load_friend_list();
             pick(&mut app, ADA, true);
             library_came(&mut app, &ev, ADA, FriendResult::Owned(vec![1]));
@@ -553,6 +614,7 @@ mod tests {
             }
             assert_eq!(app.friend_list.value(), None);
             assert_eq!(kept(&app), None);
+            assert_eq!(library(&app), None);
             assert_eq!(app.friends_with(1), None);
             assert_eq!(app.settings.filter.friends, [ADA], "the choice stays");
             assert_eq!(options(&app)[0].0, "222");
