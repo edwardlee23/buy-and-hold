@@ -18,12 +18,22 @@ pub fn newest_play(owned: Option<&OwnedGame>, local: Option<&LocalPlay>) -> (u32
     (owned.0.max(local.0), owned.1.max(local.1))
 }
 
+/// 2003-01-01, the year Steam came out.
+const STEAM_START: i64 = 1_041_379_200;
+
+/// The last played time of newest_play as a date to show and sort by. For some games that were played long ago
+/// Steam gives a time in January 1970 in place of the date it does not have. Such a game was played all the same,
+/// so only the row drops the time, and the rules that ask whether it was played do not.
+pub fn last_played_date(last_played: Option<i64>) -> Option<i64> {
+    last_played.filter(|&t| t >= STEAM_START)
+}
+
 /// Builds one row from the cache. Stale or recently failed sources still use the content stored before. Every source uses the content in lang first,
 /// and other languages in fallback order when it is missing or not found.
 /// GetItems in the user's region comes first for a game that Taiwan's store does not have, or no longer has.
 /// Store data and rating: when GetItems has this game only it is used, otherwise appdetails and
 /// GetAppReviews (one row never mixes the two kinds of source). Name: store, then OwnedGame.name, then `App <appid>`;
-/// play data: see newest_play. Fields that fail to parse are None.
+/// play data: see newest_play and last_played_date. Fields that fail to parse are None.
 pub fn row_from_cache(
     cache: &Cache,
     appid: u32,
@@ -103,7 +113,7 @@ pub fn row_from_cache(
         release_date,
         release_ts,
         playtime_min,
-        last_played,
+        last_played: last_played_date(last_played),
         // Achievements come from the local stats files; price and wishlist exist only for wishlist rows: the UI fills them all in.
         achievements: None,
         // Notes come from notes.sqlite; the UI fills them in.
@@ -144,7 +154,7 @@ mod tests {
         let c = portal_cache();
         let play = LocalPlay {
             playtime_min: 30,
-            last_played: Some(5),
+            last_played: Some(1_400_000_000),
         };
         let r = row_from_cache(&c, 620, Lang::ZhTw, Region::Tw, Some(&play), None);
         assert_eq!(r.appid, 620);
@@ -165,7 +175,7 @@ mod tests {
             "2011-04-18"
         );
         assert_eq!(r.playtime_min, 30);
-        assert_eq!(r.last_played, Some(5));
+        assert_eq!(r.last_played, Some(1_400_000_000));
     }
 
     #[test]
@@ -173,7 +183,7 @@ mod tests {
         let c = portal_cache();
         let play = LocalPlay {
             playtime_min: 30,
-            last_played: Some(5),
+            last_played: Some(1_400_000_000),
         };
         let o = owned(620, "Portal 2 (owned)", 999, Some(1_700_000_000));
         let r = row_from_cache(&c, 620, Lang::ZhTw, Region::Tw, Some(&play), Some(&o));
@@ -188,12 +198,12 @@ mod tests {
         let c = Cache::open_in_memory().unwrap();
         let play = LocalPlay {
             playtime_min: 30,
-            last_played: Some(5),
+            last_played: Some(1_400_000_000),
         };
         let o = owned(10, "X", 0, None);
         let r = row_from_cache(&c, 10, Lang::ZhTw, Region::Tw, Some(&play), Some(&o));
         assert_eq!(r.playtime_min, 30);
-        assert_eq!(r.last_played, Some(5));
+        assert_eq!(r.last_played, Some(1_400_000_000));
     }
 
     #[test]
@@ -226,11 +236,11 @@ mod tests {
         let c = Cache::open_in_memory().unwrap();
         let play = LocalPlay {
             playtime_min: 180,
-            last_played: Some(9000),
+            last_played: Some(1_600_000_000),
         };
-        let o = owned(10, "X", 60, Some(1000));
+        let o = owned(10, "X", 60, Some(1_400_000_000));
         let r = row_from_cache(&c, 10, Lang::ZhTw, Region::Tw, Some(&play), Some(&o));
-        assert_eq!((r.playtime_min, r.last_played), (180, Some(9000)));
+        assert_eq!((r.playtime_min, r.last_played), (180, Some(1_600_000_000)));
     }
 
     #[test]

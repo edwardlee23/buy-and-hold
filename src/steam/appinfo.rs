@@ -907,7 +907,7 @@ impl AppInfoReader {
         if before.single_file() {
             self.shards.clear();
             let result = load_app_meta(root);
-            self.failed = matches!(result, Err(SteamError::Io(..)));
+            self.failed = result.is_err();
             return result;
         }
         let dir = shard_dir(root);

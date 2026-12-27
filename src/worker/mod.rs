@@ -43,7 +43,7 @@ use players::{GameList, LISTS};
 use report::{ErrorKind, ServerErrors};
 
 pub use queue::JobQueue;
-pub use row::{newest_play, row_from_cache};
+pub use row::{last_played_date, newest_play, row_from_cache};
 pub use source::{
     fallback_reviews_pending, not_in_taiwan, other_region_asked, region_item_pending,
 };
