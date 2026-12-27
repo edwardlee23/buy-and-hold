@@ -1869,9 +1869,9 @@ fn show_tells_nothing_about_friends() {
         for args in [&["show", "10"][..], &["show", "10", "--json"]] {
             let run = pc.bnh(args);
             assert_eq!(run.code, 0, "{}", run.err);
-            for secret in ["Ada", "222", "Friends"] {
-                let said = run.out.contains(secret) || run.err.contains(secret);
-                assert!(!said, "{secret}: {}{}", run.out, run.err);
+            for about in ["Ada", "222", "Friends"] {
+                let said = run.out.contains(about) || run.err.contains(about);
+                assert!(!said, "{about}: {}{}", run.out, run.err);
             }
         }
     }
