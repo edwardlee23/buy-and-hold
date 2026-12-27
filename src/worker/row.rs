@@ -33,7 +33,7 @@ pub fn last_played_date(last_played: Option<i64>) -> Option<i64> {
 /// GetItems in the user's region comes first for a game that Taiwan's store does not have, or no longer has.
 /// Store data and rating: when GetItems has this game only it is used, otherwise appdetails and
 /// GetAppReviews (one row never mixes the two kinds of source). Name: store, then OwnedGame.name, then `App <appid>`;
-/// play data: see newest_play and last_played_date. Fields that fail to parse are None.
+/// play data: see newest_play. Fields that fail to parse are None.
 pub fn row_from_cache(
     cache: &Cache,
     appid: u32,
