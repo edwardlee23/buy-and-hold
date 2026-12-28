@@ -45,6 +45,9 @@ pub(super) enum What {
         to: String,
         before: FilterTags,
         after: FilterTags,
+        /// The view that the current filter was taken from since; None while it is still the
+        /// filter of the renaming.
+        chosen: Option<String>,
     },
     Deleted {
         name: String,
@@ -191,16 +194,27 @@ impl App {
             .collect()
     }
 
-    /// Gives the filter and the views the old name of a renamed tag again. One whose tags are still
-    /// as the rename left them gets exactly those from before. In the others, changed or saved
-    /// since, the new name is replaced, as no game has that tag any more. One that named the new tag
-    /// already, such as another account's, keeps it; a view renamed since is not recognized as one.
+    /// Remembers that the current filter is now that of the active view, not the one from before.
+    pub(super) fn filter_from_view(&mut self) {
+        for step in &mut self.undo {
+            if let What::Renamed { chosen, .. } = &mut step.what {
+                chosen.clone_from(&self.settings.active_view);
+            }
+        }
+    }
+
+    /// Gives the filter and the views the old name of a renamed tag again. A filter taken from a
+    /// view since is treated as that view. One whose tags are still as the rename left them gets
+    /// exactly those from before. In the others, changed or saved since, the new name is replaced,
+    /// as no game has that tag any more. One that named the new tag already, such as another
+    /// account's, keeps it; a view renamed since is not recognized as one.
     fn restore_filter_tags(&mut self, step: &What) {
         let What::Renamed {
             from,
             to,
             before,
             after,
+            chosen,
         } = step
         else {
             return;
@@ -208,7 +222,8 @@ impl App {
         let mut changed = false;
         let views = self.settings.views.iter_mut();
         let views = views.map(|v| (Some(&v.name), &mut v.filter));
-        for (view, filter) in std::iter::once((None, &mut self.settings.filter)).chain(views) {
+        let current = (chosen.as_ref(), &mut self.settings.filter);
+        for (view, filter) in std::iter::once(current).chain(views) {
             let known = (before.iter().zip(after))
                 .find(|((name, _), _)| name.as_ref() == view)
                 .map(|((_, old), (_, new))| (old, new));
@@ -847,6 +862,53 @@ mod tests {
         for name in ["w", "new"] {
             view(&mut rig, ViewAction::Switch(name.into()));
             assert_eq!(rig.app.visible().len(), 2, "{name}");
+        }
+    }
+
+    /// The filter that a view brought is that of the view, also when its tags are those that the
+    /// renaming left.
+    #[test]
+    fn undoing_a_rename_keeps_to_the_view_chosen_since() {
+        let pick = |rig: &mut Rig, item: Value, on: bool| {
+            assert!(rig.send(json!({"type": "filter_item", "item": item, "on": on})));
+        };
+        let view = |rig: &mut Rig, action: ViewAction| {
+            assert!(rig.app.act(Action::View { action }).ok);
+        };
+        let switch = |name: &str| ViewAction::Switch(name.into());
+        // The view at the renaming, what is chosen after it, and the tag of the filter at the end.
+        for (at_first, chosen, want) in [
+            ("v", vec![], "Deck"),
+            ("v", vec![switch("other")], "Handheld"),
+            ("v", vec![switch("other"), switch("v")], "Deck"),
+            ("other", vec![ViewAction::Revert], "Handheld"),
+        ] {
+            let mut rig = Rig::new("view-chosen");
+            pick(&mut rig, json!({"my_tags": "Handheld"}), true);
+            view(&mut rig, ViewAction::SaveAs("other".into()));
+            pick(&mut rig, json!({"my_tags": "Handheld"}), false);
+            pick(&mut rig, json!({"my_tags": "Deck"}), true);
+            view(&mut rig, ViewAction::SaveAs("v".into()));
+            view(&mut rig, switch(at_first));
+            if at_first == "other" {
+                pick(&mut rig, json!({"my_tags": "Handheld"}), false);
+                pick(&mut rig, json!({"my_tags": "Deck"}), true);
+            }
+            // Two steps: the choice of a view counts for the older one too.
+            for (from, to) in [("Deck", "Handheld"), ("Short", "Brief")] {
+                assert!(
+                    rig.send(
+                        json!({"type": "rename_my_tag", "account": 1, "from": from, "to": to})
+                    )
+                );
+            }
+            for action in chosen.clone() {
+                view(&mut rig, action);
+            }
+            assert!(rig.undo() && rig.undo());
+            let s = &rig.app.settings;
+            assert_eq!(s.filter.my_tags, [want], "{at_first}, then {chosen:?}");
+            assert!(!s.view_modified(), "{at_first}, then {chosen:?}");
         }
     }
 

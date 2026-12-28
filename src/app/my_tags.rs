@@ -82,6 +82,7 @@ impl App {
             to: to.trim().to_string(),
             before: filters,
             after: self.filter_tags(),
+            chosen: None,
         };
         self.record(replaced, what);
         true

@@ -18,6 +18,7 @@ impl App {
     /// and says why, but does not rewrite the view itself. Returns false when the action is refused (a duplicate name, say).
     pub(super) fn apply_view(&mut self, action: ViewAction) -> bool {
         let before = self.settings.collection.clone();
+        let loads_filter = matches!(action, ViewAction::Switch(_) | ViewAction::Revert);
         match self.settings.view_action(action) {
             Err(msg) => {
                 self.push_error(msg);
@@ -25,6 +26,9 @@ impl App {
             }
             Ok(changed) => {
                 self.mark_dirty();
+                if loads_filter {
+                    self.filter_from_view();
+                }
                 if !changed {
                     return true;
                 }
