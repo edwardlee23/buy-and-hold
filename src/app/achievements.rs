@@ -15,7 +15,7 @@ use crate::fetch::parse::{
 };
 use crate::i18n::{Lang, lang};
 use crate::steam::SteamError;
-use crate::steam::achievements::{Achievement, Achievements, load_achievement_list};
+use crate::steam::achievements::{Achievement, Progress, load_achievement_list};
 use crate::t;
 use crate::worker::{Job, newest_play};
 
@@ -149,6 +149,20 @@ impl App {
         cached.unwrap_or_default()
     }
 
+    /// The achievements of a game: those of the local files, or else what the API returned.
+    pub(super) fn progress_of(&self, appid: u32) -> Option<&Progress> {
+        let local = self.achievements.value().and_then(|m| m.get(&appid));
+        local.or_else(|| self.api_achievements.get(&appid))
+    }
+
+    /// The achievements of every game that has some and whose are known, each game once.
+    pub(super) fn all_progress(&self) -> impl Iterator<Item = (u32, &Progress)> {
+        let local = self.achievements.value();
+        let only_api = move |(id, _): &(&u32, _)| local.is_none_or(|m| !m.contains_key(id));
+        let api = self.api_achievements.iter().filter(only_api);
+        (local.into_iter().flatten().chain(api)).map(|(id, progress)| (*id, progress))
+    }
+
     /// When the rates in the cache were fetched (Unix seconds); it changes when new ones arrive.
     pub(super) fn achievement_rates_at(&self, appid: u32) -> Option<i64> {
         let cache = self.cache.as_ref()?;
@@ -242,7 +256,7 @@ impl App {
                     .collect();
                 self.api_achievements = newest
                     .into_iter()
-                    .filter_map(|(appid, list)| Some((appid, Achievements::of(&list)?)))
+                    .filter_map(|(appid, list)| Some((appid, Progress::of(&list)?)))
                     .collect();
             }
             Err(e) => self.push_error(t!("cache.not_read", error = e)),
@@ -254,7 +268,7 @@ impl App {
         &mut self,
         accountid: u32,
         appid: u32,
-        done: Option<Achievements>,
+        done: Option<Progress>,
     ) -> bool {
         let current = self.current_account().map(|a| a.account_id);
         if current != Some(accountid) || self.key.value().is_none() {
@@ -280,6 +294,7 @@ mod tests {
     use crate::fetch::parse::OwnedGame;
     use crate::i18n::{Lang, with_lang};
     use crate::state::{Reason, Source};
+    use crate::steam::achievements::Achievements;
     use crate::steam::achievements::stats_dir;
     use crate::steam::achievements::tests::{Kv, TempRoot, encode, list_schema, list_user};
     use crate::worker::Event;
@@ -567,7 +582,7 @@ mod tests {
     #[test]
     fn asks_only_for_played_games_without_local_data() {
         let (mut app, jobs, ev) = app();
-        app.achievements = Source::Ready([(1, DONE)].into());
+        app.achievements = Source::Ready([(1, DONE.into())].into());
         let games = [
             owned(1, 60, None),
             owned(2, 60, None),
@@ -597,7 +612,7 @@ mod tests {
     fn force_update_asks_again_only_when_api_is_used() {
         let (mut app, jobs, _ev) = app();
         app.owned = Source::Ready([owned(1, 60, None), owned(2, 60, None)].into());
-        app.achievements = Source::Ready([(1, DONE)].into());
+        app.achievements = Source::Ready([(1, DONE.into())].into());
         app.act(Action::Force { id: 1 });
         assert_eq!(asked(&jobs), []);
         app.act(Action::Force { id: 2 });
@@ -638,7 +653,7 @@ mod tests {
             unlocked: 2,
             total: 2,
         };
-        app.achievements = Source::Ready([(1, local)].into());
+        app.achievements = Source::Ready([(1, local.into())].into());
         app.rebuild_all(false);
         let send = |accountid, appid, done| {
             ev.send(Event::Achievements {
@@ -655,8 +670,8 @@ mod tests {
                 .unwrap()
                 .achievements
         };
-        send(1, 1, Some(DONE));
-        send(1, 2, Some(DONE));
+        send(1, 1, Some(DONE.into()));
+        send(1, 2, Some(DONE.into()));
         app.handle_events();
         assert_eq!(shown(&app, 1), Some(local));
         assert_eq!(shown(&app, 2), Some(DONE));
@@ -825,7 +840,7 @@ mod tests {
         assert_eq!(shown(&app, Lang::Ko), ("먼 곳".into(), Some(Lang::Ko))); // cjk-ok: a name in the stored language
         let unlocked = |app: &App| {
             let api = app.achievement_source(10).unwrap().api.unwrap();
-            (api[0].unlocked, app.api_achievements[&10].unlocked)
+            (api[0].unlocked, app.api_achievements[&10].done.unlocked)
         };
         app.load_api_achievements();
         assert_eq!(unlocked(&app), (true, 1));

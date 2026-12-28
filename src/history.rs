@@ -318,7 +318,8 @@ pub enum Period {
     Days30,
     Days90,
     Year,
-    /// Since recording started.
+    /// Every day: play time since recording started, and what is known from before it, such as
+    /// finished games and achievements.
     All,
     /// From 1 January to 31 December, or to today in the current year.
     Calendar(u16),
@@ -361,6 +362,7 @@ pub enum Unit {
     /// Starting on Monday.
     Week,
     Month,
+    Year,
 }
 
 impl Unit {
@@ -369,7 +371,9 @@ impl Unit {
         match days {
             ..=31 => Unit::Day,
             32..=183 => Unit::Week,
-            _ => Unit::Month,
+            // Five years.
+            184..=1827 => Unit::Month,
+            _ => Unit::Year,
         }
     }
 
@@ -382,6 +386,7 @@ impl Unit {
                 .with_day(1)
                 .and_then(|d| d.checked_add_months(Months::new(1)))
                 .and_then(|d| d.pred_opt()),
+            Unit::Year => NaiveDate::from_ymd_opt(day.year(), 12, 31),
         };
         last.unwrap_or(day)
     }
@@ -395,9 +400,13 @@ pub struct Bar {
     pub gain: Recent,
 }
 
-/// Splits start to end into parts whose length follows from that of the whole.
-fn empty_bars(start: NaiveDate, end: NaiveDate) -> (Unit, Vec<Bar>) {
-    let unit = Unit::for_days((end - start).num_days() + 1);
+/// The parts that a period is shown in when what is known of it begins on start, all with 0 time.
+pub fn empty_bars(period: Period, start: NaiveDate, today: NaiveDate) -> (Unit, Vec<Bar>) {
+    let end = period.last_day(today);
+    let unit = match period {
+        Period::Calendar(_) => Unit::Month,
+        _ => Unit::for_days((end - start).num_days() + 1),
+    };
     (unit, bars_of(unit, start, end))
 }
 
@@ -700,10 +709,7 @@ impl PlayLog {
     ) -> (NaiveDate, NaiveDate, Unit, Vec<Bar>) {
         let start = self.period_start(period, today);
         let end = period.last_day(today);
-        let (unit, bars) = match period {
-            Period::Calendar(_) => (Unit::Month, bars_of(Unit::Month, start, end)),
-            _ => empty_bars(start, end),
-        };
+        let (unit, bars) = empty_bars(period, start, today);
         (start, end, unit, bars)
     }
 
@@ -2693,15 +2699,19 @@ mod tests {
 
     #[test]
     fn unit_follows_the_length() {
-        let units = [31, 32, 183, 184].map(Unit::for_days);
-        assert_eq!(units, [Unit::Day, Unit::Week, Unit::Week, Unit::Month]);
+        let units = [31, 32, 183, 184, 1827, 1828].map(Unit::for_days);
+        let (week, month) = (Unit::Week, Unit::Month);
+        assert_eq!(units, [Unit::Day, week, week, month, month, Unit::Year]);
         // Days include both ends: 11-16 to 12-16 is 31 days, and one more day switches to weeks.
-        let unit = |start| empty_bars(day(start), day(TODAY)).0;
+        let unit = |start| empty_bars(Period::All, day(start), day(TODAY)).0;
         assert_eq!(unit("2026-11-16"), Unit::Day);
         assert_eq!(unit("2026-11-15"), Unit::Week);
         // 2028 is a leap year.
         assert_eq!(Unit::Month.last_day(day("2028-02-01")), day("2028-02-29"));
         assert_eq!(Unit::Month.last_day(day("2026-12-31")), day("2026-12-31"));
+        for on in ["2028-01-01", "2028-12-31"] {
+            assert_eq!(Unit::Year.last_day(day(on)), day("2028-12-31"));
+        }
     }
 
     #[test]

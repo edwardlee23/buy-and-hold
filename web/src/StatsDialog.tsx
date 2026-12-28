@@ -1,9 +1,9 @@
 import { useEffect, useId, useState } from "react";
 import { getStats } from "./api";
-import { BarChart, Total } from "./BarChart";
+import { BarChart, PlayChart, Total } from "./BarChart";
 import { Dialog } from "./Dialog";
 import { t, useLang } from "./i18n";
-import type { Period, Stats, Unit } from "./types";
+import type { Period, Stats, StatsGame, Unit } from "./types";
 
 type Rolling = Exclude<Period, object>;
 
@@ -46,10 +46,28 @@ function chartTitle(unit: Unit): string {
             return t("stats.total_per.week");
         case "month":
             return t("stats.total_per.month");
+        case "year":
+            return t("stats.total_per.year");
     }
 }
 
-/** Statistics of one period: total hours, the most played games and the finished ones. */
+function achievementsTitle(unit: Unit): string {
+    switch (unit) {
+        case "day":
+            return t("stats.achievements.per.day");
+        case "week":
+            return t("stats.achievements.per.week");
+        case "month":
+            return t("stats.achievements.per.month");
+        case "year":
+            return t("stats.achievements.per.year");
+    }
+}
+
+/**
+ * Statistics of one period: total hours, the most played games, the finished ones and the
+ * achievements.
+ */
 export function StatsDialog({ close }: { close: () => void }) {
     const lang = useLang();
     const [period, setPeriod] = useState<Period>("days30");
@@ -111,6 +129,7 @@ export function StatsDialog({ close }: { close: () => void }) {
                 <>
                     <PlayTime stats={result.stats} earlier={shown.earlier} />
                     <Finished games={result.stats.finished} />
+                    <Achievements achievements={result.stats.achievements} />
                 </>
             )}
         </Dialog>
@@ -135,9 +154,8 @@ function PlayTime({ stats, earlier }: { stats: Stats; earlier: string }) {
             {stats.games.length > 0 && (
                 <>
                     <h3>{title}</h3>
-                    <BarChart title={title} unit={stats.unit} bars={stats.bars} />
-                    <h3>{t("stats.top_games")}</h3>
-                    <TopGames games={stats.games} />
+                    <PlayChart title={title} unit={stats.unit} bars={stats.bars} />
+                    <TopGames title={t("stats.top_games")} games={stats.games} />
                 </>
             )}
         </>
@@ -163,19 +181,54 @@ function Finished({ games }: { games: Stats["finished"] }) {
     );
 }
 
-function TopGames({ games }: { games: Stats["games"] }) {
-    const max = games[0]?.minutes ?? 1;
+/** Apart from the play time too: Steam's dates are from when the games were played. */
+function Achievements({ achievements }: { achievements: Stats["achievements"] }) {
+    const heading = useId();
+    const { summary, notes, unit, bars, games } = achievements;
+    const title = achievementsTitle(unit);
     return (
-        <ol className="top">
-            {games.map((g) => (
-                <li key={g.id}>
-                    <span title={g.name}>{g.name}</span>
-                    <span className="track">
-                        <span style={{ width: `${(g.minutes / max) * 100}%` }} />
-                    </span>
-                    <span>{g.text}</span>
-                </li>
+        <section className="unlocked" aria-labelledby={heading}>
+            <h3 id={heading}>{t("achievements.title")}</h3>
+            <p>{summary}</p>
+            {notes.map((note) => (
+                <p key={note} className="hint">
+                    {note}
+                </p>
             ))}
-        </ol>
+            {games.length > 0 && (
+                <>
+                    <h3>{title}</h3>
+                    <BarChart
+                        title={title}
+                        table={t("chart.table.of", { title })}
+                        column={t("achievements.title")}
+                        bars={bars}
+                    />
+                    <TopGames title={t("stats.achievements.top_games")} games={games} />
+                </>
+            )}
+        </section>
+    );
+}
+
+/** The games with the most, the first one with the longest bar. */
+function TopGames({ title, games }: { title: string; games: StatsGame[] }) {
+    const heading = useId();
+    const max = games[0]?.value ?? 1;
+    return (
+        <>
+            <h3 id={heading}>{title}</h3>
+            <ol className="top" aria-labelledby={heading}>
+                {games.map((g) => (
+                    <li key={g.id}>
+                        <span title={g.name}>{g.name}</span>
+                        <span className="track">
+                            <span style={{ width: `${(g.value / max) * 100}%` }} />
+                        </span>
+                        <span>{g.text}</span>
+                    </li>
+                ))}
+            </ol>
+        </>
     );
 }

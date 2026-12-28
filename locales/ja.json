@@ -804,19 +804,22 @@
     "chart.table.day": "日別プレイ時間の表",
     "chart.table.week": "週別プレイ時間の表",
     "chart.table.month": "月別プレイ時間の表",
+    "chart.table.year": "年別プレイ時間の表",
+    "chart.table.of": "{title}の表",
     "stats.total": "合計 {time}",
     "stats.total_per.day": "日別の合計プレイ時間",
     "stats.total_per.week": "週別の合計プレイ時間",
     "stats.total_per.month": "月別の合計プレイ時間",
+    "stats.total_per.year": "年別の合計プレイ時間",
     "stats.period.days30": "過去 30 日",
     "stats.period.days90": "過去 90 日",
     "stats.period.year": "過去 1 年",
-    "stats.period.all": "記録開始以降",
+    "stats.period.all": "すべての記録",
     "stats.period.calendar": "年を選択",
     "stats.title.days30": "過去 30 日のプレイ統計",
     "stats.title.days90": "過去 90 日のプレイ統計",
     "stats.title.year": "過去 1 年のプレイ統計",
-    "stats.title.all": "記録開始以降のプレイ統計",
+    "stats.title.all": "すべての記録のプレイ統計",
     "stats.title.calendar": "{year} 年のプレイ統計",
     "stats.none": "まだ記録がありません。Steam のプレイ情報を読み取ると記録が始まります。",
     "stats.since": "{date} から記録しています。それ以前のプレイ時間は、どの日のものか分かりません。アプリを開かなかった日のプレイ時間は、次に開いた日に加算されます。",
@@ -830,6 +833,24 @@
         "other": "クリアしたゲーム：{count} 本"
     },
     "stats.finished_none": "この期間にクリア日のあるゲームはありません。",
+    "stats.achievements.per.day": "日別の実績数",
+    "stats.achievements.per.week": "週別の実績数",
+    "stats.achievements.per.month": "月別の実績数",
+    "stats.achievements.per.year": "年別の実績数",
+    "stats.achievements.top_games": "実績を最も多くアンロックしたゲーム",
+    "stats.achievements.count": {
+        "other": "{count} 個"
+    },
+    "stats.achievements.unlocked": {
+        "other": "{unlocked} 個をアンロック（ゲーム {count} 本）"
+    },
+    "stats.achievements.none": "この期間にアンロックしたと分かっている実績はありません。",
+    "stats.achievements.unknown": "実績が分かっているゲームはまだありません。実績は、このコンピューターにある Steam のファイルと、API キーがあれば Steam から読み取ります。",
+    "stats.achievements.first": "日付が分かる最も古い実績は {date} のものです。",
+    "stats.achievements.undated": {
+        "other": "使える日付のないアンロック済みの実績が {count} 個あり、どの期間にも含まれません。"
+    },
+    "stats.achievements.more": "アプリが実績を把握しているゲームだけを数えているため、実際にはもっと多い可能性があります。",
     "stats.year.played": {
         "other": "プレイしたゲーム：{count} 本"
     },
@@ -902,7 +923,7 @@
     "notes.file": "ファイル",
     "notes.export": "エクスポート",
     "notes.import": "インポート",
-    "cli.usage": "bnh は Steam ライブラリを Buy and Hold と同じように一覧表示します。アプリが保存したデータを読み取り専用で読み、ネットには接続しません。\n\nコマンド：\n  bnh list [オプション]       ゲームの一覧\n  bnh show <appid>            1 本のゲームのすべてのデータ、メモ、価格の記録\n  bnh stats [--period <期間>] プレイ時間とクリアしたゲーム。<期間> は days30、days90、year、all、または 2026 のような年\n  bnh export --out <ファイル> アプリと同じバックアップファイルを作成\n  bnh accounts                このコンピューターの Steam アカウント\n\nlist のオプション。一覧はアプリの今の表示から始まり、各オプションはそれぞれの部分だけを置き換えます：\n  --view <名前>               保存したビューから始める\n  --no-filter                 先にすべてのフィルターを解除する\n  --collection <名前または ID> コレクション\n  --library                   ライブラリ全体\n  --wishlist                  ウィッシュリスト\n  --sort <列[:asc|desc]>      列で並べ替え。繰り返すと複数段階になります。列：{columns}\n  --tag <名前>                このタグのあるゲーム。複数ならいずれかに一致するもの\n  --my-tag <名前>             このマイタグのあるゲーム。複数ならいずれかに一致するもの\n  --all-tags                  指定したすべてのタグに一致するもの\n  --unplayed                  未プレイのゲームのみ\n  --installed                 インストール済みのゲームのみ\n  --at-target                 ウィッシュリストで目標価格以下のゲーム\n  --queue                     キューにあるゲームのみ、キューの順に表示\n  --min-rating <パーセント>   好評の割合の下限\n  --limit <数>                表示する最大数\n\nその他のオプション：\n  --account <名前または ID>   別の Steam アカウント\n  --json、--csv               プログラム向けの出力。フィールド名は常に英語\n  --out <ファイル>            出力を新しいファイルに UTF-8 で書き込む\n  --lang <en|zh-TW|ja|de|ko>  テキストの言語\n\nテキストの値は言語に従います。スクリプトでは --lang を指定してください。そうすればアプリの言語を変えても、--json と --csv の名前とタグは変わりません。\n\n終了コード：0 成功、1 失敗、2 使い方の誤り。",
+    "cli.usage": "bnh は Steam ライブラリを Buy and Hold と同じように一覧表示します。アプリが保存したデータを読み取り専用で読み、ネットには接続しません。\n\nコマンド：\n  bnh list [オプション]       ゲームの一覧\n  bnh show <appid>            1 本のゲームのすべてのデータ、メモ、価格の記録\n  bnh stats [--period <期間>] プレイ時間、クリアしたゲーム、実績。<期間> は days30、days90、year、all、または 2026 のような年\n  bnh export --out <ファイル> アプリと同じバックアップファイルを作成\n  bnh accounts                このコンピューターの Steam アカウント\n\nlist のオプション。一覧はアプリの今の表示から始まり、各オプションはそれぞれの部分だけを置き換えます：\n  --view <名前>               保存したビューから始める\n  --no-filter                 先にすべてのフィルターを解除する\n  --collection <名前または ID> コレクション\n  --library                   ライブラリ全体\n  --wishlist                  ウィッシュリスト\n  --sort <列[:asc|desc]>      列で並べ替え。繰り返すと複数段階になります。列：{columns}\n  --tag <名前>                このタグのあるゲーム。複数ならいずれかに一致するもの\n  --my-tag <名前>             このマイタグのあるゲーム。複数ならいずれかに一致するもの\n  --all-tags                  指定したすべてのタグに一致するもの\n  --unplayed                  未プレイのゲームのみ\n  --installed                 インストール済みのゲームのみ\n  --at-target                 ウィッシュリストで目標価格以下のゲーム\n  --queue                     キューにあるゲームのみ、キューの順に表示\n  --min-rating <パーセント>   好評の割合の下限\n  --limit <数>                表示する最大数\n\nその他のオプション：\n  --account <名前または ID>   別の Steam アカウント\n  --json、--csv               プログラム向けの出力。フィールド名は常に英語\n  --out <ファイル>            出力を新しいファイルに UTF-8 で書き込む\n  --lang <en|zh-TW|ja|de|ko>  テキストの言語\n\nテキストの値は言語に従います。スクリプトでは --lang を指定してください。そうすればアプリの言語を変えても、--json と --csv の名前とタグは変わりません。\n\n終了コード：0 成功、1 失敗、2 使い方の誤り。",
     "cli.see_help": "コマンドとオプションは「bnh --help」で確認できます",
     "cli.unknown_option": "不明なオプション：{option}",
     "cli.repeated": "{option} が複数回指定されています",

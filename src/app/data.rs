@@ -382,7 +382,7 @@ impl App {
         let mut kept = false;
         for appid in &unreadable {
             if let Some(old) = self.achievements.value().and_then(|m| m.get(appid)) {
-                map.insert(*appid, *old);
+                map.insert(*appid, old.clone());
                 kept = true;
             }
         }
@@ -562,12 +562,7 @@ impl App {
         let owned = self.owned.value().and_then(|m| m.get(&appid));
         let (playtime_min, last_played) = newest_play(owned, play);
         let last_update = app_updated(self.app_meta.value(), appid);
-        let achievements = self
-            .achievements
-            .value()
-            .and_then(|m| m.get(&appid))
-            .or_else(|| self.api_achievements.get(&appid))
-            .copied();
+        let achievements = self.progress_of(appid).map(|p| p.done);
         let note = self.note_of(appid);
         let my_tags = self.my_tags_of(appid);
         let meta_tags = self
@@ -1649,7 +1644,7 @@ mod tests {
         };
         let mut l = load(g, LoadKind::Reload, Ok(cols.clone()));
         l.achievements = Some(Ok(AchievementLoad {
-            map: HashMap::from([(1, a)]),
+            map: HashMap::from([(1, a.into())]),
             ..AchievementLoad::default()
         }));
         app.apply_load(l);
@@ -1786,7 +1781,7 @@ mod tests {
             let mut send = |map: &[(u32, Achievements)], unreadable: &[u32]| {
                 let mut l = load(g, LoadKind::Reload, Ok(cols.clone()));
                 l.achievements = Some(Ok(AchievementLoad {
-                    map: map.iter().copied().collect(),
+                    map: map.iter().map(|&(id, done)| (id, done.into())).collect(),
                     unreadable: unreadable.to_vec(),
                     repeated: false,
                 }));
@@ -1821,6 +1816,7 @@ mod tests {
     #[test]
     fn repeated_unreadable_achievements_are_shown_once() {
         use crate::model::Achievements;
+        use crate::steam::achievements::Progress;
         let (mut app, _jobs, _events) = app();
         let g = app.load_gen;
         let cols = app.cols().to_vec();
@@ -1828,7 +1824,11 @@ mod tests {
             unlocked: 1,
             total: 4,
         };
-        app.achievements = Source::Ready([(1, old)].into());
+        let old = Progress {
+            times: vec![1_700_000_000],
+            ..old.into()
+        };
+        app.achievements = Source::Ready([(1, old.clone())].into());
         let shown = [false, true, false].map(|repeated| {
             let mut l = load(g, LoadKind::Reload, Ok(cols.clone()));
             l.achievements = Some(Ok(AchievementLoad {
@@ -1958,7 +1958,7 @@ mod tests {
                 for old in [false, true] {
                     for unreadable in [vec![1], vec![1, 2]] {
                         app.achievements = Source::Ready(match old {
-                            true => [(1, achievements)].into(),
+                            true => [(1, achievements.into())].into(),
                             false => AchievementMap::new(),
                         });
                         send(&mut app, &|l| {

@@ -152,7 +152,7 @@ src/region.rs              Steam store region (Region, the Windows region as the
 src/model.rs               GameRow, sorting, filtering
 src/filter.rs              Extra conditions of the custom filter (installed, features, languages, value thresholds, finish dates) and the libraries of the picked friends
 src/score.rs               The "what to play next" score (weighted average with user-set weights)
-src/days.rs                Days as the app keeps them: the local day of a moment, the one text form (YYYY-MM-DD), the first day accepted
+src/days.rs                Days as the app keeps them: the local day of a moment, when a day begins, the one text form (YYYY-MM-DD), the first day accepted
 src/notes.rs               Personal notes (status, the day a game was finished, rating, remark): notes.sqlite access and the columns added to older files, JSON export and import, own tags included
 src/my_tags.rs             The user's own tags: names and limits, their table in notes.sqlite, merging, renaming
 src/targets.rs             The user's target prices: their table in notes.sqlite (per account, game and store region), merging, which the user was told of
@@ -223,7 +223,7 @@ src/app/my_tags.rs         Renaming and deleting an own tag, in the filter and t
 src/app/targets.rs         Setting a target price, which games have reached theirs, and which of those are new since the last start
 src/app/queue.rs           Changing the play queue, and the places in the rows
 src/app/undo.rs            The last changes of notes, own tags, target prices and the queue, for "Undo": how they are named, dropped and taken back, a renamed tag in the filter and the views included
-src/app/stats.rs           Contents of the statistics window: the games finished in a period, what is told of a calendar year, and which years can be chosen
+src/app/stats.rs           Contents of the statistics window: the games finished and the achievements unlocked in a period, what is told of a calendar year, and which years can be chosen
 src/app/details.rs         Contents of the details panel
 src/app/game_actions.rs    Steam's own actions for a game (play, install, uninstall, verify, back up, its pages) as steam:// addresses, its install folder and its desktop shortcut; which ones a game has
 src/app/handoff.rs         What an action opens or writes, run by the shell without the App lock, and the message about how it went

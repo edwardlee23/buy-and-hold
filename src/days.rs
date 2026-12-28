@@ -1,6 +1,6 @@
 //! Calendar days: the day of a time where the user is, and the one text form that files keep.
 
-use chrono::{DateTime, Local, NaiveDate, TimeZone};
+use chrono::{DateTime, Local, NaiveDate, NaiveTime, TimeZone};
 
 /// The first day that a day the user gives may have; what a wrong clock gives is before it.
 pub const FIRST_DAY: NaiveDate = NaiveDate::from_ymd_opt(1970, 1, 1).unwrap();
@@ -15,6 +15,28 @@ fn day_in(ts: i64, zone: &impl TimeZone) -> NaiveDate {
         .unwrap_or_default()
         .with_timezone(zone)
         .date_naive()
+}
+
+/// The first second of a day in the local time zone (Unix seconds).
+pub fn day_start(day: NaiveDate) -> i64 {
+    start_in(day, &Local)
+}
+
+/// Searched for, as a day does not begin at midnight where the clocks are put forward then.
+fn start_in(day: NaiveDate, zone: &impl TimeZone) -> i64 {
+    const DAY: i64 = 86_400;
+    let utc = day.and_time(NaiveTime::MIN).and_utc().timestamp();
+    // No time zone is a whole day from UTC.
+    let [mut before, mut start] = [-DAY, DAY].map(|away| utc + away);
+    while start - before > 1 {
+        let middle = before + (start - before) / 2;
+        if day_in(middle, zone) < day {
+            before = middle;
+        } else {
+            start = middle;
+        }
+    }
+    start
 }
 
 /// A day from its text, YYYY-MM-DD. The databases sort days by their text, so no other form is
@@ -63,7 +85,7 @@ pub mod optional_day_text {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{Days, FixedOffset, NaiveTime};
+    use chrono::{Days, FixedOffset};
 
     use super::*;
 
@@ -77,6 +99,8 @@ mod tests {
             let midnight = utc - i64::from(hours) * 3600;
             assert_eq!(day_in(midnight - 1, &zone).to_string(), "2026-12-26");
             assert_eq!(day_in(midnight, &zone).to_string(), "2026-12-27");
+            let day = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+            assert_eq!(start_in(day, &zone), midnight);
         }
         // The zone of this computer: noon is on its day, whatever the clocks do at night.
         let day = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
@@ -84,6 +108,9 @@ mod tests {
             let noon = day.and_time(NaiveTime::from_hms_opt(12, 0, 0).unwrap());
             let noon = Local.from_local_datetime(&noon).single().unwrap();
             assert_eq!(local_day(noon.timestamp()), day);
+            let start = day_start(day);
+            let days = [start - 1, start].map(local_day);
+            assert_eq!(days, [day.pred_opt().unwrap(), day]);
         }
     }
 

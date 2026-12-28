@@ -33,7 +33,7 @@ use crate::fetch::http::Http;
 use crate::fetch::parse::{Friend, OwnedGame, WishlistItem};
 use crate::i18n::Lang;
 use crate::region::Region;
-use crate::steam::achievements::Achievements;
+use crate::steam::achievements::Progress;
 use crate::t;
 use achievements::AchievementQueue;
 use batch::Outcome;
@@ -232,7 +232,7 @@ pub enum Event {
     Achievements {
         accountid: u32,
         appid: u32,
-        done: Option<Achievements>,
+        done: Option<Progress>,
     },
     /// Tag name lists, one for each language at hand: (tag ID, name).
     TagNames(Vec<(Lang, Vec<(u32, String)>)>),

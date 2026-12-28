@@ -5,7 +5,7 @@
 //!   An achievement is a stat with a `bits` block; the child keys 0-31 of `bits` are bit numbers, one achievement per bit.
 //! - `UserGameStats_<accountid>_<appid>.bin` (unlock state): the top level is a `cache` block,
 //!   with `<statid>/data` (i32) below as the unlock bit field; `AchievementTimes` (bit number to Unix seconds)
-//!   is not always complete and is only used to show unlock dates.
+//!   is not always complete and is only used for unlock dates.
 //! - Node: type byte + key name ending in 0 + value (0x00 block, 0x01 string, 0x02 i32, 0x03 f32,
 //!   0x07 u64...); 0x08 or 0x0B ends a block; numbers are all little-endian.
 //!
@@ -26,8 +26,38 @@ pub struct Achievements {
     pub total: u32,
 }
 
+/// The first time that can be right (2007-01-01 UTC): Steam has had achievements since later that year.
+const FIRST_TIME: u32 = 1_167_609_600;
+/// How many unlock times are kept of one game, more than the most achievements a game has: a
+/// damaged file or reply cannot fill the memory. Those left out count as unlocked without a date.
+const MAX_TIMES: usize = 20_000;
+
+/// What is kept of one game's achievements.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Progress {
+    pub done: Achievements,
+    /// When achievements were unlocked (Unix seconds), the earliest first. There are fewer than
+    /// unlocked ones when some have no time that can be right.
+    pub times: Vec<u32>,
+}
+
+impl Progress {
+    fn new(done: Achievements, times: impl Iterator<Item = i64>) -> Self {
+        let usable = |time| u32::try_from(time).ok().filter(|time| *time >= FIRST_TIME);
+        let mut times: Vec<u32> = times.filter_map(usable).take(MAX_TIMES).collect();
+        times.sort_unstable();
+        Self { done, times }
+    }
+
+    /// Progress of one achievement list; None when there are no achievements.
+    pub fn of(list: &[Achievement]) -> Option<Self> {
+        let done = Achievements::of(list)?;
+        Some(Self::new(done, list.iter().filter_map(|a| a.time)))
+    }
+}
+
 /// Achievement progress by appid; games without a local stats file (or without achievements) are not in it.
-pub type AchievementMap = HashMap<u32, Achievements>;
+pub type AchievementMap = HashMap<u32, Progress>;
 
 /// Result of one read: the progress read, plus the games whose files exist but cannot be read (such as when locked).
 #[derive(Debug, Default)]
@@ -62,8 +92,8 @@ const SCHEMA_PREFIX: &str = "UserGameStatsSchema_";
 const USER_PREFIX: &str = "UserGameStats_";
 
 impl Achievements {
-    /// Progress of one achievement list; None when there are no achievements.
-    pub fn of(list: &[Achievement]) -> Option<Self> {
+    /// None when there are no achievements.
+    fn of(list: &[Achievement]) -> Option<Self> {
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         (!list.is_empty()).then(|| Self {
             unlocked: count(list.iter().filter(|a| a.unlocked).count()),
@@ -229,31 +259,60 @@ pub fn parse_schema(bytes: &[u8]) -> Option<HashMap<String, u32>> {
     Some(out)
 }
 
-/// Stats file: the data of each stat (stat ID to bits); None when the format is wrong.
-pub fn parse_user_stats(bytes: &[u8]) -> Option<HashMap<String, u32>> {
+/// One stat of the stats file.
+#[derive(Debug, PartialEq)]
+pub struct UserStat {
+    /// The unlock bits.
+    data: u32,
+    /// When each bit was unlocked (Unix seconds); 0 when that is not recorded.
+    times: [u32; 32],
+}
+
+/// Stats file: each stat by its ID; None when the format is wrong.
+pub fn parse_user_stats(bytes: &[u8]) -> Option<HashMap<String, UserStat>> {
     let root = parse_root(bytes)?;
     Some(
         root.children()
             .iter()
-            .filter_map(|(id, stat)| match stat.child(b"data")? {
-                Node::Int(v) => Some((key_string(id), *v)),
-                _ => None,
+            .filter_map(|(id, stat)| {
+                let Node::Int(data) = *stat.child(b"data")? else {
+                    return None;
+                };
+                let mut times = [0; 32];
+                let recorded = stat
+                    .child(b"AchievementTimes")
+                    .map_or(&[][..], Node::children);
+                // Backwards, so that the first one counts when a damaged file has a bit twice, as
+                // in the list of the game.
+                for (key, time) in recorded.iter().rev() {
+                    if let (Some(bit), Node::Int(time)) = (bit_number(key), time) {
+                        times[bit as usize] = *time;
+                    }
+                }
+                Some((key_string(id), UserStat { data, times }))
             })
             .collect(),
     )
 }
 
-/// Combines the progress: the number of defined achievements and how many of them are unlocked; None when there are no achievements.
+/// Combines the progress: the number of defined achievements, how many of them are unlocked and when; None when there are no achievements.
 pub fn completion(
     schema: &HashMap<String, u32>,
-    user: &HashMap<String, u32>,
-) -> Option<Achievements> {
+    user: &HashMap<String, UserStat>,
+) -> Option<Progress> {
     let total: u32 = schema.values().map(|m| m.count_ones()).sum();
     let unlocked: u32 = schema
         .iter()
-        .map(|(id, m)| user.get(id).map_or(0, |d| (d & m).count_ones()))
+        .map(|(id, m)| user.get(id).map_or(0, |s| (s.data & m).count_ones()))
         .sum();
-    (total > 0).then_some(Achievements { unlocked, total })
+    let times = schema.iter().flat_map(|(id, mask)| {
+        let stat = user.get(id);
+        let unlocked = move |bit: &usize| stat.is_some_and(|s| (s.data & mask) >> bit & 1 == 1);
+        (0..32)
+            .filter(unlocked)
+            .filter_map(move |bit| Some(stat?.times[bit].into()))
+    });
+    (total > 0).then(|| Progress::new(Achievements { unlocked, total }, times))
 }
 
 /// Lists every achievement in the order of the definition file; whether it is unlocked follows the bits of data, as the progress does.
@@ -513,6 +572,16 @@ pub(crate) mod tests {
         ))
     }
 
+    /// Without any time.
+    impl From<Achievements> for Progress {
+        fn from(done: Achievements) -> Self {
+            Self {
+                done,
+                times: Vec::new(),
+            }
+        }
+    }
+
     #[test]
     fn schema_masks_only_achievement_stats() {
         let s = parse_schema(&sample_schema()).unwrap();
@@ -524,9 +593,12 @@ pub(crate) mod tests {
     #[test]
     fn user_stats_read_data_bits() {
         let u = parse_user_stats(&sample_user()).unwrap();
-        assert_eq!(u["1"], 0b10_0010_0001);
-        assert_eq!(u["3"], u32::MAX, "a negative i32 is read by its bits");
+        assert_eq!(u["1"].data, 0b10_0010_0001);
+        assert_eq!(u["3"].data, u32::MAX, "a negative i32 is read by its bits");
         assert!(!u.contains_key("2"));
+        let mut times = [0; 32];
+        times[0] = 1_700_000_000;
+        assert_eq!((u["1"].times, u["3"].times), (times, [0; 32]));
     }
 
     #[test]
@@ -535,11 +607,65 @@ pub(crate) mod tests {
         let u = parse_user_stats(&sample_user()).unwrap();
         assert_eq!(
             completion(&s, &u),
-            Some(Achievements {
-                unlocked: 2,
-                total: 5
-            })
+            Some(Progress {
+                done: Achievements {
+                    unlocked: 2,
+                    total: 5
+                },
+                times: vec![1_700_000_000],
+            }),
+            "one of the two has no time"
         );
+    }
+
+    /// Only unlocked and defined achievements count, each once, however often a damaged file has it.
+    #[test]
+    fn times_are_those_of_unlocked_achievements() {
+        let schema = parse_schema(&sample_schema()).unwrap();
+        let times = |entries: &[(&'static str, i32)]| {
+            let entries = entries.iter().map(|&(bit, time)| Kv::Int(bit, time));
+            let stat = vec![
+                Kv::Int("data", 0b10_0010_0001),
+                Kv::Obj("AchievementTimes", entries.collect()),
+            ];
+            let user = encode(&Kv::Obj("cache", vec![Kv::Obj("1", stat)]));
+            let user = parse_user_stats(&user).unwrap();
+            completion(&schema, &user).unwrap().times
+        };
+        let (a, b, c) = (1_600_000_000, 1_600_000_001, 1_600_000_002);
+        assert_eq!(
+            times(&[("0", a), ("1", b), ("5", c), ("9", b), ("32", b), ("x", b)]),
+            [1_600_000_000, 1_600_000_002],
+            "bit 1 is locked and bit 9 is not defined"
+        );
+        assert_eq!(times(&[("0", a), ("0", b), ("0", c)]), [1_600_000_000]);
+    }
+
+    /// The times of a list, those that cannot be right left out.
+    #[test]
+    fn times_that_cannot_be_right_are_left_out() {
+        let of = |times: &[i64]| {
+            let achievement = |time: &i64| Achievement {
+                api_name: String::new(),
+                name: String::new(),
+                desc: String::new(),
+                hidden: false,
+                unlocked: true,
+                time: Some(*time),
+            };
+            let list: Vec<_> = times.iter().map(achievement).collect();
+            Progress::of(&list)
+        };
+        assert_eq!(of(&[]), None);
+        let first = i64::from(FIRST_TIME);
+        let last = i64::from(u32::MAX);
+        let times = [0, -1, 5, last, first - 1, first, last + 1, i64::MAX];
+        let progress = of(&times).unwrap();
+        assert_eq!(progress.done.unlocked, 8);
+        assert_eq!(progress.times, [FIRST_TIME, u32::MAX]);
+        let many = of(&vec![first; MAX_TIMES + 1]).unwrap();
+        assert_eq!(many.done.unlocked as usize, MAX_TIMES + 1);
+        assert_eq!(many.times.len(), MAX_TIMES);
     }
 
     #[test]
@@ -652,9 +778,12 @@ pub(crate) mod tests {
             load.map,
             HashMap::from([(
                 10,
-                Achievements {
-                    unlocked: 2,
-                    total: 5
+                Progress {
+                    done: Achievements {
+                        unlocked: 2,
+                        total: 5
+                    },
+                    times: vec![1_700_000_000],
                 }
             )])
         );
@@ -787,15 +916,8 @@ pub(crate) mod tests {
             &parse_schema(&schema).unwrap(),
             &parse_user_stats(&user).unwrap(),
         );
-        let unlocked = list.iter().filter(|a| a.unlocked).count() as u32;
-        assert_eq!(
-            done,
-            Some(Achievements {
-                unlocked,
-                total: 35
-            }),
-            "matches the progress"
-        );
+        assert_eq!(done.as_ref().unwrap().done.unlocked, 3);
+        assert_eq!(done, Progress::of(&list), "matches the progress");
     }
 
     #[test]

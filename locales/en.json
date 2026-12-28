@@ -859,10 +859,13 @@
     "chart.table.day": "Table of playtime per day",
     "chart.table.week": "Table of playtime per week",
     "chart.table.month": "Table of playtime per month",
+    "chart.table.year": "Table of playtime per year",
+    "chart.table.of": "Table: {title}",
     "stats.total": "Total: {time}",
     "stats.total_per.day": "Total playtime per day",
     "stats.total_per.week": "Total playtime per week",
     "stats.total_per.month": "Total playtime per month",
+    "stats.total_per.year": "Total playtime per year",
     "stats.period.days30": "Last 30 days",
     "stats.period.days90": "Last 90 days",
     "stats.period.year": "Last 12 months",
@@ -871,7 +874,7 @@
     "stats.title.days30": "Playtime in the last 30 days",
     "stats.title.days90": "Playtime in the last 90 days",
     "stats.title.year": "Playtime in the last 12 months",
-    "stats.title.all": "Playtime since recording began",
+    "stats.title.all": "All recorded playtime and achievements",
     "stats.title.calendar": "Playtime in {year}",
     "stats.none": "There are no records yet. Recording starts once the play data of Steam has been read.",
     "stats.since": "Recorded since {date}; it is not known on which days earlier playtime was. Playtime on days when the app was not open counts for the day it is next opened.",
@@ -886,6 +889,27 @@
         "other": "Finished: {count} games"
     },
     "stats.finished_none": "No game has a finish date in this period.",
+    "stats.achievements.per.day": "Achievements per day",
+    "stats.achievements.per.week": "Achievements per week",
+    "stats.achievements.per.month": "Achievements per month",
+    "stats.achievements.per.year": "Achievements per year",
+    "stats.achievements.top_games": "Games with the most achievements",
+    "stats.achievements.count": {
+        "one": "{count} achievement",
+        "other": "{count} achievements"
+    },
+    "stats.achievements.unlocked": {
+        "one": "{unlocked} unlocked, in {count} game",
+        "other": "{unlocked} unlocked, in {count} games"
+    },
+    "stats.achievements.none": "No achievement is known to have been unlocked in this period.",
+    "stats.achievements.unknown": "The app does not know the achievements of any game yet. It reads them from Steam’s files on this computer and, with an API key, from Steam.",
+    "stats.achievements.first": "The earliest date of an achievement is {date}.",
+    "stats.achievements.undated": {
+        "one": "{count} unlocked achievement has no usable date and is in no period.",
+        "other": "{count} unlocked achievements have no usable date and are in no period."
+    },
+    "stats.achievements.more": "Only games whose achievements the app knows are counted, so there may be more.",
     "stats.year.played": {
         "one": "{count} game played",
         "other": "{count} games played"
@@ -963,7 +987,7 @@
     "notes.file": "File",
     "notes.export": "Export",
     "notes.import": "Import",
-    "cli.usage": "bnh lists your Steam library as Buy and Hold shows it. It reads what the app keeps, read-only, and never goes online.\n\nCommands:\n  bnh list [options]          List the games\n  bnh show <appid>            Everything about one game: its data, note and price records\n  bnh stats [--period <p>]    Playtime and finished games; <p> is days30, days90, year,\n                              all or a calendar year such as 2026\n  bnh export --out <file>     A backup file, the same as the app makes\n  bnh accounts                The Steam accounts on this computer\n\nOptions of list. The list starts as the app shows it now, and each option replaces only its own part:\n  --view <name>               Start from a saved view\n  --no-filter                 Clear all filters first\n  --collection <name or ID>   A collection\n  --library                   The entire library\n  --wishlist                  The wishlist\n  --sort <column[:asc|desc]>  Sort by a column; repeat it for more levels. Columns: {columns}\n  --tag <name>                Games with this tag; with several, games with any of them\n  --my-tag <name>             Games with this tag of your own; with several, games with any of them\n  --all-tags                  Games with all the tags given\n  --unplayed                  Only games never played\n  --installed                 Only installed games\n  --at-target                 Wishlist games at or below your target price\n  --queue                     Only games in the queue, in its order\n  --min-rating <percent>      The lowest share of positive reviews\n  --limit <number>            At most this many games\n\nOther options:\n  --account <name or ID>      Another Steam account\n  --json, --csv               Output for programs, with field names in English\n  --out <file>                Write the output to a new file, in UTF-8\n  --lang <en|zh-TW|ja|de|ko>  The language of the texts\n\nText values follow the language: in scripts, give --lang so that names and tags in --json and --csv stay the same when the app’s language changes.\n\nExit codes: 0 done, 1 failed, 2 wrong usage.",
+    "cli.usage": "bnh lists your Steam library as Buy and Hold shows it. It reads what the app keeps, read-only, and never goes online.\n\nCommands:\n  bnh list [options]          List the games\n  bnh show <appid>            Everything about one game: its data, note and price records\n  bnh stats [--period <p>]    Playtime, finished games and achievements; <p> is days30,\n                              days90, year, all or a calendar year such as 2026\n  bnh export --out <file>     A backup file, the same as the app makes\n  bnh accounts                The Steam accounts on this computer\n\nOptions of list. The list starts as the app shows it now, and each option replaces only its own part:\n  --view <name>               Start from a saved view\n  --no-filter                 Clear all filters first\n  --collection <name or ID>   A collection\n  --library                   The entire library\n  --wishlist                  The wishlist\n  --sort <column[:asc|desc]>  Sort by a column; repeat it for more levels. Columns: {columns}\n  --tag <name>                Games with this tag; with several, games with any of them\n  --my-tag <name>             Games with this tag of your own; with several, games with any of them\n  --all-tags                  Games with all the tags given\n  --unplayed                  Only games never played\n  --installed                 Only installed games\n  --at-target                 Wishlist games at or below your target price\n  --queue                     Only games in the queue, in its order\n  --min-rating <percent>      The lowest share of positive reviews\n  --limit <number>            At most this many games\n\nOther options:\n  --account <name or ID>      Another Steam account\n  --json, --csv               Output for programs, with field names in English\n  --out <file>                Write the output to a new file, in UTF-8\n  --lang <en|zh-TW|ja|de|ko>  The language of the texts\n\nText values follow the language: in scripts, give --lang so that names and tags in --json and --csv stay the same when the app’s language changes.\n\nExit codes: 0 done, 1 failed, 2 wrong usage.",
     "cli.see_help": "Run “bnh --help” to see the commands and options",
     "cli.unknown_option": "Unknown option: {option}",
     "cli.repeated": "{option} is given more than once",

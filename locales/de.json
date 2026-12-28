@@ -859,10 +859,13 @@
     "chart.table.day": "Tabelle: Spielzeit pro Tag",
     "chart.table.week": "Tabelle: Spielzeit pro Woche",
     "chart.table.month": "Tabelle: Spielzeit pro Monat",
+    "chart.table.year": "Tabelle: Spielzeit pro Jahr",
+    "chart.table.of": "Tabelle: {title}",
     "stats.total": "Gesamt: {time}",
     "stats.total_per.day": "Gesamte Spielzeit pro Tag",
     "stats.total_per.week": "Gesamte Spielzeit pro Woche",
     "stats.total_per.month": "Gesamte Spielzeit pro Monat",
+    "stats.total_per.year": "Gesamte Spielzeit pro Jahr",
     "stats.period.days30": "Letzte 30 Tage",
     "stats.period.days90": "Letzte 90 Tage",
     "stats.period.year": "Letzte 12 Monate",
@@ -871,7 +874,7 @@
     "stats.title.days30": "Spielstatistik der letzten 30 Tage",
     "stats.title.days90": "Spielstatistik der letzten 90 Tage",
     "stats.title.year": "Spielstatistik der letzten 12 Monate",
-    "stats.title.all": "Spielstatistik seit Beginn der Aufzeichnung",
+    "stats.title.all": "Spielstatistik für den gesamten Zeitraum",
     "stats.title.calendar": "Spielstatistik für {year}",
     "stats.none": "Es gibt noch keine Aufzeichnungen. Sie beginnen, sobald die Spieldaten von Steam gelesen wurden.",
     "stats.since": "Erfasst seit {date}; bei früherer Spielzeit ist nicht bekannt, an welchen Tagen sie anfiel. Spielzeit an Tagen, an denen die App nicht geöffnet war, zählt zum Tag des nächsten Öffnens.",
@@ -886,6 +889,27 @@
         "other": "Durchgespielt: {count} Spiele"
     },
     "stats.finished_none": "In diesem Zeitraum hat kein Spiel ein Abschlussdatum.",
+    "stats.achievements.per.day": "Errungenschaften pro Tag",
+    "stats.achievements.per.week": "Errungenschaften pro Woche",
+    "stats.achievements.per.month": "Errungenschaften pro Monat",
+    "stats.achievements.per.year": "Errungenschaften pro Jahr",
+    "stats.achievements.top_games": "Spiele mit den meisten Errungenschaften",
+    "stats.achievements.count": {
+        "one": "{count} Errungenschaft",
+        "other": "{count} Errungenschaften"
+    },
+    "stats.achievements.unlocked": {
+        "one": "{unlocked} freigeschaltet, in {count} Spiel",
+        "other": "{unlocked} freigeschaltet, in {count} Spielen"
+    },
+    "stats.achievements.none": "Für diesen Zeitraum ist keine freigeschaltete Errungenschaft bekannt.",
+    "stats.achievements.unknown": "Die App kennt noch von keinem Spiel die Errungenschaften. Sie liest sie aus den Dateien von Steam auf diesem Computer und, mit einem API-Schlüssel, von Steam.",
+    "stats.achievements.first": "Das früheste Datum einer Errungenschaft ist {date}.",
+    "stats.achievements.undated": {
+        "one": "{count} freigeschaltete Errungenschaft hat kein brauchbares Datum und zählt zu keinem Zeitraum.",
+        "other": "{count} freigeschaltete Errungenschaften haben kein brauchbares Datum und zählen zu keinem Zeitraum."
+    },
+    "stats.achievements.more": "Gezählt werden nur Spiele, deren Errungenschaften die App kennt; es können also mehr sein.",
     "stats.year.played": {
         "one": "{count} Spiel gespielt",
         "other": "{count} Spiele gespielt"
@@ -963,7 +987,7 @@
     "notes.file": "Datei",
     "notes.export": "Exportieren",
     "notes.import": "Importieren",
-    "cli.usage": "bnh listet deine Steam-Bibliothek so auf, wie Buy and Hold sie zeigt. Es liest, was die App gespeichert hat, nur lesend, und geht nie online.\n\nBefehle:\n  bnh list [Optionen]         Die Spiele auflisten\n  bnh show <appid>            Alles zu einem Spiel: Daten, Notiz und Preisverlauf\n  bnh stats [--period <z>]    Spielzeit und durchgespielte Spiele; <z> ist days30, days90, year,\n                              all oder ein Kalenderjahr wie 2026\n  bnh export --out <Datei>    Eine Sicherungsdatei, wie die App sie erstellt\n  bnh accounts                Die Steam-Accounts auf diesem Computer\n\nOptionen von list. Die Liste beginnt so, wie die App sie gerade zeigt, und jede Option ersetzt nur ihren eigenen Teil:\n  --view <Name>               Von einer gespeicherten Ansicht ausgehen\n  --no-filter                 Zuerst alle Filter entfernen\n  --collection <Name oder ID> Eine Kollektion\n  --library                   Die gesamte Bibliothek\n  --wishlist                  Die Wunschliste\n  --sort <Spalte[:asc|desc]>  Nach einer Spalte sortieren; wiederholen für weitere Ebenen. Spalten: {columns}\n  --tag <Name>                Spiele mit diesem Tag; bei mehreren Spiele mit einem davon\n  --my-tag <Name>             Spiele mit diesem eigenen Tag; bei mehreren Spiele mit einem davon\n  --all-tags                  Spiele mit allen angegebenen Tags\n  --unplayed                  Nur nie gespielte Spiele\n  --installed                 Nur installierte Spiele\n  --at-target                 Spiele der Wunschliste zum Zielpreis oder darunter\n  --queue                     Nur Spiele in der Warteschlange, in ihrer Reihenfolge\n  --min-rating <Prozent>      Der kleinste Anteil positiver Rezensionen\n  --limit <Anzahl>            Höchstens so viele Spiele\n\nWeitere Optionen:\n  --account <Name oder ID>    Ein anderer Steam-Account\n  --json, --csv               Ausgabe für Programme, mit englischen Feldnamen\n  --out <Datei>               Die Ausgabe in eine neue Datei schreiben, in UTF-8\n  --lang <en|zh-TW|ja|de|ko>  Die Sprache der Texte\n\nTextwerte folgen der Sprache: Gib in Skripten --lang an, damit Namen und Tags in --json und --csv gleich bleiben, wenn sich die Sprache der App ändert.\n\nExit-Codes: 0 erledigt, 1 fehlgeschlagen, 2 falsche Verwendung.",
+    "cli.usage": "bnh listet deine Steam-Bibliothek so auf, wie Buy and Hold sie zeigt. Es liest, was die App gespeichert hat, nur lesend, und geht nie online.\n\nBefehle:\n  bnh list [Optionen]         Die Spiele auflisten\n  bnh show <appid>            Alles zu einem Spiel: Daten, Notiz und Preisverlauf\n  bnh stats [--period <z>]    Spielzeit, durchgespielte Spiele und Errungenschaften; <z> ist\n                              days30, days90, year, all oder ein Kalenderjahr wie 2026\n  bnh export --out <Datei>    Eine Sicherungsdatei, wie die App sie erstellt\n  bnh accounts                Die Steam-Accounts auf diesem Computer\n\nOptionen von list. Die Liste beginnt so, wie die App sie gerade zeigt, und jede Option ersetzt nur ihren eigenen Teil:\n  --view <Name>               Von einer gespeicherten Ansicht ausgehen\n  --no-filter                 Zuerst alle Filter entfernen\n  --collection <Name oder ID> Eine Kollektion\n  --library                   Die gesamte Bibliothek\n  --wishlist                  Die Wunschliste\n  --sort <Spalte[:asc|desc]>  Nach einer Spalte sortieren; wiederholen für weitere Ebenen. Spalten: {columns}\n  --tag <Name>                Spiele mit diesem Tag; bei mehreren Spiele mit einem davon\n  --my-tag <Name>             Spiele mit diesem eigenen Tag; bei mehreren Spiele mit einem davon\n  --all-tags                  Spiele mit allen angegebenen Tags\n  --unplayed                  Nur nie gespielte Spiele\n  --installed                 Nur installierte Spiele\n  --at-target                 Spiele der Wunschliste zum Zielpreis oder darunter\n  --queue                     Nur Spiele in der Warteschlange, in ihrer Reihenfolge\n  --min-rating <Prozent>      Der kleinste Anteil positiver Rezensionen\n  --limit <Anzahl>            Höchstens so viele Spiele\n\nWeitere Optionen:\n  --account <Name oder ID>    Ein anderer Steam-Account\n  --json, --csv               Ausgabe für Programme, mit englischen Feldnamen\n  --out <Datei>               Die Ausgabe in eine neue Datei schreiben, in UTF-8\n  --lang <en|zh-TW|ja|de|ko>  Die Sprache der Texte\n\nTextwerte folgen der Sprache: Gib in Skripten --lang an, damit Namen und Tags in --json und --csv gleich bleiben, wenn sich die Sprache der App ändert.\n\nExit-Codes: 0 erledigt, 1 fehlgeschlagen, 2 falsche Verwendung.",
     "cli.see_help": "Mit „bnh --help“ siehst du die Befehle und Optionen",
     "cli.unknown_option": "Unbekannte Option: {option}",
     "cli.repeated": "{option} ist mehr als einmal angegeben",

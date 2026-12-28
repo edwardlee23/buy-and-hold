@@ -26,6 +26,7 @@ Buy and Hold reads your Steam collections and play time from the Steam folder on
 - choose which columns the table shows, and in what order;
 - keep your own notes and tags per game (status, rating, remark, and tags you name yourself), score the library with weights you choose, and save views;
 - keep the day you finished a game: the app fills it in when you set the status to finished, and you can enter it yourself for games from years ago. It has a column, hidden at first, and a filter, and the statistics list the games finished in a period, such as a calendar year;
+- see how many achievements you unlocked in a period and in which games, also in years from before you had the app: Steam keeps the dates. Only games whose achievements the app knows are counted;
 - line up the games to play next in a queue, in your own order: add a game from its menu or its details, and move it up, down or to the top. A game you finish or abandon leaves the queue. The queue has a column, hidden at first, and a filter;
 - undo your last changes to notes, tags, target prices and the queue, also one made to many games at once (until the app closes);
 - follow your play time over time: the app records it every day it runs.

@@ -22,17 +22,36 @@ function tableTitle(unit: Unit): string {
             return t("chart.table.week");
         case "month":
             return t("chart.table.month");
+        case "year":
+            return t("chart.table.year");
     }
 }
 
 /** A bar chart of playtime, and below it the same as a table that can be opened. */
-export function BarChart({ title, unit, bars }: { title: string; unit: Unit; bars: Bar[] }) {
+export function PlayChart({ title, unit, bars }: { title: string; unit: Unit; bars: Bar[] }) {
+    return (
+        <BarChart title={title} table={tableTitle(unit)} column={t("table.playtime")} bars={bars} />
+    );
+}
+
+/** The same for any number; table is the title of the table, column that of its numbers. */
+export function BarChart({
+    title,
+    table,
+    column,
+    bars,
+}: {
+    title: string;
+    table: string;
+    column: string;
+    bars: Bar[];
+}) {
     const [shown, setShown] = useState<number | null>(null);
     const top = bars.reduce<Bar | null>(
-        (best, b) => (b.minutes > (best?.minutes ?? 0) ? b : best),
+        (best, b) => (b.value > (best?.value ?? 0) ? b : best),
         null,
     );
-    const max = top?.minutes ?? 1;
+    const max = top?.value ?? 1;
     const pointed = shown === null ? undefined : bars[shown];
     return (
         <>
@@ -56,7 +75,7 @@ export function BarChart({ title, unit, bars }: { title: string; unit: Unit; bar
                                 onPointerEnter={() => setShown(i)}
                                 onPointerLeave={() => setShown(null)}
                             >
-                                <span style={{ height: `${(b.minutes / max) * 100}%` }} />
+                                <span style={{ height: `${(b.value / max) * 100}%` }} />
                             </div>
                         ))}
                     </div>
@@ -67,12 +86,12 @@ export function BarChart({ title, unit, bars }: { title: string; unit: Unit; bar
                 </div>
             )}
             <details>
-                <summary>{tableTitle(unit)}</summary>
+                <summary>{table}</summary>
                 <table>
                     <thead>
                         <tr>
                             <th>{t("table.date")}</th>
-                            <th>{t("table.playtime")}</th>
+                            <th>{column}</th>
                         </tr>
                     </thead>
                     <tbody>

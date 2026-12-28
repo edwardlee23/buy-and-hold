@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BarChart, Total } from "./BarChart";
+import { PlayChart, Total } from "./BarChart";
 import { t } from "./i18n";
 import type { GameHistory, PriceItem, Unit } from "./types";
 
@@ -27,6 +27,8 @@ function chartTitle(unit: Unit): string {
         case "week":
             return t("game_history.play_per.week");
         case "month":
+        // Never comes: the section is about one year.
+        case "year":
             return t("game_history.play_per.month");
     }
 }
@@ -42,7 +44,7 @@ function Play({ play }: { play: NonNullable<GameHistory["play"]> }) {
                     : since}
             </p>
             {play.minutes > 0 && (
-                <BarChart title={chartTitle(play.unit)} unit={play.unit} bars={play.bars} />
+                <PlayChart title={chartTitle(play.unit)} unit={play.unit} bars={play.bars} />
             )}
         </>
     );

@@ -1137,7 +1137,7 @@ test("switching accounts with the statistics dialog open fetches the statistics 
     await screen.findByText("Game 1", { selector: "dialog *" });
     backend.replies.get_stats = () => ({
         ...sampleStats(),
-        games: [{ id: 9, name: "A game of another account", minutes: 5, text: "0.1 小時" }], // cjk-ok: zh-TW sample state
+        games: [{ id: 9, name: "A game of another account", value: 5, text: "0.1 小時" }], // cjk-ok: zh-TW sample state
     });
     backend.state.ui.account = 2;
     await act(() => backend.changed(true));

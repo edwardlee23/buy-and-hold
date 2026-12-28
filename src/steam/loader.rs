@@ -811,7 +811,7 @@ mod tests {
         loader.load(1, 7, LoadKind::Initial);
         let got = loaded(next(&loader)).achievements.unwrap().unwrap();
         assert_eq!(
-            got.map[&10],
+            got.map[&10].done,
             Achievements {
                 unlocked: 2,
                 total: 5
@@ -852,7 +852,7 @@ mod tests {
         write_stats(&root, &all, 10);
         let l = loaded(next(&loader));
         assert_eq!((l.generation, l.kind), (3, LoadKind::Reload));
-        assert_eq!(l.achievements.unwrap().unwrap().map[&10].unlocked, 5);
+        assert_eq!(l.achievements.unwrap().unwrap().map[&10].done.unlocked, 5);
     }
 
     /// When another game's file has a modification time in the future (such as after correcting the system clock), a change in this game is still reread.
@@ -868,7 +868,7 @@ mod tests {
         loader.load(1, 7, LoadKind::Initial);
         let unlocked = || {
             let load = loaded(next(&loader)).achievements;
-            load.unwrap().unwrap().map[&10].unlocked
+            load.unwrap().unwrap().map[&10].done.unlocked
         };
         assert_eq!(unlocked(), 2);
         let all = encode(&Kv::Obj(
@@ -916,7 +916,7 @@ mod tests {
             .achievements
             .expect("a manual reread after release should read again")
             .unwrap();
-        assert_eq!(again.map[&10].unlocked, 2);
+        assert_eq!(again.map[&10].done.unlocked, 2);
         // Once read, an unchanged file is not reread.
         loader.reload();
         assert!(loaded(next(&loader)).achievements.is_none());
@@ -931,7 +931,7 @@ mod tests {
         let loader = Loader::spawn(root.0.clone(), NO_WATCH, || {}).unwrap();
         loader.load(1, 7, LoadKind::Initial);
         let first = loaded(next(&loader)).achievements.unwrap().unwrap();
-        assert_eq!(first.map[&10].unlocked, 2);
+        assert_eq!(first.map[&10].done.unlocked, 2);
         let one = encode(&Kv::Obj(
             "cache",
             vec![Kv::Obj("1", vec![Kv::Int("data", 1)])],
@@ -949,7 +949,7 @@ mod tests {
             .achievements
             .expect("a manual reread after release should read again")
             .unwrap();
-        assert_eq!(again.map[&10].unlocked, 1);
+        assert_eq!(again.map[&10].done.unlocked, 1);
     }
 
     /// When the same account starts over, achievements are sent even if the files have not changed, since the interface has cleared the earlier ones.
@@ -962,7 +962,7 @@ mod tests {
         for generation in [1, 2] {
             loader.load(generation, 7, LoadKind::Initial);
             let load = loaded(next(&loader)).achievements.expect("must be sent");
-            assert_eq!(load.unwrap().map[&10].unlocked, 2);
+            assert_eq!(load.unwrap().map[&10].done.unlocked, 2);
         }
     }
 

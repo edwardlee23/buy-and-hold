@@ -8,7 +8,7 @@ const yearly: Stats = {
     ...sampleStats(),
     total: "120.0 小時", // cjk-ok: zh-TW sample state
     unit: "month",
-    bars: [{ label: "2026-11", short: "2026/11", minutes: 7200, text: "120.0 小時" }], // cjk-ok: zh-TW sample state
+    bars: [{ label: "2026-11", short: "2026/11", value: 7200, text: "120.0 小時" }], // cjk-ok: zh-TW sample state
 };
 
 async function open() {
@@ -80,7 +80,7 @@ test('the note on "includes earlier" names the period', async () => {
     for (const [name, text] of [
         ["近 90 天", /可能有 90 天以前玩的/], // cjk-ok: zh-TW wording
         ["近一年", /可能有一年以前玩的/], // cjk-ok: zh-TW wording
-        ["開始記錄以來", /可能有開始記錄以前玩的/], // cjk-ok: zh-TW wording
+        ["全部紀錄", /可能有開始記錄以前玩的/], // cjk-ok: zh-TW wording
     ] as const) {
         await user.click(within(dialog).getByRole("button", { name }));
         expect(await within(dialog).findByText(text)).toBeTruthy();
@@ -123,6 +123,59 @@ test("the games finished in the period are listed with their dates", async () =>
         await user.click(within(dialog).getByRole("button", { name: "近一年" })); // cjk-ok: zh-TW wording
     }
     expect(within(dialog).getByText(/還沒有紀錄/)).toBeTruthy(); // cjk-ok: zh-TW wording
+});
+
+test("the achievements have a section of their own, also without any play time", async () => {
+    const { backend, user, dialog } = await open();
+    const section = within(within(dialog).getByRole("region", { name: "成就" })); // cjk-ok: zh-TW wording
+    expect(section.getByText("None known")).toBeTruthy();
+    expect(section.queryByRole("img")).toBeNull();
+    expect(section.queryByRole("list")).toBeNull();
+    backend.replies.get_stats = () => ({
+        ...yearly,
+        since: null,
+        games: [],
+        bars: [],
+        achievements: {
+            summary: "9 unlocked, in 2 games",
+            notes: ["Note one", "Note two"],
+            unit: "year",
+            bars: [
+                { label: "2019", short: "2019", value: 8, text: "8 achievements" },
+                { label: "2020", short: "2020", value: 1, text: "1 achievement" },
+            ],
+            games: [
+                { id: 3, name: "Game 3", value: 6, text: "6 achievements" },
+                { id: 4, name: "Game 4", value: 3, text: "3 achievements" },
+            ],
+        },
+    });
+    await user.click(within(dialog).getByRole("button", { name: "全部紀錄" })); // cjk-ok: zh-TW wording
+    expect(await section.findByText("9 unlocked, in 2 games")).toBeTruthy();
+    expect(section.getByText("Note one")).toBeTruthy();
+    expect(section.getByText("Note two")).toBeTruthy();
+    const chart = section.getByRole("img", { name: /^每年成就數長條圖.*2019.*8 achievements/ }); // cjk-ok: zh-TW wording
+    const heights = [...chart.querySelectorAll<HTMLElement>("span")].map((b) => b.style.height);
+    expect(heights).toEqual(["100%", "12.5%"]);
+    const table = section.getByText("每年成就數表").closest("details"); // cjk-ok: zh-TW wording
+    const cells = [...(table?.querySelectorAll("th, td") ?? [])].map((c) => c.textContent);
+    expect(cells).toEqual(["日期", "成就", "2019", "8 achievements", "2020", "1 achievement"]); // cjk-ok: zh-TW wording
+    const list = section.getByRole("list", { name: "解鎖最多成就的遊戲" }); // cjk-ok: zh-TW wording
+    const games = within(list).getAllByRole("listitem");
+    expect(games.map((g) => g.textContent)).toEqual([
+        "Game 36 achievements",
+        "Game 43 achievements",
+    ]);
+    const widths = [...list.querySelectorAll<HTMLElement>(".track > span")];
+    expect(widths.map((b) => b.style.width)).toEqual(["100%", "50%"]);
+});
+
+test("play time over many years has a bar for each", async () => {
+    const { backend, user, dialog } = await open();
+    backend.replies.get_stats = () => ({ ...yearly, unit: "year" });
+    await user.click(within(dialog).getByRole("button", { name: "全部紀錄" })); // cjk-ok: zh-TW wording
+    expect(await within(dialog).findByRole("heading", { name: "每年總時數" })).toBeTruthy(); // cjk-ok: zh-TW wording
+    expect(within(dialog).getByText("每年時數表")).toBeTruthy(); // cjk-ok: zh-TW wording
 });
 
 test("choosing a calendar year and switching back", async () => {
