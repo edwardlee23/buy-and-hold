@@ -35,6 +35,31 @@ impl App {
         self.current_account()
     }
 
+    /// Why nothing of an account can be read: there is none.
+    pub(crate) fn account_problem(&self) -> Option<String> {
+        self.account().is_none().then(|| t!("cli.no_account"))
+    }
+
+    /// Why the list of accounts is not known. One that was read and has none is a right answer.
+    pub(crate) fn accounts_problem(&self) -> Option<String> {
+        let unread = matches!(self.collections, Source::Unavailable(Reason::NoSteam));
+        self.account_problem().filter(|_| unread)
+    }
+
+    /// Which account is shown instead of the saved one; None when that one is shown, none was
+    /// saved, or there is no account at all.
+    pub(crate) fn replaced_account_note(&self, saved: Option<u32>) -> Option<String> {
+        let (saved, used) = (saved?, self.account()?);
+        (used.account_id != saved).then(|| {
+            t!(
+                "cli.replaced.account",
+                id = saved,
+                account = used.persona_name,
+                used = used.account_id
+            )
+        })
+    }
+
     /// Shows another account's data, read before it returns. The choice is not saved.
     pub(crate) fn use_account(&mut self, account_id: u32) {
         if self.settings.account_id == Some(account_id) {
@@ -134,11 +159,10 @@ impl App {
         }
         Some(match choice {
             CollectionChoice::Wishlist => match self.wishlist_menu() {
-                None => t!("notes.no_account"),
                 Some(_) if matches!(self.wishlist, Source::Unavailable(Reason::NotFound)) => {
                     t!("cli.wishlist_not_saved")
                 }
-                Some(why) => why.err().unwrap_or_default(),
+                why => why.and_then(Result::err).unwrap_or_default(),
             },
             CollectionChoice::One(id) if self.owned.value().is_some() => {
                 let found = self.cols().iter().find(|c| &c.id == id);
@@ -154,6 +178,54 @@ impl App {
     /// may be no collections at all, which is no failure.
     fn collections_unreadable(&self) -> bool {
         matches!(self.collections, Source::Failed { last: None, .. })
+    }
+
+    /// Why the filter would choose the wrong games: a condition needs what was there but could not
+    /// be read, and without it every game counts as never played, or none as noted. The app shows
+    /// such a list next to its error; a reader must not pass it on as right.
+    pub(crate) fn filter_problem(&self) -> Option<String> {
+        let f = &self.settings.filter;
+        let by_notes = f.queued_only
+            || f.at_target_only
+            || !f.my_tags.is_empty()
+            || f.finished_from.is_some()
+            || f.finished_to.is_some();
+        if by_notes && self.notes_unreadable() {
+            return Some(t!("cli.notes_not_read"));
+        }
+        // Without a price no game is at its lowest one, whatever the records say.
+        if f.at_low_only
+            && self.history.prices_unread()
+            && self.rows.iter().any(|r| r.price.is_some())
+        {
+            return Some(t!("cli.prices_not_read"));
+        }
+        let by_play = f.unplayed_only || f.hours_min.is_some() || f.hours_max.is_some();
+        // The list of owned games has the playtime too.
+        let unknown =
+            matches!(self.local, Source::Failed { last: None, .. }) && self.owned.value().is_none();
+        (by_play && unknown).then(|| t!("cli.playtime_not_read"))
+    }
+
+    /// Said when the filter hides games by what is in the notes and these could not be read.
+    pub(crate) fn hidden_by_notes_note(&self) -> Option<String> {
+        let f = &self.settings.filter;
+        let hides = !(f.hidden_statuses.is_empty() && f.my_tags_excluded.is_empty());
+        (hides && self.notes_unreadable()).then(|| t!("cli.hidden_by_notes_not_known"))
+    }
+
+    /// The notes file is there, but could not be read. Without the file there are no notes yet.
+    fn notes_unreadable(&self) -> bool {
+        matches!(self.notes, Source::Failed { .. })
+    }
+
+    /// Why there are no statistics: the records, or the notes with the finished games, are there
+    /// but could not be read. What is left would pass for all there is.
+    pub(crate) fn stats_problem(&self) -> Option<String> {
+        if self.history.is_unread() {
+            return Some(t!("cli.records_not_read"));
+        }
+        self.notes_unreadable().then(|| t!("cli.finished_not_read"))
     }
 
     /// Said with the entire library when the hidden games could not be left out of it.

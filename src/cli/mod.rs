@@ -427,7 +427,7 @@ fn execute(
     let Some(command) = o.command else {
         return Ok(());
     };
-    let mut app = App::load_blocking(env).map_err(Failure::Run)?;
+    let (mut app, saved_account) = App::load_with_saved_account(env).map_err(Failure::Run)?;
     // The app's own messages were written in the saved language: compared in that language, the
     // problems they already say are left out, and the rest are said in the language asked for.
     let known = app.problems();
@@ -442,6 +442,9 @@ fn execute(
     if let Some(name) = &o.account {
         let id = find_account(app.accounts(), name).map_err(|e| with_problems(&app, err, e))?;
         app.use_account(id);
+    } else if OF_ACCOUNT.contains(&command) {
+        // Before anything else, as a command that fails may do so because of it.
+        warn(err, app.replaced_account_note(saved_account));
     }
     match out_path(o).filter(|_| command != Command::Export) {
         None => dispatch(command, &mut app, o, out, err),
@@ -511,6 +514,13 @@ fn with_problems(app: &App, err: &mut dyn Write, failure: Failure) -> Failure {
     }
     warn(err, problems);
     failure
+}
+
+/// Ends the command when there is a problem: what it would print is not right.
+fn fail_on(problem: Option<String>, app: &App, err: &mut dyn Write) -> Result<(), Failure> {
+    problem.map_or(Ok(()), |why| {
+        Err(with_problems(app, err, Failure::Run(why)))
+    })
 }
 
 /// An account by its ID or SteamID64, else by its name ignoring case. The IDs come first: the
@@ -671,15 +681,20 @@ fn list(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), Failure> {
+    // First, as without an account no collection or tag is found either.
+    fail_on(app.account_problem(), app, err)?;
     apply_options(app, o).map_err(|e| with_problems(app, err, e))?;
-    if let Some(why) = app.choice_problem() {
-        return Err(with_problems(app, err, Failure::Run(why)));
-    }
+    fail_on(
+        app.choice_problem().or_else(|| app.filter_problem()),
+        app,
+        err,
+    )?;
     // A list asked for is not the saved one, so what became of that does not matter.
     let asked = o.view.is_some() || o.at_target || CHOICES.iter().any(|c| o.given.contains(c));
     let notes = [
         (!asked).then(|| app.replaced_choice_note()).flatten(),
         app.hidden_note(),
+        app.hidden_by_notes_note(),
         app.filter_note(),
         app.players_note(),
         app.updates_note(),
@@ -1196,6 +1211,11 @@ struct StatsGame {
 
 fn stats(app: &App, o: &Options, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), Failure> {
     let period = o.period.unwrap_or(Period::Days30);
+    fail_on(
+        app.account_problem().or_else(|| app.stats_problem()),
+        app,
+        err,
+    )?;
     warn(err, app.problems());
     if o.json || o.csv {
         let (stats, year, since) = match app.play_stats(period) {
@@ -1328,6 +1348,7 @@ fn accounts(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), Failure> {
+    fail_on(app.accounts_problem(), app, err)?;
     warn(err, app.problems());
     let current = app.account().map(|a| a.account_id);
     let all: Vec<AccountOut> = (app.accounts().iter())

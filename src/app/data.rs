@@ -335,7 +335,12 @@ impl App {
             self.collections = Source::Unavailable(Reason::NotFound);
         }
         let local_read = load.local.is_ok();
+        let local_missing = (load.local.as_ref()).is_err_and(|e| e.is_missing_file());
         let (local_changed, local_err) = take_result(&mut self.local, load.local);
+        // The same: it may be an account that never played.
+        if local_missing && self.local.value().is_none() {
+            self.local = Source::Unavailable(Reason::NotFound);
+        }
         // When reading failed, the data in hand is older and must not be recorded as read today.
         if local_read {
             self.record_play(PlaySource::Local);

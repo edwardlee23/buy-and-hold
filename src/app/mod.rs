@@ -542,6 +542,12 @@ impl App {
     /// list is built by the same code as in the app, from what the app kept last. Before the app
     /// has been opened once there is no data folder, and nothing to read.
     pub fn load_blocking(env: AppEnv) -> Result<App, String> {
+        Self::load_with_saved_account(env).map(|(app, _)| app)
+    }
+
+    /// As load_blocking, with the account that the settings name. App shows another one when that
+    /// one is gone from Steam, and keeps no trace of it (see replaced_account_note).
+    pub(crate) fn load_with_saved_account(env: AppEnv) -> Result<(App, Option<u32>), String> {
         let env = AppEnv {
             access: Access::ReadOnly,
             ..env
@@ -550,8 +556,10 @@ impl App {
             return Err(t!("data.open_app_first"));
         }
         let mut app = App::new(env, std::sync::Arc::new(|| {}));
+        // The list of accounts is handled only below, so this is still the saved one.
+        let saved = app.settings.account_id;
         app.finish_local_load();
-        Ok(app)
+        Ok((app, saved))
     }
 
     /// Handles the reads of the Steam files until the account's files are read, for an App
@@ -582,6 +590,8 @@ impl App {
                 // With a list from before, it and the data shown stay.
                 if self.accounts.is_empty() {
                     self.load_account();
+                    // Not an account list without accounts: which there are is not known.
+                    self.collections = Source::Unavailable(Reason::NoSteam);
                 }
             }
             LoaderEvent::Loaded(load) => self.apply_load(*load),
