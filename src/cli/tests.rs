@@ -1575,7 +1575,7 @@ fn stats_of_a_calendar_year() {
         json!({"games_played": 1, "first_time": null, "year_before": null})
     );
     let text = pc.bnh(&["stats", "--period", "2026"]).out;
-    assert!(text.starts_with("Playtime in 2026\nTotal: "), "{text}");
+    assert!(text.starts_with("Statistics for 2026\nTotal: "), "{text}");
     assert!(
         text.contains("\n1 game played\nRecorded since 2026-01-01;"),
         "{text}"
@@ -1600,7 +1600,7 @@ fn stats_of_a_calendar_year() {
     assert_eq!(run.code, 0, "{}", run.err);
     assert!(
         run.out
-            .starts_with("Playtime in 1999\nRecorded since 2026-01-01;"),
+            .starts_with("Statistics for 1999\nRecorded since 2026-01-01;"),
         "{}",
         run.out
     );
@@ -2052,7 +2052,7 @@ fn show_stats_and_accounts() {
     let stats = pc.bnh(&["stats"]);
     assert_eq!(stats.code, 0, "{}", stats.err);
     assert!(
-        stats.out.starts_with("Playtime in the last 30 days\n"),
+        stats.out.starts_with("Statistics for the last 30 days\n"),
         "{}",
         stats.out
     );

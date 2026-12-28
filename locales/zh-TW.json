@@ -613,7 +613,7 @@
     "toolbar.backup": "備份…",
     "toolbar.backup_hint": "備份或還原全部資料，或只匯出、匯入註記",
     "toolbar.stats": "統計…",
-    "toolbar.stats_hint": "一段期間的遊玩時數與玩最多的遊戲",
+    "toolbar.stats_hint": "一段期間的遊玩時數、玩最多與玩完的遊戲，以及成就",
     "toolbar.key": "API key…",
     "toolbar.settings": "設定…",
     "settings.title": "設定",

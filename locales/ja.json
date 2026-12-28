@@ -615,7 +615,7 @@
     "toolbar.backup": "バックアップ…",
     "toolbar.backup_hint": "すべてのデータをバックアップ・復元するか、メモだけをエクスポート・インポートします",
     "toolbar.stats": "統計…",
-    "toolbar.stats_hint": "期間ごとのプレイ時間と最もプレイしたゲームを表示します",
+    "toolbar.stats_hint": "期間ごとのプレイ時間、最もプレイしたゲーム、クリアしたゲーム、実績を表示します",
     "toolbar.key": "API キー…",
     "toolbar.settings": "設定…",
     "settings.title": "設定",

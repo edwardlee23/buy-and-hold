@@ -177,7 +177,7 @@ test("texts that the backend words are fetched again", async () => {
     expect(panel.getByText("Hidden achievement")).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "Statistics…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Playtime in the last 30 days" });
+    const dialog = await screen.findByRole("dialog", { name: "Statistics for the last 30 days" });
     await within(dialog).findByText("3.5 小時"); // cjk-ok: zh-TW sample state
     backend.replies.get_stats = () => ({ ...sampleStats(), total: "3,5 Std." });
     await switchTo(backend, "de");

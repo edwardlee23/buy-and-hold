@@ -410,8 +410,8 @@ pub fn empty_bars(period: Period, start: NaiveDate, today: NaiveDate) -> (Unit, 
     (unit, bars_of(unit, start, end))
 }
 
-/// Splits start to end into parts, all with 0 time; the first and last may be shorter than a week
-/// or a month. There are none when it ends before it starts.
+/// Splits start to end into parts, all with 0 time; the first and last may be shorter than a whole
+/// unit. There are none when it ends before it starts.
 fn bars_of(unit: Unit, start: NaiveDate, end: NaiveDate) -> Vec<Bar> {
     let mut bars = Vec::new();
     let mut next = Some(start);
