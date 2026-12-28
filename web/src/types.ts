@@ -4,7 +4,7 @@
 /** A language the app is translated into. */
 export type Lang = "en" | "zh-TW" | "ja" | "de" | "ko";
 
-/** The language setting; "system" is the language of Windows. */
+/** The language setting; "system" is the language of the system. */
 export type LangChoice = "system" | Lang;
 
 /** A Steam store region, by its ISO 3166 code; the euro area is DE. */

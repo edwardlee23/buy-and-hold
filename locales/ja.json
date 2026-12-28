@@ -522,7 +522,7 @@
     "missing.appinfo.reason": "検索テキストと、機能・ハードウェア、ストアタグ、言語、アクセシビリティの条件は、Steam の appinfo データ（appcache/appinfo.vdf または appcache/appinfo 内のファイル）から求めます。現在このデータを読み取れないか、形式を解釈できません",
     "missing.installed.reason": "「インストール済み」の条件は、Steam の steamapps/libraryfolders.vdf と appmanifest から求めます。現在これらを読み取れません",
     "missing.friends_private.reason": "「フレンド」の条件では、選択した各フレンドのライブラリを API キーで取得します。「ゲームの詳細」を公開していないフレンドがいて取得できないため、このコレクションの中身は求めません",
-    "missing.friends_failed.reason": "「フレンド」の条件では、選択した各フレンドのライブラリを API キーで取得します。取得できなかったフレンドがいるため（ネットワーク、サーバー、API キーのいずれかの問題）、このコレクションの中身は求めません。ネットワークや API キーの問題を解決してから「再取得」を押すと、もう一度試します。それ以外の失敗（サーバーエラーなど）は 1 日後に再試行します",
+    "missing.friends_failed.reason": "「フレンド」の条件では、選択した各フレンドのライブラリを API キーで取得します。取得できなかったフレンドがいるため（ネットワーク、サーバー、API キーのいずれかの問題）、このコレクションの中身は求めません。ネットワーク、サーバー、API キーの問題が解決してから「再取得」を押すと、もう一度試します。それ以外の失敗は 1 日後に再試行します",
     "missing.friends_loading.reason": "「フレンド」の条件では、選択した各フレンドのライブラリを API キーで取得します。現在取得中です",
     "condition.bad_version": "filterSpec の形式バージョン {version}",
     "condition.no_version": "filterSpec に形式バージョンなし",

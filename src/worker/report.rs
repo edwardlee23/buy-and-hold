@@ -33,7 +33,9 @@ pub(super) struct ServerErrors {
 impl ServerErrors {
     /// One more. None: it may be about this one alone. Otherwise it is an outage, which says nothing about any of them, and
     /// these are to be asked again after a probe: first all so far, then the one that a probe tried. After GIVE_UP_AFTER
-    /// one that was tried before is left out, until the source answers again or a new job comes.
+    /// one that was tried before is left out, until the source answers again or the count starts afresh: with "Refresh" or
+    /// another language, for achievements with each new list of games. "Fetch again" for one game (Job::ForceOne) asks for
+    /// that one once and does not start afresh.
     pub(super) fn add(&mut self, id: u32) -> Option<Vec<u32>> {
         let again = self.contains(id);
         self.count += 1;

@@ -6,7 +6,10 @@ import type { Row } from "./types";
 
 type Image = Pick<Row, "id" | "t" | "x">;
 
-/** The game image; "…" while there is none yet, "no data" once there is surely none. */
+/**
+ * The game image; "…" while there is none yet, "no data" when none is expected for now. One can
+ * still come after that, such as when the image server works again.
+ */
 export function Picture({ image }: { image: Image }) {
     const url = thumbUrl(image.id, image.t);
     // Remembers which version failed to load: a new download changes the version, so it is tried

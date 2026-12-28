@@ -1534,12 +1534,40 @@ mod tests {
             assert_eq!(MissingData::FriendsPrivate.label(), "好友的遊戲庫未公開"); // cjk-ok: zh-TW wording
             assert!(MissingData::FriendsLoading.label().contains("等待")); // cjk-ok: zh-TW wording
             assert!(MissingData::FriendsFailed.label().contains("失敗")); // cjk-ok: zh-TW wording
-            assert!(
-                MissingData::FriendsFailed.reason().contains("1 天後"), // cjk-ok: zh-TW wording
-                "should say that server errors are not retried at once"
-            );
             assert_eq!(MissingData::AppInfo.label(), "需要 Steam 的 appinfo 資料"); // cjk-ok: zh-TW wording
         });
+        // "Refresh" also asks again after a server error, as none is recorded (fetch_friend).
+        for (lang, solved, later) in [
+            (
+                Lang::En,
+                "network, the server or the API key is solved, “Refresh”",
+                "after other failures it is only tried again a day later",
+            ),
+            (
+                Lang::ZhTw,
+                "網路、伺服器或 API key 的問題排除後，按「重新抓取」", // cjk-ok: zh-TW wording
+                "其他失敗 1 天後才重試",                               // cjk-ok: zh-TW wording
+            ),
+            (
+                Lang::Ja,
+                "ネットワーク、サーバー、API キーの問題が解決してから「再取得」", // cjk-ok: ja wording
+                "それ以外の失敗は 1 日後に再試行します", // cjk-ok: ja wording
+            ),
+            (
+                Lang::De,
+                "Netzwerk, dem Server oder dem API-Schlüssel behoben, startet „Neu abrufen“",
+                "nach anderen Fehlern folgt er erst nach einem Tag",
+            ),
+            (
+                Lang::Ko,
+                "네트워크, 서버 또는 API 키 문제가 해결된 뒤 “다시 가져오기”", // cjk-ok: ko wording
+                "그 밖의 실패는 1일 후에 다시 시도합니다",                     // cjk-ok: ko wording
+            ),
+        ] {
+            let reason = with_lang(lang, || MissingData::FriendsFailed.reason());
+            assert!(reason.contains(solved), "{lang:?}: {reason}");
+            assert!(reason.contains(later), "{lang:?}: {reason}");
+        }
     }
 
     #[test]
@@ -1746,8 +1774,8 @@ mod tests {
                 "For the “Friends” condition, the library of each chosen friend is fetched with \
                  the API key: this failed for at least one friend (a problem with the network, the \
                  server or the API key), so the games in this collection are not worked out. Once a \
-                 problem with the network or the API key is solved, “Refresh” tries again; after \
-                 other failures (such as a server error) it is only tried again a day later",
+                 problem with the network, the server or the API key is solved, “Refresh” tries \
+                 again; after other failures it is only tried again a day later",
                 "For the “Friends” condition, the library of each chosen friend is fetched with \
                  the API key: this is still in progress",
             ]
@@ -1769,7 +1797,7 @@ mod tests {
                     "搜尋文字，以及功能與硬體、商店標籤、語言、輔助功能條件，要讀取 Steam 的 appinfo 資料（appcache/appinfo.vdf 或 appcache/appinfo 裡的檔案）才能計算：目前讀不到這些資料，或看不懂它的格式", // cjk-ok: zh-TW wording
                     "「已安裝」條件要讀取 Steam 的 steamapps/libraryfolders.vdf 與 appmanifest 才能計算：目前讀不到", // cjk-ok: zh-TW wording
                     "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲資料不是公開的，抓不到，所以不計算這個收藏的成員", // cjk-ok: zh-TW wording
-                    "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲庫抓取失敗（網路、伺服器或 API key 的問題），所以不計算這個收藏的成員。網路或 API key 的問題排除後，按「重新抓取」會再試；其他失敗（例如伺服器錯誤）1 天後才重試", // cjk-ok: zh-TW wording
+                    "「好友」條件要用 API key 抓每位所選好友的遊戲庫：至少一位好友的遊戲庫抓取失敗（網路、伺服器或 API key 的問題），所以不計算這個收藏的成員。網路、伺服器或 API key 的問題排除後，按「重新抓取」會再試；其他失敗 1 天後才重試", // cjk-ok: zh-TW wording
                     "「好友」條件要用 API key 抓每位所選好友的遊戲庫：還在抓取中", // cjk-ok: zh-TW wording
                 ]
             );

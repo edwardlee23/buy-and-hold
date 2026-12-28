@@ -135,7 +135,7 @@ Die App legt eine solche Sicherung auch selbst an, höchstens einmal am Tag und 
 
 Zum Wiederherstellen wähle „Datei prüfen“, um zu sehen, was die Sicherung enthält, und dann „Wiederherstellen“:
 
-- Notizen und Aufzeichnungen werden zusammengeführt: Nichts davon wird auf diesem Computer gelöscht. Gibt es zu einem Spiel auf beiden Seiten eine Notiz oder einen Zielpreis, bleibt der jeweils neuere Eintrag erhalten. Eigene Tags bleiben von beiden Seiten erhalten. Gelöschte Notizen, Tags und Zielpreise kommen zurück, wenn sie in der Sicherung stehen. Von den Warteschlangen eines Accounts ersetzt die neuere die andere als Ganzes.
+- Notizen und Aufzeichnungen werden zusammengeführt: Nichts davon wird auf diesem Computer gelöscht. Gibt es zu einem Spiel auf beiden Seiten eine Notiz oder einen Zielpreis, bleibt der jeweils neuere Eintrag erhalten. Eigene Tags bleiben von beiden Seiten erhalten. Gelöschte Notizen, Tags und Zielpreise kommen zurück, wenn sie in der Sicherung stehen. Von den Warteschlangen eines Accounts ersetzt die neuere die andere als Ganzes. Bleibt die Warteschlange dieses Computers erhalten, verlassen sie trotzdem die Spiele, die durch das Wiederherstellen als durchgespielt oder abgebrochen gelten.
 - Die Spielzeit eines anderen Computers wird getrennt von der dieses Computers geführt: Der Unterschied zwischen den Gesamtzeiten zählt nicht als gespielt.
 - Die Einstellungen und Ansichten werden durch die aus der Sicherung ersetzt.
 

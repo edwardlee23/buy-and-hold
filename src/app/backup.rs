@@ -3,6 +3,7 @@
 //! Restoring merges (except the settings) and deletes no existing record. See crate::backup for the format and checks. When both sides have the same entry:
 //! - Notes and target prices keep the newer `updated_at`, the existing one when equal; play time keeps the larger number of minutes.
 //! - The play queue of an account is one entry: the newer one replaces the whole other one, so two orders are never mixed.
+//!   When the one here stays, the games that this restore makes finished or abandoned still leave it.
 //! - The user's own tags are combined: one that was removed here but is in the backup comes back, as a deleted note does.
 //! - Play time another computer read from its local file is no such entry: it is kept under that computer's id.
 //! - Read days and prices are combined (union); for a price at the same time with different content the existing one stays.
