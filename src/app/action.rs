@@ -577,7 +577,7 @@ mod tests {
         assert_eq!(store_url(620), "https://store.steampowered.com/app/620");
     }
 
-    /// Nothing is opened (see system::OPENER): the message says which page the click tried to open.
+    /// Nothing is opened (see system::open): the message says which page the click tried to open.
     #[test]
     fn the_thumbnail_opens_the_store_page_only_for_a_game_not_owned_on_the_wishlist() {
         use crate::fetch::parse::WishlistItem;
@@ -1265,7 +1265,7 @@ mod tests {
         }
     }
 
-    /// Nothing is opened: tests have no program for it (see system::OPENER).
+    /// Nothing is opened: in tests it always fails (see system::open).
     #[test]
     fn failures_in_both_languages() {
         for (lang, want) in [

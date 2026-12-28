@@ -1,6 +1,6 @@
 //! SQLite cache: holds the raw JSON strings of each source and failure records.
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
@@ -366,7 +366,7 @@ impl Cache {
         let flags = OpenFlags::default() | OpenFlags::SQLITE_OPEN_URI;
         let conn = Connection::open_with_flags(uri, flags)?;
         // The shared cache uses table locks: while another connection reads, a write fails at once (SQLITE_LOCKED, no waiting).
-        // Reading without taking locks keeps it from blocking writes; every write is a single statement, so reading uncommitted data does no harm.
+        // Reading without taking locks keeps it from blocking writes; every write is a single statement, also in write_if, so reading uncommitted data does no harm. A write that meets write_if fails, and is reported.
         conn.pragma_update(None, "read_uncommitted", true)?;
         Self::init(conn)
     }
@@ -618,6 +618,23 @@ impl Cache {
         Ok(())
     }
 
+    /// Writes unless `wanted` says no; returns whether it wrote. `wanted` is asked while this
+    /// connection has the lock for writing. So when another thread first makes it say no and then
+    /// deletes, either nothing is written or the deletion comes after the write.
+    pub fn write_if(
+        &self,
+        wanted: impl FnOnce() -> bool,
+        write: impl FnOnce(&Self) -> rusqlite::Result<()>,
+    ) -> rusqlite::Result<bool> {
+        let transaction = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        if !wanted() {
+            return Ok(false);
+        }
+        write(self)?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
     fn remove_lists(&self, prefix: &str) -> rusqlite::Result<()> {
         self.conn
             .execute("DELETE FROM entries WHERE source GLOB ?1 || '*'", (prefix,))?;
@@ -656,6 +673,25 @@ impl Cache {
                     BEGIN SELECT RAISE(FAIL, 'test: write failed'); END;",
             )
             .unwrap();
+    }
+
+    /// For tests: the next write here finds the file locked by `other`, another connection to it.
+    /// While it waits, `other` lets go of the lock and `meanwhile` runs.
+    #[cfg(test)]
+    pub fn delay_write_for_test(
+        &mut self,
+        other: Cache,
+        meanwhile: impl Fn(&Cache) + Send + 'static,
+    ) {
+        other.conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let wait = move |_| {
+            if !other.conn.is_autocommit() {
+                other.conn.execute_batch("COMMIT").unwrap();
+                meanwhile(&other);
+            }
+            true
+        };
+        self.conn.busy_handler(Some(wait)).unwrap();
     }
 
     /// For tests: wraps many writes in one transaction (for building lots of data in measurements).

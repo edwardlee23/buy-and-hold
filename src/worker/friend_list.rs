@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 
 use super::report::scrub_key;
 use super::{ListError, Worker, now_secs};
-use crate::cache::{Cached, Source};
+use crate::cache::{Cache, Cached, Source};
 use crate::fetch::FetchError;
 use crate::fetch::http;
 use crate::fetch::parse::{
@@ -35,16 +35,31 @@ impl Worker {
             Err(e) => self.report_cache_read(&e),
         }
         let fetched = self.fetch_friend_list(key, key_version, accountid);
-        // The names must not come back to the cache after the App deleted them.
         if self.outdated(key_version) {
             return None;
         }
-        if let Ok(friends) = &fetched
-            && let Err(e) = (self.cache).put_ok(0, src, &friends_to_keep(friends), now_secs())
-        {
-            self.report_cache_write(&e);
+        if let Ok(friends) = &fetched {
+            let body = friends_to_keep(friends);
+            if !self.keep_of_friends(key_version, |c| c.put_ok(0, src, &body, now_secs())) {
+                return None;
+            }
         }
         Some(fetched)
+    }
+
+    /// Writes to the cache what the key of this version fetched about friends; false when the key
+    /// was replaced or deleted, also at the last moment: what the App deleted then must not come back.
+    /// A write that fails is reported.
+    pub(super) fn keep_of_friends(
+        &mut self,
+        key_version: u64,
+        write: impl FnOnce(&Cache) -> rusqlite::Result<()>,
+    ) -> bool {
+        let kept = self.cache.write_if(|| !self.outdated(key_version), write);
+        kept.unwrap_or_else(|e| {
+            self.report_cache_write(&e);
+            true
+        })
     }
 
     pub(super) fn outdated(&self, key_version: u64) -> bool {
@@ -326,6 +341,17 @@ mod tests {
             let kept = r.w.cache.body(0, Source::Friends(ACCOUNT)).unwrap();
             assert_eq!(kept, None, "{during}");
         }
+    }
+
+    /// The key is replaced after the worker's last look at its version, just before the write.
+    #[test]
+    fn a_list_for_a_key_replaced_before_the_write_is_not_kept() {
+        let mut r = Rig::with_key_replaced_before_the_write();
+        r.net.route("GetFriendList", list_of([]));
+        assert!(ask(&mut r).is_empty());
+        assert!(r.w.outdated(0), "replaced");
+        let kept = r.w.cache.body(0, Source::Friends(ACCOUNT)).unwrap();
+        assert_eq!(kept, None);
     }
 
     /// Deleting the key also deletes a list that came in the meantime.

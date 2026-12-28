@@ -227,11 +227,11 @@ pub fn is_steam_image_url(url: &str) -> bool {
 }
 
 /// The address to open for a link from a reply: https only, without a user name or password (they
-/// can make it look like another host). Commas are encoded, as explorer.exe takes one for the end.
+/// can make it look like another host).
 pub fn web_page_url(url: &str) -> Option<String> {
     let url = reqwest::Url::parse(url).ok()?;
     let plain = url.scheme() == "https" && url.username().is_empty() && url.password().is_none();
-    plain.then(|| url.as_str().replace(',', "%2C"))
+    plain.then(|| url.into())
 }
 
 /// Replaces `key=<value>` in a URL (or any text) with `key=***`.
@@ -1002,7 +1002,7 @@ mod tests {
             ),
             (
                 "https://news.example/a, b \"c\"?d=1,2",
-                Some("https://news.example/a%2C%20b%20%22c%22?d=1%2C2"),
+                Some("https://news.example/a,%20b%20%22c%22?d=1,2"),
             ),
             ("HTTPS://News.Example", Some("https://news.example/")),
             ("http://news.example/a", None),

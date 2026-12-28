@@ -105,7 +105,7 @@ impl Worker {
         }
         let fetched = self.http.get_text(&url);
         self.note_response(&url, &fetched);
-        // The library must not come back to the cache after the App emptied it for another key.
+        // An answer to a key that was replaced says nothing about the friends still in the queue.
         if self.outdated(self.friend_key_version) {
             return None;
         }
@@ -115,8 +115,10 @@ impl Worker {
         Some(match fetched.and_then(|body| library(&body)) {
             Ok(library) => {
                 let body = library_to_keep(library.as_deref());
-                if let Err(e) = self.cache.put_friend_ok(accountid, &body, now_secs()) {
-                    self.report_cache_write(&e);
+                if !self.keep_of_friends(self.friend_key_version, |c| {
+                    c.put_friend_ok(accountid, &body, now_secs())
+                }) {
+                    return None;
                 }
                 library.into()
             }
@@ -149,8 +151,10 @@ impl Worker {
                 self.failed_friend(accountid, msg)
             }
             Err(e) => {
-                if let Err(e) = self.cache.put_friend_failed(accountid, now_secs()) {
-                    self.report_cache_write(&e);
+                if !self.keep_of_friends(self.friend_key_version, |c| {
+                    c.put_friend_failed(accountid, now_secs())
+                }) {
+                    return None;
                 }
                 let msg = scrub_key(&self.friend_key, &e.to_string());
                 self.failed_friend(accountid, msg)
@@ -609,6 +613,24 @@ mod tests {
             r.net.during(move |_| version.store(1, Ordering::Relaxed));
             ask_with(&mut r, "OLDKEY", 0);
             r.w.next_friend();
+            let kept = r.w.cache.get_friend(FRIEND, now_secs()).unwrap();
+            assert_eq!(kept, Cached::Missing);
+            assert!(r.events().is_empty());
+            ask_with(&mut r, "NEWKEY", 1);
+            r.w.next_friend();
+            assert_eq!(r.net.calls_to("NEWKEY"), 1);
+        }
+    }
+
+    /// The key is replaced after the worker's last look at its version, just before the write.
+    #[test]
+    fn an_answer_to_a_key_replaced_before_the_write_is_not_kept() {
+        for reply in [Reply::ok(FRIEND_GAMES), Reply::status(404)] {
+            let mut r = Rig::with_key_replaced_before_the_write();
+            r.net.route(FRIEND_URL, reply);
+            ask_with(&mut r, "OLDKEY", 0);
+            r.w.next_friend();
+            assert!(r.w.outdated(0), "replaced");
             let kept = r.w.cache.get_friend(FRIEND, now_secs()).unwrap();
             assert_eq!(kept, Cached::Missing);
             assert!(r.events().is_empty());

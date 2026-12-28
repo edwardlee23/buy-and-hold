@@ -562,7 +562,7 @@ mod tests {
             let Task::Open(url) = &handoff.task else {
                 panic!("{handoff:?}");
             };
-            assert_eq!(url, "https://news.example/a%2Cb");
+            assert_eq!(url, "https://news.example/a,b");
             let outcome = handoff.run();
             app.handed_over(outcome);
             let errors = app.errors.lines();

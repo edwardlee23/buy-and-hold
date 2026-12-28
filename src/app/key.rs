@@ -225,7 +225,8 @@ impl App {
     /// Fetches the owned games and the friends' libraries with this key; retry also what the key before could not get.
     fn use_key(&mut self, key: String, retry: bool) {
         self.key = Source::Ready(key);
-        // What was asked with the key before says nothing about this one.
+        // What was asked with the key before says nothing about this one. Raised before the cache is
+        // emptied: see Cache::write_if.
         self.key_version.fetch_add(1, Ordering::Relaxed);
         self.touch(false);
         self.friends.clear();
