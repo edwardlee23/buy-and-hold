@@ -1027,7 +1027,6 @@ mod tests {
         );
     }
 
-    /// Both ends count, and a day that a game keeps after its status changed does not.
     #[test]
     fn only_games_in_the_queue() {
         let mut rows = [row(1), row(2), row(3)];
@@ -1038,6 +1037,7 @@ mod tests {
         assert_eq!(ids(&rows, &f, &FilterContext::default()), [2]);
     }
 
+    /// Both ends count, and a day that a game keeps after its status changed does not.
     #[test]
     fn finish_days_are_filtered_by_a_range() {
         use crate::notes::NoteStatus;
