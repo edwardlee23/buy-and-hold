@@ -1010,6 +1010,8 @@
     "cli.view_ambiguous": "Several views are called “{name}”, apart from upper and lower case. Use the exact name: {views}",
     "cli.collection_gone": "The chosen collection no longer exists",
     "cli.collections_not_read": "The collections could not be read, so the chosen collection cannot be listed",
+    "cli.all_collections_not_read": "The collections could not be read, so their games cannot be listed",
+    "cli.hidden_not_known": "The collections could not be read, so games hidden in Steam may be in the list",
     "cli.replaced.needs_key": "The list chosen in the app is worked out from the list of owned games, which needs an API key. All collections are listed instead",
     "cli.replaced.unsupported": "The collection chosen in the app has unsupported conditions ({conditions}). All collections are listed instead",
     "cli.replaced.gone": "The collection chosen in the app is not in this account. All collections are listed instead",

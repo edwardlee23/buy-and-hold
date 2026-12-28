@@ -227,8 +227,7 @@ fn take_global<T: PartialEq>(
     slot: &mut Source<T>,
     result: Result<T, crate::steam::SteamError>,
 ) -> (bool, Option<String>) {
-    let missing = matches!(&result, Err(crate::steam::SteamError::Io(_, e))
-        if e.kind() == std::io::ErrorKind::NotFound);
+    let missing = result.as_ref().is_err_and(|e| e.is_missing_file());
     if missing && slot.value().is_none() {
         *slot = Source::Unavailable(Reason::NotFound);
         return (false, None);
@@ -302,8 +301,7 @@ impl App {
                 // Unlike other files, no appinfo data at all is worth saying: without it the
                 // tags, the last update and many dynamic collections are silently empty. The
                 // loader sends this result again only when the files change.
-                let missing = matches!(&r, Err(crate::steam::SteamError::Io(_, e))
-                    if e.kind() == std::io::ErrorKind::NotFound)
+                let missing = r.as_ref().is_err_and(|e| e.is_missing_file())
                     && self.app_meta.value().is_none();
                 let (changed, err) = take_global(&mut self.app_meta, r.map(|l| l.map));
                 (
@@ -330,7 +328,12 @@ impl App {
             return;
         }
         // A failed reload keeps the last data (Failed carries it).
+        let cols_missing = (load.collections.as_ref()).is_err_and(|e| e.is_missing_file());
         let (cols_changed, cols_err) = take_result(&mut self.collections, load.collections);
+        // Reported like a file that cannot be read, but it may be an account without collections.
+        if cols_missing && self.collections.value().is_none() {
+            self.collections = Source::Unavailable(Reason::NotFound);
+        }
         let local_read = load.local.is_ok();
         let (local_changed, local_err) = take_result(&mut self.local, load.local);
         // When reading failed, the data in hand is older and must not be recorded as read today.
