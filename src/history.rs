@@ -735,12 +735,13 @@ impl PlayLog {
         let Period::Calendar(year) = period else {
             return None;
         };
+        let since = self.since()?;
         if stats.bars.is_empty() {
             return None;
         }
         // Whether the records begin before that year: what was played on their first day before
         // the reading is not in them.
-        let whole = |year| self.since() < Period::Calendar(year).first_day(today);
+        let whole = |year| Some(since) < Period::Calendar(year).first_day(today);
         let first_time = || {
             let new = |game: &&(u32, Recent)| self.is_new(game.0, period, today);
             stats.games.iter().filter(new).count()
@@ -2523,6 +2524,10 @@ mod tests {
             let period = Period::Calendar(year);
             assert_eq!(l.year(period, &s, day("2027-06-01")), None, "{year}");
         }
+        // Nor does the current year tell anything before the first record.
+        let (l, period) = (PlayLog::default(), Period::Calendar(2027));
+        let s = l.stats(period, day("2027-06-01"));
+        assert_eq!(l.year(period, &s, day("2027-06-01")), None);
     }
 
     #[test]

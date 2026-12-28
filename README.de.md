@@ -25,7 +25,7 @@ Buy and Hold liest deine Steam-Kollektionen und Spielzeiten aus dem Steam-Ordner
 - die Details eines Spiels öffnen: alle Spalten, seine Errungenschaften und wie selten sie sind, die neuesten Ankündigungen des Entwicklers, seine DLCs (markiert sind die, von denen bekannt ist, dass du sie besitzt oder installiert hast), die Spielzeit der letzten 12 Monate und die erfassten Preise;
 - wählen, welche Spalten die Tabelle zeigt und in welcher Reihenfolge;
 - zu jedem Spiel eigene Notizen führen (Status, eigene Wertung, Text) und eigene Tags vergeben, die Bibliothek mit selbst gewählten Gewichtungen nach Punkten bewerten und Ansichten speichern;
-- festhalten, wann du ein Spiel durchgespielt hast: Die App trägt den Tag ein, wenn du den Status auf „Durchgespielt“ setzt, und für Spiele von früher gibst du ihn selbst ein. Dafür gibt es eine Spalte und einen Filter, und die Statistik nennt die Spiele, die du in einem Zeitraum, etwa einem Kalenderjahr, durchgespielt hast;
+- festhalten, wann du ein Spiel durchgespielt hast: Die App trägt den Tag ein, wenn du den Status auf „Durchgespielt“ setzt, und für Spiele von früher gibst du ihn selbst ein. Dafür gibt es eine Spalte, die anfangs ausgeblendet ist, und einen Filter, und die Statistik nennt die Spiele, die du in einem Zeitraum, etwa einem Kalenderjahr, durchgespielt hast;
 - die nächsten Spiele in einer Warteschlange in deiner eigenen Reihenfolge aufstellen: Füge ein Spiel über sein Menü oder seine Details hinzu und verschiebe es nach oben, nach unten oder an den Anfang. Ein Spiel, das du durchgespielt oder abgebrochen hast, verlässt die Warteschlange. Für sie gibt es eine Spalte, die anfangs ausgeblendet ist, und einen Filter;
 - die letzten Änderungen an Notizen, Tags, Zielpreisen und der Warteschlange rückgängig machen, auch wenn sie viele Spiele auf einmal betrafen (bis die App geschlossen wird);
 - verfolgen, wie sich deine Spielzeit entwickelt: Die App erfasst sie an jedem Tag, an dem sie läuft.
@@ -135,7 +135,7 @@ Die App legt eine solche Sicherung auch selbst an, höchstens einmal am Tag und 
 
 Zum Wiederherstellen wähle „Datei prüfen“, um zu sehen, was die Sicherung enthält, und dann „Wiederherstellen“:
 
-- Notizen und Aufzeichnungen werden zusammengeführt: Auf diesem Computer wird nichts gelöscht. Gibt es zu einem Spiel auf beiden Seiten eine Notiz oder einen Zielpreis, bleibt der jeweils neuere Eintrag erhalten. Eigene Tags bleiben von beiden Seiten erhalten. Gelöschte Notizen, Tags und Zielpreise kommen zurück, wenn sie in der Sicherung stehen. Von den Warteschlangen eines Accounts ersetzt die neuere die andere als Ganzes.
+- Notizen und Aufzeichnungen werden zusammengeführt: Nichts davon wird auf diesem Computer gelöscht. Gibt es zu einem Spiel auf beiden Seiten eine Notiz oder einen Zielpreis, bleibt der jeweils neuere Eintrag erhalten. Eigene Tags bleiben von beiden Seiten erhalten. Gelöschte Notizen, Tags und Zielpreise kommen zurück, wenn sie in der Sicherung stehen. Von den Warteschlangen eines Accounts ersetzt die neuere die andere als Ganzes.
 - Die Spielzeit eines anderen Computers wird getrennt von der dieses Computers geführt: Der Unterschied zwischen den Gesamtzeiten zählt nicht als gespielt.
 - Die Einstellungen und Ansichten werden durch die aus der Sicherung ersetzt.
 

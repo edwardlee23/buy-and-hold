@@ -14,7 +14,7 @@ test("the undo button says what it takes back, and is off with nothing to undo",
     const { backend, user } = await start();
     const button = screen.getByRole("button", { name: "復原" }) as HTMLButtonElement; // cjk-ok: zh-TW wording
     expect(button.disabled).toBe(true);
-    expect(button.title).toBe("沒有可以復原的註記、標籤或目標價變更"); // cjk-ok: zh-TW wording
+    expect(button.title).toBe("沒有可以復原的註記、標籤、目標價或佇列變更"); // cjk-ok: zh-TW wording
     backend.state.ui.undo = "Status of 200 games";
     await act(() => backend.changed(false));
     await waitFor(() => expect(button.disabled).toBe(false));

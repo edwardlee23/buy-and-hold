@@ -9,6 +9,9 @@ const FIRST_DAY = "1970-01-01";
  * such as the year 2 on the way to 2026, so nothing is sent until Enter, until the field is left or
  * goes away, or before the app ends. Emptied it sends null; half a date and a day outside the range
  * revert.
+ *
+ * What is sent is read from the field at that moment, not from its last event: when a day is deleted
+ * part by part, Chromium reports only the first part, while the rest is still there and not valid.
  */
 export function DateField({
     label,
@@ -22,24 +25,29 @@ export function DateField({
     change: (day: string | null) => void;
 }) {
     const input = useRef<HTMLInputElement>(null);
-    /** next is the typed day, undefined when it is not valid. */
-    const [edit, setEdit] = useState<{ text: string; next: string | null | undefined } | null>(
-        null,
-    );
-    const held = edit !== null && edit.next !== undefined && edit.next !== value;
+    /** The text of the last event since the field was left, null when there was none. */
+    const [text, setText] = useState<string | null>(null);
+    /** The new day in the field, null when it was emptied, undefined when there is nothing to send. */
+    const held = () => {
+        const field = input.current;
+        if (text === null || !field?.validity.valid) return undefined;
+        const day = field.value || null;
+        return day === value ? undefined : day;
+    };
     const leave = useRef(() => {});
     leave.current = () => {
-        if (held) change(edit.next ?? null);
+        const day = held();
+        if (day !== undefined) change(day);
         // Half a date reads as empty, so React would see nothing to put back.
         else if (input.current) input.current.value = value ?? "";
-        setEdit(null);
+        setText(null);
     };
     // A click outside removes the field before it loses focus. A layout effect, as its cleanup runs
     // before the draft of the parent sends what is waiting.
     useLayoutEffect(() => () => leave.current(), []);
     // The window can close with the focus still in the field.
     useSavedCheck(
-        () => !held,
+        () => held() === undefined,
         () => leave.current(),
     );
     return (
@@ -49,11 +57,8 @@ export function DateField({
             aria-label={label}
             min={FIRST_DAY}
             max={max}
-            value={edit?.text ?? value ?? ""}
-            onChange={(e) => {
-                const { value: text, validity } = e.target;
-                setEdit({ text, next: validity.valid ? text || null : undefined });
-            }}
+            value={text ?? value ?? ""}
+            onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && leave.current()}
             onBlur={() => leave.current()}
         />

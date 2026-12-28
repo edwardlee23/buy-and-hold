@@ -227,14 +227,23 @@ impl Worker {
         ThumbStep::Done
     }
 
-    /// A server error says nothing about the cover, so nothing is noted. A single one is asked for again by one probe,
-    /// or when another cover comes; after several in a row all of them wait for a probe.
+    /// A server error says nothing about the cover, so nothing is noted. All of them wait for a probe, and go on
+    /// waiting when it fails, as only an answer can end an outage: one request for each NET_RETRY. The UI then shows
+    /// "no data" for the one that was tried, until it comes. Only one or two covers that fail while the server
+    /// answered others are not probed twice: the error is about them. Another cover that comes brings them back.
     fn cover_server_error(&mut self, appid: u32) {
         let errors = self.server_errors.entry(COVERS).or_default();
         let again = errors.contains(appid);
-        match errors.add(appid) {
-            Some(ids) => self.wait_for_probe(COVERS, &ids),
-            None if again => {}
+        let outage = errors.add(appid);
+        if again {
+            self.send(Event::ThumbFailed(appid));
+        }
+        match outage {
+            Some(ids) => {
+                self.wait_for_probe(COVERS, &ids);
+                self.stuck_on(COVERS, appid);
+            }
+            None if again && self.covers_answered => {}
             None => {
                 self.stuck_on(COVERS, appid);
                 self.net_tried = Instant::now();
@@ -246,6 +255,7 @@ impl Worker {
     /// what is in the queue. Only then, and not at every answer: such a cover is not asked for again itself, so two
     /// games cannot bring each other back without an end.
     fn cover_server_errors_end(&mut self) {
+        self.covers_answered = true;
         let missed = self.server_errors.entry(COVERS).or_default().take();
         self.queue.merge(&missed);
         self.requeue_stuck_on(COVERS);
@@ -462,6 +472,75 @@ mod tests {
         assert_eq!(files(&r).len(), 100);
         assert_eq!(r.net.calls_to("steamstatic"), 108);
         assert!(!r.w.needs_probe());
+    }
+
+    /// Goes on for this many probes, and tells how many requests for covers they cost.
+    fn probe(r: &mut Rig, times: usize) -> usize {
+        let before = r.net.calls_to("steamstatic");
+        for _ in 0..times {
+            r.w.probe_network();
+            drain_bounded(r);
+        }
+        r.net.calls_to("steamstatic") - before
+    }
+
+    /// However long the outage took, and however few covers wait: one request for each probe, and
+    /// all covers come after it.
+    #[test]
+    fn a_long_outage_of_the_image_server_leaves_no_cover_out() {
+        for count in [1, 2, 3, 10] {
+            let mut r = without_covers(1..=count);
+            r.net.route("steamstatic", Reply::status(503));
+            refresh(&mut r, 1..=count);
+            assert!(!r.events().contains(&Event::ThumbFailed(1)));
+            assert_eq!(probe(&mut r, 30), 30, "{count}");
+            assert!(r.w.needs_probe(), "{count}");
+            let told = r.events().contains(&Event::ThumbFailed(1));
+            assert!(told, "not said to be on its way for good");
+            serve_covers(&r);
+            assert_eq!(probe(&mut r, 1), count as usize);
+            assert_eq!(files(&r).len(), count as usize);
+            assert!(!r.w.needs_probe());
+        }
+    }
+
+    /// The other covers were answered: this one is tried by one probe more, and then there is no data.
+    #[test]
+    fn a_cover_that_alone_gets_server_errors_ends_as_no_data() {
+        let mut r = without_covers([1, 2, 3]);
+        serve_covers(&r);
+        r.net.route("/apps/3/", Reply::status(500));
+        refresh(&mut r, [1, 2, 3]);
+        assert!(r.w.needs_probe());
+        assert!(!r.events().contains(&Event::ThumbFailed(3)));
+        assert_eq!(probe(&mut r, 1), 1);
+        assert!(r.events().contains(&Event::ThumbFailed(3)));
+        assert!(!r.w.needs_probe());
+    }
+
+    /// Refresh, and another language, start afresh: a cover that was given up gets its probe again.
+    #[test]
+    fn a_new_job_forgets_the_server_errors_of_covers() {
+        for lang in [Lang::En, Lang::De] {
+            let mut r = without_covers([1, 2]);
+            serve_covers(&r);
+            r.net.route("/apps/2/", Reply::status(500));
+            refresh(&mut r, [1, 2]);
+            probe(&mut r, 1);
+            assert!(!r.w.needs_probe());
+            if lang == Lang::En {
+                refresh(&mut r, [2]);
+            } else {
+                r.w.handle(Job::Prices(lang, Region::Tw, vec![]));
+                r.w.queue.merge(&[2]);
+                drain_bounded(&mut r);
+            }
+            assert!(r.w.needs_probe(), "{lang:?}");
+            serve_covers(&r);
+            r.net.route("/apps/2/", Reply::Status(200, IMAGE.to_vec()));
+            probe(&mut r, 1);
+            assert_eq!(files(&r).len(), 2);
+        }
     }
 
     /// Two covers that always get a server error neither hold up the others nor are asked for ever.

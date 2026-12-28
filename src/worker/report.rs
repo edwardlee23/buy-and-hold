@@ -25,7 +25,7 @@ impl ServerErrors {
     /// One more. None: it may be about this one alone. Otherwise it is an outage, which says nothing about any of them, and
     /// these are to be asked again after a probe: first all so far, then the one that a probe tried. One that a probe
     /// tried in vain already is left out until the source answers again or a new job comes: so a few that never get a
-    /// proper answer are not asked for ever.
+    /// proper answer are not asked for ever. (A cover goes on waiting for a probe, see thumbs.rs.)
     pub(super) fn add(&mut self, id: u32) -> Option<Vec<u32>> {
         let again = self.contains(id);
         if !again {
