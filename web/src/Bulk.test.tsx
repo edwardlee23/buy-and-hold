@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import { sampleRows, sampleUi } from "./test/backend";
+import { sampleGameActions, sampleRows, sampleUi } from "./test/backend";
 import { start } from "./test/start";
 import type { Layout } from "./types";
 
@@ -254,6 +254,22 @@ test("a right click inside the selection can change all, with the count in the i
     ]);
     await user.keyboard("{Enter}");
     expect(screen.getByRole("dialog", { name: "設定 2 款的狀態、自評與標籤" })).toBeTruthy(); // cjk-ok: zh-TW wording
+});
+
+test("the menu for several games leaves out Steam's own actions, which act on one game", async () => {
+    const { backend } = await five();
+    backend.replies.get_game_actions = () => sampleGameActions();
+    const uninstall = { name: "解除安裝" }; // cjk-ok: zh-TW sample state
+    fireEvent.contextMenu(game(3));
+    expect(await screen.findByRole("menuitem", uninstall)).toBeTruthy();
+    ctrl(3);
+    ctrl(2);
+    fireEvent.contextMenu(game(2));
+    await act(async () => {});
+    expect(picked()).toEqual([2, 3]);
+    expect(screen.getByRole("menu")).toBeTruthy();
+    expect(screen.queryByRole("menuitem", uninstall)).toBeNull();
+    expect(backend.args("get_game_actions")).toEqual([{ id: 3 }]);
 });
 
 test("when not saved, the dialog and the picked fields stay, so it can be pressed again", async () => {
