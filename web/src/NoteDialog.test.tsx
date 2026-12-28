@@ -315,6 +315,29 @@ test("a finish date is sent when its field is left or on Enter, and only a valid
     expect(backend.actions()[1]).toMatchObject({ change: { finished_on: "2010-05-03" } });
 });
 
+test("a finish date that was typed follows a later change made elsewhere", async () => {
+    const { note, save, sent, refresh, day } = await openFinished("2026-12-16");
+    fireEvent.change(day, { target: { value: "2009-05-03" } });
+    fireEvent.blur(day);
+    await sent(1);
+    expect(note.finished_on).toBe("2009-05-03");
+    await refresh();
+    // "Undo", for example.
+    save({ finished_on: "2026-12-16" });
+    await refresh();
+    expect(day.value).toBe("2026-12-16");
+});
+
+test("a finish date changed and put back before the field is left is not sent", async () => {
+    const { backend, day } = await openFinished("2026-12-16");
+    fireEvent.change(day, { target: { value: "2009-05-03" } });
+    fireEvent.change(day, { target: { value: "2026-12-16" } });
+    fireEvent.blur(day);
+    // Longer than the pause after which other fields send.
+    await act(() => new Promise((done) => setTimeout(done, 300)));
+    expect(backend.actions()).toEqual([]);
+});
+
 test("a finish date being typed is saved when the panel closes", async () => {
     const { user, note, sent, day, panel } = await openFinished(null);
     expect(day.value).toBe("");
