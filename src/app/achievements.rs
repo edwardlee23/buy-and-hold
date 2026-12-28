@@ -15,7 +15,7 @@ use crate::fetch::parse::{
 };
 use crate::i18n::{Lang, lang};
 use crate::steam::SteamError;
-use crate::steam::achievements::{Achievement, Progress, load_achievement_list};
+use crate::steam::achievements::{Achievement, AchievementMap, Progress, load_achievement_list};
 use crate::t;
 use crate::worker::{Job, newest_play};
 
@@ -236,29 +236,32 @@ impl App {
         });
     }
 
-    /// Reads from the cache the completion asked for the current account, the newest whatever language it was asked in; cleared without a key.
+    /// The completion in the cache for the current account, the newest whatever language it was asked in, whether there is a key or not.
+    pub(super) fn saved_achievements(&self) -> rusqlite::Result<AchievementMap> {
+        let (Some(account), Some(cache)) = (self.current_account(), &self.cache) else {
+            return Ok(AchievementMap::new());
+        };
+        let mut bodies = cache.bodies(|l| CacheSource::Achievements(account.account_id, l))?;
+        // The newer answer for a game is handled last and replaces the older one.
+        bodies.sort_by_key(|(.., fetched_at)| *fetched_at);
+        let newest: HashMap<u32, _> = bodies
+            .into_iter()
+            .filter_map(|(appid, body, _)| Some((appid, parse_player_achievements(&body).ok()??)))
+            .collect();
+        Ok(newest
+            .into_iter()
+            .filter_map(|(appid, list)| Some((appid, Progress::of(&list)?)))
+            .collect())
+    }
+
+    /// Takes the completion from the cache; cleared without a key.
     pub(super) fn load_api_achievements(&mut self) {
         self.api_achievements.clear();
-        let (Some(_), Some(account), Some(cache)) =
-            (self.key.value(), self.current_account(), &self.cache)
-        else {
+        if self.key.value().is_none() {
             return;
-        };
-        match cache.bodies(|l| CacheSource::Achievements(account.account_id, l)) {
-            Ok(mut bodies) => {
-                // The newer answer for a game is handled last and replaces the older one.
-                bodies.sort_by_key(|(.., fetched_at)| *fetched_at);
-                let newest: HashMap<u32, _> = bodies
-                    .into_iter()
-                    .filter_map(|(appid, body, _)| {
-                        Some((appid, parse_player_achievements(&body).ok()??))
-                    })
-                    .collect();
-                self.api_achievements = newest
-                    .into_iter()
-                    .filter_map(|(appid, list)| Some((appid, Progress::of(&list)?)))
-                    .collect();
-            }
+        }
+        match self.saved_achievements() {
+            Ok(saved) => self.api_achievements = saved,
             // Said when it was opened.
             Err(_) if self.cache_unread => {}
             Err(e) => self.push_error(t!("cache.not_read", error = e)),

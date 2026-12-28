@@ -88,6 +88,7 @@ use key::{KeyRead, start_reading};
 pub use notes::{NoteEdit, default_port_path};
 pub use thumbs::ThumbDirs;
 use thumbs::Thumbs;
+use unread::ReadInPart;
 
 /// After a settings change, wait this long without new changes before saving.
 const SAVE_DEBOUNCE: Duration = Duration::from_secs(1);
@@ -191,6 +192,8 @@ pub struct App {
     cache: Option<Cache>,
     /// For a reader: the file of the cache is there, but could not be opened or read as a whole.
     cache_unread: bool,
+    /// For a reader: what of Steam's files could not be read while the rest could.
+    read_in_part: ReadInPart,
     /// None when the environment does not allow network: there is no worker.
     jobs: Option<Sender<Job>>,
     key_version: KeyVersion,
@@ -403,6 +406,7 @@ impl App {
             key,
             cache,
             cache_unread,
+            read_in_part: ReadInPart::default(),
             jobs,
             key_version,
             events,

@@ -43,6 +43,8 @@ pub struct LocalLoad {
     pub local: Result<HashMap<u32, LocalPlay>, SteamError>,
     /// Locally fully installed appids (the same for every account).
     pub installed: Result<HashSet<u32>, SteamError>,
+    /// The games whose appmanifest exists but cannot be read; installed has what was known of them before, if anything.
+    pub unread_manifests: UnreadManifests,
     /// Data of appinfo.vdf; None means the same as the last result sent (the file has not changed), so keep that.
     pub app_meta: Option<Result<AppMetaLoad, SteamError>>,
     /// This account's achievement progress; None means the same as the last result sent (the stats files have not changed), so keep that.
@@ -50,6 +52,14 @@ pub struct LocalLoad {
     /// Whether the results for the collections file, localconfig.vdf and libraryfolders.vdf (in Stamps order) are the same error as last time.
     /// Counts only when the file has not changed and the read was not asked for by the user or the UI; it was already shown, so need not be shown again.
     pub repeated: [bool; 3],
+}
+
+/// Appmanifests that exist but cannot be read, such as ones Steam has locked.
+#[derive(Debug, Default)]
+pub struct UnreadManifests {
+    pub appids: Vec<u32>,
+    /// None of them could be read last time either, and the read was not asked for by the user or the UI: already shown, so need not be shown again.
+    pub repeated: bool,
 }
 
 /// Events the background reader sends back to the UI.
@@ -102,14 +112,22 @@ fn read_account(
     generation: u64,
     account_id: u32,
     kind: LoadKind,
-    installed: &mut InstalledState,
+    state: &mut InstalledState,
+    explicit: bool,
 ) -> LocalLoad {
+    let known = state.scan.unreadable_appids();
+    let installed = state.read(root);
+    let appids = state.scan.unreadable_appids();
     LocalLoad {
         generation,
         kind,
         collections: load_collections(root, account_id),
         local: load_localconfig(root, account_id),
-        installed: installed.read(root),
+        installed,
+        unread_manifests: UnreadManifests {
+            repeated: !explicit && appids.iter().all(|id| known.contains(id)),
+            appids,
+        },
         app_meta: None,
         achievements: None,
         repeated: [false; 3],
@@ -288,8 +306,14 @@ impl Loader {
                     // then appinfo.vdf and achievement stats files that could not be read last time are tried again too.
                     if let Some((generation, account_id, kind, explicit)) = job {
                         let before = stamps(&root, account_id);
-                        let mut load =
-                            read_account(&root, generation, account_id, kind, &mut installed);
+                        let mut load = read_account(
+                            &root,
+                            generation,
+                            account_id,
+                            kind,
+                            &mut installed,
+                            explicit,
+                        );
                         load.app_meta = appinfo.read_if_changed(&root, explicit);
                         load.achievements = stats.read_if_changed(
                             &root,
@@ -692,6 +716,35 @@ mod tests {
         drop(locked);
         assert_eq!(installed(), HashSet::from([10]), "read again once released");
         assert_eq!(count_events(&loader, Duration::from_millis(500)), 0);
+    }
+
+    /// An appmanifest that can never be read is marked as repeated when reread along with another one; not when one more cannot be read or the user asks.
+    #[test]
+    fn still_unread_manifests_are_marked_repeated() {
+        let root = TempRoot::new("loader-manifests-repeated");
+        root.write("steamapps/libraryfolders.vdf", "\"libraryfolders\" { }");
+        for id in [10, 20, 30] {
+            write_manifest(&root, "steamapps", id, 4);
+        }
+        let path = |id: u32| format!("steamapps/appmanifest_{id}.acf");
+        let locked = lock(&root, &path(10));
+        let loader = Loader::spawn(root.0.clone(), Duration::from_millis(30), || {}).unwrap();
+        let read = || {
+            let mut unread = loaded(next(&loader)).unread_manifests;
+            unread.appids.sort_unstable();
+            (unread.appids, unread.repeated)
+        };
+        loader.load(1, 7, LoadKind::Initial);
+        assert_eq!(read(), (vec![10], false), "first time");
+        touch(&root, &path(30));
+        assert_eq!(read(), (vec![10], true), "another one changed");
+        let more = lock(&root, &path(20));
+        touch(&root, &path(30));
+        assert_eq!(read(), (vec![10, 20], false), "one more");
+        loader.reload();
+        assert_eq!(read(), (vec![10, 20], false), "the user asked");
+        drop((locked, more));
+        assert_eq!(read().0, Vec::<u32>::new(), "released");
     }
 
     /// Games installed while libraryfolders.vdf was locked are added once it is released; releasing does not change the modification time.

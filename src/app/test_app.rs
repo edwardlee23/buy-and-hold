@@ -101,6 +101,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         key: Source::Ready("test-key".into()),
         cache: Some(Cache::open_in_memory().expect("in-memory cache")),
         cache_unread: false,
+        read_in_part: Default::default(),
         jobs: Some(jobs),
         key_version: Default::default(),
         events,
@@ -230,6 +231,7 @@ mod regressions {
             installed: Ok(HashSet::new()),
             app_meta: None,
             achievements: None,
+            unread_manifests: Default::default(),
             repeated: [false; 3],
         }
     }
