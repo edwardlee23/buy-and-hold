@@ -501,6 +501,16 @@ fn until(series: &[(NaiveDate, u32)], today: NaiveDate) -> &[(NaiveDate, u32)] {
     &series[..series.partition_point(|r| r.0 <= today)]
 }
 
+/// The day a game was listed whose records begin on first. Only on the first of the days its source
+/// was read can that be the day itself; later, PlayLog::record puts the first record on the read
+/// before the one that listed the game.
+fn listed_on(first: NaiveDate, days: Option<&BTreeSet<NaiveDate>>) -> NaiveDate {
+    let next = days
+        .filter(|days| days.first() < Some(&first))
+        .and_then(|days| days.range(first..).find(|day| **day > first));
+    next.copied().unwrap_or(first)
+}
+
 /// The days one source was read.
 #[derive(Debug, Default)]
 struct Reads {
@@ -785,21 +795,31 @@ impl PlayLog {
         })
     }
 
-    /// Whether a game played in the period had no time before it: every record of it until the end
-    /// of the period begins at 0, and has no time before the period. A source that knows the game
-    /// only with time leaves it open when that was, so the game does not count as new.
+    /// Whether a game played in the period had no time before it: at least one record of it begins
+    /// at 0, and none of those has time before the period. A record that begins with time does not
+    /// speak against it when one of those had as much by the day the game was listed there: then it
+    /// only repeats time seen being added (see base). With more time it leaves open when that was,
+    /// so the game does not count as new.
     fn is_new(&self, appid: u32, period: Period, today: NaiveDate) -> bool {
         let start = self.period_start(period, today);
         let end = period.last_day(today);
-        let here = PlaySource::ALL
-            .into_iter()
-            .filter_map(|source| self.series.get(&(appid, source)));
-        let elsewhere = (self.elsewhere.values()).filter_map(|c| c.series.get(&appid));
-        here.chain(elsewhere).all(|series| {
-            let series = until(series, end);
-            series.first().is_none_or(|r| r.1 == 0)
-                && series.iter().all(|r| r.0 >= start || r.1 == 0)
-        })
+        let here = PlaySource::ALL.into_iter().filter_map(|source| {
+            let series = self.series.get(&(appid, source))?;
+            Some((series, self.reads.get(&source).map(|r| &r.days)))
+        });
+        let elsewhere =
+            (self.elsewhere.values()).filter_map(|c| Some((c.series.get(&appid)?, Some(&c.days))));
+        let (from_zero, with_time): (Vec<_>, Vec<_>) = here
+            .chain(elsewhere)
+            .filter(|(series, _)| series.first().is_some_and(|r| r.0 <= end))
+            .partition(|(series, _)| series[0].1 == 0);
+        let known = |day, minutes| {
+            let seen = |series| until(series, day).last().is_some_and(|r| r.1 >= minutes);
+            from_zero.iter().any(|(series, _)| seen(series))
+        };
+        (from_zero.iter()).all(|(series, _)| series.iter().all(|r| r.0 >= start || r.1 == 0))
+            && (with_time.iter())
+                .all(|(series, days)| known(listed_on(series[0].0, *days), series[0].1))
     }
 
     /// The calendar years with play time.
@@ -2645,6 +2665,102 @@ mod tests {
             &[("2026-12-30", 0), ("2026-12-31", 10), ("2027-02-01", 30)],
         );
         assert_eq!(year(&l, 2027), told(1, Some(0), None));
+    }
+
+    /// How many games were first played in a year, seen from the end of 2028.
+    fn first_time(l: &PlayLog, year: u16) -> Option<usize> {
+        let (period, today) = (Period::Calendar(year), day("2028-12-31"));
+        l.year(period, &l.stats(period, today), today)
+            .unwrap()
+            .first_time
+    }
+
+    /// Reads game 2, which was played long ago, from these sources on each of these days.
+    fn read_old_game(l: &mut PlayLog, sources: &[PlaySource], days: &[&str]) {
+        for d in days {
+            for source in sources {
+                l.record(*source, totals([(2, 500)]), day(d));
+            }
+        }
+    }
+
+    /// The later source begins with the time that the other one saw being added.
+    #[test]
+    fn a_new_game_stays_new_when_another_source_lists_it_later() {
+        let days = ["2026-12-01", "2027-03-09", "2027-03-10"];
+        let game = || played(1, 60, "2027-03-10");
+        let start = |sources: &[PlaySource]| {
+            let mut l = PlayLog::default();
+            read_old_game(&mut l, sources, &days);
+            l.record(PlaySource::Local, game(), day("2027-03-10"));
+            assert_eq!(first_time(&l, 2027), Some(1), "only the local file has it");
+            l
+        };
+        // The app is started again the next day.
+        let mut l = start(&PlaySource::ALL);
+        l.record(PlaySource::Owned, game(), day("2027-03-11"));
+        assert_eq!(first_time(&l, 2027), Some(1), "the next day");
+        // The API key is entered months later.
+        let mut l = start(&[PlaySource::Local]);
+        l.record(PlaySource::Owned, game(), day("2027-08-01"));
+        assert_eq!(first_time(&l, 2027), Some(1), "a key in August");
+        // First played on another computer, then installed here.
+        let mut l = PlayLog::default();
+        read_old_game(&mut l, &PlaySource::ALL, &days[..2]);
+        l.record(PlaySource::Owned, game(), day("2027-03-10"));
+        let more = played(1, 90, "2027-03-12");
+        l.record(PlaySource::Local, more, day("2027-03-12"));
+        assert_eq!(first_time(&l, 2027), Some(1), "installed here");
+    }
+
+    /// The time a later source begins with is recorded on the day it was read before, which can be
+    /// in the year before. The game was not played then.
+    #[test]
+    fn a_new_game_of_january_stays_new_when_the_other_source_was_last_read_in_december() {
+        let mut l = PlayLog::default();
+        read_old_game(&mut l, &PlaySource::ALL, &["2026-12-01", "2027-12-30"]);
+        let game = || played(1, 60, "2028-01-02");
+        l.record(PlaySource::Local, game(), day("2028-01-02"));
+        l.record(PlaySource::Owned, game(), day("2028-01-05"));
+        assert_eq!(l.series[&(1, PlaySource::Owned)], [(day("2027-12-30"), 60)]);
+        assert_eq!(first_time(&l, 2028), Some(1));
+        // Played in December already.
+        let mut l = PlayLog::default();
+        read_old_game(&mut l, &PlaySource::ALL, &["2026-12-01", "2027-12-30"]);
+        let december = played(1, 10, "2027-12-31");
+        l.record(PlaySource::Local, december, day("2027-12-31"));
+        l.record(PlaySource::Local, game(), day("2028-01-02"));
+        l.record(PlaySource::Owned, game(), day("2028-01-05"));
+        // The owned list's time was read in 2028, when the local file had seen all of it.
+        assert_eq!(first_time(&l, 2027), Some(1));
+        assert_eq!(first_time(&l, 2028), Some(0));
+    }
+
+    /// More time than another source had seen by then may be from any year.
+    #[test]
+    fn a_source_that_begins_with_more_time_leaves_a_new_game_open() {
+        let start = |minutes| {
+            let mut l = PlayLog::default();
+            read_old_game(&mut l, &[PlaySource::Local], &["2026-12-01", "2027-03-09"]);
+            l.record(
+                PlaySource::Local,
+                played(1, minutes, "2027-03-10"),
+                day("2027-03-10"),
+            );
+            l
+        };
+        for (minutes, new) in [(299, 0), (300, 1)] {
+            let mut l = start(minutes);
+            l.record(PlaySource::Owned, totals([(1, 300)]), day("2027-08-01"));
+            assert_eq!(first_time(&l, 2027), Some(new), "{minutes}");
+        }
+        // What is played here later does not make up for it, whether or not the list is read again.
+        let mut l = start(40);
+        l.record(PlaySource::Owned, totals([(1, 300)]), day("2027-08-01"));
+        l.record(PlaySource::Local, totals([(1, 350)]), day("2027-09-01"));
+        assert_eq!(first_time(&l, 2027), Some(0));
+        l.record(PlaySource::Owned, totals([(1, 610)]), day("2027-10-01"));
+        assert_eq!(first_time(&l, 2027), Some(0));
     }
 
     #[test]

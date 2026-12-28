@@ -325,6 +325,7 @@ fn messages_quote_the_names_on_the_screen() {
             "stats.earlier.days30",
             "stats.earlier.days90",
             "stats.earlier.year",
+            "stats.earlier.calendar",
             "stats.earlier.all",
             "game_history.earlier",
         ] {
