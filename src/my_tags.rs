@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
-use crate::model::cmp_tag_names;
+use crate::model::cmp_names;
 use crate::t;
 use crate::undo::{Key, Row, Rows};
 
@@ -93,7 +93,7 @@ fn collect(rows: impl Iterator<Item = (u32, String)>) -> TagMap {
         tags.entry(appid).or_default().push(name);
     }
     for names in tags.values_mut() {
-        names.sort_by(|a, b| cmp_tag_names(a, b));
+        names.sort_by(|a, b| cmp_names(a, b));
     }
     tags
 }

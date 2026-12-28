@@ -1,6 +1,6 @@
-//! Personal notes: the status, rating and remark of each game, stored per account in notes.sqlite,
-//! and the store of that file, which also has the user's own tags (my_tags.rs) and target prices
-//! (targets.rs).
+//! Personal notes: the status, finish date, rating and remark of each game, stored per account in
+//! notes.sqlite, and the store of that file, which also has the user's own tags (my_tags.rs), target
+//! prices (targets.rs) and play queue (queue.rs).
 //!
 //! Separate from cache.sqlite: the cache can be deleted, but the notes are the only copy of the
 //! user's data. Every write is in a transaction; a damaged file is renamed as a backup before a new

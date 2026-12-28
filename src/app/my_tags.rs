@@ -8,7 +8,7 @@ use serde::Serialize;
 use super::App;
 use super::data::now_secs;
 use super::undo::What;
-use crate::model::cmp_tag_names;
+use crate::model::cmp_names;
 use crate::my_tags::key;
 use crate::t;
 
@@ -44,7 +44,7 @@ impl App {
         let chosen = filter.my_tags.iter().chain(&filter.my_tags_excluded);
         chosen.for_each(|n| add(n, 0));
         let mut list: Vec<MyTag> = tags.into_values().collect();
-        list.sort_by(|a, b| cmp_tag_names(&a.name, &b.name));
+        list.sort_by(|a, b| cmp_names(&a.name, &b.name));
         list
     }
 

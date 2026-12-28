@@ -182,7 +182,7 @@ export type Ui = {
     dropped: string | null;
     /** A message that is not an error, such as where the desktop shortcut was written. */
     notice: string | null;
-    /** The change of notes, own tags or target prices that "undo" takes back; null when none. */
+    /** The change of notes, own tags, target prices or the queue that "undo" takes back; null when none. */
     undo: string | null;
     count: string;
     /** How many games reached the user's target price since the last start; null when none did. */

@@ -13,7 +13,7 @@ use super::App;
 use crate::cache::{Cache, Source as CacheSource};
 use crate::fetch::parse::{Friend, kept_friends};
 use crate::i18n::join;
-use crate::model::{MAX_PICKED_FRIENDS, cmp_tag_names};
+use crate::model::{MAX_PICKED_FRIENDS, cmp_names};
 use crate::state::Source;
 use crate::steam::collections::FriendLibrary;
 use crate::t;
@@ -132,7 +132,7 @@ impl App {
     /// The names of these friends, in order.
     fn friend_names(&self, ids: impl IntoIterator<Item = u32>) -> Vec<String> {
         let mut names: Vec<String> = ids.into_iter().map(|id| self.friend_name(id)).collect();
-        names.sort_by(|a, b| cmp_tag_names(a, b));
+        names.sort_by(|a, b| cmp_names(a, b));
         names
     }
 
@@ -154,7 +154,7 @@ impl App {
                 state: self.library_state(id),
             })
             .collect();
-        options.sort_by(|a, b| cmp_tag_names(&a.name, &b.name).then(a.id.cmp(&b.id)));
+        options.sort_by(|a, b| cmp_names(&a.name, &b.name).then(a.id.cmp(&b.id)));
         FriendMenu {
             text: match picked.is_empty() {
                 true => t!("friend_filter.none"),

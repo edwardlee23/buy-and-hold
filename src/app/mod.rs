@@ -2412,9 +2412,9 @@ mod tests {
         let rows = serde_json::to_value(app.table()).unwrap();
         assert!(!rows.as_array().unwrap().is_empty());
         for row in rows.as_array().unwrap() {
-            // Tags, reviews, release date.
-            for column in [2, 3, 5] {
-                assert_eq!(row["c"][column], "無資料", "{row}"); // cjk-ok: zh-TW wording
+            for id in ["tags", "rating", "players", "updated", "released"] {
+                let column = columns::cell_index(id).unwrap();
+                assert_eq!(row["c"][column], "無資料", "{id}: {row}"); // cjk-ok: zh-TW wording
             }
             assert_eq!(row["x"], true, "no picture will come: {row}");
             assert!(!row.to_string().contains('…'), "{row}");
