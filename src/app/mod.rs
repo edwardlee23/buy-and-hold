@@ -189,7 +189,7 @@ pub struct App {
     key: Source<String>,
     /// The UI's own read connection (WAL, so the worker can write at the same time).
     cache: Option<Cache>,
-    /// For a reader: the file of the cache is there, but could not be read as a whole.
+    /// For a reader: the file of the cache is there, but could not be opened or read as a whole.
     cache_unread: bool,
     /// None when the environment does not allow network: there is no worker.
     jobs: Option<Sender<Job>>,
@@ -304,6 +304,8 @@ impl App {
         } else {
             file.open()
         };
+        // The empty one that takes its place can be read, but has nothing of the file.
+        let unopened = read_only && opened.is_err();
         let (cache, location) = match opened {
             Ok(c) => (Some(c), file),
             Err(e) => {
@@ -321,7 +323,7 @@ impl App {
             }
         };
         let unread = (cache.as_ref().filter(|_| read_only)).and_then(|c| c.check().err());
-        let cache_unread = unread.is_some();
+        let cache_unread = unopened || unread.is_some();
         errors.extend(unread.map(|e| t!("cache.not_read", error = e)));
         let key_version = KeyVersion::default();
         let (jobs, events) = if env.access.allows_network() {

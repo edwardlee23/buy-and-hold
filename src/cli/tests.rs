@@ -2181,6 +2181,20 @@ fn every_condition_on_an_unread_source_fails() {
     });
 }
 
+/// The app goes on with an empty cache in memory then, which must not pass for one that was read.
+#[test]
+fn a_cache_that_cannot_be_opened_is_unread_too() {
+    let pc = Pc::new("unopened-cache");
+    let path = pc.data().join("cache.sqlite");
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let run = pc.bnh(&["list", "--min-rating", "80"]);
+    assert_eq!((run.code, run.out.as_str()), (1, ""), "{}", run.err);
+    let said = "The cache could not be read, so the list cannot be filtered";
+    assert!(run.err.contains(said), "{}", run.err);
+    assert_eq!(pc.bnh(&["list", "--json"]).ids().len(), 4);
+}
+
 /// Every column --sort takes, with the source that it needs. The games are right without it, but not
 /// their order, nor those that a limit keeps.
 #[test]
