@@ -462,7 +462,7 @@ export type Action =
     | { type: "show_column"; id: string; shown: boolean }
     /** One place up, that is to the left in the table, or down. */
     | { type: "move_column"; id: string; up: boolean }
-    /** Show all columns in the original order; the widths stay. */
+    /** Show the columns of a new installation, in their order; the widths stay. */
     | { type: "reset_columns" }
     /** Carries only the fields to change; the rest stay. */
     | { type: "filter"; filter: Partial<Filter> }
