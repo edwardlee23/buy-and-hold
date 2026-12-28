@@ -28,6 +28,7 @@ test.each([
     ["特價中", filter({ on_sale_only: true })], // cjk-ok: zh-TW wording
     ["目前是記錄以來最低價", filter({ at_low_only: true })], // cjk-ok: zh-TW wording
     ["已達到目標價", filter({ at_target_only: true })], // cjk-ok: zh-TW wording
+    ["在佇列中", filter({ queued_only: true })], // cjk-ok: zh-TW wording
     ["價格至多 NT$", filter({ price_max: 300 })], // cjk-ok: zh-TW wording
     ["繁體中文", { type: "filter_item", item: { languages: 7 }, on: true }], // cjk-ok: Steam sample in Traditional Chinese
 ])("each filter condition goes to its field: %s", async (label, action) => {

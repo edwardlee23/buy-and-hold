@@ -236,6 +236,7 @@ test("the context menu lists Steam's actions exactly as the back end offers them
     const menu = screen.getByRole("menu");
     const own = [
         "編輯註記…", // cjk-ok: zh-TW wording
+        "加入佇列", // cjk-ok: zh-TW wording
         "強制更新這一款", // cjk-ok: zh-TW wording
         "在 Steam 應用程式開啟", // cjk-ok: zh-TW wording
         "在瀏覽器開啟商店頁", // cjk-ok: zh-TW wording
@@ -727,7 +728,7 @@ test.each(["Table", "Cards"] as const)("keyboard use of the context menu: %s", a
     open();
     expect(focused()).toBe("編輯註記…"); // cjk-ok: zh-TW wording
     for (const [key, name] of [
-        ["ArrowDown", "強制更新這一款"], // cjk-ok: zh-TW wording
+        ["ArrowDown", "加入佇列"], // cjk-ok: zh-TW wording
         ["ArrowUp", "編輯註記…"], // cjk-ok: zh-TW wording
         ["ArrowUp", "在瀏覽器開啟商店頁"], // cjk-ok: zh-TW wording
         ["ArrowDown", "編輯註記…"], // cjk-ok: zh-TW wording

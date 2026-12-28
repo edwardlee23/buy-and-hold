@@ -26,7 +26,8 @@ Buy and Hold reads your Steam collections and play time from the Steam folder on
 - choose which columns the table shows, and in what order;
 - keep your own notes and tags per game (status, rating, remark, and tags you name yourself), score the library with weights you choose, and save views;
 - keep the day you finished a game: the app fills it in when you set the status to finished, and you can enter it yourself for games from years ago. It has a column and a filter, and the statistics list the games finished in a period;
-- undo your last changes to notes, tags and target prices, also one made to many games at once (until the app closes);
+- line up the games to play next in a queue, in your own order: add a game from its menu or its details, and move it up, down or to the top. A game you finish or abandon leaves the queue. The queue has a column, hidden at first, and a filter;
+- undo your last changes to notes, tags, target prices and the queue, also one made to many games at once (until the app closes);
 - follow your play time over time: the app records it every day it runs.
 
 It never changes anything in Steam: Steam's files are only read, and your collections stay as they are.
@@ -72,6 +73,7 @@ bnh list                                  # as the app shows it now
 bnh list --view Backlog --tag Indie --limit 10
 bnh list --my-tag "short evenings"        # a tag of your own
 bnh list --at-target                      # wishlist games at your target price
+bnh list --queue                          # the games in your queue, in its order
 bnh list --wishlist --sort discount --csv --out wishlist.csv
 bnh show 620                              # one game: data, note, price records
 bnh stats --period year
@@ -115,7 +117,7 @@ Programs started after that see the change once you sign out and in again; the d
 - The Steam Web API key is in the Windows Credential Manager, under `steam-web-api-key.buy-and-hold`. You can delete it in "API key…".
 - Everything else is in `%LOCALAPPDATA%\buy-and-hold\data\`:
   - `cache.sqlite` and `thumbs\` are a cache: delete them and the app fetches them again.
-  - `notes.sqlite` holds the notes you wrote (status, finish date, rating, remark), your own tags and your target prices. **Do not delete it with the cache**: it cannot be fetched again.
+  - `notes.sqlite` holds the notes you wrote (status, finish date, rating, remark), your own tags, your target prices and your queue. **Do not delete it with the cache**: it cannot be fetched again.
   - `history.sqlite` holds the daily play time and the prices recorded for your wishlist. Past days cannot be fetched again either, so **do not delete it with the cache** either.
   - `computer-id` holds a random number that says which play time records in a backup are from this computer. It says nothing about you or the computer; leave it where it is when you move the other files.
   - `settings.json` holds the settings and views; without it the app starts with the defaults.
@@ -126,13 +128,13 @@ Programs started after that see the change once you sign out and in again; the d
 
 ### Backup and restore
 
-"Backup…" saves the notes, your own tags, the target prices, the play time and price records of every account, the settings and the views in one file. The file has no API key, but it has the Steam account IDs, those of the friends you chose in the filter included, and every remark you wrote: do not share it publicly. Do not copy the `.sqlite` files while the app runs, as data written a moment ago could be missing.
+"Backup…" saves the notes, your own tags, the target prices, the queue, the play time and price records of every account, the settings and the views in one file. The file has no API key, but it has the Steam account IDs, those of the friends you chose in the filter included, and every remark you wrote: do not share it publicly. Do not copy the `.sqlite` files while the app runs, as data written a moment ago could be missing.
 
 The app also makes such a backup by itself, at most one a day and only when something changed, in `%LOCALAPPDATA%\buy-and-hold\data\backups\`. It keeps the newest of each of the last 7 days and of each of the last 12 months that have one, and also the largest one, and deletes the others. "Backup…" lists them under "Automatic backup": pick a date, then "Check file". You can turn this off in "Settings…". These backups are on the same disk as your data, so also make one by hand from time to time and keep it somewhere else.
 
 To restore, choose "Check file" to see what the backup holds, then "Restore":
 
-- Notes and records are merged: nothing on this computer is deleted. For a game with a note or a target price on both sides the newer one is kept, and your own tags of both sides are kept. A note, tag or target price you deleted comes back if the backup has it.
+- Notes and records are merged: nothing on this computer is deleted. For a game with a note or a target price on both sides the newer one is kept, and your own tags of both sides are kept. A note, tag or target price you deleted comes back if the backup has it. Of the queues of an account, the newer one replaces the whole other one.
 - Play time from another computer is kept apart from this computer's: the difference between their totals does not count as played.
 - The settings and views are replaced by those in the backup.
 

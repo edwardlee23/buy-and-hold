@@ -23,6 +23,7 @@ mod my_tags;
 mod news;
 mod notes;
 mod players;
+mod queue;
 mod reader;
 mod score_options;
 mod shortcut;
@@ -213,12 +214,15 @@ pub struct App {
     /// The current account's target prices, read together with its notes; empty when they were not
     /// read.
     targets: TargetMap,
+    /// The place of each game in the current account's play queue, from 1; read together with its
+    /// notes and empty when they were not read.
+    queue: HashMap<u32, u32>,
     /// The targets that were reached in this run and that the user was not told of before, of every
     /// account shown in it (see targets.rs).
     reached: HashSet<Reached>,
     /// When the shown prices with a target were last looked through for old ones.
     targets_checked: i64,
-    /// The last changes of the current account's notes, own tags and target prices, the newest at
+    /// The last changes of the current account's notes, own tags, target prices and queue, the newest at
     /// the end (see undo.rs).
     undo: VecDeque<undo::Step>,
     /// The notes database; None means it could not be opened, so no editing this run.
@@ -405,6 +409,7 @@ impl App {
             notes: Source::NotLoaded,
             my_tags: TagMap::new(),
             targets: TargetMap::new(),
+            queue: HashMap::new(),
             reached: HashSet::new(),
             targets_checked: 0,
             undo: VecDeque::new(),

@@ -14,6 +14,7 @@ use crate::history::History;
 use crate::i18n::{Lang, LangChoice, set_lang};
 use crate::model::{Price, SortField, SortKey};
 use crate::notes::{NoteChange, NoteStatus, NotesStore};
+use crate::queue::QueueChange;
 use crate::region::Region;
 use crate::score::Weights;
 use crate::secrets::KeyStore;
@@ -667,6 +668,7 @@ fn json_is_the_same_in_every_language() {
         "my_tags",
         "target_price_cents",
         "finished_on",
+        "queue",
     ];
     expected.sort_unstable();
     assert_eq!(fields, expected);
@@ -705,9 +707,9 @@ fn csv_quotes_and_defuses_formulas() {
         "appid,name,score,tags,rating_percent,review_count,updated_at,release_date,released_at,\
          playtime_minutes,recent_minutes,last_played_at,achievements_unlocked,achievements_total,\
          status,my_rating,note,price_cents,original_price_cents,discount_percent,region,players,\
-         recent_earlier,my_tags,target_price_cents,finished_on"
+         recent_earlier,my_tags,target_price_cents,finished_on,queue"
     );
-    assert!(lines[3].ends_with(",'=short;Deck,,"), "{}", lines[3]);
+    assert!(lines[3].ends_with(",'=short;Deck,,,"), "{}", lines[3]);
     assert!(
         lines[1].starts_with(&format!("40,{WIDE_NAME},")),
         "{}",
@@ -1341,7 +1343,7 @@ fn targets_choose_wishlist_games_and_are_shown() {
     );
     let csv = pc.bnh(&["list", "--at-target", "--csv"]).out;
     let row = csv.lines().nth(1).unwrap();
-    assert!(row.starts_with("70,") && row.ends_with(",8000,"), "{row}");
+    assert!(row.starts_with("70,") && row.ends_with(",8000,,"), "{row}");
     put("8001");
     assert_eq!(pc.bnh(&list).ids(), [] as [u64; 0]);
     // Shown whatever the list is, with the region also when there is no price.
@@ -1396,7 +1398,7 @@ fn finished_games_are_shown_and_counted() {
     );
     assert!(table.contains("Finished   2010-02-03"), "{table}");
     let csv = pc.bnh(&["list", "--csv", "--no-filter"]).out;
-    assert!(csv.contains(",2010-02-03\r\n"), "{csv}");
+    assert!(csv.contains(",2010-02-03,\r\n"), "{csv}");
     let line = |appid| {
         let out = pc.bnh(&["show", appid]).out;
         let line = out.lines().find(|l| l.contains("Finished on"));
@@ -1427,6 +1429,39 @@ fn finished_games_are_shown_and_counted() {
         text.contains("no records yet") && text.contains("Finished: 1 game\n"),
         "{text}"
     );
+}
+
+#[test]
+fn the_queue_is_listed_in_its_order() {
+    let pc = Pc::new("queue");
+    let without = pc.bnh(&["list", "--no-filter"]).out;
+    assert!(!without.contains("Queue"), "{without}");
+    let path = pc.data().join("notes.sqlite");
+    let mut notes = NotesStore::open(&path).unwrap();
+    // 999 is not in the list and keeps its place.
+    let change = QueueChange::Add(vec![40, 999, 10, 20]);
+    notes.change_queue(ACCOUNT, &change, NOW).unwrap();
+    drop(notes);
+    let run = pc.bnh(&["list", "--queue", "--no-filter", "--json"]);
+    assert_eq!((run.code, run.ids()), (0, vec![40, 10, 20]), "{}", run.err);
+    let places: Vec<Value> = (run.json()["games"].as_array().unwrap().iter())
+        .map(|g| g["queue"].clone())
+        .collect();
+    assert_eq!(places, [1, 3, 4]);
+    let by_name = ["list", "--queue", "--no-filter", "--sort", "name", "--json"];
+    assert_eq!(pc.bnh(&by_name).ids(), [10, 20, 40]);
+    let view = ["list", "--queue", "--view", "Played", "--json"];
+    let of_view = pc.bnh(&["list", "--view", "Played", "--json"]).ids();
+    let queued: Vec<u64> = (of_view.into_iter())
+        .filter(|id| [10, 20, 40].contains(id))
+        .collect();
+    assert_eq!(pc.bnh(&view).ids(), queued, "the order of the view");
+    let table = pc.bnh(&["list", "--no-filter"]).out;
+    assert!(table.lines().next().unwrap().ends_with("Queue"), "{table}");
+    let shown = |id| pc.bnh(&["show", id]).out;
+    let line = |out: String| out.lines().find(|l| l.contains("Queue")).map(str::to_owned);
+    assert!(line(shown("20")).unwrap().ends_with(" 4"));
+    assert_eq!(line(shown("30")), None);
 }
 
 /// Data that a version before the user's own tags wrote: read-only, the table cannot be made.
@@ -1561,7 +1596,7 @@ fn time_that_may_be_from_before_the_period_is_marked() {
     for args in [&["list", "--csv"][..], &["show", "10", "--csv"]] {
         let csv = pc.bnh(args).out;
         let line = csv.lines().find(|l| l.starts_with("10,")).unwrap();
-        assert!(line.ends_with(",true,'=short;Deck,,"), "{args:?}: {line}");
+        assert!(line.ends_with(",true,'=short;Deck,,,"), "{args:?}: {line}");
     }
 }
 
@@ -1940,11 +1975,13 @@ fn a_key_that_cannot_be_read_is_explained() {
 #[test]
 fn show_tells_nothing_about_friends() {
     use crate::fetch::parse::{Friend, friends_to_keep};
+    // Long, so that it is not in another number by chance, such as the decimals of the score.
+    const FRIEND: u32 = 1_222_333_444;
     let pc = Pc::new("show-friends");
-    pc.cache().put_friend_ok(222, "[10]", NOW).unwrap();
-    pc.settings(|s| s.filter.friends = vec![222]);
+    pc.cache().put_friend_ok(FRIEND, "[10]", NOW).unwrap();
+    pc.settings(|s| s.filter.friends = vec![FRIEND]);
     let list = friends_to_keep(&[Friend {
-        id: 222,
+        id: FRIEND,
         name: "Ada".into(),
     }]);
     for named in [true, false] {
@@ -1958,7 +1995,7 @@ fn show_tells_nothing_about_friends() {
         for args in [&["show", "10"][..], &["show", "10", "--json"]] {
             let run = pc.bnh(args);
             assert_eq!(run.code, 0, "{}", run.err);
-            for about in ["Ada", "222", "Friends"] {
+            for about in ["Ada", &FRIEND.to_string(), "Friends"] {
                 let said = run.out.contains(about) || run.err.contains(about);
                 assert!(!said, "{about}: {}{}", run.out, run.err);
             }
@@ -1991,6 +2028,7 @@ fn nothing_is_written_to_the_data_folder() {
         &["list", "--view", "Played", "--sort", "name"][..],
         &["show", "70"],
         &["list", "--at-target"],
+        &["list", "--queue"],
         &["stats"],
         &["accounts", "--csv"],
         &["list", "--account", "1"],

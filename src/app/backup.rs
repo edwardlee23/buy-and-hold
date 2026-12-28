@@ -1,7 +1,8 @@
-//! Backup and restore: one file holds the notes, own tags, target prices, records and settings of every account.
+//! Backup and restore: one file holds the notes, own tags, target prices, play queue, records and settings of every account.
 //!
 //! Restoring merges (except the settings) and deletes no existing record. See crate::backup for the format and checks. When both sides have the same entry:
 //! - Notes and target prices keep the newer `updated_at`, the existing one when equal; play time keeps the larger number of minutes.
+//! - The play queue of an account is one entry: the newer one replaces the whole other one, so two orders are never mixed.
 //! - The user's own tags are combined: one that was removed here but is in the backup comes back, as a deleted note does.
 //! - Play time another computer read from its local file is no such entry: it is kept under that computer's id.
 //! - Read days and prices are combined (union); for a price at the same time with different content the existing one stays.
@@ -29,6 +30,7 @@ use crate::backup::Backup;
 use crate::files;
 use crate::i18n;
 use crate::my_tags::{self, TagRow};
+use crate::queue;
 use crate::settings::{Settings, SettingsLoss};
 use crate::t;
 use crate::targets;
@@ -66,6 +68,7 @@ impl App {
             notes: (store.all()).map_err(|e| t!("notes.not_read", error = e))?,
             my_tags: (store.all_tags()).map_err(|e| t!("notes.not_read", error = e))?,
             targets: (store.all_targets()).map_err(|e| t!("notes.not_read", error = e))?,
+            queue: (store.all_queues()).map_err(|e| t!("notes.not_read", error = e))?,
             history: self.history.export()?,
             settings: self.settings.clone(),
         })
@@ -156,6 +159,17 @@ impl App {
             &current,
             (b.targets.iter()).map(|t| ((t.account, t.appid, t.region), t.updated_at)),
         );
+        let queues = store
+            .all_queues()
+            .map_err(|e| t!("notes.not_read", error = e))?;
+        // A newer queue takes the place of the whole one here.
+        let queue_replaced: usize = (queues.iter())
+            .filter(|here| {
+                (b.queue.iter())
+                    .any(|q| q.account == here.account && q.updated_at > here.updated_at)
+            })
+            .map(|here| here.games.len())
+            .sum();
         let tag = |t: &TagRow| (t.account, t.appid, my_tags::key(&t.name));
         let tags = store
             .all_tags()
@@ -167,6 +181,7 @@ impl App {
         let accounts: HashSet<u32> = (b.notes.iter().map(|n| n.account))
             .chain(b.my_tags.iter().map(|t| t.account))
             .chain(b.targets.iter().map(|t| t.account))
+            .chain(b.queue.iter().map(|q| q.account))
             .chain(b.history.playtime.iter().map(|p| p.account))
             .chain(b.history.reads.iter().map(|r| r.account))
             .collect();
@@ -193,6 +208,11 @@ impl App {
                 number = b.targets.len(),
                 added = targets_added,
                 replaced = targets_replaced
+            ),
+            t!(
+                "restore.summary.queue",
+                number = b.queue.iter().map(|q| q.games.len()).sum::<usize>(),
+                replaced = queue_replaced
             ),
             t!(
                 "restore.summary.play_records",
@@ -250,7 +270,11 @@ impl App {
         let store = (self.note_store.as_mut()).ok_or_else(|| t!("notes.file_not_open"))?;
         let notes = store
             .merge(&backup.notes, &backup.my_tags)
-            .and_then(|tx| targets::merge(&tx, &backup.targets).map(|()| tx))
+            .and_then(|tx| {
+                targets::merge(&tx, &backup.targets)?;
+                queue::merge(&tx, &backup.queue)?;
+                Ok(tx)
+            })
             .map_err(|e| unchanged(t!("restore.notes_not_merged", error = e)))?;
         self.history
             .merge(backup.history.clone())
@@ -702,6 +726,53 @@ pub(super) mod tests {
                     (2, 1, Tw, 400),
                 ]
             );
+        }
+    }
+
+    /// The newer queue of an account wins as a whole, whichever side has it. A failed restore
+    /// changes none.
+    #[test]
+    fn the_newer_queue_of_an_account_is_restored_whole() {
+        use crate::queue::QueueChange;
+        let add = |pc: &mut Pc, account, games: &[u32], at| {
+            let store = pc.app.note_store.as_mut().unwrap();
+            let change = QueueChange::Add(games.to_vec());
+            store.change_queue(account, &change, at).unwrap();
+        };
+        let queues = |pc: &Pc| {
+            let store = pc.app.note_store.as_ref().unwrap();
+            [1, 2, 3].map(|account| store.queue(account).unwrap())
+        };
+        let mut old = Pc::new("queue-old");
+        add(&mut old, 1, &[3, 1], 5);
+        add(&mut old, 2, &[4, 5], 5);
+        add(&mut old, 3, &[6], 1);
+        let file = old.back_up("backup.json");
+
+        let mut empty = Pc::new("queue-empty");
+        empty.restore(&file).unwrap();
+        assert_eq!(empty.content(), old.content());
+        assert_eq!(empty.app.queue, [(3, 1), (1, 2)].into(), "shown at once");
+
+        let mut new = Pc::new("queue-new");
+        add(&mut new, 1, &[1, 2, 8], 4);
+        add(&mut new, 2, &[9], 6);
+        let before = queues(&new);
+        let summary = new.app.check_backup(&file, None).unwrap();
+        for line in ["Accounts: 3", "Games in the queue: 5 (3 overwritten)"] {
+            assert!(summary.contains(&line.to_string()), "{summary:?}");
+        }
+        new.sabotage(
+            "notes.sqlite",
+            "CREATE TRIGGER t BEFORE INSERT ON queue WHEN NEW.accountid = 3
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+        );
+        assert!(new.app.restore_backup().unwrap_err().contains("disk full"));
+        assert_eq!(queues(&new), before);
+        new.sabotage("notes.sqlite", "DROP TRIGGER t");
+        for _ in 0..2 {
+            new.restore(&file).unwrap();
+            assert_eq!(queues(&new), [vec![3, 1], vec![9], vec![6]]);
         }
     }
 
@@ -1688,7 +1759,7 @@ pub(super) mod tests {
     fn summary_in_both_languages() {
         let mut old = Pc::new("summary-old");
         let mut new = Pc::new("summary-new");
-        let round = |new: &mut Pc, file: &Path, want: [&str; 8]| {
+        let round = |new: &mut Pc, file: &Path, want: [&str; 9]| {
             let summary = new.app.check_backup(file, None).unwrap();
             let want = want.map(|text| {
                 text.replace("<date>", &format_date(now_secs()))
@@ -1707,6 +1778,7 @@ pub(super) mod tests {
                 "Notes: 0 games (0 new, 0 overwritten)",
                 "My tags: 0 (0 new)",
                 "Target prices: 0 (0 new, 0 overwritten)",
+                "Games in the queue: 0 (0 overwritten)",
                 "Playtime records: 0",
                 "Price records: 0",
                 "Settings: all current ones are replaced (includes 0 views)",
@@ -1733,6 +1805,7 @@ pub(super) mod tests {
                     &format!("Notes: {notes}"),
                     "My tags: 1 (1 new)",
                     "Target prices: 0 (0 new, 0 overwritten)",
+                    "Games in the queue: 0 (0 overwritten)",
                     &format!("Playtime records: {n}"),
                     &format!("Price records: {n}"),
                     &format!("Settings: all current ones are replaced (includes {views})"),
@@ -1749,6 +1822,7 @@ pub(super) mod tests {
                     "註記：2 款（新增 1 款，覆寫 1 款）",   // cjk-ok: zh-TW wording
                     "自訂標籤：1 筆（新增 1 筆）",          // cjk-ok: zh-TW wording
                     "目標價：0 筆（新增 0 筆，覆寫 0 筆）", // cjk-ok: zh-TW wording
+                    "佇列中的遊戲：0 款（覆寫 0 款）",      // cjk-ok: zh-TW wording
                     "遊玩紀錄：2 筆",                       // cjk-ok: zh-TW wording
                     "價格紀錄：2 筆",                       // cjk-ok: zh-TW wording
                     "設定：整份取代現有的，含 2 個檢視",    // cjk-ok: zh-TW wording

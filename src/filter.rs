@@ -116,6 +116,7 @@ impl Filter {
                 self.on_sale_only,
                 self.at_low_only,
                 self.at_target_only,
+                self.queued_only,
                 self.price_max.is_some(),
             ]
             .iter()
@@ -412,6 +413,7 @@ pub(crate) fn extra_matches(r: &GameRow, f: &Filter, ctx: &FilterContext, bounds
         && (!f.on_sale_only || r.price.is_some_and(|p| p.on_sale()))
         && (!f.at_low_only || r.price_trend.is_some_and(|t| t.at_low))
         && (!f.at_target_only || r.at_target())
+        && (!f.queued_only || r.queue.is_some())
         // Compares the price (main unit turned into cents), ends included; free is 0. Only in the
         // region that the limit was set in.
         && (f.price_max_region() != Some(ctx.region)
@@ -454,6 +456,7 @@ mod tests {
             players: None,
             price_trend: None,
             target: None,
+            queue: None,
             score: None,
         }
     }
@@ -1024,6 +1027,16 @@ mod tests {
         );
     }
 
+    #[test]
+    fn only_games_in_the_queue() {
+        let mut rows = [row(1), row(2), row(3)];
+        rows[1].queue = Some(1);
+        let mut f = Filter::default();
+        assert_eq!(ids(&rows, &f, &FilterContext::default()), [1, 2, 3]);
+        f.queued_only = true;
+        assert_eq!(ids(&rows, &f, &FilterContext::default()), [2]);
+    }
+
     /// Both ends count, and a day that a game keeps after its status changed does not.
     #[test]
     fn finish_days_are_filtered_by_a_range() {
@@ -1576,7 +1589,7 @@ mod tests {
             ..Filter::default()
         };
         assert_eq!(base.extra_count(), 0);
-        let conditions: [fn(&mut Filter); 21] = [
+        let conditions: [fn(&mut Filter); 22] = [
             |f| f.installed_only = true,
             |f| f.hidden_statuses = vec![crate::notes::NoteStatus::Finished],
             |f| f.features = vec![12],
@@ -1597,6 +1610,7 @@ mod tests {
             |f| f.on_sale_only = true,
             |f| f.at_low_only = true,
             |f| f.at_target_only = true,
+            |f| f.queued_only = true,
             |f| f.price_max = Some(500),
         ];
         for (i, set) in conditions.iter().enumerate() {

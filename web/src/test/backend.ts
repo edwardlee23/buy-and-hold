@@ -38,6 +38,7 @@ const COLUMNS: [string, string, string | null][] = [
     ["my_tags", "自訂標籤", "MyTag"], // cjk-ok: zh-TW sample state
     ["price", "價格", "Price"], // cjk-ok: zh-TW sample state
     ["discount", "折扣", "Discount"], // cjk-ok: zh-TW sample state
+    ["queue", "佇列", "Queue"], // cjk-ok: zh-TW sample state
 ];
 
 /** Around an amount, for the regions of the sample. */
@@ -96,8 +97,8 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
             hint: "點擊：只依此欄排序", // cjk-ok: zh-TW sample state
             width: null,
             cell: i === 0 ? null : i - 1,
-            // Hidden until the user shows it.
-            shown: id !== "finished_on",
+            // Hidden until the user shows them.
+            shown: id !== "finished_on" && id !== "queue",
             can_hide: i > 1,
             can_move_up: i > 2,
             can_move_down: i > 1 && i < COLUMNS.length - 1,
@@ -133,6 +134,7 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
             on_sale_only: false,
             at_low_only: false,
             at_target_only: false,
+            queued_only: false,
             price_max: null,
             price_region: null,
         },
@@ -299,6 +301,7 @@ export function sampleDetails(id: number): Details {
             tags: [],
         },
         note_problem: null,
+        queued: false,
         target: null,
         actions: sampleGameActions(),
         version: 0,

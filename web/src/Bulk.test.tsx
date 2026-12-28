@@ -241,12 +241,13 @@ test("a right click inside the selection can change all, with the count in the i
     ctrl(2);
     fireEvent.contextMenu(game(4));
     expect(items()[0]).toBe("編輯註記…"); // cjk-ok: zh-TW wording
-    expect(items()).toHaveLength(4);
+    expect(items()).toHaveLength(5);
     await user.keyboard("{Escape}");
     fireEvent.contextMenu(game(2));
     expect(items()).toEqual([
         "設定 2 款的狀態、自評與標籤…", // cjk-ok: zh-TW wording
         "編輯這一款的註記…", // cjk-ok: zh-TW wording
+        "將 2 款遊戲加入佇列", // cjk-ok: zh-TW wording
         "強制更新這一款", // cjk-ok: zh-TW wording
         "在 Steam 應用程式開啟這一款", // cjk-ok: zh-TW wording
         "在瀏覽器開啟這一款的商店頁", // cjk-ok: zh-TW wording

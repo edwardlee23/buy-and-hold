@@ -26,7 +26,8 @@ Buy and Hold liest deine Steam-Kollektionen und Spielzeiten aus dem Steam-Ordner
 - wählen, welche Spalten die Tabelle zeigt und in welcher Reihenfolge;
 - zu jedem Spiel eigene Notizen führen (Status, eigene Wertung, Text) und eigene Tags vergeben, die Bibliothek mit selbst gewählten Gewichtungen nach Punkten bewerten und Ansichten speichern;
 - festhalten, wann du ein Spiel durchgespielt hast: Die App trägt den Tag ein, wenn du den Status auf „Durchgespielt“ setzt, und für Spiele von früher gibst du ihn selbst ein. Dafür gibt es eine Spalte und einen Filter, und die Statistik nennt die Spiele, die du in einem Zeitraum durchgespielt hast;
-- die letzten Änderungen an Notizen, Tags und Zielpreisen rückgängig machen, auch wenn sie viele Spiele auf einmal betrafen (bis die App geschlossen wird);
+- die nächsten Spiele in einer Warteschlange in deiner eigenen Reihenfolge aufstellen: Füge ein Spiel über sein Menü oder seine Details hinzu und verschiebe es nach oben, nach unten oder an den Anfang. Ein Spiel, das du durchgespielt oder abgebrochen hast, verlässt die Warteschlange. Für sie gibt es eine Spalte, die anfangs ausgeblendet ist, und einen Filter;
+- die letzten Änderungen an Notizen, Tags, Zielpreisen und der Warteschlange rückgängig machen, auch wenn sie viele Spiele auf einmal betrafen (bis die App geschlossen wird);
 - verfolgen, wie sich deine Spielzeit entwickelt: Die App erfasst sie an jedem Tag, an dem sie läuft.
 
 An Steam ändert die App nie etwas: Die Dateien von Steam werden nur gelesen, und deine Kollektionen bleiben, wie sie sind.
@@ -72,6 +73,7 @@ bnh list                                  # so, wie die App sie gerade zeigt
 bnh list --view Backlog --tag Indie --limit 10
 bnh list --my-tag "short evenings"        # ein eigener Tag
 bnh list --at-target                      # Spiele der Wunschliste zum Zielpreis
+bnh list --queue                          # die Spiele der Warteschlange in ihrer Reihenfolge
 bnh list --wishlist --sort discount --csv --out wishlist.csv
 bnh show 620                              # ein Spiel: Daten, Notiz, Preiseinträge
 bnh stats --period year
@@ -115,7 +117,7 @@ Bei diesem Weg sehen danach gestartete Programme die Änderung erst, wenn du dic
 - Der Steam-Web-API-Schlüssel liegt in der Windows-Anmeldeinformationsverwaltung unter `steam-web-api-key.buy-and-hold`. Unter „API-Schlüssel …“ kannst du ihn löschen.
 - Alles andere liegt in `%LOCALAPPDATA%\buy-and-hold\data\`:
   - `cache.sqlite` und `thumbs\` sind ein Cache: Wenn du sie löschst, ruft die App die Daten neu ab.
-  - `notes.sqlite` enthält die Notizen, die du geschrieben hast (Status, Tag des Durchspielens, eigene Wertung, Text), deine eigenen Tags und deine Zielpreise. **Lösche diese Datei nicht zusammen mit dem Cache**: Sie lässt sich nicht neu abrufen.
+  - `notes.sqlite` enthält die Notizen, die du geschrieben hast (Status, Tag des Durchspielens, eigene Wertung, Text), deine eigenen Tags, deine Zielpreise und deine Warteschlange. **Lösche diese Datei nicht zusammen mit dem Cache**: Sie lässt sich nicht neu abrufen.
   - `history.sqlite` enthält die tägliche Spielzeit und die für deine Wunschliste erfassten Preise. Auch vergangene Tage lassen sich nicht neu abrufen, also **lösche auch diese Datei nicht zusammen mit dem Cache**.
   - `computer-id` enthält eine Zufallszahl, an der die App erkennt, welche Spielzeit-Aufzeichnungen in einer Sicherung von diesem Computer stammen. Sie sagt nichts über dich oder den Computer aus; lass die Datei an ihrem Platz, wenn du die anderen Dateien verschiebst.
   - `settings.json` enthält die Einstellungen und Ansichten; ohne diese Datei startet die App mit den Standardeinstellungen.
@@ -126,13 +128,13 @@ Bei diesem Weg sehen danach gestartete Programme die Änderung erst, wenn du dic
 
 ### Sichern und Wiederherstellen
 
-„Sicherung …“ speichert die Notizen, die eigenen Tags, die Zielpreise sowie die Spielzeit- und Preisaufzeichnungen aller Accounts, die Einstellungen und die Ansichten in einer Datei. Die Datei enthält keinen API-Schlüssel, aber die Steam-Account-IDs, auch die der im Filter ausgewählten Freunde, und alle Notiztexte, die du geschrieben hast: Teile sie nicht öffentlich. Kopiere die `.sqlite`-Dateien nicht, während die App läuft, denn gerade erst geschriebene Daten könnten fehlen.
+„Sicherung …“ speichert die Notizen, die eigenen Tags, die Zielpreise, die Warteschlange sowie die Spielzeit- und Preisaufzeichnungen aller Accounts, die Einstellungen und die Ansichten in einer Datei. Die Datei enthält keinen API-Schlüssel, aber die Steam-Account-IDs, auch die der im Filter ausgewählten Freunde, und alle Notiztexte, die du geschrieben hast: Teile sie nicht öffentlich. Kopiere die `.sqlite`-Dateien nicht, während die App läuft, denn gerade erst geschriebene Daten könnten fehlen.
 
 Die App legt eine solche Sicherung auch selbst an, höchstens einmal am Tag und nur, wenn sich etwas geändert hat, und zwar in `%LOCALAPPDATA%\buy-and-hold\data\backups\`. Sie behält jeweils die neueste der letzten 7 Tage und der letzten 12 Monate, für die es eine gibt, dazu die größte, und löscht die übrigen. „Sicherung …“ listet sie unter „Automatische Sicherung“ auf: Wähle ein Datum und dann „Datei prüfen“. In „Einstellungen …“ kannst du das ausschalten. Diese Sicherungen liegen auf demselben Datenträger wie deine Daten. Lege deshalb ab und zu auch selbst eine an und bewahre sie an einem anderen Ort auf.
 
 Zum Wiederherstellen wähle „Datei prüfen“, um zu sehen, was die Sicherung enthält, und dann „Wiederherstellen“:
 
-- Notizen und Aufzeichnungen werden zusammengeführt: Auf diesem Computer wird nichts gelöscht. Gibt es zu einem Spiel auf beiden Seiten eine Notiz oder einen Zielpreis, bleibt der jeweils neuere Eintrag erhalten. Eigene Tags bleiben von beiden Seiten erhalten. Gelöschte Notizen, Tags und Zielpreise kommen zurück, wenn sie in der Sicherung stehen.
+- Notizen und Aufzeichnungen werden zusammengeführt: Auf diesem Computer wird nichts gelöscht. Gibt es zu einem Spiel auf beiden Seiten eine Notiz oder einen Zielpreis, bleibt der jeweils neuere Eintrag erhalten. Eigene Tags bleiben von beiden Seiten erhalten. Gelöschte Notizen, Tags und Zielpreise kommen zurück, wenn sie in der Sicherung stehen. Von den Warteschlangen eines Accounts ersetzt die neuere die andere als Ganzes.
 - Die Spielzeit eines anderen Computers wird getrennt von der dieses Computers geführt: Der Unterschied zwischen den Gesamtzeiten zählt nicht als gespielt.
 - Die Einstellungen und Ansichten werden durch die aus der Sicherung ersetzt.
 

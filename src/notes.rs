@@ -15,6 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::days::{FIRST_DAY, local_day, optional_day_text, parse_day};
 use crate::my_tags::{self, TagMap, TagRow};
+use crate::queue::{self, QueueChange, QueueRow};
 use crate::region::Region;
 use crate::t;
 use crate::targets::{self, Reached, TargetMap, TargetRow};
@@ -376,6 +377,13 @@ CREATE TABLE IF NOT EXISTS price_targets (
     updated_at INTEGER NOT NULL,
     told INTEGER NOT NULL,
     PRIMARY KEY (accountid, appid, region)
+);
+CREATE TABLE IF NOT EXISTS queue (
+    accountid INTEGER NOT NULL,
+    appid INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (accountid, appid)
 );";
 
 /// Gives the notes table of a file up to 1.5.0 the day a game was finished. One transaction, so the
@@ -551,6 +559,7 @@ impl NotesStore {
     /// user picks another or clears it.
     /// A game that becomes finished gets the day of now, unless it has a day or the change gives
     /// one (or none). One that is finished already gets no day: when that was is not known.
+    /// Games that are set to finished or abandoned leave the play queue.
     /// Rows whose content did not change are not written; the others get a later time than before.
     /// The caller checks that a rating is within 1–5. Returns all notes and tags of this account
     /// after the change, and what it replaced.
@@ -586,6 +595,10 @@ impl NotesStore {
                     let at = row.map_or(now, |r| later(now, r.updated_at));
                     put(tx, accountid, appid, &new, at).map_err(text)?;
                 }
+            }
+            if let Some(Some(NoteStatus::Finished | NoteStatus::Abandoned)) = change.status {
+                let done = QueueChange::Remove(ids.to_vec());
+                queue::change(tx, accountid, &before.queue, &done, now)?;
             }
             let (add, remove) = (&change.add_tags, &change.remove_tags);
             my_tags::edit(tx, accountid, ids, add, remove, now)
@@ -664,6 +677,24 @@ impl NotesStore {
         .map(|(_, replaced)| replaced)
     }
 
+    /// The play queue of one account, in its order.
+    pub fn queue(&self, accountid: u32) -> rusqlite::Result<Vec<u32>> {
+        queue::read(&self.conn, accountid).map(|q| q.games)
+    }
+
+    /// Returns the queue after the change, and what it replaced.
+    pub fn change_queue(
+        &mut self,
+        accountid: u32,
+        change: &QueueChange,
+        now: i64,
+    ) -> Result<(Vec<u32>, Replaced), String> {
+        self.recorded(accountid, |tx, before| {
+            queue::change(tx, accountid, &before.queue, change, now)
+        })
+        .map(|(after, replaced)| (after.queue.games, replaced))
+    }
+
     /// Records whether the user was told that these targets were reached.
     pub fn tell_targets(&mut self, reached: &[Reached], told: bool) -> rusqlite::Result<()> {
         let tx = self.conn.transaction()?;
@@ -672,8 +703,8 @@ impl NotesStore {
     }
 
     /// Exports the notes of one account that are not empty and its tags (JSON, without accountid),
-    /// sorted by appid. Not the target prices: they are about buying a game in one store region,
-    /// not notes on it, and the backup has them.
+    /// sorted by appid. Not the target prices and the play queue: they are not notes on a game, and
+    /// the backup has them.
     pub fn export_json(&self, accountid: u32) -> Result<String, String> {
         let my_tags = (my_tags::rows(&self.conn, Some(accountid))
             .map_err(text)?
@@ -820,6 +851,11 @@ impl NotesStore {
     /// The target prices of all accounts, sorted by account and appid.
     pub fn all_targets(&self) -> rusqlite::Result<Vec<TargetRow>> {
         targets::rows(&self.conn)
+    }
+
+    /// The play queues of all accounts, by account.
+    pub fn all_queues(&self) -> rusqlite::Result<Vec<QueueRow>> {
+        queue::rows(&self.conn)
     }
 
     /// Merges the notes and tags of a backup: for the same game the note with the newer updated_at

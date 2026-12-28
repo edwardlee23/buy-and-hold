@@ -224,12 +224,19 @@ pub struct Ui<'a> {
     version: u64,
 }
 
+/// Where a game in the queue can go; the front end offers nothing else.
+#[derive(Serialize)]
+pub struct QueueMoves {
+    up: bool,
+    down: bool,
+}
+
 /// A table row; field names are short to send less data.
 #[derive(Serialize)]
 pub struct Row<'a> {
     id: u32,
-    /// The text of the 17 columns other than the thumbnail, always in the order of COLUMNS.
-    c: [String; 17],
+    /// The text of the 18 columns other than the thumbnail, always in the order of COLUMNS.
+    c: [String; 18],
     /// Thumbnail version; goes up by one after a new download.
     t: u32,
     /// The thumbnail download failed.
@@ -252,6 +259,9 @@ pub struct Row<'a> {
     /// App::has_library_page); left out when false.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     w: bool,
+    /// Left out when the game is not in the queue.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    q: Option<QueueMoves>,
 }
 
 impl App {
@@ -468,6 +478,10 @@ impl App {
                 p: r.score.map(score_share),
                 r: r.review.as_ref().and_then(review_class),
                 w: !self.has_library_page(r.appid),
+                q: r.queue.map(|place| QueueMoves {
+                    up: place > 1,
+                    down: (place as usize) < self.queue.len(),
+                }),
             })
             .collect()
     }
@@ -653,6 +667,7 @@ mod tests {
                     ("my_tags", "自訂標籤"),     // cjk-ok: zh-TW wording
                     ("price", "價格"),           // cjk-ok: zh-TW wording
                     ("discount", "折扣"),        // cjk-ok: zh-TW wording
+                    ("queue", "佇列"),           // cjk-ok: zh-TW wording
                 ]
             );
         });
@@ -671,7 +686,7 @@ mod tests {
         assert_eq!(rows(&app), before);
         let json = ui(&app);
         let columns = json["columns"].as_array().unwrap();
-        assert_eq!(columns.len(), 18);
+        assert_eq!(columns.len(), 19);
         let about = |i: usize| {
             let c = &columns[i];
             let can = ["can_hide", "can_move_up", "can_move_down"].map(|k| c[k] == true);
@@ -687,9 +702,10 @@ mod tests {
         assert_eq!(about(0), ("thumbnail", &null, true, [false; 3]));
         assert_eq!(about(1), ("name", &cell(0), true, [false; 3]));
         assert_eq!(about(2), ("discount", &cell(16), true, [true, false, true]));
-        assert_eq!(about(3), ("score", &cell(1), false, [true; 3]));
-        assert_eq!(about(14), ("finished_on", &cell(12), false, [true; 3]));
-        assert_eq!(about(17), ("price", &cell(15), true, [true, true, false]));
+        assert_eq!(about(3), ("queue", &cell(17), false, [true; 3]));
+        assert_eq!(about(4), ("score", &cell(1), false, [true; 3]));
+        assert_eq!(about(15), ("finished_on", &cell(12), false, [true; 3]));
+        assert_eq!(about(18), ("price", &cell(15), true, [true, true, false]));
     }
 
     #[test]

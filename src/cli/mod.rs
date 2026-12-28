@@ -85,7 +85,7 @@ const PRINTED: &[Command] = &[
     Command::Accounts,
 ];
 
-const OPTIONS: [Spec; 22] = [
+const OPTIONS: [Spec; 23] = [
     spec("view", true, LIST),
     spec("collection", true, LIST),
     spec("wishlist", false, LIST),
@@ -98,6 +98,7 @@ const OPTIONS: [Spec; 22] = [
     spec("unplayed", false, LIST),
     spec("installed", false, LIST),
     spec("at-target", false, LIST),
+    spec("queue", false, LIST),
     spec("min-rating", true, LIST),
     spec("limit", true, LIST),
     spec("period", true, &[Command::Stats]),
@@ -142,6 +143,7 @@ struct Options {
     unplayed: bool,
     installed: bool,
     at_target: bool,
+    queue: bool,
     min_rating: Option<u8>,
     limit: Option<usize>,
     period: Option<Period>,
@@ -293,6 +295,7 @@ fn set_option(o: &mut Options, name: &str, value: OsString, shown: &str) -> Resu
         "unplayed" => o.unplayed = true,
         "installed" => o.installed = true,
         "at-target" => o.at_target = true,
+        "queue" => o.queue = true,
         "min-rating" => {
             let n = text.trim().parse::<u8>().ok().filter(|n| *n <= 100);
             o.min_rating = Some(n.ok_or_else(bad)?);
@@ -625,6 +628,8 @@ fn apply_options(app: &mut App, o: &Options) -> Result<(), Failure> {
     }
     if !o.sort.is_empty() {
         s.sort.clone_from(&o.sort);
+    } else if o.queue && o.view.is_none() {
+        s.sort = vec![default_key(SortField::Queue)];
     }
     let f = &mut s.filter;
     if !o.tags.is_empty() {
@@ -647,6 +652,7 @@ fn apply_options(app: &mut App, o: &Options) -> Result<(), Failure> {
     f.unplayed_only |= o.unplayed;
     f.installed_only |= o.installed;
     f.at_target_only |= o.at_target;
+    f.queued_only |= o.queue;
     if let Some(n) = o.min_rating {
         f.min_rating = Some(n);
     }
@@ -713,6 +719,9 @@ fn game_table(rows: &[&GameRow]) -> Vec<String> {
     if rows.iter().any(|r| r.price_wanted) {
         ids.extend(["price", "discount"]);
     }
+    if rows.iter().any(|r| r.queue.is_some()) {
+        ids.push("queue");
+    }
     let index = |id: &str| COLUMNS.iter().position(|c| c.id == id).unwrap_or(0);
     let mut header = vec!["AppID".to_owned()];
     header.extend(ids.iter().map(|id| column_label(COLUMNS[index(id)].id)));
@@ -735,10 +744,12 @@ fn game_table(rows: &[&GameRow]) -> Vec<String> {
         })
         .collect();
     let mut right = vec![true];
-    right.extend(
-        ids.iter()
-            .map(|id| matches!(*id, "score" | "players" | "playtime" | "price" | "discount")),
-    );
+    right.extend(ids.iter().map(|id| {
+        matches!(
+            *id,
+            "score" | "players" | "playtime" | "price" | "discount" | "queue"
+        )
+    }));
     table(&header, &cells, &right)
 }
 
@@ -782,6 +793,8 @@ struct Game<'a> {
     target_price_cents: Option<u32>,
     /// The day a finished game was finished (YYYY-MM-DD).
     finished_on: Option<String>,
+    /// The place in the user's play queue, from 1.
+    queue: Option<u32>,
 }
 
 impl<'a> Game<'a> {
@@ -816,6 +829,7 @@ impl<'a> Game<'a> {
             my_tags: &r.my_tags,
             target_price_cents: r.target.map(|t| t.cents),
             finished_on: r.note.finished_day().map(|d| d.to_string()),
+            queue: r.queue,
         }
     }
 
@@ -849,12 +863,13 @@ impl<'a> Game<'a> {
             Cell::text(self.my_tags.join(";")),
             Cell::opt(self.target_price_cents),
             Cell::opt_text(self.finished_on.as_deref()),
+            Cell::opt(self.queue),
         ]
     }
 }
 
 /// The CSV header: the field names of Game, in its order (a test holds them together).
-const GAME_FIELDS: [&str; 26] = [
+const GAME_FIELDS: [&str; 27] = [
     "appid",
     "name",
     "score",
@@ -881,6 +896,7 @@ const GAME_FIELDS: [&str; 26] = [
     "my_tags",
     "target_price_cents",
     "finished_on",
+    "queue",
 ];
 
 fn write_json(out: &mut dyn Write, value: &impl Serialize) -> Result<(), Failure> {

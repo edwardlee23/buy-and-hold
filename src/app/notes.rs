@@ -166,10 +166,11 @@ impl App {
         self.my_tags.get(&appid).cloned().unwrap_or_default()
     }
 
-    /// Reads the current account's notes, own tags and target prices (called when switching accounts).
+    /// Reads the current account's notes, own tags, target prices and queue (called when switching accounts).
     pub(super) fn load_notes(&mut self) {
         self.my_tags = TagMap::new();
         self.targets = TargetMap::new();
+        self.set_queue(&[]);
         let Some(account) = self.current_account_id() else {
             self.notes = Source::Unavailable(Reason::NoAccount);
             return;
@@ -181,11 +182,14 @@ impl App {
             return;
         };
         let mut notes = Source::NotLoaded;
+        let mut queue = Vec::new();
         notes.apply(store.load(account).and_then(|notes| {
             self.my_tags = store.tags(account)?;
             self.targets = store.targets(account)?;
+            queue = store.queue(account)?;
             Ok(notes)
         }));
+        self.set_queue(&queue);
         if let Some(e) = notes.error() {
             self.push_error(t!("notes.not_read", error = e));
         }
@@ -244,12 +248,16 @@ impl App {
         let result = self.store_for(account).and_then(|store| {
             store
                 .change(account, ids, &change, now_secs())
+                .and_then(|saved| {
+                    let queue = store.queue(account).map_err(|e| e.to_string())?;
+                    Ok((saved, queue))
+                })
                 .map_err(|e| match ids.len() {
                     1 => t!("notes.save_failed", error = e),
                     n => t!("notes.bulk_save_failed", games = n, error = e),
                 })
         });
-        let (notes, tags, replaced) = match result {
+        let ((notes, tags, replaced), queue) = match result {
             Ok(saved) => saved,
             Err(e) => {
                 self.push_error(e);
@@ -259,6 +267,7 @@ impl App {
         if self.current_account_id() == Some(account) {
             self.notes = Source::Ready(notes);
             self.my_tags = tags;
+            self.set_queue(&queue);
             self.update_rows(&ids.iter().copied().collect());
         }
         self.record(replaced, What::of(&change, editor));

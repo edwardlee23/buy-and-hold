@@ -51,6 +51,8 @@ pub struct Details {
     /// The note; None when it was not read, with the reason in note_problem.
     note: Option<NoteEdit>,
     note_problem: Option<String>,
+    /// Whether the game is in the play queue.
+    queued: bool,
     /// To set the target price with; None when the game has no price here.
     target: Option<TargetEdit>,
     /// Steam's own actions for the game, in menu groups (App::game_actions).
@@ -100,6 +102,7 @@ impl App {
                 }
                 // An owned game has no price to show.
                 Some(SortField::Price | SortField::Discount) if !r.price_wanted => continue,
+                Some(SortField::Queue) if r.queue.is_none() => continue,
                 _ => {}
             }
             fields.push(Field {
@@ -165,6 +168,7 @@ impl App {
             history: self.game_history(appid),
             note,
             note_problem,
+            queued: r.queue.is_some(),
             target: self.target_edit(r),
             actions: self.game_actions(appid),
             version: self.version,

@@ -182,6 +182,23 @@ export function DetailsPanel({
                     </div>
                 ))}
             </dl>
+            {note && (
+                <div className="inline">
+                    <button
+                        type="button"
+                        onClick={() => {
+                            const games = [details.id];
+                            run({
+                                type: "queue",
+                                account: note.account,
+                                change: details.queued ? { remove: games } : { add: games },
+                            });
+                        }}
+                    >
+                        {details.queued ? t("queue.remove") : t("queue.add")}
+                    </button>
+                </div>
+            )}
             {target && (
                 <TargetField
                     key={`target-${target.account}-${details.id}-${target.region}`}

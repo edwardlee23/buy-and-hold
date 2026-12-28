@@ -94,7 +94,10 @@ export function Cards({
             {menu && (
                 <RowMenu
                     menu={menu}
-                    many={selection.ids.has(menu.id) ? selection.ids.size : 1}
+                    picked={rows.filter((r) =>
+                        selection.ids.has(menu.id) ? selection.ids.has(r.id) : r.id === menu.id,
+                    )}
+                    account={ui.account}
                     run={run}
                     editNote={editNote}
                     editMany={editMany}

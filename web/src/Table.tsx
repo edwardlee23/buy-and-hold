@@ -66,6 +66,7 @@ const WIDTHS: Record<string, number> = {
     my_tags: 140,
     price: 190,
     discount: 70,
+    queue: 60,
 };
 /** Estimates for a title in bold: one character, and the sort mark with the room beside the title. */
 const WIDE_CHAR = 14;
@@ -206,7 +207,10 @@ export function Table({
             {menu && (
                 <RowMenu
                     menu={menu}
-                    many={selection.ids.has(menu.id) ? selection.ids.size : 1}
+                    picked={rows.filter((r) =>
+                        selection.ids.has(menu.id) ? selection.ids.has(r.id) : r.id === menu.id,
+                    )}
+                    account={ui.account}
                     run={run}
                     editNote={editNote}
                     editMany={editMany}

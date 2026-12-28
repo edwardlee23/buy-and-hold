@@ -363,6 +363,7 @@ function MoreFilters({ ui, run }: Props) {
                 label={t("filter.at_target")}
                 title={t("filter.at_target_hint")}
             />
+            <Flag ui={ui} run={run} name="queued_only" label={t("filter.queued")} />
             {number(
                 "price_max",
                 t("filter.price_max", { value: ui.currency.before + SLOT + ui.currency.after }),

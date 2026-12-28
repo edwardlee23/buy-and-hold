@@ -1,4 +1,5 @@
-//! Undo of the last changes to the user's own data: notes, own tags and target prices.
+//! Undo of the last changes to the user's own data: notes, own tags, target prices and
+//! the play queue.
 //!
 //! Each change leaves a step with the rows it replaced (crate::undo). The steps are in memory only
 //! and belong to the account shown: loading an account, a restore and an import end them, as the
@@ -49,6 +50,10 @@ pub(super) enum What {
         name: String,
     },
     Target,
+    /// Games that came into the queue or left it.
+    Queue,
+    /// A game that moved in the queue.
+    QueueOrder,
 }
 
 impl What {
@@ -98,6 +103,9 @@ impl Step {
             What::Renamed { from, to, .. } => t!("undo.renamed", from = from, to = to),
             What::Deleted { name } => t!("undo.deleted", name = name),
             What::Target => t!("undo.target", games = games),
+            What::Queue => t!("undo.queue", games = games),
+            // The game that moved and those it passed: naming all would mislead.
+            What::QueueOrder => t!("undo.queue_order"),
         }
     }
 }
@@ -246,7 +254,7 @@ mod tests {
 
     /// An App whose notes and settings are files in a folder of its own, and what is in them:
     /// game 1 has a full note, two tags and a target price that the user was told of; game 2 has a
-    /// status of a newer version and one of the tags.
+    /// status of a newer version and one of the tags; games 2, 1 and 7 are in the queue.
     struct Rig {
         app: App,
         dir: PathBuf,
@@ -286,7 +294,9 @@ mod tests {
                     (1, 1, 'deck', 'Deck', 100), (1, 2, 'deck', 'Deck', 100),
                     (2, 1, 'deck', 'DECK', 100);
                  INSERT INTO price_targets VALUES (1, 1, 'TW', 20000, 100, 1),
-                    (1, 1, 'US', 500, 100, 0), (2, 1, 'TW', 100, 100, 0);",
+                    (1, 1, 'US', 500, 100, 0), (2, 1, 'TW', 100, 100, 0);
+                 INSERT INTO queue VALUES (1, 2, 1, 100), (1, 1, 2, 100), (1, 7, 3, 100),
+                    (2, 1, 1, 100);",
             );
             let mut rig = rig;
             rig.app.load_notes();
@@ -306,7 +316,7 @@ mod tests {
             self.dir.join(name)
         }
 
-        /// Every row of the three tables without its time.
+        /// Every row of the four tables without its time.
         fn rows(&self) -> Vec<String> {
             let conn = self.conn();
             let mut rows = Vec::new();
@@ -316,6 +326,7 @@ mod tests {
                 "SELECT concat_ws('|', 'tag', accountid, appid, key, name) FROM my_tags ORDER BY 1",
                 "SELECT concat_ws('|', 'target', accountid, appid, region, cents, told)
                     FROM price_targets ORDER BY 1",
+                "SELECT concat_ws('|', 'queue', accountid, position, appid) FROM queue ORDER BY 1",
             ] {
                 let mut stmt = conn.prepare(sql).unwrap();
                 let found = stmt.query_map([], |r| r.get(0)).unwrap();
@@ -351,7 +362,7 @@ mod tests {
         /// What is shown of the notes, tags and targets of the two games.
         fn shown(&self) -> Vec<String> {
             let mut rows: Vec<String> = (self.app.rows.iter())
-                .map(|r| format!("{} {:?} {:?}", r.appid, r.note, r.my_tags))
+                .map(|r| format!("{} {:?} {:?} {:?}", r.appid, r.note, r.my_tags, r.queue))
                 .collect();
             rows.sort_unstable();
             rows.push(format!(
@@ -366,6 +377,7 @@ mod tests {
     fn undo_gives_back_exactly_the_rows_from_before() {
         let bulk = |ids: &[u32], change: Value| json!({"type": "bulk_note", "account": 1, "ids": ids, "change": change});
         let target = |id: u32, region: &str, amount: Option<u32>| json!({"type": "set_target", "account": 1, "id": id, "region": region, "amount": amount});
+        let queue = |change: Value| json!({"type": "queue", "account": 1, "change": change});
         let rename =
             |to: &str| json!({"type": "rename_my_tag", "account": 1, "from": " deck", "to": to});
         for (action, text) in [
@@ -375,6 +387,18 @@ mod tests {
                 "Status of 2 games",
             ),
             (bulk(&[1, 2], json!({"status": null})), "Status of 2 games"),
+            // They leave the queue too.
+            (
+                bulk(&[1, 2], json!({"status": "abandoned"})),
+                "Status of 2 games",
+            ),
+            // It was finished already, and only leaves the queue.
+            (bulk(&[1], json!({"status": "finished"})), "Status of App 1"),
+            (queue(json!({"add": [1, 5]})), "Queue place of App 5"),
+            (queue(json!({"remove": [2, 7]})), "Queue place of 2 games"),
+            (queue(json!({"up": 1})), "Order of the queue"),
+            (queue(json!({"down": 1})), "Order of the queue"),
+            (queue(json!({"top": 7})), "Order of the queue"),
             (bulk(&[2], json!({"rating": 1})), "Rating of App 2"),
             (bulk(&[1, 2], json!({"rating": 1})), "Rating of 2 games"),
             // The other game has none already.
@@ -482,7 +506,8 @@ mod tests {
         let times = "SELECT min(updated_at) FROM (
             SELECT updated_at FROM notes WHERE accountid = 1 AND appid = 1
             UNION ALL SELECT updated_at FROM my_tags WHERE accountid = 1 AND key = 'short'
-            UNION ALL SELECT updated_at FROM price_targets WHERE accountid = 1 AND region = 'TW')";
+            UNION ALL SELECT updated_at FROM price_targets WHERE accountid = 1 AND region = 'TW'
+            UNION ALL SELECT updated_at FROM queue WHERE accountid = 1)";
         let time = |rig: &Rig| -> i64 { rig.conn().query_row(times, [], |r| r.get(0)).unwrap() };
         let change = |rig: &mut Rig| {
             rig.bulk(&[1], json!({"status": "want", "remove_tags": ["short"]}));
@@ -490,7 +515,8 @@ mod tests {
                 json!({"type": "set_target", "account": 1, "id": 1, "region": "TW",
                 "amount": null})
             ));
-            assert!(rig.undo() && rig.undo());
+            assert!(rig.send(json!({"type": "queue", "account": 1, "change": {"top": 1}})));
+            assert!(rig.undo() && rig.undo() && rig.undo());
         };
         let mut rig = Rig::new("later");
         let start = now_secs();
@@ -498,7 +524,7 @@ mod tests {
         assert!((start..=now_secs()).contains(&time(&rig)));
         // The clock was ahead when these were written.
         let ahead = start + 1_000_000;
-        for table in ["notes", "my_tags", "price_targets"] {
+        for table in ["notes", "my_tags", "price_targets", "queue"] {
             rig.sql(&format!("UPDATE {table} SET updated_at = {ahead}"));
         }
         change(&mut rig);
@@ -539,6 +565,24 @@ mod tests {
         assert_eq!(
             rig.ui("notice"),
             "Undone: Note of App 1. 1 game has been changed since and was left alone"
+        );
+    }
+
+    /// The queue comes back as a whole or not at all, and the status of the game either way.
+    #[test]
+    fn a_queue_changed_since_is_left_alone() {
+        let mut rig = Rig::new("queue-since");
+        let queue = |rig: &Rig| rig.app.note_store.as_ref().unwrap().queue(1).unwrap();
+        rig.bulk(&[1], json!({"status": "abandoned"}));
+        assert_eq!(queue(&rig), [2, 7]);
+        rig.sql("DELETE FROM queue WHERE appid = 2");
+        assert!(rig.undo());
+        assert_eq!(queue(&rig), [7]);
+        let status = rig.app.note_of(1).status;
+        assert_eq!(status, Some(crate::notes::NoteStatus::Finished));
+        assert_eq!(
+            rig.ui("notice"),
+            "Undone: Status of App 1. 1 game has been changed since and was left alone"
         );
     }
 

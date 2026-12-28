@@ -128,7 +128,7 @@ test("the image and the name cannot be hidden or moved, and the ends cannot be p
         expect(screen.queryByRole("button", { name: new RegExp(`「${name}」`) })).toBeNull(); // cjk-ok: zh-TW wording
     }
     await user.click(up("分數")); // cjk-ok: zh-TW sample state
-    await user.click(down("折扣")); // cjk-ok: zh-TW sample state
+    await user.click(down("佇列")); // cjk-ok: zh-TW sample state
     expect(up("分數").getAttribute("aria-disabled")).toBe("true"); // cjk-ok: zh-TW sample state
     expect(down("分數").getAttribute("aria-disabled")).toBe("false"); // cjk-ok: zh-TW sample state
     expect(backend.actions()).toEqual([]);
