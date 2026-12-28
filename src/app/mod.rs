@@ -34,6 +34,7 @@ mod targets;
 mod test_app;
 mod thumbs;
 mod undo;
+mod unread;
 mod views;
 mod wishlist;
 
@@ -188,6 +189,8 @@ pub struct App {
     key: Source<String>,
     /// The UI's own read connection (WAL, so the worker can write at the same time).
     cache: Option<Cache>,
+    /// For a reader: the file of the cache is there, but could not be read as a whole.
+    cache_unread: bool,
     /// None when the environment does not allow network: there is no worker.
     jobs: Option<Sender<Job>>,
     key_version: KeyVersion,
@@ -317,6 +320,9 @@ impl App {
                 }
             }
         };
+        let unread = (cache.as_ref().filter(|_| read_only)).and_then(|c| c.check().err());
+        let cache_unread = unread.is_some();
+        errors.extend(unread.map(|e| t!("cache.not_read", error = e)));
         let key_version = KeyVersion::default();
         let (jobs, events) = if env.access.allows_network() {
             let (jobs, events) = worker::spawn(
@@ -394,6 +400,7 @@ impl App {
             key_store_missing,
             key,
             cache,
+            cache_unread,
             jobs,
             key_version,
             events,

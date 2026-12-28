@@ -355,6 +355,18 @@ impl Cache {
         })
     }
 
+    /// Whether all of the file can be read, for a reader: SQLite opens any file, and a row that it
+    /// cannot read looks like one that was never fetched.
+    pub fn check(&self) -> rusqlite::Result<()> {
+        userdb::quick_check(&self.conn)?;
+        // A file without the table is one that the app has not finished making.
+        (self.conn).query_row(
+            "SELECT count(*) FROM (SELECT 1 FROM entries LIMIT 1)",
+            (),
+            |_| Ok(()),
+        )
+    }
+
     pub fn open_in_memory() -> rusqlite::Result<Cache> {
         Self::init(Connection::open_in_memory()?)
     }
@@ -1860,6 +1872,26 @@ mod tests {
         drop(c);
         assert_eq!(files_in(&dir), ["cache.sqlite"]);
         assert_eq!(std::fs::read(&path).unwrap(), GARBAGE);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_as_a_whole_is_told() {
+        let (dir, path) = dir_with_cache("check", b"");
+        let check = || Cache::open_read_only(&path).unwrap().check();
+        assert!(check().is_err(), "no table yet");
+        let cache = Cache::open(&path).unwrap();
+        cache.check().unwrap();
+        let body = "x".repeat(100_000);
+        cache.put_ok(1, Source::Players, &body, 1).unwrap();
+        cache.put_ok(2, Source::Players, "{}", 1).unwrap();
+        drop(cache);
+        check().unwrap();
+        let sound = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &sound[..sound.len() / 2]).unwrap();
+        assert!(check().is_err(), "cut in half");
+        std::fs::write(&path, GARBAGE).unwrap();
+        assert!(check().is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
