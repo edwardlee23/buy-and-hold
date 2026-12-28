@@ -257,7 +257,7 @@ mod tests {
     }
 
     fn merge(s: &mut NotesStore, rows: &[TargetRow]) {
-        let tx = s.merge(&[], &[]).unwrap();
+        let tx = s.merge(&[], &[], &[]).unwrap();
         super::merge(&tx, rows).unwrap();
         tx.commit().unwrap();
     }
@@ -380,7 +380,7 @@ mod tests {
         let e = s.tell_targets(&[reached(100), second], true).unwrap_err();
         assert!(e.to_string().contains("disk full"), "{e}");
         let newer = [10, 20].map(|appid| row(1, appid, Region::Tw, 200, 2));
-        let tx = s.merge(&[], &[]).unwrap();
+        let tx = s.merge(&[], &[], &[]).unwrap();
         super::merge(&tx, &newer).unwrap_err();
         drop(tx);
         s.set_target(1, 20, Region::Tw, Some(5), 2).unwrap_err();

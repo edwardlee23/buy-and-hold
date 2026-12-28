@@ -30,7 +30,6 @@ use crate::backup::Backup;
 use crate::files;
 use crate::i18n;
 use crate::my_tags::{self, TagRow};
-use crate::queue;
 use crate::settings::{Settings, SettingsLoss};
 use crate::t;
 use crate::targets;
@@ -269,10 +268,9 @@ impl App {
         let unchanged = |e: String| t!("restore.nothing_changed", error = e);
         let store = (self.note_store.as_mut()).ok_or_else(|| t!("notes.file_not_open"))?;
         let notes = store
-            .merge(&backup.notes, &backup.my_tags)
+            .merge(&backup.notes, &backup.my_tags, &backup.queue)
             .and_then(|tx| {
                 targets::merge(&tx, &backup.targets)?;
-                queue::merge(&tx, &backup.queue)?;
                 Ok(tx)
             })
             .map_err(|e| unchanged(t!("restore.notes_not_merged", error = e)))?;
@@ -774,6 +772,53 @@ pub(super) mod tests {
             new.restore(&file).unwrap();
             assert_eq!(queues(&new), [vec![3, 1], vec![9], vec![6]]);
         }
+    }
+
+    /// Only what the restore made finished or abandoned leaves the queue that stays, which counts
+    /// as edited when the user last did it. A newer queue is taken as it is.
+    #[test]
+    fn games_a_restore_finishes_leave_the_queue_here() {
+        use crate::queue::QueueChange;
+        let set = |pc: &mut Pc, account, appid, status, at| {
+            let note = Note {
+                status: Some(status),
+                ..Note::default()
+            };
+            let store = pc.app.note_store.as_mut().unwrap();
+            store.set(account, appid, &note, at).unwrap();
+        };
+        let add = |pc: &mut Pc, account, games: &[u32], at| {
+            let store = pc.app.note_store.as_mut().unwrap();
+            let change = QueueChange::Add(games.to_vec());
+            store.change_queue(account, &change, at).unwrap();
+        };
+        let (done, given_up) = (NoteStatus::Finished, NoteStatus::Abandoned);
+        let mut other = Pc::new("queue-done-other");
+        set(&mut other, 1, 1, done, 200);
+        set(&mut other, 1, 2, NoteStatus::Playing, 200);
+        set(&mut other, 1, 3, done, 200);
+        set(&mut other, 1, 4, done, 50);
+        set(&mut other, 2, 5, given_up, 200);
+        add(&mut other, 2, &[5, 6], 50);
+        set(&mut other, 3, 8, done, 200);
+        add(&mut other, 3, &[8, 9], 300);
+        let file = other.back_up("backup.json");
+
+        let mut here = Pc::new("queue-done-here");
+        // Queued to be played again.
+        set(&mut here, 1, 3, done, 90);
+        // Newer than in the backup.
+        set(&mut here, 1, 4, NoteStatus::Playing, 90);
+        add(&mut here, 1, &[1, 2, 3, 4], 100);
+        add(&mut here, 2, &[5], 100);
+        add(&mut here, 3, &[8], 100);
+        here.restore(&file).unwrap();
+        let store = here.app.note_store.as_ref().unwrap();
+        let queues: Vec<_> = (store.all_queues().unwrap().into_iter())
+            .map(|q| (q.account, q.games, q.updated_at))
+            .collect();
+        assert_eq!(queues, [(1, vec![2, 3, 4], 100), (3, vec![8, 9], 300)]);
+        assert_eq!(here.app.queue, [(2, 1), (3, 2), (4, 3)].into(), "shown");
     }
 
     /// Time of game 1 in the last 30 days as the column shows it, which the statistics repeat.

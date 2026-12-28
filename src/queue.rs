@@ -8,6 +8,8 @@
 //!
 //! NotesStore (notes.rs) owns the file and the transactions; the functions here run inside them.
 
+use std::collections::HashSet;
+
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
@@ -155,10 +157,23 @@ pub fn change(
 
 /// Takes the queues of a backup that are newer than those here, each as a whole; on a tie the one
 /// here stays. One that was emptied here has no time, so it comes back, as a deleted note does.
-pub fn merge(conn: &Connection, rows: &[QueueRow]) -> rusqlite::Result<()> {
+///
+/// Out of the queues that stay go the games of done, pairs of account and game that the same backup
+/// made finished or abandoned. That is no edit by the user, so the time stays: a queue that the
+/// user edits elsewhere before the next restore still counts as the newer one.
+pub fn merge(conn: &Connection, rows: &[QueueRow], done: &[(u32, u32)]) -> rusqlite::Result<()> {
+    let mut taken = HashSet::new();
     for row in rows {
         if row.updated_at > read(conn, row.account)?.at {
             write(conn, row.account, &row.games, row.updated_at)?;
+            taken.insert(row.account);
+        }
+    }
+    for (account, appid) in done.iter().filter(|(account, _)| !taken.contains(account)) {
+        let mut queue = read(conn, *account)?;
+        if let Some(at) = queue.games.iter().position(|id| id == appid) {
+            queue.games.remove(at);
+            write(conn, *account, &queue.games, queue.at)?;
         }
     }
     Ok(())
@@ -227,9 +242,7 @@ mod tests {
     }
 
     fn merge(s: &mut NotesStore, rows: &[QueueRow]) {
-        let tx = s.merge(&[], &[]).unwrap();
-        super::merge(&tx, rows).unwrap();
-        tx.commit().unwrap();
+        s.merge(&[], &[], rows).unwrap().commit().unwrap();
     }
 
     #[test]
