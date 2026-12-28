@@ -1,7 +1,6 @@
 //! Thumbnail downloads.
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 use super::report::{ErrorKind, FetchKind};
 use super::source::{CoverSource, cover_source, fallback_covers};
@@ -36,6 +35,12 @@ fn is_image(bytes: &[u8]) -> bool {
 /// The name of the covers in down_hosts and net_failed after server errors for games in a row (see ServerErrors).
 /// One name for all image hosts: they are the same service.
 const COVERS: &str = "covers";
+
+/// The name there of one cover with a server error that is not taken for an outage: only this cover waits for the probe,
+/// and the others are still asked for.
+fn one_cover(appid: u32) -> String {
+    format!("{COVERS}/{appid}")
+}
 
 pub(super) enum ThumbStep {
     Done,
@@ -242,10 +247,7 @@ impl Worker {
         match outage {
             Some(ids) => self.wait_for_probe(COVERS, &ids),
             None if again && (self.covers_answered || given_up) => {}
-            None => {
-                self.stuck_on(COVERS, appid);
-                self.net_tried = Instant::now();
-            }
+            None => self.wait_for_probe(&one_cover(appid), &[appid]),
         }
     }
 
@@ -256,6 +258,9 @@ impl Worker {
         self.covers_answered = true;
         let missed = self.server_errors.entry(COVERS).or_default().take();
         self.queue.merge(&missed);
+        for appid in missed {
+            self.requeue_stuck_on(&one_cover(appid));
+        }
         self.requeue_stuck_on(COVERS);
     }
 

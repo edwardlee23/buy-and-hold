@@ -349,7 +349,8 @@ struct Worker {
     /// (the next successful request), on the regular probe while idle, or on a new Refresh or ForceOne.
     net_failed: HashMap<u32, Vec<String>>,
     /// Hosts unreachable now; no requests are sent there for each game before an answer, a probe, Refresh or ForceOne.
-    /// Also holds the name of a single source with an outage: "GetItems" after a server error there, others after several in a row (see batch.rs and achievements.rs).
+    /// Also holds the name of a single source with an outage: "GetItems" after a server error there, others after several in a row (see batch.rs and achievements.rs);
+    /// and the name of a single cover that got a server error (see thumbs.rs).
     down_hosts: HashSet<String>,
     /// The games in a row that had a server error from each source that is asked for one game at a time (see batch.rs).
     server_errors: HashMap<&'static str, ServerErrors>,
