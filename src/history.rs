@@ -220,19 +220,36 @@ fn fit_together(a: &[(NaiveDate, u32)], b: &[(NaiveDate, u32)]) -> bool {
 /// The records of one computer up to today, and the days it was read.
 type Computer<'a> = (&'a [(NaiveDate, u32)], Option<&'a BTreeSet<NaiveDate>>);
 
+/// Whether all records of part are in all.
+fn is_part(part: &[(NaiveDate, u32)], all: &[(NaiveDate, u32)]) -> bool {
+    part.iter().all(|record| all.binary_search(record).is_ok())
+}
+
 /// Leaves out the records that are all in those of another computer: they are an older copy, from a
-/// backup without ids, or a second computer that saw nothing else, and tell nothing new. Of equal
-/// ones the first is kept. A copy from before the total went down would not fit what the full
-/// records fit, and split a group.
+/// backup without ids, or a second computer that saw nothing else, and add no minutes. Only the
+/// days it was read can still tell something (surely_saw). Of equal ones the first is kept. A copy
+/// from before the total went down would not fit what the full records fit, and split a group.
 fn without_copies(computers: Vec<Computer>) -> Vec<Computer> {
     let is_copy = |i: usize, part: &[(NaiveDate, u32)]| {
         computers.iter().enumerate().any(|(j, (all, _))| {
-            (all.len() > part.len() || (all.len() == part.len() && j < i))
-                && part.iter().all(|record| all.binary_search(record).is_ok())
+            (all.len() > part.len() || (all.len() == part.len() && j < i)) && is_part(part, all)
         })
     };
     let originals = (computers.iter().enumerate()).filter(|(i, c)| !is_copy(*i, c.0));
     originals.map(|(_, c)| *c).collect()
+}
+
+/// The first day from from on that the computer was read. Time that it saw on that day can be from
+/// before.
+fn first_read(days: Option<&BTreeSet<NaiveDate>>, from: Option<NaiveDate>) -> Option<NaiveDate> {
+    days?.range(from?..).next().copied()
+}
+
+/// Whether the computer saw time added on day and is sure that it is from no earlier than from, as
+/// it was read in between.
+fn surely_saw((series, days): Computer, day: NaiveDate, from: Option<NaiveDate>) -> bool {
+    first_read(days, from).is_some_and(|first| first < day)
+        && gains(series).any(|(d, part)| d == day && !part.is_empty())
 }
 
 /// Puts the computers whose records can be of one total together. Steam may give two the same one,
@@ -607,17 +624,22 @@ impl PlayLog {
         // An older copy comes after the records it was copied from, so it does not change the order
         // in which the totals are compared.
         computers.sort_by_key(|(series, _)| Reverse(series.last()));
+        // The day before the period counts too: when reading every day, the time added on the first
+        // day of the period does not include earlier time.
+        let from = start.pred_opt();
         let mut out = Vec::new();
-        for computers in by_total(without_copies(computers)) {
+        for group in by_total(without_copies(computers.clone())) {
             let mut parts = Vec::new();
-            for (series, days) in computers {
-                // The day before the period counts too: when reading every day, the time added on
-                // the first day of the period does not include earlier time.
-                let first_read = days.and_then(|d| d.range(start.pred_opt()?..).next().copied());
+            for (series, days) in group {
+                let first = first_read(days, from);
+                // Copies left out above vouch for the time of the records they are part of.
+                let vouched = |day| {
+                    (computers.iter()).any(|c| is_part(c.0, series) && surely_saw(*c, day, from))
+                };
                 parts.extend(
                     gains(series)
                         .filter(|(_, part)| !part.is_empty())
-                        .map(|(day, part)| (day, Some(day) == first_read, part)),
+                        .map(|(day, part)| (day, Some(day) == first && !vouched(day), part)),
                 );
             }
             // Of two that saw it on one day, the one sure to be within the period is used.
@@ -3009,6 +3031,79 @@ mod tests {
             earlier: false,
         };
         assert_eq!(h.play(7).unwrap().recent(1, day(TODAY)), Some(sure));
+    }
+
+    /// This computer read the total just before the last play. What it is sure of stays sure when
+    /// its records are all in those of another one, but it vouches only for time that it saw itself,
+    /// of the same total, and adds no minutes.
+    #[test]
+    fn a_copy_vouches_for_the_time_it_saw() {
+        type Records = &'static [(&'static str, u32)];
+        let recent = |minutes, earlier| Recent { minutes, earlier };
+        let read_before: Records = &[
+            ("2026-11-10", 100),
+            ("2026-12-09", 100),
+            ("2026-12-10", 160),
+        ];
+        let cases: [(&str, Records, Records, Recent); 5] = [
+            (
+                "equal records",
+                read_before,
+                &[("2026-11-10", 100), ("2026-12-10", 160)],
+                recent(60, false),
+            ),
+            (
+                "one more there",
+                read_before,
+                &[
+                    ("2026-11-10", 100),
+                    ("2026-12-10", 160),
+                    ("2026-12-12", 160),
+                ],
+                recent(60, false),
+            ),
+            (
+                "not read here on the day it was first seen there",
+                &[
+                    ("2026-11-10", 100),
+                    ("2026-12-09", 100),
+                    ("2026-12-12", 200),
+                ],
+                &[
+                    ("2026-11-10", 100),
+                    ("2026-12-10", 160),
+                    ("2026-12-12", 200),
+                ],
+                recent(100, true),
+            ),
+            (
+                "another total",
+                &[
+                    ("2026-11-10", 500),
+                    ("2026-12-09", 500),
+                    ("2026-12-10", 560),
+                ],
+                &[("2026-11-10", 100), ("2026-12-10", 160)],
+                recent(120, true),
+            ),
+            (
+                "getting back to the total from before a reset",
+                &[("2026-11-20", 50), ("2026-12-10", 60)],
+                &[("2026-11-10", 100), ("2026-11-20", 50), ("2026-12-10", 60)],
+                recent(0, false),
+            ),
+        ];
+        for (i, (what, here, there, want)) in cases.into_iter().enumerate() {
+            // A folder each: the writer of the case before may still have its file open.
+            let dir = TempDir::new(&format!("vouches-{i}"));
+            let (mut h, _) = open(&dir.0.join("history.sqlite"));
+            for (d, minutes) in here {
+                h.record_play(7, PlaySource::Local, totals([(1, *minutes)]), day(d));
+            }
+            h.merge(from_computer("b", 1, there)).unwrap();
+            let got = h.play(7).unwrap().recent(1, day(TODAY));
+            assert_eq!(got, Some(want), "{what}");
+        }
     }
 
     /// An older copy of another computer's records can fit this computer's total by chance: it
