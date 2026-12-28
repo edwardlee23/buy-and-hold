@@ -12,6 +12,7 @@ use super::data::now_secs;
 use super::format::format_recent;
 use crate::days::{FIRST_DAY, local_day};
 use crate::history::{self, Period, PlayStats, Recent, Unit, YearPlay, year_of};
+use crate::model::cmp_names;
 use crate::t;
 
 /// How many of the most played games are listed.
@@ -207,7 +208,7 @@ impl App {
             .collect();
         finished.sort_by(|a, b| {
             (b.date.cmp(&a.date))
-                .then_with(|| a.name.cmp(&b.name))
+                .then_with(|| cmp_names(&a.name, &b.name))
                 .then(a.id.cmp(&b.id))
         });
         finished
@@ -664,6 +665,28 @@ mod tests {
         // As the front end asks for it.
         let period: Period = serde_json::from_str(r#"{"calendar":2027}"#).unwrap();
         assert_eq!(period, Period::Calendar(2027));
+    }
+
+    #[test]
+    fn games_finished_on_one_day_are_listed_without_regard_to_case() {
+        let (mut app, _jobs, _ev) = app();
+        let json = r#"{"response":{"game_count":3,"games":[
+            {"appid":1,"name":"abc","playtime_forever":1},
+            {"appid":2,"name":"Zed","playtime_forever":1},
+            {"appid":3,"name":"Bcd","playtime_forever":1}]}}"#;
+        let owned = crate::fetch::parse::parse_owned_games(json);
+        let owned = owned.unwrap().unwrap();
+        app.owned = Source::Ready(owned.into_iter().map(|g| (g.appid, g)).collect());
+        let note = crate::notes::Note {
+            status: Some(NoteStatus::Finished),
+            finished_on: Some(local_day(now_secs())),
+            ..Default::default()
+        };
+        app.notes = Source::Ready([1, 2, 3].map(|id| (id, note.clone())).into());
+        let names: Vec<String> = (app.finished(Period::All).into_iter())
+            .map(|f| f.name)
+            .collect();
+        assert_eq!(names, ["abc", "Bcd", "Zed"]);
     }
 
     #[test]

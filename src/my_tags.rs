@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
-use crate::model::cmp_tag_names;
+use crate::model::cmp_names;
 use crate::t;
 use crate::undo::{Key, Row, Rows};
 
@@ -93,7 +93,7 @@ fn collect(rows: impl Iterator<Item = (u32, String)>) -> TagMap {
         tags.entry(appid).or_default().push(name);
     }
     for names in tags.values_mut() {
-        names.sort_by(|a, b| cmp_tag_names(a, b));
+        names.sort_by(|a, b| cmp_names(a, b));
     }
     tags
 }
@@ -444,7 +444,7 @@ mod tests {
             (s.change(1, &[10, 20], &change(&[], &["old"]), 200)).unwrap_err(),
             s.rename_tag(1, "old", "new", 200).unwrap_err(),
             s.delete_tag(1, "old").unwrap_err().to_string(),
-            (s.merge(&[], &[row(1, 10, "new", 1), row(1, 20, "new", 1)]))
+            (s.merge(&[], &[row(1, 10, "new", 1), row(1, 20, "new", 1)], &[]))
                 .map(drop)
                 .unwrap_err()
                 .to_string(),
@@ -475,14 +475,20 @@ mod tests {
         ];
         for (here, spelling, time) in [(0, "Same", 5), (1, "SAME", 9)] {
             let mut s = NotesStore::open_in_memory().unwrap();
-            s.merge(&[], &sides[here]).unwrap().commit().unwrap();
-            s.merge(&[], &sides[1 - here]).unwrap().commit().unwrap();
+            s.merge(&[], &sides[here], &[]).unwrap().commit().unwrap();
+            s.merge(&[], &sides[1 - here], &[])
+                .unwrap()
+                .commit()
+                .unwrap();
             let want = map(&[(10, &["left", spelling]), (20, &["right", spelling])]);
             assert_eq!(tags(&s, 1), want, "the spelling here stays");
             assert_eq!(tags(&s, 2), map(&[(10, &["x"])]));
             let all = s.all_tags().unwrap();
             assert!(all.contains(&row(1, 10, spelling, time)), "{all:?}");
-            s.merge(&[], &sides[1 - here]).unwrap().commit().unwrap();
+            s.merge(&[], &sides[1 - here], &[])
+                .unwrap()
+                .commit()
+                .unwrap();
             assert_eq!(s.all_tags().unwrap(), all, "a second time adds nothing");
         }
     }
@@ -493,7 +499,7 @@ mod tests {
         let rows: Vec<TagRow> = (0..=PER_GAME_MAX)
             .map(|i| row(1, 10, &i.to_string(), 1))
             .collect();
-        s.merge(&[], &rows).unwrap().commit().unwrap();
+        s.merge(&[], &rows, &[]).unwrap().commit().unwrap();
         assert_eq!(s.tags(1).unwrap()[&10].len(), PER_GAME_MAX + 1);
         // A tag that such a game has already is no new one: a bulk change with it goes through.
         add(&mut s, 1, &[10, 20], &["0"]);

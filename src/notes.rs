@@ -1,6 +1,6 @@
-//! Personal notes: the status, rating and remark of each game, stored per account in notes.sqlite,
-//! and the store of that file, which also has the user's own tags (my_tags.rs) and target prices
-//! (targets.rs).
+//! Personal notes: the status, finish date, rating and remark of each game, stored per account in
+//! notes.sqlite, and the store of that file, which also has the user's own tags (my_tags.rs), target
+//! prices (targets.rs) and play queue (queue.rs).
 //!
 //! Separate from cache.sqlite: the cache can be deleted, but the notes are the only copy of the
 //! user's data. Every write is in a transaction; a damaged file is renamed as a backup before a new
@@ -63,6 +63,11 @@ impl NoteStatus {
             NoteStatus::Finished => t!("note.status.finished"),
             NoteStatus::Abandoned => t!("note.status.abandoned"),
         }
+    }
+
+    /// Whether a game that gets this status leaves the play queue.
+    fn leaves_queue(self) -> bool {
+        matches!(self, NoteStatus::Finished | NoteStatus::Abandoned)
     }
 
     /// The order used for sorting (want to play, playing, finished, abandoned).
@@ -596,7 +601,11 @@ impl NotesStore {
                     put(tx, accountid, appid, &new, at).map_err(text)?;
                 }
             }
-            if let Some(Some(NoteStatus::Finished | NoteStatus::Abandoned)) = change.status {
+            if change
+                .status
+                .flatten()
+                .is_some_and(NoteStatus::leaves_queue)
+            {
                 let done = QueueChange::Remove(ids.to_vec());
                 queue::change(tx, accountid, &before.queue, &done, now)?;
             }
@@ -741,7 +750,8 @@ impl NotesStore {
     /// imported. Its tags are added and none is removed. A status that this version does not know
     /// stays when the file has none for the game, as an export leaves it out, and so does the day a
     /// game was finished, which older versions do not export; an entry without any content still
-    /// deletes the note.
+    /// deletes the note. Games that become finished or abandoned leave the play queue; one that was
+    /// so already may be there on purpose.
     /// Returns the number of notes imported, without the entries that have no content, and the
     /// number of games with tags in the file.
     pub fn import_json(
@@ -788,6 +798,7 @@ impl NotesStore {
             });
         }
         let mut imported = 0;
+        let mut done = Vec::new();
         let tx = self.conn.transaction().map_err(text)?;
         let mut old = Stored::read(&tx, accountid).map_err(text)?;
         for n in &file.notes {
@@ -803,17 +814,23 @@ impl NotesStore {
                 None => edit_time(&tx, accountid, n.appid, now),
             };
             let mut row = Content::from(&note);
-            if !note.is_empty()
-                && let Some(Stored { content, .. }) = old.remove(&row_key(n.appid))
-            {
+            let old = old.remove(&row_key(n.appid)).map(|r| r.content);
+            let old = old.unwrap_or_default();
+            if n.status.is_some_and(NoteStatus::leaves_queue) && row.status != old.status {
+                done.push(n.appid);
+            }
+            if !note.is_empty() {
                 // What the export left out.
-                row.finished_on = row.finished_on.or_else(|| content.finished_on.clone());
-                row.status = row.status.or_else(|| content.unknown_status());
+                row.finished_on = row.finished_on.or_else(|| old.finished_on.clone());
+                row.status = row.status.or_else(|| old.unknown_status());
             }
             at.and_then(|at| put(&tx, accountid, n.appid, &row, at))
                 .map_err(text)?;
         }
         my_tags::merge(&tx, &tags).map_err(text)?;
+        let queue = queue::read(&tx, accountid).map_err(text)?;
+        let done = QueueChange::Remove(done);
+        queue::change(&tx, accountid, &queue, &done, now)?;
         tx.commit().map_err(text)?;
         Ok((imported, tagged.len()))
     }
@@ -858,16 +875,21 @@ impl NotesStore {
         queue::rows(&self.conn)
     }
 
-    /// Merges the notes and tags of a backup: for the same game the note with the newer updated_at
-    /// wins, and on a tie the existing one stays. Tags that are missing are added.
+    /// Merges the notes, tags and queues of a backup: for the same game the note with the newer
+    /// updated_at wins, and on a tie the existing one stays. Tags that are missing are added. Games
+    /// that become finished or abandoned by it leave the queue here, unless the backup has a newer
+    /// one, which is taken as it is.
     /// Returns the transaction before it is committed, so more can be merged in it; without a commit,
     /// everything is rolled back.
     pub fn merge(
         &mut self,
         rows: &[NoteRow],
         tags: &[TagRow],
+        queues: &[QueueRow],
     ) -> rusqlite::Result<Transaction<'_>> {
         let tx = self.conn.transaction()?;
+        let mut done = Vec::new();
+        let mut old = tx.prepare("SELECT status FROM notes WHERE accountid = ?1 AND appid = ?2")?;
         let mut stmt = tx.prepare(
             "INSERT INTO notes (accountid, appid, status, rating, note, updated_at, finished_on)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -878,18 +900,27 @@ impl NotesStore {
              WHERE excluded.updated_at > notes.updated_at",
         )?;
         for r in rows {
-            stmt.execute((
+            let status = r.status.map(NoteStatus::as_str);
+            let old: Option<Option<String>> = old
+                .query_row((r.account, r.appid), |r| r.get(0))
+                .optional()?;
+            let written = stmt.execute((
                 r.account,
                 r.appid,
-                r.status.map(NoteStatus::as_str),
+                status,
                 r.rating,
                 (!r.note.trim().is_empty()).then_some(r.note.as_str()),
                 r.updated_at,
                 r.finished_on.map(|d| d.to_string()),
             ))?;
+            let becomes = written > 0 && old.flatten().as_deref() != status;
+            if becomes && r.status.is_some_and(NoteStatus::leaves_queue) {
+                done.push((r.account, r.appid));
+            }
         }
-        drop(stmt);
+        drop((old, stmt));
         my_tags::merge(&tx, tags)?;
+        queue::merge(&tx, queues, &done)?;
         Ok(tx)
     }
 }
@@ -1017,7 +1048,7 @@ mod tests {
         s.change(1, &[10], &set_text("old"), 2000).unwrap();
         let backup = s.all().unwrap();
         s.change(1, &[10], &set_text("new"), 1000).unwrap();
-        s.merge(&backup, &[]).unwrap().commit().unwrap();
+        s.merge(&backup, &[], &[]).unwrap().commit().unwrap();
         assert_eq!(s.load(1).unwrap()[&10].text, "new");
         assert_eq!(s.all().unwrap()[0].updated_at, 2001);
         // With a normal clock it is the current time.
@@ -1361,6 +1392,27 @@ mod tests {
             [(10, 50), (20, 60), (30, 1)],
             "the times in the file are kept"
         );
+    }
+
+    /// Only what the import made finished or abandoned: a finished game can be in the queue on
+    /// purpose.
+    #[test]
+    fn games_an_import_finishes_leave_the_queue() {
+        let mut s = NotesStore::open_in_memory().unwrap();
+        s.set(2, 4, &note(Some(NoteStatus::Finished), None, ""), 1)
+            .unwrap();
+        s.set(2, 7, &note(Some(NoteStatus::Playing), None, ""), 1)
+            .unwrap();
+        for account in [1, 2] {
+            let all = QueueChange::Add(vec![2, 1, 7, 4]);
+            s.change_queue(account, &all, 5).unwrap();
+        }
+        let json = r#"{"version":1,"notes":[{"appid":2,"status":"finished"},
+            {"appid":1,"status":"playing"},{"appid":7,"status":"abandoned"},
+            {"appid":4,"status":"finished","rating":3}]}"#;
+        s.import_json(2, json, 99).unwrap();
+        assert_eq!(s.queue(2).unwrap(), [1, 4]);
+        assert_eq!(s.queue(1).unwrap(), [2, 1, 7, 4], "another account");
     }
 
     #[test]
@@ -1735,7 +1787,7 @@ mod tests {
         let rows = s.all().unwrap();
         assert_eq!(rows[0].finished_on, Some(day("2020-02-29")));
         let mut restored = NotesStore::open_in_memory().unwrap();
-        restored.merge(&rows, &[]).unwrap().commit().unwrap();
+        restored.merge(&rows, &[], &[]).unwrap().commit().unwrap();
         assert_eq!(restored.all().unwrap(), rows);
     }
 
@@ -1758,7 +1810,7 @@ mod tests {
             (finished(Some("2022-01-01"), 6), Some("2022-01-01")),
             (finished(None, 7), None),
         ] {
-            s.merge(&[row], &[]).unwrap().commit().unwrap();
+            s.merge(&[row], &[], &[]).unwrap().commit().unwrap();
             assert_eq!(s.all().unwrap()[0].finished_on, want.map(day));
         }
     }

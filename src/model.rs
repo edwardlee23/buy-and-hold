@@ -274,10 +274,10 @@ fn cmp_opt<T>(
     }
 }
 
-/// Order of tag names, Steam's and the user's own: without regard to case, then by the exact name.
+/// Order of names (tags, friends, games): without regard to case, then by the exact name.
 /// The lower case is compared as it is made: a sort compares too often to build two strings each
 /// time.
-pub fn cmp_tag_names(a: &str, b: &str) -> Ordering {
+pub fn cmp_names(a: &str, b: &str) -> Ordering {
     fn lower(name: &str) -> impl Iterator<Item = char> {
         name.chars().flat_map(char::to_lowercase)
     }
@@ -286,7 +286,7 @@ pub fn cmp_tag_names(a: &str, b: &str) -> Ordering {
 
 /// Order of tags: by name, then by the ID.
 pub fn cmp_tags(a: &Tag, b: &Tag) -> Ordering {
-    cmp_tag_names(&a.name, &b.name).then(a.id.cmp(&b.id))
+    cmp_names(&a.name, &b.name).then(a.id.cmp(&b.id))
 }
 
 fn cmp_key(
@@ -338,7 +338,7 @@ fn cmp_key(
         }
         SortField::MyRating => cmp_opt(a.note.rating, b.note.rating, d, |x, y| x.cmp(y)),
         SortField::MyTag => cmp_opt(a.my_tags.first(), b.my_tags.first(), d, |x, y| {
-            cmp_tag_names(x, y)
+            cmp_names(x, y)
         }),
         // Free (0) is data, and comes first when ascending.
         SortField::Price => cmp_opt(
