@@ -1956,7 +1956,7 @@ fn what_rests_on_something_unread_fails_and_says_why() {
         std::fs::write(path, original).unwrap();
     };
 
-    let of_account = [
+    let commands = [
         &["list"][..],
         &["list", "--json"],
         &["list", "--csv", "--queue"],
@@ -1974,7 +1974,7 @@ fn what_rests_on_something_unread_fails_and_says_why() {
         ("no accounts", Some(EMPTY.as_bytes()), None),
     ] {
         with_file(&users, content, &|| {
-            for args in of_account {
+            for args in commands {
                 let said: Vec<&str> = reason.into_iter().chain([NO_ACCOUNT]).collect();
                 fails(state, args, true, &said);
             }
@@ -2052,16 +2052,16 @@ fn an_account_that_replaces_the_chosen_one_is_said() {
         assert_eq!(run.code, 0, "{args:?}: {}", run.err);
         run.err.matches(said).count()
     };
-    let of_account = [&["list"][..], &["stats"], &["show", "10"]];
+    let commands = [&["list"][..], &["stats"], &["show", "10"]];
     for (saved, times) in [(Some(7), 1), (Some(ACCOUNT), 0), (None, 0)] {
         pc.settings(|s| s.account_id = saved);
-        for args in of_account {
+        for args in commands {
             assert_eq!(count(args), times, "{saved:?}: {args:?}");
         }
     }
     pc.settings(|s| s.account_id = Some(7));
     for account in ["1", "2"] {
-        for args in of_account {
+        for args in commands {
             let args = [args, &["--account", account]].concat();
             assert_eq!(count(&args), 0, "{args:?}");
         }
