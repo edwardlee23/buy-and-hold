@@ -228,22 +228,20 @@ impl Worker {
     }
 
     /// A server error says nothing about the cover, so nothing is noted. All of them wait for a probe, and go on
-    /// waiting when it fails, as only an answer can end an outage: one request for each NET_RETRY. The UI then shows
+    /// waiting when it fails, as only an answer can end an outage (up to a limit, see ServerErrors). The UI then shows
     /// "no data" for the one that was tried, until it comes. Only one or two covers that fail while the server
     /// answered others are not probed twice: the error is about them. Another cover that comes brings them back.
     fn cover_server_error(&mut self, appid: u32) {
         let errors = self.server_errors.entry(COVERS).or_default();
         let again = errors.contains(appid);
         let outage = errors.add(appid);
+        let given_up = errors.given_up();
         if again {
             self.send(Event::ThumbFailed(appid));
         }
         match outage {
-            Some(ids) => {
-                self.wait_for_probe(COVERS, &ids);
-                self.stuck_on(COVERS, appid);
-            }
-            None if again && self.covers_answered => {}
+            Some(ids) => self.wait_for_probe(COVERS, &ids),
+            None if again && (self.covers_answered || given_up) => {}
             None => {
                 self.stuck_on(COVERS, appid);
                 self.net_tried = Instant::now();
@@ -540,6 +538,23 @@ mod tests {
             r.net.route("/apps/2/", Reply::Status(200, IMAGE.to_vec()));
             probe(&mut r, 1);
             assert_eq!(files(&r).len(), 2);
+        }
+    }
+
+    /// Covers that never get an answer, with no other one to ask for, are not asked for ever.
+    #[test]
+    fn covers_without_any_answer_are_given_up_after_a_while() {
+        for count in [1, 2, 3, 4] {
+            let mut r = without_covers(1..=count);
+            r.net.route("steamstatic", Reply::status(500));
+            refresh(&mut r, 1..=count);
+            probe(&mut r, 100);
+            assert!(r.w.needs_probe(), "{count}");
+            probe(&mut r, 100);
+            assert!(!r.w.needs_probe(), "{count}");
+            // The limit, and the last turn of each of the others.
+            let calls = 120 + count as usize - 1;
+            assert_eq!(r.net.calls_to("steamstatic"), calls, "{count}");
         }
     }
 

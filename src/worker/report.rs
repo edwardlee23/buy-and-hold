@@ -16,37 +16,51 @@ const ERROR_COOLDOWN: Duration = Duration::from_secs(30);
 /// has no proper answer for (seen on 2026-12-25 for the achievements of one without any).
 const SERVER_ERROR_LIMIT: usize = 3;
 
-/// The games (or friends) that one source, asked for one at a time, answered with a server error since its last other
-/// answer, each once.
+/// After this many server errors since its last other answer a source gives up: each game is left out when it fails
+/// once more. With one probe each NET_RETRY that is an outage of about two hours. A few games that never get a proper
+/// answer look the same as an outage when they are all that is left to ask, and are not to be asked for ever.
+const GIVE_UP_AFTER: usize = 120;
+
+/// The server errors of one source, asked for one game (or friend) at a time, since its last other answer.
 #[derive(Default)]
-pub(super) struct ServerErrors(Vec<u32>);
+pub(super) struct ServerErrors {
+    /// Who got one, each once.
+    ids: Vec<u32>,
+    /// How many there were in all.
+    count: usize,
+}
 
 impl ServerErrors {
     /// One more. None: it may be about this one alone. Otherwise it is an outage, which says nothing about any of them, and
-    /// these are to be asked again after a probe: first all so far, then the one that a probe tried. One that a probe
-    /// tried in vain already is left out until the source answers again or a new job comes: so a few that never get a
-    /// proper answer are not asked for ever. (A cover goes on waiting for a probe, see thumbs.rs.)
+    /// these are to be asked again after a probe: first all so far, then the one that a probe tried. After GIVE_UP_AFTER
+    /// one that was tried before is left out, until the source answers again or a new job comes.
     pub(super) fn add(&mut self, id: u32) -> Option<Vec<u32>> {
         let again = self.contains(id);
+        self.count += 1;
         if !again {
-            self.0.push(id);
+            self.ids.push(id);
         }
-        match self.0.len() {
+        match self.ids.len() {
             ..SERVER_ERROR_LIMIT => None,
-            _ if again => Some(Vec::new()),
-            SERVER_ERROR_LIMIT => Some(self.0.clone()),
+            _ if again && self.given_up() => Some(Vec::new()),
+            SERVER_ERROR_LIMIT if !again => Some(self.ids.clone()),
             _ => Some(vec![id]),
         }
     }
 
     /// Whether this one got a server error since the last other answer.
     pub(super) fn contains(&self, id: u32) -> bool {
-        self.0.contains(&id)
+        self.ids.contains(&id)
+    }
+
+    /// Too many without another answer: it is no longer worth asking.
+    pub(super) fn given_up(&self) -> bool {
+        self.count >= GIVE_UP_AFTER
     }
 
     /// The source gave another answer: all that it kept from theirs, also when there was no outage.
     pub(super) fn take(&mut self) -> Vec<u32> {
-        std::mem::take(&mut self.0)
+        std::mem::take(self).ids
     }
 
     /// The source gave another answer. When this ends an outage, the ones that it kept from their answer.
@@ -269,6 +283,23 @@ mod tests {
         assert!(!msg.contains("SECRETKEY"), "{msg}");
         let msg = scrub_key("K1", "GET ?steamid=76561197960265839 failed");
         assert_eq!(msg, "GET ?steamid=*** failed");
+    }
+
+    /// All that failed so far wait once the outage is seen, and then only the one that a probe tried.
+    #[test]
+    fn an_outage_asks_each_game_again() {
+        let mut errors = ServerErrors::default();
+        assert_eq!((errors.add(1), errors.add(2)), (None, None));
+        assert_eq!(errors.add(3), Some(vec![1, 2, 3]));
+        assert_eq!(errors.add(1), Some(vec![1]));
+        assert_eq!(errors.add(4), Some(vec![4]));
+        while !errors.given_up() {
+            errors.add(2);
+        }
+        assert_eq!(errors.add(5), Some(vec![5]), "its first time");
+        assert_eq!(errors.add(5), Some(vec![]));
+        assert_eq!(errors.end(), [1, 2, 3, 4, 5]);
+        assert_eq!(errors.add(1), None, "starts afresh");
     }
 
     #[test]
