@@ -712,8 +712,8 @@ pub struct NewsItem {
 }
 
 /// Reply of GetNewsForApp, the newest first. Empty when there is none: Steam answers with an empty
-/// list, or with `{}` for an app it does not know. Items without an id, a title or a date are
-/// left out.
+/// list, or with `{}` for an app it does not know. Items without an id, a title, a date
+/// or an address are left out.
 pub fn parse_news(json: &str) -> Result<Vec<NewsItem>, FetchError> {
     let v = parse_json(json)?;
     if v.as_object().is_some_and(serde_json::Map::is_empty) {

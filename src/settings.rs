@@ -1,5 +1,5 @@
 //! Reading and writing the user settings (account, collection, sort, filter, named views), stored
-//! in settings.json in the program folder.
+//! in settings.json in the app's data folder.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{ErrorKind, Write};
