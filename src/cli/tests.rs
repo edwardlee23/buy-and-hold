@@ -2120,6 +2120,74 @@ fn saved_conditions_on_unread_data_fail_too() {
     }
 }
 
+/// What the filter hides is in the notes; the rest of the list is right without them.
+#[test]
+fn a_list_says_when_the_filter_could_not_hide_games_by_notes() {
+    let pc = Pc::new("hidden-by-notes");
+    let notes = pc.data().join("notes.sqlite");
+    let readable = std::fs::read(&notes).unwrap();
+    let said = "The notes could not be read, so games that the filter hides by status or your \
+                own tags may be in the list";
+    let by_status = Filter {
+        hidden_statuses: vec![NoteStatus::Playing],
+        ..Filter::default()
+    };
+    let by_tag = Filter {
+        my_tags_excluded: vec!["Deck".into()],
+        ..Filter::default()
+    };
+    let every = [30, 10, 20, 40];
+    for (filter, ids) in [
+        (Filter::default(), &every[..]),
+        (by_status, &[30, 20, 40]),
+        (by_tag, &[30, 20, 40]),
+    ] {
+        let hides = filter != Filter::default();
+        pc.settings(|s| s.filter = filter);
+        let list = |args: &[&str], ids: &[u64], times: usize| {
+            let run = pc.bnh(&[&["list", "--json"], args].concat());
+            assert_eq!(run.ids(), ids, "{args:?}");
+            assert_eq!(run.err.matches(said).count(), times, "{}", run.err);
+        };
+        list(&[], ids, 0);
+        std::fs::write(&notes, "not a database, long enough to tell").unwrap();
+        list(&[], &every, usize::from(hides));
+        list(&["--no-filter"], &every, 0);
+        let failed = pc.bnh(&["list", "--queue"]);
+        assert_eq!((failed.code, failed.err.contains(said)), (1, false));
+        std::fs::remove_file(&notes).unwrap();
+        list(&[], &every, 0);
+        std::fs::write(&notes, &readable).unwrap();
+    }
+}
+
+/// Without the records the totals would be wrong; the finished games alone would pass for all.
+#[test]
+fn stats_fail_when_the_records_cannot_be_read() {
+    let pc = Pc::new("stats-unread");
+    let records = pc.data().join("history.sqlite");
+    let commands = [&["stats"][..], &["stats", "--json"], &["stats", "--csv"]];
+    std::fs::write(&records, "not a database, long enough to tell").unwrap();
+    for args in commands {
+        let run = pc.bnh(args);
+        assert_eq!((run.code, run.out.as_str()), (1, ""), "{args:?}");
+        for said in [
+            "The playtime and price records could not be read, so there are no statistics",
+            "file is not a database",
+        ] {
+            assert_eq!(run.err.matches(said).count(), 1, "{args:?}: {}", run.err);
+        }
+    }
+    // One game and the list are right without them.
+    for args in [&["show", "10"][..], &["list"]] {
+        assert_eq!(pc.bnh(args).code, 0, "{args:?}");
+    }
+    std::fs::remove_file(&records).unwrap();
+    for args in commands {
+        assert_eq!(pc.bnh(args).code, 0, "{args:?}: no records yet");
+    }
+}
+
 /// Which games are hidden is in the collections file; the rest of the list is right without it.
 #[test]
 fn the_library_says_when_hidden_games_are_not_known() {

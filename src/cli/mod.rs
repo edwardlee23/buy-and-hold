@@ -694,6 +694,7 @@ fn list(
     let notes = [
         (!asked).then(|| app.replaced_choice_note()).flatten(),
         app.hidden_note(),
+        app.hidden_by_notes_note(),
         app.filter_note(),
         app.players_note(),
         app.updates_note(),
@@ -1210,7 +1211,11 @@ struct StatsGame {
 
 fn stats(app: &App, o: &Options, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), Failure> {
     let period = o.period.unwrap_or(Period::Days30);
-    fail_on(app.account_problem(), app, err)?;
+    fail_on(
+        app.account_problem().or_else(|| app.stats_problem()),
+        app,
+        err,
+    )?;
     warn(err, app.problems());
     if o.json || o.csv {
         let (stats, year, since) = match app.play_stats(period) {

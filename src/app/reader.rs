@@ -190,7 +190,7 @@ impl App {
             || !f.my_tags.is_empty()
             || f.finished_from.is_some()
             || f.finished_to.is_some();
-        if by_notes && matches!(self.notes, Source::Failed { .. }) {
+        if by_notes && self.notes_unreadable() {
             return Some(t!("cli.notes_not_read"));
         }
         let by_play = f.unplayed_only || f.hours_min.is_some() || f.hours_max.is_some();
@@ -198,6 +198,24 @@ impl App {
         let unknown =
             matches!(self.local, Source::Failed { last: None, .. }) && self.owned.value().is_none();
         (by_play && unknown).then(|| t!("cli.playtime_not_read"))
+    }
+
+    /// Said when the filter hides games by what is in the notes and these could not be read.
+    pub(crate) fn hidden_by_notes_note(&self) -> Option<String> {
+        let f = &self.settings.filter;
+        let hides = !(f.hidden_statuses.is_empty() && f.my_tags_excluded.is_empty());
+        (hides && self.notes_unreadable()).then(|| t!("cli.hidden_by_notes_not_known"))
+    }
+
+    /// The notes file is there, but could not be read. Without the file there are no notes yet.
+    fn notes_unreadable(&self) -> bool {
+        matches!(self.notes, Source::Failed { .. })
+    }
+
+    /// Why there are no statistics: the records are there, but could not be read. What needs no
+    /// records (finished games, achievements) would pass for all there is.
+    pub(crate) fn stats_problem(&self) -> Option<String> {
+        self.history.is_unread().then(|| t!("cli.records_not_read"))
     }
 
     /// Said with the entire library when the hidden games could not be left out of it.

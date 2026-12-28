@@ -948,6 +948,8 @@
     "cli.all_collections_not_read": "모음집을 읽지 못해 모음집의 게임을 나열할 수 없습니다",
     "cli.notes_not_read": "메모를 읽지 못해 대기열, 목표가, 완료일, 내 태그로 목록을 필터링할 수 없습니다",
     "cli.playtime_not_read": "플레이 시간을 읽지 못해 플레이 시간으로 목록을 필터링할 수 없습니다",
+    "cli.records_not_read": "플레이 기록과 가격 기록을 읽지 못해 통계를 표시할 수 없습니다",
+    "cli.hidden_by_notes_not_known": "메모를 읽지 못해 필터가 상태나 내 태그로 숨기는 게임이 목록에 있을 수 있습니다",
     "cli.hidden_not_known": "모음집을 읽지 못해 Steam에서 숨긴 게임이 목록에 있을 수 있습니다",
     "cli.replaced.account": "앱에서 선택한 계정(ID {id})이 이 컴퓨터에 없습니다. 대신 “{account}”(ID {used}) 계정을 사용합니다",
     "cli.replaced.needs_key": "앱에서 선택한 목록은 보유 게임 목록에서 계산하므로 API 키가 필요합니다. 대신 모든 모음집을 나열합니다",

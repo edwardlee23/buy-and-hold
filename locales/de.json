@@ -1014,6 +1014,8 @@
     "cli.all_collections_not_read": "Die Kollektionen konnten nicht gelesen werden, daher können ihre Spiele nicht aufgelistet werden",
     "cli.notes_not_read": "Die Notizen konnten nicht gelesen werden, daher kann die Liste nicht nach Warteschlange, Zielpreisen, Abschlussdatum oder eigenen Tags gefiltert werden",
     "cli.playtime_not_read": "Die Spielzeit konnte nicht gelesen werden, daher kann die Liste nicht danach gefiltert werden",
+    "cli.records_not_read": "Die Spielzeit- und Preisaufzeichnungen konnten nicht gelesen werden, daher gibt es keine Statistik",
+    "cli.hidden_by_notes_not_known": "Die Notizen konnten nicht gelesen werden, daher kann die Liste Spiele enthalten, die der Filter nach Status oder eigenen Tags ausblendet",
     "cli.hidden_not_known": "Die Kollektionen konnten nicht gelesen werden, daher kann die Liste Spiele enthalten, die in Steam ausgeblendet sind",
     "cli.replaced.account": "Der in der App gewählte Account (ID {id}) ist nicht auf diesem Computer. Stattdessen wird „{account}“ (ID {used}) verwendet",
     "cli.replaced.needs_key": "Die in der App gewählte Liste wird aus der Liste der eigenen Spiele ermittelt, und dafür braucht es einen API-Schlüssel. Stattdessen werden alle Kollektionen aufgelistet",

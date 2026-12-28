@@ -1589,6 +1589,12 @@ impl History {
         (history, problems)
     }
 
+    /// For a reader (open_read_only): the file is there, but its records could not be read, so
+    /// what is here is only from this run.
+    pub fn is_unread(&self) -> bool {
+        self.read_only.is_none()
+    }
+
     /// The play records of one account; None when there are none yet.
     pub fn play(&self, account: u32) -> Option<&PlayLog> {
         self.play.get(&account)
