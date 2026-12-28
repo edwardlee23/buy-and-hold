@@ -613,7 +613,7 @@
     "toolbar.backup": "백업…",
     "toolbar.backup_hint": "모든 데이터를 백업하거나 복원하고, 메모만 내보내거나 가져올 수도 있습니다",
     "toolbar.stats": "통계…",
-    "toolbar.stats_hint": "기간별 플레이 시간과 가장 많이 플레이한 게임을 표시합니다",
+    "toolbar.stats_hint": "기간별 플레이 시간, 가장 많이 플레이한 게임, 완료한 게임, 도전 과제를 표시합니다",
     "toolbar.key": "API 키…",
     "toolbar.settings": "설정…",
     "settings.title": "설정",

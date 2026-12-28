@@ -206,7 +206,7 @@ export type Row = {
     c: string[];
     /** Thumbnail version; goes up by one after a new download. */
     t: number;
-    /** There is surely no thumbnail (download failed). */
+    /** No thumbnail is expected for now; one can still come. */
     x: boolean;
     /** The full comment. */
     m: string;
@@ -300,7 +300,7 @@ export type TargetEdit = {
 export type Details = {
     id: number;
     name: string;
-    /** Thumbnail version and whether there is surely none, as in Row. */
+    /** Thumbnail version and whether none is expected for now, as in Row. */
     t: number;
     x: boolean;
     tags: Option[];

@@ -239,7 +239,7 @@ pub struct Row<'a> {
     c: [String; 18],
     /// Thumbnail version; goes up by one after a new download.
     t: u32,
-    /// The thumbnail download failed.
+    /// No thumbnail is expected for now; one can still come.
     x: bool,
     /// The full note text.
     m: &'a str,

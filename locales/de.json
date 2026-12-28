@@ -653,7 +653,7 @@
     "toolbar.backup": "Sicherung …",
     "toolbar.backup_hint": "Alle Daten sichern oder wiederherstellen, oder nur Notizen exportieren oder importieren",
     "toolbar.stats": "Statistik …",
-    "toolbar.stats_hint": "Spielzeit und meistgespielte Spiele eines Zeitraums",
+    "toolbar.stats_hint": "Spielzeit, meistgespielte und durchgespielte Spiele sowie Errungenschaften eines Zeitraums",
     "toolbar.key": "API-Schlüssel …",
     "toolbar.settings": "Einstellungen …",
     "settings.title": "Einstellungen",
