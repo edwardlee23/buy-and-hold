@@ -55,6 +55,27 @@ export function useSavedCheck(check: () => boolean, resend: () => void) {
     }, []);
 }
 
+/** The fields that must know of an undo (useUndo). */
+const undoWatchers = new Set<(done: Promise<number | null>) => void>();
+
+/** Tells the fields of an undo just asked for; done resolves as send does in useDraft. */
+export function announceUndo(done: Promise<number | null>) {
+    for (const watch of undoWatchers) watch(done);
+}
+
+/** Calls watch at every undo for as long as the field is shown. */
+export function useUndo(watch: (done: Promise<number | null>) => void) {
+    const latest = useRef(watch);
+    latest.current = watch;
+    useEffect(() => {
+        const f = (done: Promise<number | null>) => latest.current(done);
+        undoWatchers.add(f);
+        return () => {
+            undoWatchers.delete(f);
+        };
+    }, []);
+}
+
 /**
  * Before the app ends: sends all input not sent yet, also during composition or held back by its
  * field, and again input whose last send failed.

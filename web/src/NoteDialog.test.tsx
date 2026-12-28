@@ -5,12 +5,12 @@ import { enter, start } from "./test/start";
 import type { Action, Note, NoteChange } from "./types";
 
 /**
- * The details panel of Game 1 open; the backend saves notes by the rules of NoteChange, and saving
- * fails while fail is set.
+ * The details panel of Game 1 open; the backend saves notes by the rules of NoteChange, an undo
+ * brings back control.before, and both fail while fail is set.
  */
 async function open() {
     const { backend, user } = await start();
-    const control = { fail: false };
+    const control: { fail: boolean; before: NoteChange } = { fail: false, before: {} };
     const note: Note = { status: null, rating: null, text: "", finished_on: null };
     const save = (change: NoteChange) => {
         Object.assign(note, change);
@@ -20,6 +20,7 @@ async function open() {
         const a = action as Action;
         const ok = !control.fail;
         if (ok && (a.type === "save_note" || a.type === "bulk_note")) save(a.change);
+        if (ok && a.type === "undo") save(control.before);
         return { version: backend.version(), ok };
     };
     backend.replies.get_details = () => {
@@ -268,6 +269,8 @@ test("after a failed save with no further change, closing the panel does not res
 
 const DAY = "玩完日期"; // cjk-ok: zh-TW wording
 
+const undo = () => fireEvent.keyDown(screen.getByRole("grid"), { key: "z", ctrlKey: true });
+
 /** The panel of a game with that note; day is its finish date field. */
 async function openFinished(finished_on: string | null) {
     const opened = await open();
@@ -412,4 +415,111 @@ test("the note dialog does not know the finish date, so it does not show it", as
     await screen.findByRole("dialog");
     await user.click(dialog().getByRole("radio", { name: "玩完" })); // cjk-ok: zh-TW wording
     expect(dialog().queryByLabelText(DAY)).toBeNull();
+});
+
+/**
+ * A finished game whose three fields were saved once, and then not saved: undo takes back the saves,
+ * and every field holds input that no undo can bring back.
+ */
+async function openUnsaved() {
+    const opened = await openFinished("2026-12-16");
+    const { control, note, panel, day, text, user, sent, refresh } = opened;
+    const type = async (stars: string, date: string, remark: string, sends: number) => {
+        await user.click(panel.getByRole("radio", { name: stars }));
+        await sent(sends + 1);
+        fireEvent.change(day, { target: { value: date } });
+        fireEvent.blur(day);
+        await sent(sends + 2);
+        enter(text, remark);
+        await sent(sends + 3);
+        await refresh();
+    };
+    control.before = { rating: null, finished_on: "2026-12-16", text: "" };
+    await type("★★", "2026-12-10", "First.", 0);
+    expect(note).toMatchObject({ rating: 2, finished_on: "2026-12-10", text: "First." });
+    control.fail = true;
+    await type("★★★★", "2026-12-11", " Second.", 3);
+    control.fail = false;
+    const shown = () => ({
+        rating: opened.checked("★★★★") ? 4 : null,
+        finished_on: day.value,
+        text: text.value,
+    });
+    return { ...opened, shown };
+}
+const unsaved = { rating: 4, finished_on: "2026-12-11", text: "First. Second." };
+
+test("undo keeps the input that was not saved, and the next change sends it", async () => {
+    const { user, note, sent, refresh, panel, shown } = await openUnsaved();
+    expect(shown()).toEqual(unsaved);
+    undo();
+    await sent(7);
+    await refresh();
+    expect(note).toMatchObject({ rating: null, finished_on: "2026-12-16", text: "" });
+    expect(shown()).toEqual(unsaved);
+    await user.click(panel.getByRole("radio", { name: "玩到一半" })); // cjk-ok: zh-TW wording
+    await sent(8);
+    expect(note).toEqual({ status: "playing", ...unsaved });
+});
+
+test("undo keeps the unsaved input when the panel sees the undone note before the answer", async () => {
+    const { backend, sent, refresh, shown } = await openUnsaved();
+    const release = backend.hold("act");
+    undo();
+    await sent(7);
+    await refresh();
+    expect(shown()).toEqual(unsaved);
+    await act(async () => release());
+    expect(shown()).toEqual(unsaved);
+});
+
+test("input whose save fails before the panel shows an undo stays too", async () => {
+    const { control, note, sent, refresh, text } = await open();
+    enter(text, "First.");
+    await sent(1);
+    await refresh();
+    control.before = { text: "" };
+    undo();
+    await sent(2);
+    await act(async () => {});
+    control.fail = true;
+    enter(text, " Second.");
+    await sent(3);
+    // The panel reads the note only now.
+    await refresh();
+    expect(note.text).toBe("");
+    expect(text.value).toBe("First. Second.");
+});
+
+test("an undo shows in a saved field beside one that was not saved", async () => {
+    const { user, control, sent, refresh, panel, text, checked } = await open();
+    await user.click(panel.getByRole("radio", { name: "★★" }));
+    await sent(1);
+    await refresh();
+    control.fail = true;
+    enter(text, "Unsaved");
+    await sent(2);
+    await refresh();
+    control.fail = false;
+    control.before = { rating: null };
+    undo();
+    await sent(3);
+    await refresh();
+    expect(checked("★★")).toBe(false);
+    expect(text.value).toBe("Unsaved");
+});
+
+test.each([
+    ["done", false],
+    ["failed", true],
+])("after an undo that was %s, a change made elsewhere replaces unsaved input", async (_, fail) => {
+    const { control, save, sent, refresh, shown } = await openUnsaved();
+    control.fail = fail;
+    undo();
+    await sent(7);
+    await refresh();
+    expect(shown()).toEqual(unsaved);
+    save({ rating: 1, finished_on: "2026-12-01", text: "Elsewhere" });
+    await refresh();
+    expect(shown()).toEqual({ rating: null, finished_on: "2026-12-01", text: "Elsewhere" });
 });

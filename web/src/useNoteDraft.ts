@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Note, NoteChange } from "./types";
-import { track, useDelayed, useSavedCheck } from "./useDraft";
+import { track, useDelayed, useSavedCheck, useUndo } from "./useDraft";
 
 type Field = keyof Note;
 type Value = Note[Field];
@@ -19,7 +19,9 @@ const values = (items: [Field, Item][]): NoteChange =>
  * Note input; like useDraft it shows first and sends after a pause, but each field records how far
  * it got: a saved one is not sent again, an unsaved one stays and goes with the next change. When
  * the backend value later changes elsewhere, the input is dropped, so the old value does not
- * overwrite the new one. send returns the state version it was handled in, or null when not saved.
+ * overwrite the new one. An undo is the exception: it takes back an older, saved value and could not
+ * bring back input that failed to save, so that input stays. send returns the state version it was
+ * handled in, or null when not saved.
  */
 export function useNoteDraft(
     note: Note,
@@ -40,6 +42,17 @@ export function useNoteDraft(
      * failed.
      */
     const known = useRef<Partial<Record<Field, { value: Value; version: number }>>>({});
+
+    /** The undos not answered yet, and the version that the last one was done in. */
+    const undo = useRef({ open: 0, version: 0 });
+    useUndo(async (done) => {
+        undo.current.open += 1;
+        const version = await done;
+        undo.current.open -= 1;
+        if (version !== null) undo.current.version = version;
+        // Compared again: a value seen before the answer was not judged.
+        update({ ...now.current });
+    });
 
     /** Sends the new input, with the failed one; resolves to whether it was saved. With again, failed
      * input alone is sent too. */
@@ -90,6 +103,12 @@ export function useNoteDraft(
         const kept = fields(draft).filter(([field, item]) => {
             const base = known.current[field];
             if (item.step === "new" || item.step === "sending" || !base) return true;
+            // Input that failed before the last undo: the value after that undo is the expected one.
+            const undone = undo.current.open > 0 ? Infinity : undo.current.version;
+            if (item.step === "failed" && base.version < undone) {
+                if (version >= undone) known.current[field] = { value: note[field], version };
+                return true;
+            }
             return version < base.version || plain(base.value) === plain(note[field]);
         });
         if (kept.length < fields(draft).length) {

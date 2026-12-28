@@ -20,7 +20,7 @@ import { type DialogName, Toolbar } from "./Toolbar";
 import type { Action, NoteEdit, TargetEdit } from "./types";
 import { CloseButton, UpdateBar } from "./UpdateBar";
 import { useBackend } from "./useBackend";
-import { flushDrafts, saveDrafts, sendAll, track } from "./useDraft";
+import { announceUndo, flushDrafts, saveDrafts, sendAll, track } from "./useDraft";
 import { useFileJob } from "./useFileJob";
 
 /** Whether typing in the element changes a text, so Ctrl+Z there is the field's own undo. */
@@ -75,6 +75,7 @@ export function App() {
         // one is reported. What an action opens or writes for the user goes on after this; the
         // backend waits for that itself, before an update and before the program ends.
         track(result.then((version) => version !== null));
+        if (action.type === "undo") announceUndo(result);
         return result;
     }, []);
     useEffect(() => {
