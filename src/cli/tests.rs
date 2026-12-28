@@ -1975,11 +1975,13 @@ fn a_key_that_cannot_be_read_is_explained() {
 #[test]
 fn show_tells_nothing_about_friends() {
     use crate::fetch::parse::{Friend, friends_to_keep};
+    // Long, so that it is not in another number by chance, such as the decimals of the score.
+    const FRIEND: u32 = 1_222_333_444;
     let pc = Pc::new("show-friends");
-    pc.cache().put_friend_ok(222, "[10]", NOW).unwrap();
-    pc.settings(|s| s.filter.friends = vec![222]);
+    pc.cache().put_friend_ok(FRIEND, "[10]", NOW).unwrap();
+    pc.settings(|s| s.filter.friends = vec![FRIEND]);
     let list = friends_to_keep(&[Friend {
-        id: 222,
+        id: FRIEND,
         name: "Ada".into(),
     }]);
     for named in [true, false] {
@@ -1993,7 +1995,7 @@ fn show_tells_nothing_about_friends() {
         for args in [&["show", "10"][..], &["show", "10", "--json"]] {
             let run = pc.bnh(args);
             assert_eq!(run.code, 0, "{}", run.err);
-            for about in ["Ada", "222", "Friends"] {
+            for about in ["Ada", &FRIEND.to_string(), "Friends"] {
                 let said = run.out.contains(about) || run.err.contains(about);
                 assert!(!said, "{about}: {}{}", run.out, run.err);
             }
