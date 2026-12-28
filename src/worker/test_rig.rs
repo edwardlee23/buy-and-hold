@@ -60,6 +60,8 @@ pub(crate) struct Rig {
     pub(super) clock: FakeClock,
     pub(super) rx: Receiver<Event>,
     _dir: TempDir,
+    /// Of a cache file; after w, so it is deleted once the file is closed.
+    _cache_dir: Option<TempDir>,
 }
 
 impl Rig {
@@ -90,7 +92,26 @@ impl Rig {
             clock,
             rx,
             _dir: TempDir(root),
+            _cache_dir: None,
         }
+    }
+
+    /// A worker with a cache file. The App replaces the key at the last moment: when the worker
+    /// writes for the first time, after all it checked before.
+    pub(super) fn with_key_replaced_before_the_write() -> Self {
+        let n = RIG_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("bnh-key-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let open = || Cache::open(&dir.join("cache.sqlite")).unwrap();
+        let mut r = Self::with_cache(open());
+        r._cache_dir = Some(TempDir(dir.clone()));
+        let version = r.w.key_version.clone();
+        // As App::use_key: first the version, then the cache.
+        r.w.cache.delay_write_for_test(open(), move |cache| {
+            version.store(1, std::sync::atomic::Ordering::Relaxed);
+            cache.remove_friends().unwrap();
+        });
+        r
     }
 
     /// Every source returns normal content (from the Portal 2 sample).
