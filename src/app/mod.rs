@@ -277,7 +277,8 @@ impl App {
         let paths = data_paths(&data_dir, !read_only, &mut errors);
         if !read_only {
             // Before any database is opened. Without the lock (another copy of the app has it) all
-            // works the same, except that a damaged database is not set aside.
+            // works the same, except that a damaged database is not set aside, and no damaged cache
+            // is deleted.
             let _ = system::lock_data(&data_dir);
         }
         // Also sets the language, before any other thread starts: they use it too.

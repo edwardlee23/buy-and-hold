@@ -163,7 +163,7 @@ pub(crate) fn open_read_only(path: &Path) -> rusqlite::Result<(Connection, Lefto
 /// SQLite usually merges the WAL into the main file and deletes it when opening fails or the
 /// connection closes; it is only left when it could not be deleted.
 /// An error while another copy of the app has the file open, which would go on writing to it.
-pub(crate) fn set_aside(path: &Path, bak: &Path) -> std::io::Result<()> {
+fn set_aside(path: &Path, bak: &Path) -> std::io::Result<()> {
     system::lock_data(path.parent().unwrap_or(Path::new("")))?;
     std::fs::rename(path, bak)?;
     let wal = with_suffix(path, "-wal");

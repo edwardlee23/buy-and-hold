@@ -85,8 +85,8 @@ static LOCKED: Mutex<Vec<(PathBuf, File)>> = Mutex::new(Vec::new());
 
 /// Locks the data folder for this process until it ends; Ok as well when it has it already, an
 /// error when another process does. The app does so before it opens a database and works without
-/// the lock too, but only the one that has it may set a damaged database aside. A process that is
-/// killed leaves the file, which means nothing without the lock.
+/// the lock too, but only the one that has it may set a damaged database aside or delete a damaged
+/// cache. A process that is killed leaves the file, which means nothing without the lock.
 pub(crate) fn lock_data(folder: &Path) -> io::Result<()> {
     let mut locked = LOCKED.lock().unwrap_or_else(PoisonError::into_inner);
     if locked.iter().any(|(held, _)| held == folder) {
