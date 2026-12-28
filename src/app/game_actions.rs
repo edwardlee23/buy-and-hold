@@ -680,7 +680,7 @@ mod tests {
         });
     }
 
-    /// Nothing is opened (see system::OPENER): the error says what was tried, or why not.
+    /// Nothing is opened (see system::open): the error says what was tried, or why not.
     #[test]
     fn running_an_action_hands_it_over_only_when_the_game_has_it() {
         with_lang(Lang::En, || {

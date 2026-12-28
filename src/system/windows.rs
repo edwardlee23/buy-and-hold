@@ -1,6 +1,6 @@
 //! What the app asks of Windows (see mod.rs).
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
@@ -131,25 +131,18 @@ fn written_text(buf: &[u16], written: i32) -> Option<String> {
 }
 
 /// Opens an address with the program Windows has for it: the default browser for https, and for
-/// steam:// Steam itself, which is started if needed, without the browser asking first.
-#[cfg(not(test))]
-const OPENER: &str = "explorer.exe";
-/// Does not exist: tests open nothing and see the message for a failure.
-#[cfg(test)]
-const OPENER: &str = "buy-and-hold-test-no-such-program.exe";
-
-pub(crate) fn open(url: impl AsRef<std::ffi::OsStr>) -> std::io::Result<()> {
-    std::process::Command::new(OPENER)
-        .arg(url)
-        .spawn()
-        .map(drop)
+/// steam:// Steam itself, which is started if needed, without the browser asking first. Only for
+/// addresses: the "open" verb would run a program. Not through explorer.exe, which takes an address
+/// with an "=" in its query for something else and opens the folder "Documents".
+pub(crate) fn open(url: impl AsRef<OsStr>) -> std::io::Result<()> {
+    execute("open", url.as_ref())
 }
 
-/// The folder as a NUL-terminated wide string, the whole path as one argument; a path with a
-/// NUL in it cannot be given.
-fn wide(path: &Path) -> std::io::Result<Vec<u16>> {
+/// An address or a path as a NUL-terminated wide string, the whole of it as one argument; one with
+/// a NUL in it cannot be given.
+fn wide(text: impl AsRef<OsStr>) -> std::io::Result<Vec<u16>> {
     use std::os::windows::ffi::OsStrExt;
-    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let mut wide: Vec<u16> = text.as_ref().encode_wide().collect();
     if wide.contains(&0) {
         return Err(std::io::ErrorKind::InvalidInput.into());
     }
@@ -161,11 +154,11 @@ fn wide(path: &Path) -> std::io::Result<Vec<u16>> {
 /// no command line in between (explorer.exe would split one at commas), and the verb opens only
 /// folders, never runs a file.
 pub(crate) fn open_folder(folder: &Path) -> std::io::Result<()> {
-    explore(&wide(folder)?)
+    execute("explore", folder.as_os_str())
 }
 
 /// ShellExecuteW's shape. Tests put a stand-in in its place (see EXECUTE), so the code around it
-/// runs in tests too, and nothing is opened.
+/// runs in tests too, and nothing is opened; unless a test says otherwise, it fails.
 type Execute = unsafe extern "system" fn(
     *mut std::ffi::c_void,
     *const u16,
@@ -201,22 +194,23 @@ impl Drop for Com {
     fn drop(&mut self) {
         if self.ours {
             // SAFETY: matches the successful CoInitializeEx of start; Com stays on its thread, as
-            // it is only a local variable of explore.
+            // it is only a local variable of execute.
             unsafe { CoUninitialize() };
         }
     }
 }
 
-fn explore(path: &[u16]) -> std::io::Result<()> {
+/// Has Windows do what the verb says with a file, folder or address.
+fn execute(verb: &str, file: &OsStr) -> std::io::Result<()> {
     const SW_SHOWNORMAL: i32 = 1;
+    let (verb, file) = (wide(verb)?, wide(file)?);
     let _com = Com::start();
-    let verb: Vec<u16> = "explore\0".encode_utf16().collect();
     // SAFETY: both strings are NUL-terminated and outlive the call; the other pointers may be null.
     let code = unsafe {
         EXECUTE(
             std::ptr::null_mut(),
             verb.as_ptr(),
-            path.as_ptr(),
+            file.as_ptr(),
             std::ptr::null(),
             std::ptr::null(),
             SW_SHOWNORMAL,
@@ -467,7 +461,7 @@ mod tests {
         _: *const u16,
         _: i32,
     ) -> *mut std::ffi::c_void {
-        // SAFETY: explore passes NUL-terminated strings.
+        // SAFETY: execute passes NUL-terminated strings.
         let call = unsafe { (read(verb), read(file)) };
         APARTMENT.set(apartment());
         EXECUTED.with_borrow_mut(|(code, calls)| {
@@ -514,6 +508,27 @@ mod tests {
                 assert_eq!(e.to_string(), "ShellExecute returned 31");
             }
         }
+    }
+
+    /// An address reaches Windows unchanged, as the one file of the "open" verb, and a failure is
+    /// an error.
+    #[test]
+    fn an_address_is_given_whole() {
+        for url in [
+            "https://news.example/a,%20b?d=1,2&e=a%2Cb#f",
+            "steam://nav/games/details/620",
+        ] {
+            for (code, ok) in [(33, true), (31, false)] {
+                EXECUTED.with_borrow_mut(|e| *e = (code, Vec::new()));
+                assert_eq!(open(url).is_ok(), ok, "{code}");
+                let calls = EXECUTED.with_borrow(|e| e.1.clone());
+                assert_eq!(calls, [("open".into(), url.into())]);
+            }
+        }
+        assert_eq!(
+            open("https://news.example/\0a").unwrap_err().kind(),
+            std::io::ErrorKind::InvalidInput
+        );
     }
 
     #[test]
