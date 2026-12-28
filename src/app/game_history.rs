@@ -197,7 +197,7 @@ mod tests {
             let p = app.game_history(1).play.unwrap();
             assert_eq!((p.total.as_str(), p.unit), ("1.5 小時", Unit::Week)); // cjk-ok: zh-TW wording
             let last = serde_json::to_value(p.bars.last().unwrap()).unwrap();
-            assert_eq!(last["minutes"], 90);
+            assert_eq!(last["value"], 90);
             assert_eq!(app.game_history(2).play, None, "no record of this game");
             // The details panel carries the same content.
             app.rebuild_all(false);

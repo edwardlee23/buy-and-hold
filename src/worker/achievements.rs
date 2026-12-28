@@ -11,7 +11,7 @@ use crate::fetch::FetchError;
 use crate::fetch::http::{self, host_of};
 use crate::fetch::parse::parse_player_achievements;
 use crate::i18n::Lang;
-use crate::steam::achievements::{Achievement, Achievements};
+use crate::steam::achievements::{Achievement, Progress};
 use crate::t;
 
 /// After this many games in a row answer "not public", the rest are not asked. A game set private on its own may answer that way too, so one game is not enough.
@@ -153,7 +153,7 @@ impl Worker {
         let stored = match reply {
             Ok((body, Some(list))) => {
                 self.achievements.denied = 0;
-                let done = Achievements::of(&list);
+                let done = Progress::of(&list);
                 // Store first, then tell the UI: it reads the names and descriptions from the cache.
                 let stored = (self.cache.put_ok(appid, src, &body, now_secs()))
                     .and_then(|()| self.cache.remove(appid, private));
@@ -255,6 +255,7 @@ mod tests {
     use crate::cache::{Cache, CacheLocation, FAILURE_TTL_SECS};
     use crate::fetch::http::testing::Reply;
     use crate::i18n::with_lang;
+    use crate::steam::achievements::Achievements;
 
     /// Invented accounts (not real accounts).
     const ME: u32 = 1;
@@ -299,7 +300,7 @@ mod tests {
         Event::Achievements {
             accountid,
             appid,
-            done: (total > 0).then_some(Achievements { unlocked, total }),
+            done: (total > 0).then(|| Achievements { unlocked, total }.into()),
         }
     }
 

@@ -384,15 +384,19 @@ export type Bar = {
     label: string;
     /** The short date used on the chart. */
     short: string;
-    minutes: number;
+    /** Its height: minutes, or a number of achievements. */
+    value: number;
     text: string;
 };
 
-/** A statistics period; all is since recording began, year the last 365 days. */
+/** A statistics period; all is every day known of, year the last 365 days. */
 export type Period = "days30" | "days90" | "year" | "all" | { calendar: number };
 
 /** How long one bar of a chart is. */
-export type Unit = "day" | "week" | "month";
+export type Unit = "day" | "week" | "month" | "year";
+
+/** A game in a list of the statistics, which is sorted by value (as in Bar). */
+export type StatsGame = { id: number; name: string; value: number; text: string };
 
 /** Play statistics of one period. */
 export type Stats = {
@@ -405,9 +409,19 @@ export type Stats = {
     earlier: boolean;
     unit: Unit;
     bars: Bar[];
-    games: { id: number; name: string; minutes: number; text: string }[];
+    games: StatsGame[];
     /** The games finished in this period, the latest first; date is YYYY-MM-DD. */
     finished: { id: number; name: string; date: string }[];
+    achievements: {
+        /** How many were unlocked in how many games, or why that is not told. */
+        summary: string;
+        /** What the numbers leave out, in sentences. */
+        notes: string[];
+        unit: Unit;
+        bars: Bar[];
+        /** Those with the most; empty when none was unlocked in this period. */
+        games: StatsGame[];
+    };
     /** More about a calendar year, in sentences; empty for the other periods. */
     facts: string[];
     /** The calendar years that can be chosen, the latest first. */

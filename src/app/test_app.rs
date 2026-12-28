@@ -412,6 +412,7 @@ mod perf {
     use crate::notes::{NoteChange, NoteStatus, NotesStore};
     use crate::settings::CollectionChoice;
     use crate::state::Source;
+    use crate::steam::achievements::Progress;
     use crate::steam::appinfo::{AppMeta, AppMetaMap};
     use crate::steam::localconfig::LocalPlay;
     use crate::tag_names::TagNames;
@@ -541,7 +542,8 @@ mod perf {
                         Achievements {
                             unlocked: id % 30,
                             total: 30,
-                        },
+                        }
+                        .into(),
                     )
                 })
                 .collect(),
@@ -628,6 +630,36 @@ mod perf {
             details < Duration::from_millis(8),
             "game_history over the one-frame budget: {details:?}"
         );
+    }
+
+    /// 3,000 games with 50 dated achievements each, over ten years.
+    /// Run: cargo test --release --lib -- --ignored perf_achievement_stats --nocapture
+    #[test]
+    #[ignore]
+    fn perf_achievement_stats() {
+        let (mut app, _jobs, _ev) = app();
+        let now = u32::try_from(chrono::Utc::now().timestamp()).unwrap();
+        let ten_years = 3650 * 86_400;
+        let games = (0..3000).map(|game: u32| {
+            let times = (0..50).map(|i| now - (game * 50 + i) * (ten_years / 150_000));
+            let done = Achievements {
+                unlocked: 50,
+                total: 50,
+            };
+            let times = times.collect();
+            (FIRST + game, Progress { done, times })
+        });
+        app.achievements = Source::Ready(games.collect());
+        for period in [Period::All, Period::Days30] {
+            let spent = best(5, || {
+                std::hint::black_box(app.stats(period));
+            });
+            println!("stats with 150,000 achievements, {period:?}: {spent:?}");
+            assert!(
+                spent < Duration::from_millis(100),
+                "stats over budget: {spent:?}"
+            );
+        }
     }
 
     /// 5,000 games whose last update comes from the news, with replies as long as Steam's.

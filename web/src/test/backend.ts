@@ -202,15 +202,16 @@ export function sampleStats(): Stats {
         earlier: false,
         unit: "day",
         bars: [
-            { label: "2026-12-14", short: "12/14", minutes: 60, text: "1.0 小時" }, // cjk-ok: zh-TW sample state
-            { label: "2026-12-15", short: "12/15", minutes: 0, text: "沒玩" }, // cjk-ok: zh-TW sample state
-            { label: "2026-12-16", short: "12/16", minutes: 150, text: "2.5 小時" }, // cjk-ok: zh-TW sample state
+            { label: "2026-12-14", short: "12/14", value: 60, text: "1.0 小時" }, // cjk-ok: zh-TW sample state
+            { label: "2026-12-15", short: "12/15", value: 0, text: "沒玩" }, // cjk-ok: zh-TW sample state
+            { label: "2026-12-16", short: "12/16", value: 150, text: "2.5 小時" }, // cjk-ok: zh-TW sample state
         ],
         games: [
-            { id: 1, name: "Game 1", minutes: 150, text: "2.5 小時" }, // cjk-ok: zh-TW sample state
-            { id: 2, name: "Game 2", minutes: 60, text: "1.0 小時" }, // cjk-ok: zh-TW sample state
+            { id: 1, name: "Game 1", value: 150, text: "2.5 小時" }, // cjk-ok: zh-TW sample state
+            { id: 2, name: "Game 2", value: 60, text: "1.0 小時" }, // cjk-ok: zh-TW sample state
         ],
         finished: [],
+        achievements: { summary: "None known", notes: [], unit: "day", bars: [], games: [] },
         facts: [],
         years: [2026],
     };
@@ -229,13 +230,13 @@ export function sampleHistory(): GameHistory {
                 {
                     label: "2026-12-07～2026-12-13", // cjk-ok: zh-TW sample state
                     short: "12/07～12/13", // cjk-ok: zh-TW sample state
-                    minutes: 120,
+                    value: 120,
                     text: "2.0 小時", // cjk-ok: zh-TW sample state
                 },
                 {
                     label: "2026-12-14～2026-12-16", // cjk-ok: zh-TW sample state
                     short: "12/14～12/16", // cjk-ok: zh-TW sample state
-                    minutes: 60,
+                    value: 60,
                     text: "1.0 小時", // cjk-ok: zh-TW sample state
                 },
             ],

@@ -1,6 +1,6 @@
-//! Contents of the statistics window: total hours over a period, the most played games and the
-//! finished ones, and which calendar years can be chosen. The bar texts are shared with the details
-//! panel.
+//! Contents of the statistics window: total hours over a period, the most played games, the
+//! finished ones and the achievements unlocked, and which calendar years can be chosen. The bar
+//! texts are shared with the details panel.
 
 use std::collections::BTreeSet;
 
@@ -10,12 +10,13 @@ use serde::Serialize;
 use super::App;
 use super::data::now_secs;
 use super::format::format_recent;
-use crate::days::{FIRST_DAY, local_day};
+use crate::days::{FIRST_DAY, day_start, local_day};
 use crate::history::{self, Period, PlayStats, Recent, Unit, YearPlay, year_of};
 use crate::model::cmp_names;
+use crate::steam::achievements::Progress;
 use crate::t;
 
-/// How many of the most played games are listed.
+/// How many of the most played games are listed, and of those with the most achievements.
 const TOP_GAMES: usize = 10;
 
 /// One bar of the chart.
@@ -25,39 +26,47 @@ pub struct Bar {
     label: String,
     /// The short date used on the chart.
     short: String,
-    minutes: u32,
+    /// Its height: minutes, or a number of achievements.
+    value: u32,
     text: String,
 }
 
 impl Bar {
     pub(super) fn new(bar: history::Bar, unit: Unit) -> Self {
         let history::Bar { first, last, gain } = bar;
+        let text = format_recent(gain.minutes, gain.earlier);
+        Self::dated(first, last, unit, gain.minutes, text)
+    }
+
+    fn dated(first: NaiveDate, last: NaiveDate, unit: Unit, value: u32, text: String) -> Self {
         let range = |text: fn(NaiveDate) -> String| match first == last {
             true => text(first),
             false => t!("date.range", first = text(first), last = text(last)),
         };
         let part = |format: &str| first.format(format).to_string();
-        // The first and last months may be partial; then the dates are written out.
-        let whole_month = unit == Unit::Month && first.day() == 1 && unit.last_day(first) == last;
+        // The first and last months and years may be partial; then the dates are written out.
+        let to_the_end = unit.last_day(first) == last;
         Self {
-            label: if whole_month {
-                t!("date.month", year = part("%Y"), month = part("%m"))
-            } else {
-                range(|d| d.to_string())
+            label: match unit {
+                Unit::Month if first.day() == 1 && to_the_end => {
+                    t!("date.month", year = part("%Y"), month = part("%m"))
+                }
+                Unit::Year if first.ordinal() == 1 && to_the_end => part("%Y"),
+                _ => range(|d| d.to_string()),
             },
-            short: if unit == Unit::Month {
-                t!("date.month_short", year = part("%Y"), month = part("%m"))
-            } else {
-                range(|d| {
+            short: match unit {
+                Unit::Month => t!("date.month_short", year = part("%Y"), month = part("%m")),
+                Unit::Year => part("%Y"),
+                Unit::Day | Unit::Week => range(|d| {
                     t!(
                         "date.day_short",
                         month = d.format("%m"),
                         day = d.format("%d")
                     )
-                })
+                }),
             },
-            minutes: gain.minutes,
-            text: format_recent(gain.minutes, gain.earlier),
+            value,
+            text,
         }
     }
 }
@@ -66,7 +75,8 @@ impl Bar {
 pub struct Game {
     id: u32,
     name: String,
-    minutes: u32,
+    /// What the list is sorted by: minutes, or a number of achievements.
+    value: u32,
     text: String,
 }
 
@@ -77,6 +87,123 @@ pub struct Finished {
     pub(crate) name: String,
     /// YYYY-MM-DD.
     pub(crate) date: String,
+}
+
+/// One bar of the achievements: how many were unlocked from first to last (inclusive).
+#[derive(Debug, PartialEq)]
+pub(crate) struct UnlockBar {
+    pub first: NaiveDate,
+    pub last: NaiveDate,
+    pub count: u32,
+}
+
+/// The achievements unlocked in a period.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Unlocks {
+    pub unit: Unit,
+    pub bars: Vec<UnlockBar>,
+    /// (appid, how many), most first, without games that have none in the period.
+    pub games: Vec<(u32, u32)>,
+    /// How many unlocked achievements of all games have no date that can be right. They are in no
+    /// period.
+    pub undated: u32,
+    /// The earliest day of all, in the period or not.
+    pub since: Option<NaiveDate>,
+}
+
+/// The first second after a day.
+fn day_end(day: NaiveDate) -> i64 {
+    day_start(day.succ_opt().unwrap_or(day))
+}
+
+/// How many of the times, the earliest first, are from the second `from` to before `to`.
+fn between(times: &[u32], from: i64, to: i64) -> u32 {
+    let before = |end: i64| times.partition_point(|&at| i64::from(at) < end);
+    let count = before(to).saturating_sub(before(from));
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+/// The day of the first achievement of all.
+fn first_unlock(known: &[(u32, &Progress)], today: NaiveDate) -> Option<NaiveDate> {
+    let first = known.iter().filter_map(|game| game.1.times.first()).min()?;
+    Some(local_day((*first).into())).filter(|day| *day <= today)
+}
+
+/// The achievements unlocked in a period, by what is known of each game; None when nothing is
+/// known of any, which does not mean that none were unlocked. Unlike the play time, a period is not
+/// cut to when recording started: Steam's dates are from when the games were played.
+///
+/// The bars are turned into seconds, not the many times into days, which takes far longer.
+fn unlocks_in(known: &[(u32, &Progress)], period: Period, today: NaiveDate) -> Option<Unlocks> {
+    if known.is_empty() {
+        return None;
+    }
+    let since = first_unlock(known, today);
+    let first = period.first_day(today).or(since).unwrap_or(today);
+    let (unit, bars) = history::empty_bars(period, first, today);
+    let mut bars: Vec<_> = (bars.into_iter())
+        .map(|history::Bar { first, last, .. }| {
+            let count = 0;
+            let bar = UnlockBar { first, last, count };
+            (day_start(first), day_end(last), bar)
+        })
+        .collect();
+    // What is later than today is from a wrong clock, and no date either.
+    let end = day_end(today);
+    let mut undated = 0;
+    let mut games = Vec::new();
+    for (appid, progress) in known {
+        let mut unlocked = 0;
+        for (from, to, bar) in &mut bars {
+            let count = between(&progress.times, *from, *to);
+            bar.count += count;
+            unlocked += count;
+        }
+        if unlocked > 0 {
+            games.push((*appid, unlocked));
+        }
+        let dated = between(&progress.times, 0, end);
+        undated += progress.done.unlocked.saturating_sub(dated);
+    }
+    games.sort_by_key(|&(appid, count)| (std::cmp::Reverse(count), appid));
+    Some(Unlocks {
+        unit,
+        bars: bars.into_iter().map(|bar| bar.2).collect(),
+        games,
+        undated,
+        since,
+    })
+}
+
+/// The calendar years with an unlocked achievement.
+fn unlock_years(known: &[(u32, &Progress)], today: NaiveDate) -> Vec<u16> {
+    let Some(first) = first_unlock(known, today) else {
+        return Vec::new();
+    };
+    let any = |year: &u16| {
+        let period = Period::Calendar(*year);
+        let from = day_start(period.first_day(today).unwrap_or(today));
+        let to = day_end(period.last_day(today));
+        known
+            .iter()
+            .any(|game| between(&game.1.times, from, to) > 0)
+    };
+    (first.year()..=today.year())
+        .filter_map(|year| year.try_into().ok())
+        .filter(any)
+        .collect()
+}
+
+/// The section of the achievements.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct AchievementStats {
+    /// How many were unlocked in how many games, or why that is not told.
+    summary: String,
+    /// What the numbers leave out, in sentences.
+    notes: Vec<String>,
+    unit: Unit,
+    bars: Vec<Bar>,
+    games: Vec<Game>,
 }
 
 /// Matches Stats in web/src/types.ts.
@@ -96,9 +223,11 @@ pub struct Stats {
     games: Vec<Game>,
     /// The latest first.
     finished: Vec<Finished>,
+    achievements: AchievementStats,
     /// More about a calendar year, in sentences; empty for the other periods.
     facts: Vec<String>,
-    /// The calendar years with play time or a finished game, and the current one; the latest first.
+    /// The calendar years with play time, a finished game or an unlocked achievement, and the
+    /// current one; the latest first.
     years: Vec<u16>,
 }
 
@@ -125,7 +254,9 @@ impl App {
 
     fn stats_on(&self, period: Period, today: NaiveDate) -> Stats {
         let finished = self.finished_on(period, today);
-        let years = self.years(today);
+        let known: Vec<_> = self.all_progress().collect();
+        let achievements = self.achievement_stats(unlocks_in(&known, period, today));
+        let years = self.years(today, &known);
         let Some(log) = self.play_log() else {
             return Stats {
                 since: None,
@@ -136,6 +267,7 @@ impl App {
                 bars: Vec::new(),
                 games: Vec::new(),
                 finished,
+                achievements,
                 facts: Vec::new(),
                 years,
             };
@@ -161,22 +293,80 @@ impl App {
                     id,
                     // It may not be in the current list, so a row is built again to get the name.
                     name: self.build_row(id, now_secs()).0.name,
-                    minutes: r.minutes,
+                    value: r.minutes,
                     text: format_recent(r.minutes, r.earlier),
                 })
                 .collect(),
             finished,
+            achievements,
             facts,
             years,
         }
     }
 
-    fn years(&self, today: NaiveDate) -> Vec<u16> {
+    /// The achievements of the current account unlocked in a period; None when those of no game are
+    /// known.
+    pub(crate) fn unlocks(&self, period: Period) -> Option<Unlocks> {
+        let known: Vec<_> = self.all_progress().collect();
+        unlocks_in(&known, period, local_day(now_secs()))
+    }
+
+    fn achievement_stats(&self, unlocks: Option<Unlocks>) -> AchievementStats {
+        let Some(unlocks) = unlocks else {
+            return AchievementStats {
+                summary: t!("stats.achievements.unknown"),
+                notes: Vec::new(),
+                unit: Unit::Day,
+                bars: Vec::new(),
+                games: Vec::new(),
+            };
+        };
+        let Unlocks {
+            unit,
+            bars,
+            games,
+            undated,
+            since,
+        } = unlocks;
+        let text = |count: u32| t!("stats.achievements.count", count = count);
+        let summary = if games.is_empty() {
+            t!("stats.achievements.none")
+        } else {
+            let unlocked: u32 = games.iter().map(|game| game.1).sum();
+            t!(
+                "stats.achievements.unlocked",
+                unlocked = unlocked,
+                count = games.len()
+            )
+        };
+        let since = since.map(|day| t!("stats.achievements.first", date = day));
+        let undated = (undated > 0).then(|| t!("stats.achievements.undated", count = undated));
+        let more = t!("stats.achievements.more");
+        AchievementStats {
+            summary,
+            notes: since.into_iter().chain(undated).chain([more]).collect(),
+            unit,
+            bars: (bars.into_iter())
+                .map(|b| Bar::dated(b.first, b.last, unit, b.count, text(b.count)))
+                .collect(),
+            games: (games.into_iter().take(TOP_GAMES))
+                .map(|(id, count)| Game {
+                    id,
+                    name: self.game_name(id),
+                    value: count,
+                    text: text(count),
+                })
+                .collect(),
+        }
+    }
+
+    fn years(&self, today: NaiveDate, known: &[(u32, &Progress)]) -> Vec<u16> {
         let played = self.play_log().map(|log| log.years(today));
         let finished = (self.finish_days())
             .map(|(_, day)| day)
             .filter(|day| *day <= today);
         let years: BTreeSet<u16> = (finished.chain([today]).filter_map(year_of))
+            .chain(unlock_years(known, today))
             .chain(played.into_iter().flatten())
             .collect();
         years.into_iter().rev().collect()
@@ -291,7 +481,7 @@ mod tests {
             let stats = app.stats(Period::Days30);
             assert_eq!(stats.since, Some(before.to_string()));
             assert_eq!(stats.total, "1.5 小時"); // cjk-ok: zh-TW wording
-            assert_eq!((stats.bars.len(), stats.bars[29].minutes), (30, 90));
+            assert_eq!((stats.bars.len(), stats.bars[29].value), (30, 90));
             assert_eq!(stats.games.len(), 1);
             assert_eq!(
                 (stats.games[0].id, stats.games[0].name.as_str()),
@@ -667,6 +857,211 @@ mod tests {
         assert_eq!(period, Period::Calendar(2027));
     }
 
+    /// Unix seconds of a local time.
+    fn at(day: &str, time: &str) -> u32 {
+        let local = format!("{day}T{time}").parse::<chrono::NaiveDateTime>();
+        let local = local.unwrap().and_local_timezone(chrono::Local);
+        local.earliest().unwrap().timestamp().try_into().unwrap()
+    }
+
+    /// A game with this many unlocked achievements, and the times of those that have one.
+    fn unlocked(unlocked: u32, times: &[u32]) -> Progress {
+        let mut times = times.to_vec();
+        times.sort_unstable();
+        Progress {
+            done: crate::model::Achievements {
+                unlocked,
+                total: unlocked + 1,
+            },
+            times,
+        }
+    }
+
+    #[test]
+    fn achievements_count_on_their_local_day() {
+        let day = |s: &str| s.parse::<NaiveDate>().unwrap();
+        let today = day("2028-03-10");
+        let (mut app, _jobs, _ev) = app();
+        let games = [
+            (
+                1,
+                unlocked(
+                    3,
+                    &[
+                        at("2026-12-31", "23:59:59"),
+                        at("2027-01-01", "00:00:00"),
+                        at("2027-12-31", "23:59:59"),
+                    ],
+                ),
+            ),
+            (
+                2,
+                unlocked(
+                    5,
+                    &[
+                        at("2028-02-29", "12:00:00"),
+                        at("2028-01-01", "00:00:00"),
+                        // Later than today.
+                        at("2028-03-11", "00:00:00"),
+                        u32::MAX,
+                    ],
+                ),
+            ),
+            // Nothing unlocked, and nothing with a date.
+            (3, unlocked(0, &[])),
+            (4, unlocked(2, &[])),
+        ];
+        app.achievements = Source::Ready(games.into());
+        let known: Vec<_> = app.all_progress().collect();
+        let of = |period| unlocks_in(&known, period, today).unwrap();
+        let counts = |u: &Unlocks| u.bars.iter().map(|b| b.count).collect::<Vec<u32>>();
+
+        let year = of(Period::Calendar(2027));
+        assert_eq!((year.unit, &year.games), (Unit::Month, &vec![(1, 2)]));
+        assert_eq!(counts(&year), [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        assert_eq!(year.undated, 2 + 3, "in every period the same");
+        assert_eq!(year.since, Some(day("2026-12-31")));
+        assert_eq!(of(Period::Calendar(2026)).games, [(1, 1)]);
+        let year = of(Period::Calendar(2028));
+        assert_eq!((counts(&year), &year.games), (vec![1, 1, 0], &vec![(2, 2)]));
+        let last = &year.bars[2];
+        assert_eq!((last.first, last.last), (day("2028-03-01"), today));
+        for empty in [2025, 2029] {
+            assert_eq!(of(Period::Calendar(empty)).games, []);
+        }
+
+        // From the first achievement on, though play time was never recorded; the leap day is its own.
+        let all = of(Period::All);
+        assert_eq!(all.games, [(1, 3), (2, 2)]);
+        assert_eq!((all.unit, all.bars.len()), (Unit::Month, 16));
+        assert_eq!(all.bars[0].first, day("2026-12-31"));
+        let recent = of(Period::Days30);
+        assert_eq!((recent.unit, recent.bars.len()), (Unit::Day, 30));
+        let leap: Vec<_> = recent.bars.iter().filter(|b| b.count > 0).collect();
+        assert_eq!((leap.len(), leap[0].first), (1, day("2028-02-29")));
+
+        assert_eq!(app.stats_on(Period::All, today).years, [2028, 2027, 2026]);
+    }
+
+    /// The first and the last day of a period count, and equal numbers are in the order of the ids.
+    #[test]
+    fn achievements_follow_the_periods() {
+        let today = "2026-07-15".parse::<NaiveDate>().unwrap();
+        let ago = |days| today.checked_sub_days(Days::new(days)).unwrap();
+        let game = |days: &[u64]| {
+            let times = days.iter().map(|&d| at(&ago(d).to_string(), "12:00:00"));
+            unlocked(days.len() as u32, &times.collect::<Vec<u32>>())
+        };
+        let games = [
+            (7, game(&[0, 29])),
+            (5, game(&[30, 89])),
+            (6, game(&[90, 364, 365])),
+            (8, game(&[4000])),
+        ];
+        let known = games.each_ref().map(|(appid, progress)| (*appid, progress));
+        let of = |period| unlocks_in(&known, period, today).unwrap();
+        assert_eq!(of(Period::Days30).games, [(7, 2)]);
+        assert_eq!(of(Period::Days90).games, [(5, 2), (7, 2)]);
+        assert_eq!(of(Period::Year).games, [(5, 2), (6, 2), (7, 2)]);
+        let all = of(Period::All);
+        assert_eq!(all.games, [(6, 3), (5, 2), (7, 2), (8, 1)]);
+        assert_eq!((all.unit, all.since), (Unit::Year, Some(ago(4000))));
+        assert_eq!(all.bars.iter().map(|b| b.count).sum::<u32>(), 8);
+        // Without any date, a period still has its days.
+        let none = unlocks_in(&[(1, &game(&[]))], Period::All, today).unwrap();
+        assert_eq!((none.since, none.bars.len()), (None, 1));
+        assert_eq!(unlocks_in(&[], Period::All, today), None);
+    }
+
+    #[test]
+    fn the_achievement_section_says_what_it_leaves_out() {
+        let today = "2028-03-10".parse::<NaiveDate>().unwrap();
+        let (mut app, _jobs, _ev) = app();
+        let of = |app: &App, period| {
+            let stats = app.stats_on(period, today);
+            assert_eq!(stats.since, None, "no play time was ever recorded");
+            stats.achievements
+        };
+        let lower =
+            "Only games whose achievements the app knows are counted, so there may be more.";
+        // Nothing is known: not the same as none unlocked.
+        let section = of(&app, Period::All);
+        assert!(
+            section.summary.starts_with("The app does not know"),
+            "{}",
+            section.summary
+        );
+        assert_eq!((section.notes, section.games), (vec![], vec![]));
+
+        app.achievements = Source::Ready([(1, unlocked(0, &[]))].into());
+        let section = of(&app, Period::All);
+        assert_eq!(
+            section.summary,
+            "No achievement is known to have been unlocked in this period."
+        );
+        assert_eq!(section.notes, [lower]);
+
+        let times: Vec<u32> = (1..=12)
+            .map(|day| at(&format!("2019-05-{day:02}"), "12:00:00"))
+            .collect();
+        // A year can be chosen only when one was unlocked in it.
+        app.achievements = Source::Ready([(1, unlocked(12, &times))].into());
+        assert_eq!(app.stats_on(Period::All, today).years, [2028, 2019]);
+        // The local file wins over what the API returned, as in the column.
+        app.achievements = Source::Ready([(1, unlocked(2, &times[..1]))].into());
+        app.api_achievements =
+            [(1, unlocked(9, &times[..9])), (2, unlocked(3, &times[..3]))].into();
+        let section = of(&app, Period::Calendar(2019));
+        assert_eq!(section.summary, "4 unlocked, in 2 games");
+        assert_eq!(
+            section.notes,
+            [
+                "The earliest date of an achievement is 2019-05-01.",
+                "1 unlocked achievement has no usable date and is in no period.",
+                lower,
+            ]
+        );
+        assert_eq!((section.unit, section.bars.len()), (Unit::Month, 12));
+        let may = &section.bars[4];
+        assert_eq!(
+            (may.label.as_str(), may.value, may.text.as_str()),
+            ("05/2019", 4, "4 achievements")
+        );
+        let games: Vec<_> = (section.games.iter())
+            .map(|g| (g.id, g.name.as_str(), g.value, g.text.as_str()))
+            .collect();
+        assert_eq!(
+            games,
+            [
+                (2, "App 2", 3, "3 achievements"),
+                (1, "App 1", 1, "1 achievement")
+            ]
+        );
+        let section = of(&app, Period::Calendar(2020));
+        assert!(section.summary.starts_with("No achievement is known"));
+        assert_eq!(section.notes.len(), 3);
+
+        // Of many games only the first are listed, and all are counted.
+        let many = (1..=12).map(|id| (id, unlocked(id, &times[..id as usize])));
+        app.achievements = Source::Ready(many.collect());
+        let section = of(&app, Period::All);
+        assert_eq!(section.summary, "78 unlocked, in 12 games");
+        let ids: Vec<u32> = section.games.iter().map(|g| g.id).collect();
+        assert_eq!(ids, [12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
+        let years: Vec<&str> = section.bars.iter().map(|b| b.short.as_str()).collect();
+        assert_eq!(
+            years,
+            [
+                "2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026", "2027", "2028"
+            ]
+        );
+        let labels = [0, 1, 9].map(|i| section.bars[i].label.as_str());
+        assert_eq!(
+            labels,
+            ["2019-05-01 – 2019-12-31", "2020", "2028-01-01 – 2028-03-10"]
+        );
+    }
+
     #[test]
     fn games_finished_on_one_day_are_listed_without_regard_to_case() {
         let (mut app, _jobs, _ev) = app();
@@ -748,7 +1143,8 @@ mod tests {
         assert_eq!(label(Lang::Ja), "2026年12月"); // cjk-ok: ja wording
         assert_eq!(label(Lang::Ko), "2026년 12월"); // cjk-ok: ko wording
         // The front end words the units itself.
-        let units = serde_json::to_value([Unit::Day, Unit::Week, Unit::Month]).unwrap();
-        assert_eq!(units, serde_json::json!(["day", "week", "month"]));
+        let units = [Unit::Day, Unit::Week, Unit::Month, Unit::Year];
+        let units = serde_json::to_value(units).unwrap();
+        assert_eq!(units, serde_json::json!(["day", "week", "month", "year"]));
     }
 }

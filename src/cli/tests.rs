@@ -1608,6 +1608,83 @@ fn stats_of_a_calendar_year() {
     assert_eq!(csv, "appid,name,minutes,earlier\r\n");
 }
 
+#[test]
+fn stats_count_the_achievements_unlocked() {
+    use crate::steam::achievements::{
+        stats_dir,
+        tests::{list_schema, list_user},
+    };
+    let pc = Pc::new("unlocked");
+    let unknown = pc.bnh(&["stats", "--json"]).json();
+    assert_eq!(unknown["achievements"], Value::Null);
+    let text = pc.bnh(&["stats"]).out;
+    assert!(
+        text.contains("\nAchievements\nThe app does not know"),
+        "{text}"
+    );
+
+    // Alpha has a local file, Beta a reply of the API.
+    let dir = stats_dir(&pc.root.join("steam"));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("UserGameStatsSchema_10.bin"), list_schema()).unwrap();
+    std::fs::write(dir.join("UserGameStats_2_10.bin"), list_user()).unwrap();
+    let reply = json!({"playerstats": {"success": true, "achievements": [
+        {"apiname": "A", "achieved": 1, "unlocktime": 1_700_000_000},
+        {"apiname": "B", "achieved": 0, "unlocktime": 0},
+    ]}});
+    let source = Source::Achievements(ACCOUNT, Lang::En);
+    let cache = pc.cache();
+    cache.put_ok(20, source, &reply.to_string(), NOW).unwrap();
+    drop(cache);
+    let first = crate::days::local_day(1_700_000_000).to_string();
+    let json = pc.bnh(&["stats", "--json", "--period", "2023"]).json();
+    let mut unlocked = json["achievements"].clone();
+    let bars = unlocked["bars"].take();
+    let game = |appid, name| json!({"appid": appid, "name": name, "unlocked": 1});
+    let games = json!([game(10, "Alpha"), game(20, "Beta")]);
+    assert_eq!(
+        unlocked,
+        json!({
+            "unlocked": 2, "without_date": 1, "first_on": first,
+            "games": games, "bars": null,
+        })
+    );
+    assert_eq!(bars.as_array().unwrap().len(), 12);
+    assert_eq!(
+        bars[10],
+        json!({"first": "2023-11-01", "last": "2023-11-30", "unlocked": 2})
+    );
+
+    let text = pc.bnh(&["stats", "--period", "2024"]).out;
+    let (_, section) = text.split_once("\nAchievements\n").unwrap();
+    let lines: Vec<&str> = section.lines().collect();
+    assert_eq!(
+        lines[..4],
+        [
+            "1 unlocked, in 1 game",
+            &format!("The earliest date of an achievement is {first}."),
+            "1 unlocked achievement has no usable date and is in no period.",
+            "Only games whose achievements the app knows are counted, so there may be more.",
+        ]
+    );
+    assert!(
+        lines[4].is_empty() && lines[5] == "Games with the most achievements",
+        "{text}"
+    );
+    assert!(lines[6].starts_with("Name"), "{text}");
+    assert!(
+        lines[7].starts_with("Alpha") && lines[7].ends_with("1 achievement"),
+        "{text}"
+    );
+    assert_eq!(lines.len(), 8, "{text}");
+    let none = pc.bnh(&["stats", "--period", "2020"]).out;
+    assert!(
+        none.contains("\nAchievements\nNo achievement is known"),
+        "{none}"
+    );
+    assert!(!none.contains("Games with the most achievements"), "{none}");
+}
+
 /// The records were not read for longer than the period: the time may be from before it, and
 /// every format says so.
 #[test]

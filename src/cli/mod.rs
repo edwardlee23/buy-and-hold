@@ -20,6 +20,7 @@ use serde_json::Value;
 use crate::app::App;
 use crate::app::columns::{COLUMNS, column_label, default_key};
 use crate::app::format::{Pending, cell_texts, format_cents};
+use crate::app::stats::Unlocks;
 use crate::env::{AppEnv, EnvProblem};
 use crate::history::{Bar, Period, PricePoint, Recent, YearPlay};
 use crate::i18n::{Lang, join, set_lang};
@@ -1097,6 +1098,57 @@ struct StatsOut {
     finished: Vec<StatsFinished>,
     /// More about a calendar year; null for another period and for a year without records.
     year: Option<StatsYear>,
+    /// The achievements unlocked in the period; null when those of no game are known.
+    achievements: Option<StatsAchievements>,
+}
+
+#[derive(Serialize)]
+struct StatsAchievements {
+    unlocked: u32,
+    /// How many unlocked achievements have no usable date. They are in no period.
+    without_date: u32,
+    /// The earliest date of all (YYYY-MM-DD), in the period or not; null without any.
+    first_on: Option<String>,
+    games: Vec<StatsUnlocked>,
+    bars: Vec<UnlockedOut>,
+}
+
+impl StatsAchievements {
+    fn new(app: &App, unlocks: Unlocks) -> Self {
+        Self {
+            unlocked: unlocks.games.iter().map(|game| game.1).sum(),
+            without_date: unlocks.undated,
+            first_on: unlocks.since.map(|day| day.to_string()),
+            games: (unlocks.games.into_iter())
+                .map(|(appid, unlocked)| StatsUnlocked {
+                    appid,
+                    name: app.game_name(appid),
+                    unlocked,
+                })
+                .collect(),
+            bars: (unlocks.bars.into_iter())
+                .map(|b| UnlockedOut {
+                    first: b.first.to_string(),
+                    last: b.last.to_string(),
+                    unlocked: b.count,
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct StatsUnlocked {
+    appid: u32,
+    name: String,
+    unlocked: u32,
+}
+
+#[derive(Serialize)]
+struct UnlockedOut {
+    first: String,
+    last: String,
+    unlocked: u32,
 }
 
 #[derive(Serialize)]
@@ -1186,6 +1238,7 @@ fn stats(app: &App, o: &Options, out: &mut dyn Write, err: &mut dyn Write) -> Re
                 })
                 .collect(),
             year: year.map(StatsYear::from),
+            achievements: app.unlocks(period).map(|u| StatsAchievements::new(app, u)),
         };
         return write_json(out, &value);
     }
@@ -1209,22 +1262,38 @@ fn stats(app: &App, o: &Options, out: &mut dyn Write, err: &mut dyn Write) -> Re
         }
         None => lines.push(t!("stats.none")),
     }
-    let rows = |list: &str, value: &str| -> Vec<Vec<String>> {
-        (shown[list].as_array().into_iter().flatten())
+    let rows = |list: &Value, value: &str| -> Vec<Vec<String>> {
+        (list.as_array().into_iter().flatten())
             .map(|g| vec![text(&g["name"]), text(&g[value])])
             .collect()
     };
-    let games = rows("games", "text");
+    let games = rows(&shown["games"], "text");
     if !games.is_empty() {
         lines.extend([String::new(), t!("stats.top_games")]);
         let header = [column_label("name"), column_label("playtime")];
         lines.extend(table(&header, &games, &[false, true]));
     }
-    let finished = rows("finished", "date");
+    let finished = rows(&shown["finished"], "date");
     if !finished.is_empty() {
         lines.extend([String::new(), t!("stats.finished", count = finished.len())]);
         let header = [column_label("name"), column_label("finished_on")];
         lines.extend(table(&header, &finished, &[]));
+    }
+    let achievements = &shown["achievements"];
+    lines.extend([String::new(), t!("achievements.title")]);
+    lines.push(text(&achievements["summary"]));
+    lines.extend(
+        achievements["notes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(text),
+    );
+    let games = rows(&achievements["games"], "text");
+    if !games.is_empty() {
+        lines.extend([String::new(), t!("stats.achievements.top_games")]);
+        let header = [column_label("name"), column_label("achievements")];
+        lines.extend(table(&header, &games, &[false, true]));
     }
     write_lines(out, &lines)
 }
