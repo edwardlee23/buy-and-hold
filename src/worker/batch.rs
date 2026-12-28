@@ -989,6 +989,114 @@ mod tests {
         assert_eq!(r.net.calls_to("GetItems"), 1);
     }
 
+    /// These games wait for a price after a 429, and the image server answers their covers like this.
+    fn rig_with_paused_prices(ids: &[u32], cover: Reply) -> Rig {
+        let mut r = rig_with_fresh_store_items(ids);
+        r.net.route(PRICE_URL, Reply::status(429));
+        r.net.route("steamstatic", cover);
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, ids.to_vec()));
+        r
+    }
+
+    /// The main loop starts a new round every second while all that is left waits.
+    fn rounds(r: &mut Rig, seconds: u32) {
+        for _ in 0..seconds {
+            one_round(r);
+            r.clock.advance(std::time::Duration::from_secs(1));
+        }
+    }
+
+    fn covers_there(r: &Rig, ids: &[u32]) -> bool {
+        let file = |id: &u32| r.w.thumbs_dir.join(Picture::Shared.file_name(*id));
+        ids.iter().all(|id| file(id).exists())
+    }
+
+    /// A cover that got no proper answer is asked for once in a pause of another host, not every second,
+    /// however few the games are. A probe asks again, also before the pause is over.
+    #[test]
+    fn a_failed_cover_is_asked_for_once_in_a_pause() {
+        for (cover, name) in [(Reply::status(503), "503"), (Reply::Network, "network")] {
+            for n in [1, 2, 3] {
+                let ids: Vec<u32> = (1..=n).collect();
+                let mut r = rig_with_paused_prices(&ids, cover.clone());
+                rounds(&mut r, 30);
+                // An unreachable host is known after one request.
+                let once = if name == "503" { ids.len() } else { 1 };
+                assert_eq!(r.net.calls_to("steamstatic"), once, "{name}, {n}");
+                assert!(r.w.needs_probe(), "{name}, {n}");
+
+                r.w.probe_network();
+                rounds(&mut r, 20);
+                // In an outage the probe finds out with one request.
+                let again = if n < 3 { once } else { 1 };
+                let calls = r.net.calls_to("steamstatic");
+                assert_eq!(calls, once + again, "{name}, {n}: after a probe");
+
+                r.net
+                    .route("steamstatic", Reply::Status(200, IMAGE.to_vec()));
+                r.w.probe_network();
+                rounds(&mut r, 5);
+                assert!(covers_there(&r, &ids), "{name}, {n}");
+                assert!(!r.w.needs_probe(), "{name}, {n}: only the pause is left");
+                assert_eq!(r.net.calls_to("GetItems"), 1, "{name}, {n}");
+            }
+        }
+    }
+
+    /// The end of the pause asks for the cover again too, without a probe.
+    #[test]
+    fn a_cover_with_a_server_error_is_asked_for_again_after_the_pause() {
+        for ids in [&[1][..], &[1, 2]] {
+            let mut r = rig_with_paused_prices(ids, Reply::status(503));
+            rounds(&mut r, 59);
+            assert_eq!(r.net.calls_to("steamstatic"), ids.len());
+            r.clock.advance(std::time::Duration::from_secs(2));
+            r.net
+                .route("steamstatic", Reply::Status(200, IMAGE.to_vec()));
+            one_round(&mut r);
+            assert!(covers_there(&r, ids), "{ids:?}");
+        }
+    }
+
+    /// The cover of another game comes during the pause: the image server works again, so there is no wait for a probe.
+    #[test]
+    fn a_cover_that_comes_in_a_pause_brings_back_those_with_a_server_error() {
+        let mut r = rig_with_paused_prices(&[1, 2], Reply::status(503));
+        rounds(&mut r, 5);
+        r.net
+            .route("steamstatic", Reply::Status(200, IMAGE.to_vec()));
+        r.w.handle(Job::Prices(Lang::ZhTw, Region::Tw, vec![1, 2, 3]));
+        put(
+            &r.w.cache,
+            3,
+            Source::StoreItems(Lang::ZhTw),
+            r#"{"id":3,"success":1,"name":"N","type":0}"#,
+            now_secs(),
+        );
+        rounds(&mut r, 2);
+        assert!(covers_there(&r, &[1, 2, 3]));
+        assert_eq!(r.net.calls_to("steamstatic"), 5);
+        assert!(!r.w.needs_probe());
+    }
+
+    /// While the store is paused the address of the cover is not known: it is asked for after the pause, once.
+    #[test]
+    fn a_pause_of_the_store_does_not_repeat_a_failed_cover() {
+        for cover in [Reply::status(503), Reply::Network] {
+            let mut r = rig_with_delisted_game();
+            r.net.route("api/appdetails", Reply::status(429));
+            r.net.route("steamstatic", cover);
+            r.w.handle(Job::Refresh(Lang::ZhTw, vec![620]));
+            rounds(&mut r, 59);
+            assert_eq!(calls(&r), [1, 1, 0, 0]);
+            r.clock.advance(std::time::Duration::from_secs(2));
+            r.serve_all_ok();
+            rounds(&mut r, 59);
+            assert_eq!(calls(&r), [2, 1, 0, 1]);
+            assert!(r.w.needs_probe());
+        }
+    }
+
     /// When the image host is unreachable, prices deferred by rate limiting are still all filled in at once after the pause.
     #[test]
     fn deferred_prices_survive_down_image_host() {
