@@ -109,6 +109,10 @@ impl App {
     /// instead; a reader must not show another list without saying so.
     pub(crate) fn choice_problem(&self) -> Option<String> {
         let choice = &self.settings.collection;
+        // The app keeps such a choice, as it may be there at the next read, and shows no games.
+        if matches!(choice, CollectionChoice::One(_)) && self.collections.value().is_none() {
+            return Some(t!("cli.collections_not_read"));
+        }
         if self.is_unusable(choice) {
             return Some(match self.unusable_reason(choice) {
                 Unusable::NeedsKey => t!("cli.owned.no_key"),

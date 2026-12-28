@@ -1840,6 +1840,41 @@ fn what_is_not_found_in_an_unreadable_file_says_why() {
     }
 }
 
+/// The app keeps the choice of one collection while the collections cannot be read; an empty list
+/// would pass for a collection without games.
+#[test]
+fn a_collection_chosen_before_is_not_listed_as_empty_when_unreadable() {
+    let pc = Pc::new("unreadable-choice");
+    let path = collections_path(&pc.root.join("steam"), ACCOUNT);
+    pc.settings(|s| s.collection = CollectionChoice::One("uc-a".into()));
+    let commands = [
+        &["list", "--json", "--view", "Played"][..],
+        &["list", "--json"],
+        &["list"],
+    ];
+    for args in commands {
+        assert_eq!(pc.bnh(args).code, 0, "{args:?}");
+    }
+    let all_fail = || {
+        for args in commands {
+            let run = pc.bnh(args);
+            assert_eq!((run.code, run.out.as_str()), (1, ""), "{args:?}");
+            for said in [
+                "The collections could not be read, so the chosen collection cannot be listed",
+                "cloud-storage-namespace-1.json",
+            ] {
+                assert_eq!(run.err.matches(said).count(), 1, "{args:?}: {}", run.err);
+            }
+        }
+        // Other lists do not need that collection.
+        assert_eq!(pc.bnh(&["list", "--wishlist"]).code, 0);
+    };
+    std::fs::write(&path, "not json").unwrap();
+    all_fail();
+    std::fs::remove_file(&path).unwrap();
+    all_fail();
+}
+
 /// A key that could not be read says nothing about the list, which may well have been kept.
 #[test]
 fn a_kept_list_is_not_said_to_be_missing_when_the_key_cannot_be_read() {
