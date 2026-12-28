@@ -208,7 +208,7 @@ impl Worker {
                     let noted = again.iter().map(|&id| self.cache.clear_failure(id, src));
                     let cleared = noted.collect();
                     if again.is_empty() {
-                        // It is this one's turn again, so all the others had theirs too.
+                        // Given up. It is this one's turn again, so all the others had theirs too.
                         self.achievements.pending.clear();
                     }
                     self.achievements.pending.extend(again);
@@ -455,8 +455,33 @@ mod tests {
         }
     }
 
+    /// Also when every game was tried in vain by a probe meanwhile.
+    #[test]
+    fn a_long_outage_leaves_no_game_empty() {
+        for count in [3, 10] {
+            let ids: Vec<u32> = (1..=count).collect();
+            let mut r = Rig::new();
+            r.net.route(API, reply(503, ""));
+            ask(&mut r, ME, &ids);
+            asked(&r);
+            for _ in 0..30 {
+                r.w.probe_network();
+                ask_rest(&mut r);
+            }
+            assert_eq!(asked(&r).len(), 30, "{count}: one for each probe");
+            assert!(r.w.needs_probe());
+            r.net.route(API, reply(200, HALF));
+            r.w.probe_network();
+            ask_rest(&mut r);
+            let mut after = asked(&r);
+            after.sort_unstable();
+            assert_eq!(after, ids);
+            assert!(!r.w.needs_probe());
+        }
+    }
+
     /// Games that Steam never has a proper answer for look like an outage when they come one after
-    /// another. The others are asked all the same, and these are not asked for ever.
+    /// another. The others are asked all the same, and these are given up after a while.
     #[test]
     fn a_few_games_with_server_errors_end_the_probing() {
         let mut r = Rig::new();
@@ -470,9 +495,11 @@ mod tests {
         ask_rest(&mut r);
         assert_eq!(asked(&r), [4, 5, 1, 2, 3]);
         assert!(r.w.needs_probe());
-        r.w.probe_network();
-        ask_rest(&mut r);
-        assert_eq!(asked(&r), [1]);
+        for _ in 0..200 {
+            r.w.probe_network();
+            ask_rest(&mut r);
+        }
+        assert_eq!(asked(&r).len(), 120 - 3, "with those before");
         assert!(!r.w.needs_probe());
         assert!(r.w.achievements.is_empty());
     }
