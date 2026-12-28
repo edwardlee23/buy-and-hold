@@ -1258,8 +1258,10 @@ impl Write {
                      VALUES (?1, ?2, ?3, ?4, ?5)
                      ON CONFLICT DO UPDATE SET minutes = excluded.minutes",
                 )?;
+                // The last read is the one with the highest id. A day read before the clock was set
+                // back and right again gets a new id, so replace its row.
                 tx.execute(
-                    "INSERT OR IGNORE INTO reads (accountid, source, day) VALUES (?1, ?2, ?3)",
+                    "INSERT OR REPLACE INTO reads (accountid, source, day) VALUES (?1, ?2, ?3)",
                     (account, source.as_str(), day.to_string()),
                 )?;
                 for (appid, day, minutes) in rows {
@@ -1995,6 +1997,39 @@ mod tests {
         // updated.
         l.record(PlaySource::Local, totals([(1, 200)]), day("2026-12-10"));
         assert_eq!(minutes(&l, 1, "2026-12-10"), Some(100));
+    }
+
+    /// The file must name the same last read as the memory, also when that day was read before: a
+    /// clock set back a second time after a restart must not overwrite the earlier day.
+    #[test]
+    fn a_restart_keeps_the_day_of_the_last_read() {
+        for restart in [false, true] {
+            let dir = TempDir::new(&format!("last-read-{restart}"));
+            let path = dir.0.join("history.sqlite");
+            let (mut h, _) = open(&path);
+            for (d, minutes) in [
+                ("2026-12-01", 100),
+                ("2026-12-10", 160),
+                ("2026-12-05", 160),
+                ("2026-12-10", 200),
+            ] {
+                h.record_play(1, PlaySource::Local, totals([(1, minutes)]), day(d));
+            }
+            if restart {
+                h.close();
+                h = open(&path).0;
+            }
+            h.record_play(1, PlaySource::Local, totals([(1, 230)]), day("2026-12-05"));
+            let rows = h.export().unwrap().playtime;
+            h.close();
+            let rows: Vec<_> = rows.iter().map(|r| (r.day, r.minutes)).collect();
+            let want = [
+                (day("2026-12-01"), 100),
+                (day("2026-12-05"), 160),
+                (day("2026-12-10"), 200),
+            ];
+            assert_eq!(rows, want, "restart: {restart}");
+        }
     }
 
     #[test]
