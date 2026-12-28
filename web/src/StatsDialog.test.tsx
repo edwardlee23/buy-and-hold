@@ -1,8 +1,8 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { sampleStats } from "./test/backend";
+import { sampleStats, sampleUi } from "./test/backend";
 import { start } from "./test/start";
-import type { Stats } from "./types";
+import type { Stats, Unit } from "./types";
 
 const yearly: Stats = {
     ...sampleStats(),
@@ -237,3 +237,44 @@ test("a year from before the records has its finished games but no total", async
     expect(within(dialog).queryByText("nothing known")).toBeNull();
     expect(within(dialog).getByText(/從 2026-12-01 開始記錄/)).toBeTruthy(); // cjk-ok: zh-TW wording
 });
+
+test("the chosen period and year are marked at once, while the old contents stay", async () => {
+    const { backend, user } = await start(sampleUi({ lang: "en" }));
+    backend.replies.get_stats = () => ({ ...sampleStats(), years: [2027, 2026] });
+    await user.click(screen.getByRole("button", { name: "Statistics…" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await dialog.findByRole("option", { name: "2027" });
+    const pressed = () => dialog.queryByRole("button", { pressed: true })?.textContent;
+    const year = dialog.getByRole<HTMLSelectElement>("combobox", { name: "Calendar year" });
+    const releases = [backend.hold("get_stats")];
+    await user.click(dialog.getByRole("button", { name: "Last 90 days" }));
+    expect(pressed()).toBe("Last 90 days");
+    releases.push(backend.hold("get_stats"));
+    await user.selectOptions(year, "2026");
+    expect(year.value).toBe("2026");
+    expect(pressed()).toBeUndefined();
+    await act(async () => {
+        for (const release of releases) release();
+    });
+});
+
+test.each<Unit>(["day", "week", "month", "year"])(
+    "the charts, the table and its column are named for the unit: %s",
+    async (unit) => {
+        const { backend, user } = await start(sampleUi({ lang: "en" }));
+        const base = sampleStats();
+        const { bars, games } = base;
+        backend.replies.get_stats = () => ({
+            ...base,
+            unit,
+            achievements: { ...base.achievements, unit, bars, games },
+        });
+        await user.click(screen.getByRole("button", { name: "Statistics…" }));
+        const dialog = within(await screen.findByRole("dialog"));
+        await dialog.findByRole("heading", { name: `Total playtime per ${unit}` });
+        expect(dialog.getByRole("heading", { name: `Achievements per ${unit}` })).toBeTruthy();
+        const table = dialog.getByText(`Table of playtime per ${unit}`).closest("details");
+        const columns = [...(table?.querySelectorAll("th") ?? [])].map((c) => c.textContent);
+        expect(columns).toEqual(["Date", "Playtime"]);
+    },
+);
