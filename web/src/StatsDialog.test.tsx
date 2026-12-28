@@ -124,3 +124,63 @@ test("the games finished in the period are listed with their dates", async () =>
     }
     expect(within(dialog).getByText(/還沒有紀錄/)).toBeTruthy(); // cjk-ok: zh-TW wording
 });
+
+test("choosing a calendar year and switching back", async () => {
+    const { backend, user, dialog } = await open();
+    backend.replies.get_stats = ({ period }) =>
+        typeof period === "object"
+            ? { ...yearly, earlier: true, facts: ["Fact one", "Fact two"], years: [2027, 2026] }
+            : { ...sampleStats(), years: [2027, 2026] };
+    await user.click(within(dialog).getByRole("button", { name: "近 90 天" })); // cjk-ok: zh-TW wording
+    const choice = within(dialog).getByRole<HTMLSelectElement>("combobox", { name: "選擇年份" }); // cjk-ok: zh-TW wording
+    await within(dialog).findByRole("option", { name: "2027" });
+    expect(choice.value).toBe("");
+    await user.selectOptions(choice, "2026");
+    await within(dialog).findByText("120.0 小時", { selector: "strong" }); // cjk-ok: zh-TW wording
+    expect(backend.args("get_stats").at(-1)).toEqual({ period: { calendar: 2026 } });
+    expect(dialog.getAttribute("aria-label")).toBe("2026 年遊玩統計"); // cjk-ok: zh-TW wording
+    expect(choice.value).toBe("2026");
+    expect(within(dialog).queryByRole("button", { pressed: true })).toBeNull();
+    expect(within(dialog).getByText("Fact one")).toBeTruthy();
+    expect(within(dialog).getByText("Fact two")).toBeTruthy();
+    expect(within(dialog).getByText(/可能有 2026 年以前玩的/)).toBeTruthy(); // cjk-ok: zh-TW wording
+    await user.click(within(dialog).getByRole("button", { name: "近 30 天" })); // cjk-ok: zh-TW wording
+    await within(dialog).findByText("3.5 小時"); // cjk-ok: zh-TW wording
+    expect(choice.value).toBe("");
+    expect(within(dialog).queryByText("Fact one")).toBeNull();
+});
+
+test("a year chosen before that arrives late does not replace the current one", async () => {
+    const { backend, user, dialog } = await open();
+    backend.replies.get_stats = ({ period }) => ({
+        ...yearly,
+        total: typeof period === "object" ? `year ${period.calendar}` : "rolling",
+        years: [2027, 2026],
+    });
+    await user.click(within(dialog).getByRole("button", { name: "近一年" })); // cjk-ok: zh-TW wording
+    await within(dialog).findByText("rolling");
+    const choice = within(dialog).getByRole("combobox", { name: "選擇年份" }); // cjk-ok: zh-TW wording
+    const release = backend.hold("get_stats");
+    await user.selectOptions(choice, "2026");
+    await user.selectOptions(choice, "2027");
+    await within(dialog).findByText("year 2027");
+    await act(async () => release());
+    expect(within(dialog).getByText("year 2027")).toBeTruthy();
+    expect(within(dialog).queryByText("year 2026")).toBeNull();
+});
+
+test("a year from before the records has its finished games but no total", async () => {
+    const { backend, user, dialog } = await open();
+    backend.replies.get_stats = () => ({
+        ...yearly,
+        recorded: false,
+        total: "nothing known",
+        games: [],
+        bars: [],
+        finished: [{ id: 2, name: "Game 2", date: "2019-11-02" }],
+    });
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "選擇年份" }), "2026"); // cjk-ok: zh-TW wording
+    expect(await within(dialog).findByText("2019-11-02")).toBeTruthy();
+    expect(within(dialog).queryByText("nothing known")).toBeNull();
+    expect(within(dialog).getByText(/從 2026-12-01 開始記錄/)).toBeTruthy(); // cjk-ok: zh-TW wording
+});

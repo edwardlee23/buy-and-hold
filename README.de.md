@@ -25,7 +25,7 @@ Buy and Hold liest deine Steam-Kollektionen und Spielzeiten aus dem Steam-Ordner
 - die Details eines Spiels öffnen: alle Spalten, seine Errungenschaften und wie selten sie sind, die neuesten Ankündigungen des Entwicklers, seine DLCs (markiert sind die, von denen bekannt ist, dass du sie besitzt oder installiert hast), die Spielzeit der letzten 12 Monate und die erfassten Preise;
 - wählen, welche Spalten die Tabelle zeigt und in welcher Reihenfolge;
 - zu jedem Spiel eigene Notizen führen (Status, eigene Wertung, Text) und eigene Tags vergeben, die Bibliothek mit selbst gewählten Gewichtungen nach Punkten bewerten und Ansichten speichern;
-- festhalten, wann du ein Spiel durchgespielt hast: Die App trägt den Tag ein, wenn du den Status auf „Durchgespielt“ setzt, und für Spiele von früher gibst du ihn selbst ein. Dafür gibt es eine Spalte und einen Filter, und die Statistik nennt die Spiele, die du in einem Zeitraum durchgespielt hast;
+- festhalten, wann du ein Spiel durchgespielt hast: Die App trägt den Tag ein, wenn du den Status auf „Durchgespielt“ setzt, und für Spiele von früher gibst du ihn selbst ein. Dafür gibt es eine Spalte und einen Filter, und die Statistik nennt die Spiele, die du in einem Zeitraum, etwa einem Kalenderjahr, durchgespielt hast;
 - die nächsten Spiele in einer Warteschlange in deiner eigenen Reihenfolge aufstellen: Füge ein Spiel über sein Menü oder seine Details hinzu und verschiebe es nach oben, nach unten oder an den Anfang. Ein Spiel, das du durchgespielt oder abgebrochen hast, verlässt die Warteschlange. Für sie gibt es eine Spalte, die anfangs ausgeblendet ist, und einen Filter;
 - die letzten Änderungen an Notizen, Tags, Zielpreisen und der Warteschlange rückgängig machen, auch wenn sie viele Spiele auf einmal betrafen (bis die App geschlossen wird);
 - verfolgen, wie sich deine Spielzeit entwickelt: Die App erfasst sie an jedem Tag, an dem sie läuft.
@@ -77,6 +77,7 @@ bnh list --queue                          # die Spiele der Warteschlange in ihre
 bnh list --wishlist --sort discount --csv --out wishlist.csv
 bnh show 620                              # ein Spiel: Daten, Notiz, Preiseinträge
 bnh stats --period year
+bnh stats --period 2026                   # ein Kalenderjahr
 bnh export --out backup.json              # die gleiche Sicherungsdatei wie aus der App
 bnh accounts
 ```

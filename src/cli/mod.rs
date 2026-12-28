@@ -21,7 +21,7 @@ use crate::app::App;
 use crate::app::columns::{COLUMNS, column_label, default_key};
 use crate::app::format::{Pending, cell_texts, format_cents};
 use crate::env::{AppEnv, EnvProblem};
-use crate::history::{Bar, Period, PricePoint};
+use crate::history::{Bar, Period, PricePoint, Recent, YearPlay};
 use crate::i18n::{Lang, join, set_lang};
 use crate::model::{Filter, GameRow, SortField, SortKey};
 use crate::my_tags::key;
@@ -393,16 +393,20 @@ fn period(text: &str) -> Option<Period> {
         "days90" => Some(Period::Days90),
         "year" => Some(Period::Year),
         "all" => Some(Period::All),
+        _ if text.len() == 4 && text.bytes().all(|b| b.is_ascii_digit()) => {
+            text.parse().ok().map(Period::Calendar)
+        }
         _ => None,
     }
 }
 
-fn period_id(p: Period) -> &'static str {
+fn period_id(p: Period) -> String {
     match p {
-        Period::Days30 => "days30",
-        Period::Days90 => "days90",
-        Period::Year => "year",
-        Period::All => "all",
+        Period::Days30 => "days30".into(),
+        Period::Days90 => "days90".into(),
+        Period::Year => "year".into(),
+        Period::All => "all".into(),
+        Period::Calendar(year) => format!("{year:04}"),
     }
 }
 
@@ -1081,7 +1085,7 @@ fn show(
 #[derive(Serialize)]
 struct StatsOut {
     schema: u32,
-    period: &'static str,
+    period: String,
     /// The day recording started (YYYY-MM-DD); null without records.
     since: Option<String>,
     total_minutes: u32,
@@ -1091,6 +1095,34 @@ struct StatsOut {
     bars: Vec<PlayOut>,
     /// The games finished in the period, the latest first.
     finished: Vec<StatsFinished>,
+    /// More about a calendar year; null for another period and for a year without records.
+    year: Option<StatsYear>,
+}
+
+#[derive(Serialize)]
+struct StatsYear {
+    games_played: usize,
+    /// Null when the records do not begin before the year.
+    first_time: Option<usize>,
+    /// Null when the year before was not recorded as a whole.
+    year_before: Option<StatsTime>,
+}
+
+#[derive(Serialize)]
+struct StatsTime {
+    minutes: u32,
+    earlier: bool,
+}
+
+impl From<YearPlay> for StatsYear {
+    fn from(year: YearPlay) -> Self {
+        let time = |Recent { minutes, earlier }| StatsTime { minutes, earlier };
+        Self {
+            games_played: year.played,
+            first_time: year.first_time,
+            year_before: year.before.map(time),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -1113,9 +1145,9 @@ fn stats(app: &App, o: &Options, out: &mut dyn Write, err: &mut dyn Write) -> Re
     let period = o.period.unwrap_or(Period::Days30);
     warn(err, app.problems());
     if o.json || o.csv {
-        let (stats, since) = match app.play_stats(period) {
-            Some((s, since)) => (Some(s), since),
-            None => (None, None),
+        let (stats, year, since) = match app.play_stats(period) {
+            Some((s, year, since)) => (Some(s), year, since),
+            None => (None, None, None),
         };
         let (bars, games) = stats.map_or_else(Default::default, |s| (s.bars, s.games));
         let games: Vec<StatsGame> = (games.into_iter())
@@ -1153,6 +1185,7 @@ fn stats(app: &App, o: &Options, out: &mut dyn Write, err: &mut dyn Write) -> Re
                     finished_on: g.date,
                 })
                 .collect(),
+            year: year.map(StatsYear::from),
         };
         return write_json(out, &value);
     }
@@ -1163,11 +1196,15 @@ fn stats(app: &App, o: &Options, out: &mut dyn Write, err: &mut dyn Write) -> Re
         Period::Days90 => t!("stats.title.days90"),
         Period::Year => t!("stats.title.year"),
         Period::All => t!("stats.title.all"),
+        Period::Calendar(year) => t!("stats.title.calendar", year = year),
     };
     let mut lines = vec![title];
     match shown["since"].as_str() {
         Some(since) => {
-            lines.push(t!("stats.total", time = text(&shown["total"])));
+            if shown["recorded"] == true {
+                lines.push(t!("stats.total", time = text(&shown["total"])));
+            }
+            lines.extend(shown["facts"].as_array().into_iter().flatten().map(text));
             lines.push(t!("stats.since", date = since));
         }
         None => lines.push(t!("stats.none")),

@@ -1,5 +1,8 @@
 //! Contents of the statistics window: total hours over a period, the most played games and the
-//! finished ones. The bar texts are shared with the details panel.
+//! finished ones, and which calendar years can be chosen. The bar texts are shared with the details
+//! panel.
+
+use std::collections::BTreeSet;
 
 use chrono::{Datelike, NaiveDate};
 use serde::Serialize;
@@ -8,7 +11,7 @@ use super::App;
 use super::data::now_secs;
 use super::format::format_recent;
 use crate::days::{FIRST_DAY, local_day};
-use crate::history::{self, Period, PlayStats, Recent, Unit};
+use crate::history::{self, Period, PlayStats, Recent, Unit, YearPlay, year_of};
 use crate::t;
 
 /// How many of the most played games are listed.
@@ -80,6 +83,9 @@ pub struct Finished {
 pub struct Stats {
     /// The day recording started; None when there is no record yet.
     since: Option<String>,
+    /// Whether any day of the period was recorded. Without one the total says nothing, and is not
+    /// shown.
+    recorded: bool,
     total: String,
     /// Some hours may be from before this period.
     earlier: bool,
@@ -89,27 +95,60 @@ pub struct Stats {
     games: Vec<Game>,
     /// The latest first.
     finished: Vec<Finished>,
+    /// More about a calendar year, in sentences; empty for the other periods.
+    facts: Vec<String>,
+    /// The calendar years with play time or a finished game, and the current one; the latest first.
+    years: Vec<u16>,
+}
+
+/// What is told of a calendar year besides its total.
+fn facts(year: &YearPlay, before: u16) -> Vec<String> {
+    let mut facts = Vec::new();
+    if year.played > 0 {
+        facts.push(t!("stats.year.played", count = year.played));
+        if let Some(games) = year.first_time {
+            facts.push(t!("stats.year.first_time", games = games));
+        }
+    }
+    if let Some(total) = year.before {
+        let time = format_recent(total.minutes, total.earlier);
+        facts.push(t!("stats.year.before", year = before, time = time));
+    }
+    facts
 }
 
 impl App {
     pub fn stats(&self, period: Period) -> Stats {
-        let today = local_day(now_secs());
-        let finished = self.finished(period);
+        self.stats_on(period, local_day(now_secs()))
+    }
+
+    fn stats_on(&self, period: Period, today: NaiveDate) -> Stats {
+        let finished = self.finished_on(period, today);
+        let years = self.years(today);
         let Some(log) = self.play_log() else {
             return Stats {
                 since: None,
+                recorded: false,
                 total: format_recent(0, false),
                 earlier: false,
                 unit: Unit::Day,
                 bars: Vec::new(),
                 games: Vec::new(),
                 finished,
+                facts: Vec::new(),
+                years,
             };
         };
-        let PlayStats { unit, bars, games } = log.stats(period, today);
+        let stats = log.stats(period, today);
+        let facts = match (period, log.year(period, &stats, today)) {
+            (Period::Calendar(year), Some(told)) => facts(&told, year - 1),
+            _ => Vec::new(),
+        };
+        let PlayStats { unit, bars, games } = stats;
         let total = Recent::sum(games.iter().map(|g| g.1));
         Stats {
             since: log.since().map(|d| d.to_string()),
+            recorded: !bars.is_empty(),
             total: format_recent(total.minutes, total.earlier),
             earlier: total.earlier,
             unit,
@@ -126,19 +165,40 @@ impl App {
                 })
                 .collect(),
             finished,
+            facts,
+            years,
         }
+    }
+
+    fn years(&self, today: NaiveDate) -> Vec<u16> {
+        let played = self.play_log().map(|log| log.years(today));
+        let finished = (self.finish_days())
+            .map(|(_, day)| day)
+            .filter(|day| *day <= today);
+        let years: BTreeSet<u16> = (finished.chain([today]).filter_map(year_of))
+            .chain(played.into_iter().flatten())
+            .collect();
+        years.into_iter().rev().collect()
+    }
+
+    /// The games of the current account with a day they were finished.
+    fn finish_days(&self) -> impl Iterator<Item = (u32, NaiveDate)> {
+        let notes = self.notes.value().into_iter().flatten();
+        notes.filter_map(|(id, note)| Some((*id, note.finished_day()?)))
     }
 
     /// The games of the current account finished in a period: the latest first, and by name on the
     /// same day. The period is not cut to when recording started, as the play time
     /// is: the days are the user's own.
     pub(crate) fn finished(&self, period: Period) -> Vec<Finished> {
-        let today = local_day(now_secs());
+        self.finished_on(period, local_day(now_secs()))
+    }
+
+    fn finished_on(&self, period: Period, today: NaiveDate) -> Vec<Finished> {
         let first = period.first_day(today).unwrap_or(FIRST_DAY);
-        let notes = self.notes.value().into_iter().flatten();
-        let mut finished: Vec<Finished> = notes
-            .filter_map(|(id, note)| Some((*id, note.finished_day()?)))
-            .filter(|(_, day)| (first..=today).contains(day))
+        let last = period.last_day(today);
+        let mut finished: Vec<Finished> = (self.finish_days())
+            .filter(|(_, day)| (first..=last).contains(day))
             .map(|(id, day)| Finished {
                 id,
                 name: self.game_name(id),
@@ -525,6 +585,85 @@ mod tests {
         );
         app.notes = Source::NotLoaded;
         assert_eq!(app.stats(Period::All).finished, []);
+    }
+
+    #[test]
+    fn a_calendar_year_tells_more_and_the_years_can_be_chosen() {
+        let day = |s: &str| s.parse::<NaiveDate>().unwrap();
+        let today = day("2028-03-10");
+        let (mut app, _jobs, _ev) = app();
+        let finished = |on| crate::notes::Note {
+            status: Some(NoteStatus::Finished),
+            finished_on: Some(day(on)),
+            ..Default::default()
+        };
+        app.notes = Source::Ready(
+            [
+                (1, finished("2027-12-31")),
+                (2, finished("2028-01-01")),
+                (3, finished("2019-06-01")),
+                (4, finished("2028-03-11")),
+                (5, finished("2029-01-01")),
+            ]
+            .into(),
+        );
+        let ids = |stats: &Stats| -> Vec<u32> { stats.finished.iter().map(|f| f.id).collect() };
+        // Without any record of play time.
+        let stats = app.stats_on(Period::Calendar(2019), today);
+        assert_eq!((stats.recorded, stats.since.as_ref()), (false, None));
+        assert_eq!(
+            (ids(&stats), &stats.years),
+            (vec![3], &vec![2028, 2027, 2019])
+        );
+
+        for (on, one, two) in [
+            ("2025-12-31", 0, 0),
+            ("2026-12-01", 0, 50),
+            ("2026-12-31", 0, 50),
+            ("2027-03-01", 60, 50),
+            ("2027-12-31", 60, 50),
+            ("2028-02-01", 90, 80),
+        ] {
+            let read = [(1, one), (2, two)].map(|(id, minutes)| total(id, minutes));
+            app.history
+                .record_play(1, PlaySource::Local, read.into_iter().flatten(), day(on));
+        }
+        let of = |year| app.stats_on(Period::Calendar(year), today);
+        let stats = of(2028);
+        assert_eq!((stats.recorded, stats.total.as_str()), (true, "1.0 hours"));
+        assert_eq!(
+            stats.facts,
+            [
+                "2 games played",
+                "Played for the first time, as far as the records tell: 0",
+                "Total for 2027: 1.0 hours",
+            ]
+        );
+        assert_eq!(ids(&stats), [2]);
+        let stats = of(2027);
+        assert_eq!(
+            stats.facts,
+            [
+                "1 game played",
+                "Played for the first time, as far as the records tell: 1",
+            ]
+        );
+        assert_eq!(ids(&stats), [1]);
+        // Recording began in it, and nothing was played after that.
+        let stats = of(2026);
+        assert_eq!((stats.recorded, stats.facts.len()), (true, 0));
+        // Before it: only the finished game is known.
+        let stats = of(2019);
+        assert_eq!(
+            (stats.recorded, stats.since.as_deref()),
+            (false, Some("2026-12-01"))
+        );
+        assert_eq!((ids(&stats), stats.facts.len()), (vec![3], 0));
+        assert_eq!(stats.years, [2028, 2027, 2019], "none for 2026");
+        assert_eq!(app.stats_on(Period::All, today).facts, [""; 0]);
+        // As the front end asks for it.
+        let period: Period = serde_json::from_str(r#"{"calendar":2027}"#).unwrap();
+        assert_eq!(period, Period::Calendar(2027));
     }
 
     #[test]
