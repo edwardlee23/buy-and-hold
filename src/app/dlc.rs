@@ -14,7 +14,7 @@ use serde::Serialize;
 use super::App;
 use super::data::now_secs;
 use crate::cache::{Cache, Cached, Source as CacheSource};
-use crate::fetch::parse::{parse_appdetails_dlc, parse_dlc, parse_store_item};
+use crate::fetch::parse::{locked_out_name, parse_appdetails_dlc, parse_dlc, parse_store_item};
 use crate::i18n::{Lang, lang};
 use crate::region::Region;
 use crate::steam::installed::installed_dlc;
@@ -89,17 +89,22 @@ impl DlcSource {
 }
 
 /// The name in the current language, or in one that stands in for it; from the user's region for a
-/// DLC that Taiwan's store does not have.
+/// DLC that Taiwan's store does not have. When neither has its data, the one Steam gives for a DLC that
+/// is locked out of the region, as in the table (see row_from_cache).
 fn name_of(cache: &Cache, appid: u32, region: Region) -> Option<String> {
-    let named = |body: &str| {
+    let full = |body: &str| {
         let name = parse_store_item(body).ok()??.name;
         (!name.is_empty()).then_some(name)
     };
-    let name_in = |of: &dyn Fn(Lang) -> CacheSource| {
+    let name_in = |of: &dyn Fn(Lang) -> CacheSource, named: &dyn Fn(&str) -> Option<String>| {
         let stored = cache.in_langs(appid, of, lang()).ok()?;
         stored.iter().find_map(|s| named(&s.body))
     };
-    name_in(&CacheSource::StoreItems).or_else(|| name_in(&|l| CacheSource::RegionItems(region, l)))
+    let in_stores = |named: &dyn Fn(&str) -> Option<String>| {
+        name_in(&CacheSource::StoreItems, named)
+            .or_else(|| name_in(&|l| CacheSource::RegionItems(region, l), named))
+    };
+    in_stores(&full).or_else(|| in_stores(&locked_out_name))
 }
 
 /// The stores that are asked for this DLC: Taiwan's, and the one of the user's region when Taiwan's
@@ -432,6 +437,37 @@ mod tests {
             assert_eq!(rows(&list)[2], (11, "A", none()));
             assert!(!list.awaited);
             assert_eq!(app.dlc_state(GAME).count, 3);
+        });
+    }
+
+    /// Steam tells the name of what is locked out of a store region, and nothing else. A full answer
+    /// of the user's own region is better.
+    #[test]
+    fn a_dlc_locked_out_of_the_region_has_its_name() {
+        with_lang(Lang::En, || {
+            let (mut app, _jobs, _ev) = app();
+            put_list(&app, "11", now_secs());
+            let locked = |name| format!(r#"{{"id":11,"success":15,"name":"{name}"}}"#);
+            let of_taiwan = CacheSource::StoreItems(Lang::En);
+            put(&app, 11, of_taiwan, &locked("Locked Pack"), now_secs());
+            let shown = |app: &App, name| {
+                let list = read(app);
+                assert_eq!(rows(&list), [(11, name, String::new())]);
+                assert_eq!(list.hints, [MARKS]);
+            };
+            shown(&app, "Locked Pack");
+            app.settings.region = Region::Us;
+            let of_region = CacheSource::RegionItems(Region::Us, Lang::En);
+            shown(&app, "Locked Pack");
+            assert!(app.name_is_due(GAME)(11), "still asked for in the region");
+            put(&app, 11, of_region, &locked("Locked There"), now_secs());
+            shown(&app, "Locked Pack");
+            put(&app, 11, of_taiwan, &locked(""), now_secs());
+            shown(&app, "Locked There");
+            put(&app, 11, of_taiwan, &locked("Locked Pack"), now_secs());
+            let full = r#"{"appid":11,"id":11,"success":1,"visible":true,"name":"Full Pack"}"#;
+            put(&app, 11, of_region, full, now_secs());
+            shown(&app, "Full Pack");
         });
     }
 
