@@ -216,6 +216,20 @@ test("a name typed on while the tag before is being saved stays", async () => {
     expect(field.value).toBe("Coop");
 });
 
+test("a name typed for one game does not stay in the field for the next", async () => {
+    const { backend, user } = await start(sampleUi({ lang: "en" }));
+    const field = async (game: string) => {
+        await user.click(screen.getByRole("gridcell", { name: game }));
+        const panel = await screen.findByRole("complementary", { name: new RegExp(game) });
+        return within(panel).getByRole<HTMLInputElement>("combobox", {
+            name: "Add one of my tags",
+        });
+    };
+    enter(await field("Game 1"), "RPG");
+    expect((await field("Game 2")).value).toBe("");
+    expect(backend.actions()).toEqual([]);
+});
+
 test("the question before deleting a tag goes away when its number of games changes", async () => {
     const { backend, user } = await start();
     await user.click(screen.getByRole("button", { name: FILTER }));

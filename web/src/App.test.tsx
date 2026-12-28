@@ -1067,6 +1067,27 @@ test("before an update, input whose send failed does not replace what was typed 
     expect(search.value).toBe("new");
 });
 
+test("when the window closes, input whose send failed is not sent again once newer input was saved", async () => {
+    const { backend } = await start();
+    const saved = backend.replies.act;
+    backend.replies.act = () => ({ version: backend.version(), ok: false });
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "old" } });
+    await waitFor(() => expect(backend.actions()).toHaveLength(1));
+    await act(async () => {});
+    backend.replies.act = saved;
+    fireEvent.change(search, { target: { value: "new" } });
+    // Saved before the window closes: while it still waited, it alone would hold back the old text.
+    await waitFor(() => expect(backend.actions()).toHaveLength(2));
+    await act(async () => {});
+    await act(() => backend.closing());
+    await waitFor(() => expect(backend.count("finish_close")).toBe(1));
+    expect(backend.actions()).toEqual([
+        { type: "filter", filter: { name_query: "old" } },
+        { type: "filter", filter: { name_query: "new" } },
+    ]);
+});
+
 test("before an update, input whose send failed and is refused again is reported and stays", async () => {
     const { backend } = await start();
     backend.replies.act = () => ({ version: backend.version(), ok: false });
@@ -1104,6 +1125,21 @@ test("before an update, an action still under way is waited for and its failure 
     expect(backend.count("flushed")).toBe(0);
     await act(async () => release());
     await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: false }]));
+});
+
+test("before an update, a failure is reported also when an action made after it is saved", async () => {
+    const { backend, user } = await start(sampleUi({ lang: "en" }));
+    const saved = backend.replies.act;
+    backend.replies.act = () => ({ version: backend.version(), ok: false });
+    const release = backend.hold("act");
+    await user.click(screen.getByRole("button", { name: "Cards" }));
+    await act(() => backend.flush());
+    // Made while the first is waited for, so it is waited for in a round of its own.
+    await user.click(screen.getByRole("button", { name: "Table" }));
+    backend.replies.act = saved;
+    await act(async () => release());
+    await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: false }]));
+    expect(backend.actions()).toHaveLength(2);
 });
 
 test("before an update with nothing to send, all is reported saved at once", async () => {

@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { cellOf, sampleRows, sampleUi } from "./test/backend";
 import { start } from "./test/start";
@@ -48,6 +48,16 @@ test("a wishlist card shows its price and the price's mark, not the discount", a
     const card = screen.getByRole("option", { name: /Game 1/ });
     expect(card.lastElementChild?.textContent).toBe("史低NT$ 80"); // cjk-ok: zh-TW sample state
     expect(card.textContent).not.toContain("-70%");
+});
+
+test("a wishlist card is higher than others by the line of its price", async () => {
+    const { backend } = await start(sampleUi({ layout: "Cards" }), sampleRows(1));
+    const height = () =>
+        Number.parseFloat(screen.getByRole("option", { name: /Game 1/ }).style.height);
+    const plain = height();
+    backend.state.ui.shown = { choice: "Wishlist", label: "Wishlist" };
+    await act(() => backend.changed(false));
+    await waitFor(() => expect(height()).toBeCloseTo(plain + 22));
 });
 
 test("a card finds its values wherever the back end puts them, also of hidden columns", async () => {
