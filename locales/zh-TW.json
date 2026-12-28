@@ -944,6 +944,8 @@
     "cli.view_ambiguous": "有幾個檢視的名稱只差在大小寫，都是「{name}」，請用完全相同的名稱：{views}",
     "cli.collection_gone": "選的收藏已經不存在",
     "cli.collections_not_read": "沒有讀到收藏，無法列出選的收藏",
+    "cli.all_collections_not_read": "沒有讀到收藏，無法列出收藏裡的遊戲",
+    "cli.hidden_not_known": "沒有讀到收藏，清單裡可能有在 Steam 隱藏的遊戲",
     "cli.replaced.needs_key": "主程式選的清單要從擁有的遊戲清單算出來，需要 API key；改列出所有收藏",
     "cli.replaced.unsupported": "主程式選的收藏含不支援的條件（{conditions}）；改列出所有收藏",
     "cli.replaced.gone": "這個帳號沒有主程式選的收藏；改列出所有收藏",

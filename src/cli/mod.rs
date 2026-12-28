@@ -679,6 +679,7 @@ fn list(
     let asked = o.view.is_some() || o.at_target || CHOICES.iter().any(|c| o.given.contains(c));
     let notes = [
         (!asked).then(|| app.replaced_choice_note()).flatten(),
+        app.hidden_note(),
         app.filter_note(),
         app.players_note(),
         app.updates_note(),

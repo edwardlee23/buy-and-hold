@@ -31,6 +31,11 @@ impl fmt::Display for SteamError {
 }
 
 impl SteamError {
+    /// The file does not exist (not installed or not created yet).
+    pub(crate) fn is_missing_file(&self) -> bool {
+        matches!(self, Self::Io(_, e) if e.kind() == std::io::ErrorKind::NotFound)
+    }
+
     /// The same for the same error, whatever the language was when it occurred.
     pub(crate) fn identity(&self) -> String {
         format!("{self:?}")

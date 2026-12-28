@@ -523,3 +523,30 @@ test.each([
     await refresh();
     expect(shown()).toEqual({ rating: null, finished_on: "2026-12-01", text: "Elsewhere" });
 });
+
+test("a change made elsewhere replaces unsaved input after an undo seen before its answer", async () => {
+    const { backend, save, sent, refresh, shown } = await openUnsaved();
+    const release = backend.hold("act");
+    undo();
+    await sent(7);
+    await refresh();
+    await act(async () => release());
+    expect(shown()).toEqual(unsaved);
+    save({ rating: 1, finished_on: "2026-12-01", text: "Elsewhere" });
+    await refresh();
+    expect(shown()).toEqual({ rating: null, finished_on: "2026-12-01", text: "Elsewhere" });
+});
+
+test("a change made elsewhere during an undo that fails replaces unsaved input", async () => {
+    const { backend, control, save, sent, refresh, shown } = await openUnsaved();
+    control.fail = true;
+    const release = backend.hold("act");
+    undo();
+    await sent(7);
+    save({ rating: 1, finished_on: "2026-12-01", text: "Elsewhere" });
+    await refresh();
+    expect(shown()).toEqual(unsaved);
+    await act(async () => release());
+    await refresh();
+    expect(shown()).toEqual({ rating: null, finished_on: "2026-12-01", text: "Elsewhere" });
+});

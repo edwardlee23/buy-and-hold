@@ -1875,6 +1875,58 @@ fn a_collection_chosen_before_is_not_listed_as_empty_when_unreadable() {
     all_fail();
 }
 
+/// An empty list would pass for an account without collections, which has no file at all.
+#[test]
+fn all_collections_are_not_listed_as_empty_when_unreadable() {
+    let pc = Pc::new("unreadable-all");
+    let path = collections_path(&pc.root.join("steam"), ACCOUNT);
+    let commands = [&["list"][..], &["list", "--json"], &["list", "--csv"]];
+    std::fs::write(&path, "not json").unwrap();
+    for args in commands {
+        let run = pc.bnh(args);
+        assert_eq!((run.code, run.out.as_str()), (1, ""), "{args:?}");
+        for said in [
+            "The collections could not be read, so their games cannot be listed",
+            "cloud-storage-namespace-1.json",
+        ] {
+            assert_eq!(run.err.matches(said).count(), 1, "{args:?}: {}", run.err);
+        }
+    }
+    assert_eq!(pc.bnh(&["list", "--wishlist"]).code, 0);
+    std::fs::remove_file(&path).unwrap();
+    for args in commands {
+        assert_eq!(pc.bnh(args).code, 0, "{args:?}");
+    }
+    assert_eq!(pc.bnh(&["list", "--json"]).ids(), Vec::<u64>::new());
+}
+
+/// Which games are hidden is in the collections file; the rest of the list is right without it.
+#[test]
+fn the_library_says_when_hidden_games_are_not_known() {
+    let pc = Pc::new("hidden-unknown");
+    let path = collections_path(&pc.root.join("steam"), ACCOUNT);
+    let owned = r#"{"response":{"games":[{"appid":10},{"appid":60}]}}"#;
+    let cache = pc.cache();
+    cache.put_ok(0, Source::Owned(ACCOUNT), owned, NOW).unwrap();
+    drop(cache);
+    let said = "The collections could not be read, so games hidden in Steam may be in the list";
+    let list = |args: &[&str], ids: &[u64], times: usize| {
+        let run = pc.bnh(args);
+        assert_eq!(run.ids(), ids, "{args:?}");
+        assert_eq!(run.err.matches(said).count(), times, "{}", run.err);
+    };
+    let library = ["list", "--json", "--library"];
+    list(&library, &[10], 0);
+    std::fs::write(&path, "not json").unwrap();
+    list(&library, &[10, 60], 1);
+    // The wishlist shows hidden games anyway.
+    let wishlist = pc.bnh(&["list", "--json", "--wishlist"]);
+    assert_eq!((wishlist.code, wishlist.err.contains(said)), (0, false));
+    // Without the file there are no collections, so nothing is hidden.
+    std::fs::remove_file(&path).unwrap();
+    list(&library, &[10, 60], 0);
+}
+
 /// A key that could not be read says nothing about the list, which may well have been kept.
 #[test]
 fn a_kept_list_is_not_said_to_be_missing_when_the_key_cannot_be_read() {

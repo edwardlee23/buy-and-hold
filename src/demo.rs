@@ -1784,12 +1784,15 @@ mod tests {
         let lib = library();
         let all = (lib.games.iter().map(|g| (g.appid, &g.store)))
             .chain(lib.wishlist.iter().map(|w| (w.appid, &w.store)));
+        // Not NOW, which is later than the day the facts were fetched.
+        let today = chrono::Utc::now().timestamp();
         let mut dated = 0;
         for (id, store) in all {
             let body = cache.body(id, Source::News).unwrap().unwrap();
             let items = parse_news(&body).unwrap();
             assert_eq!(items.len(), store.news.len(), "{id}");
             assert!(items.iter().all(|i| i.url.starts_with("https://")), "{id}");
+            assert!(items.iter().all(|i| i.date <= today), "{id}");
             assert_eq!(
                 last_announcement(&items),
                 store.news.first().map(|n| n.date)

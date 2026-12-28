@@ -109,9 +109,15 @@ impl App {
     /// instead; a reader must not show another list without saying so.
     pub(crate) fn choice_problem(&self) -> Option<String> {
         let choice = &self.settings.collection;
-        // The app keeps such a choice, as it may be there at the next read, and shows no games.
-        if matches!(choice, CollectionChoice::One(_)) && self.collections.value().is_none() {
-            return Some(t!("cli.collections_not_read"));
+        match choice {
+            // The app keeps such a choice, as it may be there at the next read, and shows no games.
+            CollectionChoice::One(_) if self.collections.value().is_none() => {
+                return Some(t!("cli.collections_not_read"));
+            }
+            CollectionChoice::AllCollections if self.collections_unreadable() => {
+                return Some(t!("cli.all_collections_not_read"));
+            }
+            _ => {}
         }
         if self.is_unusable(choice) {
             return Some(match self.unusable_reason(choice) {
@@ -142,6 +148,18 @@ impl App {
             }
             _ => self.owned_problem(),
         })
+    }
+
+    /// The collections file is there, but could not be read or understood. Without the file there
+    /// may be no collections at all, which is no failure.
+    fn collections_unreadable(&self) -> bool {
+        matches!(self.collections, Source::Failed { last: None, .. })
+    }
+
+    /// Said with the entire library when the hidden games could not be left out of it.
+    pub(crate) fn hidden_note(&self) -> Option<String> {
+        (self.settings.collection == CollectionChoice::Library && self.collections_unreadable())
+            .then(|| t!("cli.hidden_not_known"))
     }
 
     /// Why all collections are listed instead of the saved choice; None when it was not replaced.
