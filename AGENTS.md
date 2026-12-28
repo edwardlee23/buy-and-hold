@@ -159,7 +159,7 @@ src/targets.rs             The user's target prices: their table in notes.sqlite
 src/queue.rs               The user's play queue: its table in notes.sqlite (one list per account, places from 1), changing its order, merging as a whole
 src/undo.rs                What a change of notes, own tags, target prices or the queue replaced (the rows before and after), and writing it back
 src/backup.rs              Backup file format and checks (notes, own tags, target prices, play queue, history records and settings of every account; no API key)
-src/history.rs             Daily play time, read dates and price records (history.sqlite), statistics per period and lowest prices
+src/history.rs             Daily play time, read dates and price records (history.sqlite), statistics per period (a calendar year too) and lowest prices
 src/userdb.rs              Opening checks and backups of damaged files for the user databases (shared by notes and records)
 src/cache.rs               SQLite cache (a source with texts is kept once per language)
 src/secrets.rs             API key storage (Windows Credential Manager, Secret Service on Linux, Keychain on macOS) and its messages
@@ -223,7 +223,7 @@ src/app/my_tags.rs         Renaming and deleting an own tag, in the filter and t
 src/app/targets.rs         Setting a target price, which games have reached theirs, and which of those are new since the last start
 src/app/queue.rs           Changing the play queue, and the places in the rows
 src/app/undo.rs            The last changes of notes, own tags, target prices and the queue, for "Undo": how they are named, dropped and taken back, a renamed tag in the filter and the views included
-src/app/stats.rs           Contents of the statistics window, and the games finished in a period
+src/app/stats.rs           Contents of the statistics window: the games finished in a period, what is told of a calendar year, and which years can be chosen
 src/app/details.rs         Contents of the details panel
 src/app/game_actions.rs    Steam's own actions for a game (play, install, uninstall, verify, back up, its pages) as steam:// addresses, its install folder and its desktop shortcut; which ones a game has
 src/app/handoff.rs         What an action opens or writes, run by the shell without the App lock, and the message about how it went

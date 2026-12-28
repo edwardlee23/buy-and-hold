@@ -388,8 +388,8 @@ export type Bar = {
     text: string;
 };
 
-/** A statistics period; all is since recording began. */
-export type Period = "days30" | "days90" | "year" | "all";
+/** A statistics period; all is since recording began, year the last 365 days. */
+export type Period = "days30" | "days90" | "year" | "all" | { calendar: number };
 
 /** How long one bar of a chart is. */
 export type Unit = "day" | "week" | "month";
@@ -398,6 +398,8 @@ export type Unit = "day" | "week" | "month";
 export type Stats = {
     /** The day recording began; null when there is no record yet. */
     since: string | null;
+    /** Whether any day of the period was recorded; without one there is no total to show. */
+    recorded: boolean;
     total: string;
     /** Hours may include time from before this period. */
     earlier: boolean;
@@ -406,6 +408,10 @@ export type Stats = {
     games: { id: number; name: string; minutes: number; text: string }[];
     /** The games finished in this period, the latest first; date is YYYY-MM-DD. */
     finished: { id: number; name: string; date: string }[];
+    /** More about a calendar year, in sentences; empty for the other periods. */
+    facts: string[];
+    /** The calendar years that can be chosen, the latest first. */
+    years: number[];
 };
 
 export type PriceItem = {

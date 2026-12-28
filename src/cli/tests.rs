@@ -582,6 +582,8 @@ fn wrong_usage_exits_with_2() {
         (&["show", "0"], "Not an AppID: 0"),
         (&["show", "10", "20"], "Unexpected argument: 20"),
         (&["stats", "--period", "week"], "--period: week"),
+        (&["stats", "--period", "20266"], "--period: 20266"),
+        (&["stats", "--period", "+202"], "--period: +202"),
         (&["export"], "bnh export --out <file>"),
         (
             &["accounts", "--sort", "name"],
@@ -1545,6 +1547,65 @@ fn stats_list_the_games_played() {
     assert!(!shown["play"].as_array().unwrap().is_empty(), "{shown}");
     // From the first record to what Steam has now, which the reader records in memory.
     assert_eq!(json["games"][0]["minutes"], 1100);
+}
+
+#[test]
+fn stats_of_a_calendar_year() {
+    let pc = Pc::new("calendar");
+    let (mut history, _) = History::open(&pc.data().join("history.sqlite"), NOW, Arc::new(|| {}));
+    let total = |minutes| crate::history::Total {
+        appid: 10,
+        minutes,
+        last_played: None,
+    };
+    let local = crate::history::PlaySource::Local;
+    let day = |d: &str| d.parse().unwrap();
+    history.record_play(ACCOUNT, local, [total(100)], day("2026-01-01"));
+    history.record_play(ACCOUNT, local, [total(160)], day("2026-01-02"));
+    history.close();
+    // What Steam has now is recorded today, which may be in a later year.
+    let json = pc.bnh(&["stats", "--json", "--period", "2026"]).json();
+    assert_eq!(
+        (&json["period"], &json["schema"]),
+        (&json!("2026"), &json!(1))
+    );
+    assert!(json["total_minutes"].as_u64().unwrap() >= 60, "{json}");
+    assert_eq!(
+        json["year"],
+        json!({"games_played": 1, "first_time": null, "year_before": null})
+    );
+    let text = pc.bnh(&["stats", "--period", "2026"]).out;
+    assert!(text.starts_with("Playtime in 2026\nTotal: "), "{text}");
+    assert!(
+        text.contains("\n1 game played\nRecorded since 2026-01-01;"),
+        "{text}"
+    );
+    let csv = pc.bnh(&["stats", "--csv", "--period", "2026"]).out;
+    assert!(
+        csv.starts_with("appid,name,minutes,earlier\r\n10,Alpha,"),
+        "{csv}"
+    );
+
+    // A year without records is empty, and no error.
+    let run = pc.bnh(&["stats", "--json", "--period", "1999"]);
+    assert_eq!(run.code, 0, "{}", run.err);
+    let json = run.json();
+    assert_eq!(json["period"], "1999");
+    assert_eq!(json["total_minutes"], 0);
+    for list in ["games", "bars", "finished"] {
+        assert_eq!(json[list], json!([]), "{list}");
+    }
+    assert_eq!(json["year"], Value::Null);
+    let run = pc.bnh(&["stats", "--period", "1999"]);
+    assert_eq!(run.code, 0, "{}", run.err);
+    assert!(
+        run.out
+            .starts_with("Playtime in 1999\nRecorded since 2026-01-01;"),
+        "{}",
+        run.out
+    );
+    let csv = pc.bnh(&["stats", "--csv", "--period", "1999"]).out;
+    assert_eq!(csv, "appid,name,minutes,earlier\r\n");
 }
 
 /// The records were not read for longer than the period: the time may be from before it, and

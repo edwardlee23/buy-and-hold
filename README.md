@@ -25,7 +25,7 @@ Buy and Hold reads your Steam collections and play time from the Steam folder on
 - open a game's details: every column, its achievements and how rare they are, its developer's latest announcements, its DLC with those you are known to have marked, its hours over the last year and the prices recorded;
 - choose which columns the table shows, and in what order;
 - keep your own notes and tags per game (status, rating, remark, and tags you name yourself), score the library with weights you choose, and save views;
-- keep the day you finished a game: the app fills it in when you set the status to finished, and you can enter it yourself for games from years ago. It has a column, hidden at first, and a filter, and the statistics list the games finished in a period;
+- keep the day you finished a game: the app fills it in when you set the status to finished, and you can enter it yourself for games from years ago. It has a column, hidden at first, and a filter, and the statistics list the games finished in a period, such as a calendar year;
 - line up the games to play next in a queue, in your own order: add a game from its menu or its details, and move it up, down or to the top. A game you finish or abandon leaves the queue. The queue has a column, hidden at first, and a filter;
 - undo your last changes to notes, tags, target prices and the queue, also one made to many games at once (until the app closes);
 - follow your play time over time: the app records it every day it runs.
@@ -77,6 +77,7 @@ bnh list --queue                          # the games in your queue, in its orde
 bnh list --wishlist --sort discount --csv --out wishlist.csv
 bnh show 620                              # one game: data, note, price records
 bnh stats --period year
+bnh stats --period 2026                   # a calendar year
 bnh export --out backup.json              # the same backup file as the app makes
 bnh accounts
 ```

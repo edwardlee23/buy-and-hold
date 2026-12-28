@@ -545,13 +545,11 @@ test("statistics: explains when hours may include time before the last 30 days",
 test("statistics: explains when there is no record yet", async () => {
     const { backend, user } = await start();
     backend.replies.get_stats = () => ({
+        ...sampleStats(),
         since: null,
-        total: "沒玩", // cjk-ok: zh-TW sample state
-        earlier: false,
-        unit: "day",
+        recorded: false,
         bars: [],
         games: [],
-        finished: [],
     });
     await user.click(screen.getByRole("button", { name: "統計…" })); // cjk-ok: zh-TW wording
     expect(await screen.findByText(/還沒有紀錄/)).toBeTruthy(); // cjk-ok: zh-TW wording

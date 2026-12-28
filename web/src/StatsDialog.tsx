@@ -5,8 +5,10 @@ import { Dialog } from "./Dialog";
 import { t, useLang } from "./i18n";
 import type { Period, Stats, Unit } from "./types";
 
+type Rolling = Exclude<Period, object>;
+
 /** The texts of a period: its button, the window title, and the note about earlier playtime. */
-const periods = (): Record<Period, { label: string; title: string; earlier: string }> => ({
+const periods = (): Record<Rolling, { label: string; title: string; earlier: string }> => ({
     days30: {
         label: t("stats.period.days30"),
         title: t("stats.title.days30"),
@@ -29,7 +31,12 @@ const periods = (): Record<Period, { label: string; title: string; earlier: stri
     },
 });
 
-const PERIODS: Period[] = ["days30", "days90", "year", "all"];
+const yearTexts = (year: number) => ({
+    title: t("stats.title.calendar", { year }),
+    earlier: t("stats.earlier.calendar", { year }),
+});
+
+const PERIODS: Rolling[] = ["days30", "days90", "year", "all"];
 
 function chartTitle(unit: Unit): string {
     switch (unit) {
@@ -67,7 +74,8 @@ export function StatsDialog({ close }: { close: () => void }) {
         };
     }, [period, lang]);
     const texts = periods();
-    const shown = texts[result?.period ?? period];
+    const current = result?.period ?? period;
+    const shown = typeof current === "object" ? yearTexts(current.calendar) : texts[current];
     return (
         <Dialog title={shown.title} close={close}>
             <div className="inline">
@@ -81,6 +89,18 @@ export function StatsDialog({ close }: { close: () => void }) {
                         {texts[p].label}
                     </button>
                 ))}
+                <select
+                    aria-label={t("stats.period.calendar")}
+                    value={typeof period === "object" ? period.calendar : ""}
+                    onChange={(e) => setPeriod({ calendar: Number(e.target.value) })}
+                >
+                    <option value="" disabled>
+                        {t("stats.period.calendar")}
+                    </option>
+                    {result?.stats.years.map((year) => (
+                        <option key={year}>{year}</option>
+                    ))}
+                </select>
             </div>
             {failure && (
                 <p className="error" role="alert">
@@ -105,7 +125,10 @@ function PlayTime({ stats, earlier }: { stats: Stats; earlier: string }) {
     const title = chartTitle(stats.unit);
     return (
         <>
-            <Total time={stats.total} />
+            {stats.recorded && <Total time={stats.total} />}
+            {stats.facts.map((fact) => (
+                <p key={fact}>{fact}</p>
+            ))}
             <p className="hint">
                 {stats.earlier ? t("list.sentences", { first: since, second: earlier }) : since}
             </p>

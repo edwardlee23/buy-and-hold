@@ -14,7 +14,7 @@ use super::notes::export_file;
 use super::views::Unusable;
 use crate::days::local_day;
 use crate::filter::unavailable_note;
-use crate::history::{GamePlay, Period, PlayStats, PricePoint};
+use crate::history::{GamePlay, Period, PlayStats, PricePoint, YearPlay};
 use crate::i18n::{Lang, set_lang};
 use crate::model::GameRow;
 use crate::my_tags::key;
@@ -215,11 +215,17 @@ impl App {
         self.play_log()?.game(appid, period, today)
     }
 
-    /// The current account's playtime over a period, and the day recording started; None
-    /// without records.
-    pub(crate) fn play_stats(&self, period: Period) -> Option<(PlayStats, Option<NaiveDate>)> {
+    /// The current account's playtime over a period, what else is told of a calendar year, and the
+    /// day recording started; None without records.
+    pub(crate) fn play_stats(
+        &self,
+        period: Period,
+    ) -> Option<(PlayStats, Option<YearPlay>, Option<NaiveDate>)> {
         let log = self.play_log()?;
-        Some((log.stats(period, local_day(now_secs())), log.since()))
+        let today = local_day(now_secs());
+        let stats = log.stats(period, today);
+        let year = log.year(period, &stats, today);
+        Some((stats, year, log.since()))
     }
 
     /// Writes the text a command printed to a new file, with the checks of an export: nothing is

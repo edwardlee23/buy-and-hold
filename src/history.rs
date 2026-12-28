@@ -294,7 +294,7 @@ fn window_start(today: NaiveDate) -> NaiveDate {
         .unwrap_or(today)
 }
 
-/// Statistics periods, all including today.
+/// Statistics periods. All but a calendar year include today.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Period {
@@ -303,6 +303,8 @@ pub enum Period {
     Year,
     /// Since recording started.
     All,
+    /// From 1 January to 31 December, or to today in the current year.
+    Calendar(u16),
 }
 
 impl Period {
@@ -313,9 +315,25 @@ impl Period {
             Period::Days90 => 90,
             Period::Year => 365,
             Period::All => return None,
+            Period::Calendar(year) => return NaiveDate::from_ymd_opt(year.into(), 1, 1),
         };
         today.checked_sub_days(Days::new(days - 1))
     }
+
+    /// The last day, never after today.
+    pub fn last_day(self, today: NaiveDate) -> NaiveDate {
+        match self {
+            Period::Calendar(year) => {
+                NaiveDate::from_ymd_opt(year.into(), 12, 31).map_or(today, |last| last.min(today))
+            }
+            _ => today,
+        }
+    }
+}
+
+/// The year of a day, as `Period::Calendar` takes it; None for what only a wrong clock gives.
+pub fn year_of(day: NaiveDate) -> Option<u16> {
+    day.year().try_into().ok()
 }
 
 /// How many days one bar combines.
@@ -360,19 +378,24 @@ pub struct Bar {
     pub gain: Recent,
 }
 
-/// Splits start to today into parts, all with 0 time; the first and last may be shorter than a week
-/// or a month.
-fn empty_bars(start: NaiveDate, today: NaiveDate) -> (Unit, Vec<Bar>) {
-    let unit = Unit::for_days((today - start).num_days() + 1);
+/// Splits start to end into parts whose length follows from that of the whole.
+fn empty_bars(start: NaiveDate, end: NaiveDate) -> (Unit, Vec<Bar>) {
+    let unit = Unit::for_days((end - start).num_days() + 1);
+    (unit, bars_of(unit, start, end))
+}
+
+/// Splits start to end into parts, all with 0 time; the first and last may be shorter than a week
+/// or a month. There are none when it ends before it starts.
+fn bars_of(unit: Unit, start: NaiveDate, end: NaiveDate) -> Vec<Bar> {
     let mut bars = Vec::new();
     let mut next = Some(start);
-    while let Some(first) = next.filter(|d| *d <= today) {
-        let last = unit.last_day(first).min(today);
+    while let Some(first) = next.filter(|d| *d <= end) {
+        let last = unit.last_day(first).min(end);
         let gain = Recent::default();
         bars.push(Bar { first, last, gain });
         next = last.succ_opt();
     }
-    (unit, bars)
+    bars
 }
 
 /// Adds the time of each day to its bar.
@@ -425,6 +448,18 @@ pub struct PlayStats {
     pub bars: Vec<Bar>,
     /// (appid, time), most first, without games not played.
     pub games: Vec<(u32, Recent)>,
+}
+
+/// What the statistics of a calendar year tell besides those of every period.
+#[derive(Debug, PartialEq, Eq)]
+pub struct YearPlay {
+    /// How many games were played.
+    pub played: usize,
+    /// How many of them were never played before, as far as the records tell; None when they do not
+    /// begin before the year, as a game may have been played earlier in it.
+    pub first_time: Option<usize>,
+    /// The total of the year before; None when that year was not recorded as a whole.
+    pub before: Option<Recent>,
 }
 
 /// The time of one game in a period.
@@ -547,7 +582,7 @@ impl PlayLog {
         here.chain(elsewhere).max().unwrap_or(0)
     }
 
-    /// Days with added time from start to today, and the time; None when this source has no record
+    /// Days with added time from start to end, and the time; None when this source has no record
     /// of the game. For the local file that is the time of all computers together: each is compared
     /// only with itself, and minutes that two of them saw of one total count once, on the first day
     /// one of them saw them.
@@ -556,17 +591,13 @@ impl PlayLog {
         appid: u32,
         source: PlaySource,
         start: NaiveDate,
-        today: NaiveDate,
+        end: NaiveDate,
     ) -> Option<Vec<(NaiveDate, Recent)>> {
-        let here = (self.series.get(&(appid, source))).map(|series| {
-            (
-                until(series, today),
-                self.reads.get(&source).map(|r| &r.days),
-            )
-        });
+        let here = (self.series.get(&(appid, source)))
+            .map(|series| (until(series, end), self.reads.get(&source).map(|r| &r.days)));
         let mut computers: Vec<Computer> = (self.elsewhere.values())
             .filter(|_| source == PlaySource::Local)
-            .filter_map(|c| Some((until(c.series.get(&appid)?, today), Some(&c.days))))
+            .filter_map(|c| Some((until(c.series.get(&appid)?, end), Some(&c.days))))
             .chain(here)
             .filter(|(series, _)| !series.is_empty())
             .collect();
@@ -603,17 +634,17 @@ impl PlayLog {
         Some(out)
     }
 
-    /// The source with more added time from start to today. One game only uses one source, so the
+    /// The source with more added time from start to end. One game only uses one source, so the
     /// two are not counted twice.
     fn best(
         &self,
         appid: u32,
         start: NaiveDate,
-        today: NaiveDate,
+        end: NaiveDate,
     ) -> Option<(Vec<(NaiveDate, Recent)>, Recent)> {
         PlaySource::ALL
             .into_iter()
-            .filter_map(|src| self.gains_from(appid, src, start, today))
+            .filter_map(|src| self.gains_from(appid, src, start, end))
             .map(|gains| {
                 let total = Recent::sum(gains.iter().map(|g| g.1));
                 (gains, total)
@@ -638,11 +669,26 @@ impl PlayLog {
         }
     }
 
+    /// The first and the last day of the period with its bars, still without time. A period that
+    /// was not recorded at all has none, and starts after it ends.
+    fn empty_period(
+        &self,
+        period: Period,
+        today: NaiveDate,
+    ) -> (NaiveDate, NaiveDate, Unit, Vec<Bar>) {
+        let start = self.period_start(period, today);
+        let end = period.last_day(today);
+        let (unit, bars) = match period {
+            Period::Calendar(_) => (Unit::Month, bars_of(Unit::Month, start, end)),
+            _ => empty_bars(start, end),
+        };
+        (start, end, unit, bars)
+    }
+
     /// The time of one game in the period; None when there was never a record.
     pub fn game(&self, appid: u32, period: Period, today: NaiveDate) -> Option<GamePlay> {
-        let start = self.period_start(period, today);
-        let (gains, total) = self.best(appid, start, today)?;
-        let (unit, mut bars) = empty_bars(start, today);
+        let (start, end, unit, mut bars) = self.empty_period(period, today);
+        let (gains, total) = self.best(appid, start, end)?;
         fill_bars(&mut bars, &gains);
         Some(GamePlay { unit, bars, total })
     }
@@ -656,24 +702,23 @@ impl PlayLog {
             .min()
     }
 
-    /// Statistics of all games in the period.
-    pub fn stats(&self, period: Period, today: NaiveDate) -> PlayStats {
-        let start = self.period_start(period, today);
-        let (unit, mut bars) = empty_bars(start, today);
-        let mut apps: Vec<u32> = (self.series.keys().map(|(appid, _)| *appid))
+    /// Every game with a record.
+    fn apps(&self) -> BTreeSet<u32> {
+        (self.series.keys().map(|(appid, _)| *appid))
             .chain(
                 self.elsewhere
                     .values()
                     .flat_map(|c| c.series.keys().copied()),
             )
-            .collect();
-        apps.sort_unstable();
-        apps.dedup();
+            .collect()
+    }
+
+    /// Statistics of all games in the period.
+    pub fn stats(&self, period: Period, today: NaiveDate) -> PlayStats {
+        let (start, end, unit, mut bars) = self.empty_period(period, today);
         let mut games = Vec::new();
-        for appid in apps {
-            let Some((gains, total)) = self
-                .best(appid, start, today)
-                .filter(|(_, t)| t.minutes > 0)
+        for appid in self.apps() {
+            let Some((gains, total)) = self.best(appid, start, end).filter(|(_, t)| t.minutes > 0)
             else {
                 continue;
             };
@@ -682,6 +727,70 @@ impl PlayLog {
         }
         games.sort_by_key(|&(appid, total)| (std::cmp::Reverse(total.minutes), appid));
         PlayStats { unit, bars, games }
+    }
+
+    /// More about a calendar year, whose statistics are given; None for another period and for a
+    /// year of which nothing was recorded.
+    pub fn year(&self, period: Period, stats: &PlayStats, today: NaiveDate) -> Option<YearPlay> {
+        let Period::Calendar(year) = period else {
+            return None;
+        };
+        let since = self.since()?;
+        if stats.bars.is_empty() {
+            return None;
+        }
+        // Whether the records begin before that year: what was played on their first day before
+        // the reading is not in them.
+        let whole = |year| Some(since) < Period::Calendar(year).first_day(today);
+        let first_time = || {
+            let new = |game: &&(u32, Recent)| self.is_new(game.0, period, today);
+            stats.games.iter().filter(new).count()
+        };
+        let before = || {
+            let before = self.stats(Period::Calendar(year - 1), today);
+            Recent::sum(before.games.iter().map(|g| g.1))
+        };
+        Some(YearPlay {
+            played: stats.games.len(),
+            first_time: whole(year).then(first_time),
+            before: whole(year - 1).then(before),
+        })
+    }
+
+    /// Whether a game played in the period had no time before it: every record of it until the end
+    /// of the period begins at 0, and has no time before the period. A source that knows the game
+    /// only with time leaves it open when that was, so the game does not count as new.
+    fn is_new(&self, appid: u32, period: Period, today: NaiveDate) -> bool {
+        let start = self.period_start(period, today);
+        let end = period.last_day(today);
+        let here = PlaySource::ALL
+            .into_iter()
+            .filter_map(|source| self.series.get(&(appid, source)));
+        let elsewhere = (self.elsewhere.values()).filter_map(|c| c.series.get(&appid));
+        here.chain(elsewhere).all(|series| {
+            let series = until(series, end);
+            series.first().is_none_or(|r| r.1 == 0)
+                && series.iter().all(|r| r.0 >= start || r.1 == 0)
+        })
+    }
+
+    /// The calendar years with play time.
+    pub fn years(&self, today: NaiveDate) -> Vec<u16> {
+        let Some(since) = self.since() else {
+            return Vec::new();
+        };
+        let apps = self.apps();
+        let played = |year: &u16| {
+            let period = Period::Calendar(*year);
+            let (start, end) = (self.period_start(period, today), period.last_day(today));
+            apps.iter()
+                .filter_map(|appid| self.best(*appid, start, end))
+                .any(|(_, total)| total.minutes > 0)
+        };
+        (since.year()..=today.year())
+            .filter_map(|year| year.try_into().ok())
+            .filter(played)
+            .collect()
     }
 }
 
@@ -2338,6 +2447,191 @@ mod tests {
         // The clock was once ahead: recording started later than today.
         let l = log(PlaySource::Local, &[("2027-12-16", 100)]);
         assert_eq!(l.stats(Period::All, day(TODAY)).bars.len(), 1);
+    }
+
+    fn calendar(l: &PlayLog, year: u16, today: &str) -> PlayStats {
+        l.stats(Period::Calendar(year), day(today))
+    }
+
+    fn sum(stats: &PlayStats) -> Recent {
+        Recent::sum(stats.games.iter().map(|g| g.1))
+    }
+
+    fn sure(minutes: u32) -> Recent {
+        Recent {
+            minutes,
+            earlier: false,
+        }
+    }
+
+    #[test]
+    fn a_calendar_year_has_its_own_days_whenever_it_is_asked_for() {
+        let l = log(
+            PlaySource::Local,
+            &[
+                ("2026-12-30", 100),
+                ("2026-12-31", 130),
+                ("2027-01-01", 170),
+                ("2027-12-31", 200),
+                ("2028-01-01", 260),
+                ("2028-02-29", 300),
+                ("2028-12-31", 350),
+            ],
+        );
+        let row = |first: &str, last: &str, minutes| (first.into(), last.into(), minutes);
+        for today in ["2027-12-31", "2028-01-01", "2028-12-31", "2031-06-01"] {
+            let s = calendar(&l, 2027, today);
+            assert_eq!((s.unit, s.bars.len()), (Unit::Month, 12), "{today}");
+            assert_eq!(
+                played_bars(&s.bars),
+                [
+                    row("2027-01-01", "2027-01-31", 40),
+                    row("2027-12-01", "2027-12-31", 30),
+                ]
+            );
+            assert_eq!(s.games, [(1, sure(70))], "{today}");
+            // Recording began in this year: its bars begin on that day.
+            let s = calendar(&l, 2026, today);
+            assert_eq!((s.unit, s.bars.len()), (Unit::Month, 1));
+            assert_eq!(played_bars(&s.bars), [row("2026-12-30", "2026-12-31", 30)]);
+            assert_eq!(sum(&s), sure(30));
+        }
+        let leap = calendar(&l, 2028, "2028-12-31").bars;
+        assert_eq!(
+            played_bars(&leap),
+            [
+                row("2028-01-01", "2028-01-31", 60),
+                row("2028-02-01", "2028-02-29", 40),
+                row("2028-12-01", "2028-12-31", 50),
+            ]
+        );
+        // The current year ends today.
+        let s = calendar(&l, 2028, "2028-01-05");
+        assert_eq!((s.unit, s.bars.len()), (Unit::Month, 1));
+        assert_eq!(s.bars[0].last, day("2028-01-05"));
+        assert_eq!(sum(&s), sure(60));
+    }
+
+    #[test]
+    fn a_year_without_records_is_empty() {
+        let l = log(
+            PlaySource::Local,
+            &[("2026-12-30", 100), ("2027-01-02", 130)],
+        );
+        for year in [0, 1999, 2025, 2028, u16::MAX] {
+            let s = calendar(&l, year, "2027-06-01");
+            assert_eq!((s.bars.len(), s.games.len()), (0, 0), "{year}");
+            let period = Period::Calendar(year);
+            assert_eq!(l.year(period, &s, day("2027-06-01")), None, "{year}");
+        }
+        // Nor does the current year tell anything before the first record.
+        let (l, period) = (PlayLog::default(), Period::Calendar(2027));
+        let s = l.stats(period, day("2027-06-01"));
+        assert_eq!(l.year(period, &s, day("2027-06-01")), None);
+    }
+
+    #[test]
+    fn time_read_after_a_gap_over_new_year_is_marked_in_the_new_one() {
+        let l = log(
+            PlaySource::Local,
+            &[("2026-12-20", 100), ("2027-01-05", 160)],
+        );
+        let s = calendar(&l, 2027, "2027-06-01");
+        assert!(sum(&s).earlier && s.bars[0].gain.earlier);
+        assert_eq!(sum(&s).minutes, 60);
+        assert_eq!(calendar(&l, 2026, "2027-06-01").games, []);
+        assert_eq!(l.years(day("2027-06-01")), [2027]);
+    }
+
+    #[test]
+    fn a_calendar_year_counts_what_another_computer_read() {
+        let dir = TempDir::new("year-elsewhere");
+        let (mut h, _) = open(&dir.0.join("history.sqlite"));
+        for (d, minutes) in [("2026-12-31", 100), ("2027-03-01", 160)] {
+            h.record_play(7, PlaySource::Local, totals([(1, minutes)]), day(d));
+        }
+        h.merge(from_computer(
+            "b",
+            2,
+            &[("2026-12-31", 0), ("2027-02-01", 90), ("2028-01-01", 120)],
+        ))
+        .unwrap();
+        let log = h.play(7).unwrap();
+        let today = day("2028-06-01");
+        let s = log.stats(Period::Calendar(2027), today);
+        assert_eq!(s.games, [(2, sure(90)), (1, sure(60))]);
+        let year = log.year(Period::Calendar(2027), &s, today).unwrap();
+        assert_eq!((year.played, year.first_time), (2, Some(1)));
+        assert_eq!(log.years(today), [2027, 2028]);
+    }
+
+    /// Games: 1 is new in 2027, 2 was played before the records, 3 is new in 2028, 4 is never
+    /// played.
+    #[test]
+    fn a_calendar_year_tells_new_games_and_the_year_before() {
+        let mut l = PlayLog::default();
+        for (d, minutes) in [
+            ("2026-12-31", [0, 500, 0, 0]),
+            ("2027-05-01", [60, 500, 0, 0]),
+            ("2027-12-31", [70, 530, 0, 0]),
+            ("2028-01-01", [80, 530, 20, 0]),
+        ] {
+            let totals = totals([1, 2, 3, 4].map(|id| (id, minutes[id as usize - 1])));
+            l.record(PlaySource::Local, totals, day(d));
+        }
+        let today = day("2028-06-01");
+        let year = |l: &PlayLog, year| {
+            let period = Period::Calendar(year);
+            l.year(period, &l.stats(period, today), today)
+        };
+        let told = |played, first_time, before: Option<u32>| {
+            Some(YearPlay {
+                played,
+                first_time,
+                before: before.map(sure),
+            })
+        };
+        // Recording began on the last day of 2026, so 2027 is whole and 2026 is not.
+        assert_eq!(year(&l, 2026), told(0, None, None));
+        assert_eq!(year(&l, 2027), told(2, Some(1), None));
+        assert_eq!(year(&l, 2028), told(2, Some(1), Some(100)));
+        let all = l.stats(Period::All, today);
+        assert_eq!(l.year(Period::All, &all, today), None);
+        // The owned list is read for the first time in 2028. What it says of game 1 came after its
+        // first play in 2027, and tells nothing of that year.
+        l.record(PlaySource::Owned, totals([(1, 900)]), day("2028-02-01"));
+        assert_eq!(year(&l, 2027), told(2, Some(1), None));
+
+        // On 1 January a part of the day may have passed before the first reading.
+        let mut l = log(PlaySource::Local, &[("2027-01-01", 0), ("2027-02-01", 30)]);
+        assert_eq!(year(&l, 2027), told(1, None, None));
+        assert_eq!(year(&l, 2028), told(0, Some(0), None));
+        // Another source knew the game as played.
+        let mut other = log(PlaySource::Owned, &[("2026-12-01", 300)]);
+        other.record(PlaySource::Local, totals([(1, 0)]), day("2026-12-01"));
+        other.record(PlaySource::Local, totals([(1, 40)]), day("2027-02-01"));
+        assert_eq!(year(&other, 2027), told(1, Some(0), None));
+        // Only the time after 1 January is new: the game was first played the day before.
+        l = log(
+            PlaySource::Local,
+            &[("2026-12-30", 0), ("2026-12-31", 10), ("2027-02-01", 30)],
+        );
+        assert_eq!(year(&l, 2027), told(1, Some(0), None));
+    }
+
+    #[test]
+    fn the_years_are_those_with_play_time() {
+        let l = log(
+            PlaySource::Local,
+            &[
+                ("2026-05-01", 100),
+                ("2027-12-31", 130),
+                ("2029-01-01", 170),
+            ],
+        );
+        assert_eq!(l.years(day("2028-12-31")), [2027]);
+        assert_eq!(l.years(day("2030-01-01")), [2027, 2029]);
+        assert!(PlayLog::default().years(day(TODAY)).is_empty());
     }
 
     #[test]

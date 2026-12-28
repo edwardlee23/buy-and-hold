@@ -197,6 +197,7 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
 export function sampleStats(): Stats {
     return {
         since: "2026-12-01",
+        recorded: true,
         total: "3.5 小時", // cjk-ok: zh-TW sample state
         earlier: false,
         unit: "day",
@@ -210,6 +211,8 @@ export function sampleStats(): Stats {
             { id: 2, name: "Game 2", minutes: 60, text: "1.0 小時" }, // cjk-ok: zh-TW sample state
         ],
         finished: [],
+        facts: [],
+        years: [2026],
     };
 }
 
