@@ -363,6 +363,18 @@ mod regressions {
         });
     }
 
+    /// The collections file can be gone for a moment, while Steam replaces it: the list stays.
+    #[test]
+    fn a_missing_file_keeps_the_last_collections() {
+        let (mut app, _jobs, _ev_tx) = app();
+        let g = app.load_gen;
+        app.rebuild_all(false);
+        let gone = SteamError::Io("x.json".into(), std::io::ErrorKind::NotFound.into());
+        app.apply_load(load(g, LoadKind::Reload, Err(gone)));
+        app.rebuild_all(false);
+        assert_eq!(shown(&app), [1, 2], "keeps the last collections");
+    }
+
     /// A dynamic collection whose members cannot be computed (the owned games failed, unsupported conditions) still shows games added by hand.
     #[test]
     fn uncomputable_dynamic_keeps_added_apps() {

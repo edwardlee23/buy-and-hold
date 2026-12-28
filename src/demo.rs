@@ -943,9 +943,9 @@ fn write_notes(path: &Path, lib: &Library, lang: Lang, now: i64) -> Result<(), S
             rating: Some(note.rating),
             text: Some(note.text.as_ref().map(|t| t.get(lang).to_string())),
             finished_on: Some(
-                g.last_played
+                played_at(g, now)
                     .filter(|_| status == Some(NoteStatus::Finished))
-                    .map(|days| local_day(now - days * 86_400)),
+                    .map(local_day),
             ),
             add_tags: (note.my_tags.iter())
                 .map(|t| t.get(lang).to_string())
@@ -1400,24 +1400,30 @@ mod tests {
         }
     }
 
-    /// The finished games were finished on the day they were last played.
+    /// The finished games were finished on the day they were last played, also when the demo starts
+    /// shortly after midnight: the hours of the last played time then reach into the day before.
     #[test]
     fn finished_games_have_their_day() {
-        let dir = TempDir::new("finished");
-        let env = build(&dir.0, Lang::En, NOW, None).unwrap();
-        let store = NotesStore::open(&env.data_dir().join("notes.sqlite")).unwrap();
-        let notes = store.load(ACCOUNT_ID).unwrap();
-        let played: HashMap<u32, Option<i64>> = (library().games.iter())
-            .map(|g| (g.appid, g.last_played))
-            .collect();
-        let mut finished = 0;
-        for (appid, note) in notes {
-            let is_finished = note.status == Some(NoteStatus::Finished);
-            finished += usize::from(is_finished);
-            let day = played[&appid].map(|days| local_day(NOW - days * 86_400));
-            assert_eq!(note.finished_on, day.filter(|_| is_finished), "{appid}");
+        use chrono::TimeZone;
+        let night = chrono::Local.with_ymd_and_hms(2027, 1, 15, 0, 30, 0);
+        for (name, now) in [("day", NOW), ("night", night.unwrap().timestamp())] {
+            let dir = TempDir::new(&format!("finished-{name}"));
+            let env = build(&dir.0, Lang::En, now, None).unwrap();
+            let store = NotesStore::open(&env.data_dir().join("notes.sqlite")).unwrap();
+            let notes = store.load(ACCOUNT_ID).unwrap();
+            let played: HashMap<u32, Option<i64>> = (library().games.iter())
+                .map(|g| (g.appid, played_at(g, now)))
+                .collect();
+            let mut finished = 0;
+            for (appid, note) in notes {
+                let is_finished = note.status == Some(NoteStatus::Finished);
+                finished += usize::from(is_finished);
+                let day = played[&appid].map(local_day);
+                let want = day.filter(|_| is_finished);
+                assert_eq!(note.finished_on, want, "{name}: {appid}");
+            }
+            assert!(finished > 0);
         }
-        assert!(finished > 0);
     }
 
     #[test]
