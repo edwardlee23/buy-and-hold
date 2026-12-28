@@ -352,6 +352,8 @@ struct Worker {
     down_hosts: HashSet<String>,
     /// The games in a row that had a server error from each source that is asked for one game at a time (see batch.rs).
     server_errors: HashMap<&'static str, ServerErrors>,
+    /// The image server gave an answer about a cover in this run, so a server error may be about one cover (see thumbs.rs).
+    covers_answered: bool,
     /// Appid of the last idle probe; the next pick goes on after it, so the same game is not tried over and over.
     last_probe: u32,
     /// Time of the last probe or network error; the next probe waits NET_RETRY.
@@ -418,6 +420,7 @@ impl Worker {
             net_failed: HashMap::new(),
             down_hosts: HashSet::new(),
             server_errors: HashMap::new(),
+            covers_answered: false,
             last_probe: 0,
             net_tried: Instant::now(),
             last_error: HashMap::new(),
@@ -557,6 +560,7 @@ impl Worker {
         }
         self.lang = lang;
         self.net_failed.clear();
+        self.server_errors.clear();
         self.blocked.clear();
         self.dlc_names = None;
         // Told again, from the cache: the covers of the new language are others.
@@ -574,6 +578,7 @@ impl Worker {
             Job::Refresh(lang, ids) => {
                 self.use_lang(lang);
                 self.net_failed.clear();
+                self.server_errors.clear();
                 self.down_hosts.clear();
                 self.retry_lists();
                 self.queue.merge(&ids);
