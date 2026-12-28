@@ -193,6 +193,13 @@ impl App {
         if by_notes && self.notes_unreadable() {
             return Some(t!("cli.notes_not_read"));
         }
+        // Without a price no game is at its lowest one, whatever the records say.
+        if f.at_low_only
+            && self.history.prices_unread()
+            && self.rows.iter().any(|r| r.price.is_some())
+        {
+            return Some(t!("cli.prices_not_read"));
+        }
         let by_play = f.unplayed_only || f.hours_min.is_some() || f.hours_max.is_some();
         // The list of owned games has the playtime too.
         let unknown =
@@ -212,10 +219,13 @@ impl App {
         matches!(self.notes, Source::Failed { .. })
     }
 
-    /// Why there are no statistics: the records are there, but could not be read. What needs no
-    /// records (finished games, achievements) would pass for all there is.
+    /// Why there are no statistics: the records, or the notes with the finished games, are there
+    /// but could not be read. What is left would pass for all there is.
     pub(crate) fn stats_problem(&self) -> Option<String> {
-        self.history.is_unread().then(|| t!("cli.records_not_read"))
+        if self.history.is_unread() {
+            return Some(t!("cli.records_not_read"));
+        }
+        self.notes_unreadable().then(|| t!("cli.finished_not_read"))
     }
 
     /// Said with the entire library when the hidden games could not be left out of it.

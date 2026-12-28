@@ -1595,6 +1595,12 @@ impl History {
         self.read_only.is_none()
     }
 
+    /// For a reader: price records are there, but could not be read. Those of a file in the old
+    /// format cannot, though its play records can.
+    pub fn prices_unread(&self) -> bool {
+        self.is_unread() || matches!(self.read_only, Some(ReadOnly::NeedsUpdate))
+    }
+
     /// The play records of one account; None when there are none yet.
     pub fn play(&self, account: u32) -> Option<&PlayLog> {
         self.play.get(&account)

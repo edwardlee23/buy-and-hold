@@ -1014,6 +1014,8 @@
     "cli.all_collections_not_read": "Die Kollektionen konnten nicht gelesen werden, daher können ihre Spiele nicht aufgelistet werden",
     "cli.notes_not_read": "Die Notizen konnten nicht gelesen werden, daher kann die Liste nicht nach Warteschlange, Zielpreisen, Abschlussdatum oder eigenen Tags gefiltert werden",
     "cli.playtime_not_read": "Die Spielzeit konnte nicht gelesen werden, daher kann die Liste nicht danach gefiltert werden",
+    "cli.prices_not_read": "Die Preisaufzeichnungen konnten nicht gelesen werden, daher kann die Liste nicht nach dem erfassten Tiefstpreis gefiltert werden",
+    "cli.finished_not_read": "Die Notizen konnten nicht gelesen werden, daher kann die Statistik die durchgespielten Spiele nicht zählen",
     "cli.records_not_read": "Die Spielzeit- und Preisaufzeichnungen konnten nicht gelesen werden, daher gibt es keine Statistik",
     "cli.hidden_by_notes_not_known": "Die Notizen konnten nicht gelesen werden, daher kann die Liste Spiele enthalten, die der Filter nach Status oder eigenen Tags ausblendet",
     "cli.hidden_not_known": "Die Kollektionen konnten nicht gelesen werden, daher kann die Liste Spiele enthalten, die in Steam ausgeblendet sind",

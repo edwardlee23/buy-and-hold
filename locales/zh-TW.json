@@ -948,6 +948,8 @@
     "cli.all_collections_not_read": "沒有讀到收藏，無法列出收藏裡的遊戲",
     "cli.notes_not_read": "沒有讀到註記，無法依佇列、目標價、玩完日期或自訂標籤篩選清單",
     "cli.playtime_not_read": "沒有讀到遊玩時數，無法依遊玩時數篩選清單",
+    "cli.prices_not_read": "沒有讀到價格紀錄，無法依記錄以來最低價篩選清單",
+    "cli.finished_not_read": "沒有讀到註記，統計無法計算玩完的遊戲",
     "cli.records_not_read": "沒有讀到歷史紀錄，無法列出統計",
     "cli.hidden_by_notes_not_known": "沒有讀到註記，清單裡可能有篩選條件依狀態或自訂標籤隱藏的遊戲",
     "cli.hidden_not_known": "沒有讀到收藏，清單裡可能有在 Steam 隱藏的遊戲",

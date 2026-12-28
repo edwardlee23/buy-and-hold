@@ -2118,6 +2118,34 @@ fn saved_conditions_on_unread_data_fail_too() {
         };
         check(filter, "The notes could not be read");
     }
+
+    let at_low = of(|f| f.at_low_only = true);
+    let records = pc.data().join("history.sqlite");
+    let said = "The price records could not be read";
+    let list = |ids: &[u64]| {
+        let run = pc.bnh(&["list", "--json"]);
+        assert_eq!(run.ids(), ids);
+        assert!(!run.err.contains(said), "{}", run.err);
+    };
+    pc.settings(|s| {
+        s.filter = at_low.clone();
+        s.collection = CollectionChoice::Wishlist;
+    });
+    list(&[70]);
+    // From before there were store regions: bnh cannot read its prices.
+    let old = rusqlite::Connection::open(&records).unwrap();
+    old.execute_batch("ALTER TABLE prices RENAME COLUMN region TO area")
+        .unwrap();
+    drop(old);
+    check(at_low.clone(), said);
+    std::fs::write(&records, junk).unwrap();
+    check(at_low, said);
+    // Only games on the wishlist have prices, so this list is empty with the records too.
+    pc.settings(|s| s.collection = CollectionChoice::AllCollections);
+    list(&[]);
+    pc.settings(|s| s.collection = CollectionChoice::Wishlist);
+    std::fs::remove_file(&records).unwrap();
+    list(&[]);
 }
 
 /// What the filter hides is in the notes; the rest of the list is right without them.
@@ -2161,30 +2189,39 @@ fn a_list_says_when_the_filter_could_not_hide_games_by_notes() {
     }
 }
 
-/// Without the records the totals would be wrong; the finished games alone would pass for all.
+/// Without the records the totals would be wrong, and without the notes no game is finished: what
+/// is left would pass for all.
 #[test]
-fn stats_fail_when_the_records_cannot_be_read() {
+fn stats_fail_when_the_records_or_the_notes_cannot_be_read() {
     let pc = Pc::new("stats-unread");
-    let records = pc.data().join("history.sqlite");
     let commands = [&["stats"][..], &["stats", "--json"], &["stats", "--csv"]];
-    std::fs::write(&records, "not a database, long enough to tell").unwrap();
-    for args in commands {
-        let run = pc.bnh(args);
-        assert_eq!((run.code, run.out.as_str()), (1, ""), "{args:?}");
-        for said in [
+    for (name, why) in [
+        (
+            "history.sqlite",
             "The playtime and price records could not be read, so there are no statistics",
-            "file is not a database",
-        ] {
-            assert_eq!(run.err.matches(said).count(), 1, "{args:?}: {}", run.err);
+        ),
+        (
+            "notes.sqlite",
+            "The notes could not be read, so the statistics cannot count the finished games",
+        ),
+    ] {
+        let path = pc.data().join(name);
+        std::fs::write(&path, "not a database, long enough to tell").unwrap();
+        for args in commands {
+            let run = pc.bnh(args);
+            assert_eq!((run.code, run.out.as_str()), (1, ""), "{name}: {args:?}");
+            for said in [why, "file is not a database"] {
+                assert_eq!(run.err.matches(said).count(), 1, "{args:?}: {}", run.err);
+            }
         }
-    }
-    // One game and the list are right without them.
-    for args in [&["show", "10"][..], &["list"]] {
-        assert_eq!(pc.bnh(args).code, 0, "{args:?}");
-    }
-    std::fs::remove_file(&records).unwrap();
-    for args in commands {
-        assert_eq!(pc.bnh(args).code, 0, "{args:?}: no records yet");
+        // These are not stopped by it.
+        for args in [&["show", "10"][..], &["list"]] {
+            assert_eq!(pc.bnh(args).code, 0, "{name}: {args:?}");
+        }
+        std::fs::remove_file(&path).unwrap();
+        for args in commands {
+            assert_eq!(pc.bnh(args).code, 0, "{name}: {args:?}: no file yet");
+        }
     }
 }
 
