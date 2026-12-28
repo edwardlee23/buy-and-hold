@@ -6,7 +6,7 @@ use super::keyless::Asker;
 use super::report::ErrorKind;
 use super::source::{other_region_asked, source_kind, validate};
 use super::{Event, Worker, now_secs};
-use crate::cache::{Cached, Source};
+use crate::cache::{Cache, Cached, Source};
 use crate::fetch::parse::BadReply;
 use crate::fetch::{FetchError, http};
 use crate::region::Region;
@@ -53,16 +53,13 @@ impl Worker {
         }
         let (region, lang) = (self.region, self.lang);
         let in_region = Source::RegionItems(region, lang);
-        let is_due = |id, of| {
-            let stored = self.cache.get(id, of, now);
-            matches!(stored, Ok(Cached::Missing | Cached::Stale(_)))
-        };
+        let due_now = |id, of| is_due(&self.cache, id, of, now);
         // Those that Taiwan's store has answered for, but not yet the user's region.
         let region_due =
-            |id| other_region_asked(&self.cache, id, region, lang) && is_due(id, in_region);
-        ids.retain(|&id| is_due(id, src) || region_due(id));
+            |id| other_region_asked(&self.cache, id, region, lang) && due_now(id, in_region);
+        ids.retain(|&id| due_now(id, src) || region_due(id));
         let (mut batch, mut rest): (Vec<u32>, Vec<u32>) =
-            ids.iter().partition(|&&id| is_due(id, src));
+            ids.iter().partition(|&&id| due_now(id, src));
         let (asked, store) = if batch.is_empty() {
             std::mem::swap(&mut batch, &mut rest);
             (in_region, region)
@@ -82,7 +79,13 @@ impl Worker {
                 let stored = self.store_items(asked, &batch, &items);
                 self.keyless_reported.remove(&src);
                 if asked == src {
-                    batch.retain(|&id| other_region_asked(&self.cache, id, region, lang));
+                    // One that is still due has an answer that could not be written: asked for
+                    // again it would come back here, without end.
+                    let now = now_secs();
+                    batch.retain(|&id| {
+                        !is_due(&self.cache, id, src, now)
+                            && other_region_asked(&self.cache, id, region, lang)
+                    });
                     rest.extend(batch);
                 }
                 if !rest.is_empty() {
@@ -110,6 +113,12 @@ impl Worker {
             }
         }
     }
+}
+
+/// The cache was read and has neither a fresh answer nor a recent failure.
+fn is_due(cache: &Cache, id: u32, of: Source, now: i64) -> bool {
+    let stored = cache.get(id, of, now);
+    matches!(stored, Ok(Cached::Missing | Cached::Stale(_)))
 }
 
 /// The items of a reply, or why it is of no use: Steam answers for every appid asked for, also for
@@ -431,6 +440,21 @@ mod tests {
             let errors = Rig::errors_containing(&r.events(), "Network error");
             assert_eq!(errors, said, "{id}");
         }
+    }
+
+    /// The cache keeps the old answer, that Taiwan's store does not have it, which has expired: with
+    /// it alone the same request would be sent again and again.
+    #[test]
+    fn an_answer_that_cannot_be_written_is_not_asked_for_again() {
+        let mut r = locked_out_of_taiwan();
+        let old = r#"{"appid":0,"id":21,"success":15,"name":""}"#;
+        put(&r.w.cache, 21, SRC, old, now_secs() - 8 * 86_400);
+        r.w.cache.fail_writes_for_test();
+        r.w.handle(names([21]));
+        for _ in 0..3 {
+            r.w.next_dlc_names();
+        }
+        assert_eq!((r.net.calls_to(API), left(&r)), (1, 0));
     }
 
     /// Else the panel would read the list, and ask for the names, again and again.
