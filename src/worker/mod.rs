@@ -199,7 +199,8 @@ pub enum Event {
     /// or it failed.
     Dlc(u32),
     ThumbReady(u32, PathBuf),
-    /// A thumbnail download failed (not retried within 1 day, recorded in the cache) or a write failed (not retried in this run).
+    /// There is no thumbnail for now: a download failed (not retried within 1 day, recorded in the cache), a write failed (not
+    /// retried in this run), or the server had an error again (nothing is recorded, and ThumbReady can still follow).
     ThumbFailed(u32),
     /// The Err string has the key removed.
     Owned {

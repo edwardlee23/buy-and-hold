@@ -135,7 +135,7 @@ The app also makes such a backup by itself, at most one a day and only when some
 
 To restore, choose "Check file" to see what the backup holds, then "Restore":
 
-- Notes and records are merged: none of those on this computer is deleted. For a game with a note or a target price on both sides the newer one is kept, and your own tags of both sides are kept. A note, tag or target price you deleted comes back if the backup has it. Of the queues of an account, the newer one replaces the whole other one.
+- Notes and records are merged: none of those on this computer is deleted. For a game with a note or a target price on both sides the newer one is kept, and your own tags of both sides are kept. A note, tag or target price you deleted comes back if the backup has it. Of the queues of an account, the newer one replaces the whole other one. If the queue on this computer is kept, the games that the restore makes finished or abandoned still leave it.
 - Play time from another computer is kept apart from this computer's: the difference between their totals does not count as played.
 - The settings and views are replaced by those in the backup.
 

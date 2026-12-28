@@ -68,7 +68,8 @@ impl Thumbs {
 }
 
 impl App {
-    /// No picture will arrive for this game: the download failed, or there is no worker.
+    /// No picture is expected for this game for now: the download failed, or there is no worker. After a server error one
+    /// can still come.
     pub(super) fn no_thumb_coming(&self, appid: u32) -> bool {
         !self.worker_runs() || self.thumbs.is_failed(appid)
     }
