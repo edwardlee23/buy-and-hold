@@ -344,6 +344,45 @@ test("a finish date can be cleared with its button or by emptying the field", as
     expect(note.finished_on).toBeNull();
 });
 
+/**
+ * Empties a date field as Chromium does with the keyboard: only the first part deleted gives an
+ * event, while the rest of the day is still there and not valid. rest deletes the other parts.
+ */
+function deleteFirstPart(day: HTMLInputElement) {
+    Object.defineProperty(day, "validity", { configurable: true, value: { valid: false } });
+    fireEvent.change(day, { target: { value: "" } });
+    return { rest: () => Reflect.deleteProperty(day, "validity") };
+}
+
+test("a finish date emptied part by part is removed, and half a date reverts", async () => {
+    const { note, sent, backend, day } = await openFinished("2026-12-16");
+    const half = deleteFirstPart(day);
+    fireEvent.blur(day);
+    half.rest();
+    expect(day.value).toBe("2026-12-16");
+    await act(() => new Promise((done) => setTimeout(done, 300)));
+    expect(backend.actions()).toEqual([]);
+    deleteFirstPart(day).rest();
+    fireEvent.blur(day);
+    await sent(1);
+    expect(note.finished_on).toBeNull();
+});
+
+test.each([
+    ["typed", "closing"],
+    ["typed", "flush"],
+    ["emptied", "closing"],
+    ["emptied", "flush"],
+] as const)("a finish date being %s is sent before the app ends: %s", async (edit, how) => {
+    const { backend, note, day } = await openFinished("2026-12-16");
+    if (edit === "typed") fireEvent.change(day, { target: { value: "2009-05-03" } });
+    else deleteFirstPart(day).rest();
+    await act(() => backend[how]());
+    if (how === "closing") await waitFor(() => expect(backend.count("finish_close")).toBe(1));
+    else await waitFor(() => expect(backend.args("flushed")).toEqual([{ ok: true }]));
+    expect(note.finished_on).toBe(edit === "typed" ? "2009-05-03" : null);
+});
+
 test("the note dialog does not know the finish date, so it does not show it", async () => {
     const { user, dialog } = await open();
     await user.dblClick(screen.getByRole("gridcell", { name: "Game 1" }));
