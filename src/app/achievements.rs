@@ -259,6 +259,8 @@ impl App {
                     .filter_map(|(appid, list)| Some((appid, Progress::of(&list)?)))
                     .collect();
             }
+            // Said when it was opened.
+            Err(_) if self.cache_unread => {}
             Err(e) => self.push_error(t!("cache.not_read", error = e)),
         }
     }

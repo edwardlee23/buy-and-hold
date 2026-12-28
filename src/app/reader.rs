@@ -180,54 +180,6 @@ impl App {
         matches!(self.collections, Source::Failed { last: None, .. })
     }
 
-    /// Why the filter would choose the wrong games: a condition needs what was there but could not
-    /// be read, and without it every game counts as never played, or none as noted. The app shows
-    /// such a list next to its error; a reader must not pass it on as right.
-    pub(crate) fn filter_problem(&self) -> Option<String> {
-        let f = &self.settings.filter;
-        let by_notes = f.queued_only
-            || f.at_target_only
-            || !f.my_tags.is_empty()
-            || f.finished_from.is_some()
-            || f.finished_to.is_some();
-        if by_notes && self.notes_unreadable() {
-            return Some(t!("cli.notes_not_read"));
-        }
-        // Without a price no game is at its lowest one, whatever the records say.
-        if f.at_low_only
-            && self.history.prices_unread()
-            && self.rows.iter().any(|r| r.price.is_some())
-        {
-            return Some(t!("cli.prices_not_read"));
-        }
-        let by_play = f.unplayed_only || f.hours_min.is_some() || f.hours_max.is_some();
-        // The list of owned games has the playtime too.
-        let unknown =
-            matches!(self.local, Source::Failed { last: None, .. }) && self.owned.value().is_none();
-        (by_play && unknown).then(|| t!("cli.playtime_not_read"))
-    }
-
-    /// Said when the filter hides games by what is in the notes and these could not be read.
-    pub(crate) fn hidden_by_notes_note(&self) -> Option<String> {
-        let f = &self.settings.filter;
-        let hides = !(f.hidden_statuses.is_empty() && f.my_tags_excluded.is_empty());
-        (hides && self.notes_unreadable()).then(|| t!("cli.hidden_by_notes_not_known"))
-    }
-
-    /// The notes file is there, but could not be read. Without the file there are no notes yet.
-    fn notes_unreadable(&self) -> bool {
-        matches!(self.notes, Source::Failed { .. })
-    }
-
-    /// Why there are no statistics: the records, or the notes with the finished games, are there
-    /// but could not be read. What is left would pass for all there is.
-    pub(crate) fn stats_problem(&self) -> Option<String> {
-        if self.history.is_unread() {
-            return Some(t!("cli.records_not_read"));
-        }
-        self.notes_unreadable().then(|| t!("cli.finished_not_read"))
-    }
-
     /// Said with the entire library when the hidden games could not be left out of it.
     pub(crate) fn hidden_note(&self) -> Option<String> {
         (self.settings.collection == CollectionChoice::Library && self.collections_unreadable())

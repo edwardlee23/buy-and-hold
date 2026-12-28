@@ -19,6 +19,7 @@ use crate::region::Region;
 use crate::score::Weights;
 use crate::secrets::KeyStore;
 use crate::settings::{CollectionChoice, Settings, View, load_settings, save_settings};
+use crate::steam::achievements::stats_dir;
 use crate::steam::collections::collections_path;
 use crate::steam::localconfig::localconfig_path;
 use crate::steam::paths::SteamError;
@@ -84,6 +85,18 @@ impl Drop for Pc {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+/// What with_unread damages.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Unread {
+    Cache,
+    Notes,
+    Records,
+    Playtime,
+    AppInfo,
+    Installed,
+    Achievements,
 }
 
 struct Run {
@@ -343,6 +356,29 @@ impl Pc {
             .chain(args.iter().copied())
             .map(OsString::from);
         super::run(args, self.env_with(Access::ReadOnly), out, err)
+    }
+
+    /// Runs check while this file cannot be read or understood.
+    fn with_unread(&self, source: Unread, check: impl FnOnce()) {
+        let steam = self.root.join("steam");
+        let path = match source {
+            Unread::Cache => self.data().join("cache.sqlite"),
+            Unread::Notes => self.data().join("notes.sqlite"),
+            Unread::Records => self.data().join("history.sqlite"),
+            Unread::Playtime => localconfig_path(&steam, ACCOUNT),
+            Unread::AppInfo => steam.join("appcache/appinfo.vdf"),
+            Unread::Installed => steam.join("steamapps/libraryfolders.vdf"),
+            // A file in place of the folder.
+            Unread::Achievements => stats_dir(&steam),
+        };
+        let before = std::fs::read(&path).ok();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "{{{ not a database, long enough to tell").unwrap();
+        check();
+        match before {
+            Some(content) => std::fs::write(&path, content).unwrap(),
+            None => std::fs::remove_file(&path).unwrap(),
+        }
     }
 
     /// The rows the app itself shows, read-only, in its own order.
@@ -1967,6 +2003,8 @@ fn what_rests_on_something_unread_fails_and_says_why() {
         &["stats"],
         &["stats", "--json"],
         &["stats", "--csv"],
+        &["show", "10"],
+        &["show", "10", "--json"],
     ];
     for (state, content, reason) in [
         ("damaged", Some(half), Some("loginusers.vdf")),
@@ -2040,6 +2078,463 @@ fn what_rests_on_something_unread_fails_and_says_why() {
     with_file(&local, None, &|| {
         assert_eq!(ids(&unplayed), [30, 10, 20, 40]);
     });
+}
+
+/// Every condition of the filter, with the source that it needs: without it the filter would choose
+/// the wrong games.
+#[test]
+fn every_condition_on_an_unread_source_fails() {
+    type Change = fn(&mut Filter);
+    let mut pc = Pc::new("unread-conditions");
+    let not_read = |source| match source {
+        Unread::Cache => "The cache could not be read, so the list cannot be filtered",
+        Unread::Notes => "The notes could not be read, so the list cannot be filtered",
+        Unread::Records => "The price records could not be read, so the list cannot be filtered",
+        Unread::Playtime => "The playtime could not be read, so the list cannot be filtered",
+        Unread::AppInfo => "appinfo data could not be read, so the list cannot be filtered",
+        Unread::Installed => "install data could not be read, so the list cannot be filtered",
+        Unread::Achievements => {
+            "The achievements could not be read, so the list cannot be filtered"
+        }
+    };
+    let conditions: [(Unread, Change); 24] = [
+        (Unread::Cache, |f| f.name_query = "a".into()),
+        (Unread::Cache, |f| f.tag_ids = vec![19]),
+        (Unread::Cache, |f| f.legacy_tags = vec!["Action".into()]),
+        (Unread::Cache, |f| f.min_rating = Some(80)),
+        (Unread::Cache, |f| f.min_reviews = Some(1)),
+        (Unread::Cache, |f| f.min_players = Some(1)),
+        (Unread::Cache, |f| f.year_from = Some(2000)),
+        (Unread::Cache, |f| f.year_to = Some(2000)),
+        // The cache fills in what Steam's own files do not have.
+        (Unread::Cache, |f| f.updated_within = Some(1)),
+        (Unread::Cache, |f| f.not_updated_for = Some(1)),
+        (Unread::Cache, |f| f.achievements_min = Some(1)),
+        (Unread::AppInfo, |f| f.updated_within = Some(1)),
+        (Unread::AppInfo, |f| f.not_updated_for = Some(1)),
+        (Unread::AppInfo, |f| f.features = vec![7]),
+        (Unread::AppInfo, |f| f.languages = vec![0]),
+        (Unread::Installed, |f| f.installed_only = true),
+        (Unread::Achievements, |f| f.achievements_min = Some(1)),
+        (Unread::Achievements, |f| f.achievements_max = Some(1)),
+        (Unread::Playtime, |f| f.unplayed_only = true),
+        (Unread::Playtime, |f| f.hours_min = Some(1)),
+        (Unread::Playtime, |f| f.hours_max = Some(1)),
+        (Unread::Notes, |f| f.queued_only = true),
+        (Unread::Notes, |f| f.at_target_only = true),
+        (Unread::Notes, |f| f.my_tags = vec!["Deck".into()]),
+    ];
+    for (source, change) in conditions {
+        let mut filter = Filter::default();
+        change(&mut filter);
+        let context = format!("{source:?}: {filter:?}");
+        pc.settings(|s| s.filter = filter);
+        let said = not_read(source);
+        let run = pc.bnh(&["list", "--json"]);
+        assert_eq!((run.code, run.err.contains(said)), (0, false), "{context}");
+        pc.with_unread(source, || {
+            let run = pc.bnh(&["list", "--json"]);
+            assert_eq!((run.code, run.out.as_str()), (1, ""), "{context}");
+            assert_eq!(run.err.matches(said).count(), 1, "{context}: {}", run.err);
+            let every = pc.bnh(&["list", "--json", "--no-filter"]);
+            assert_eq!(every.ids().len(), 4, "{context}: the rest is right");
+        });
+    }
+    // These choose no other games without the cache.
+    let harmless: [Change; 5] = [
+        |f| f.name_query = " ".into(),
+        |f| f.min_reviews = Some(0),
+        |f| f.unplayed_only = true,
+        |f| f.hidden_statuses = vec![NoteStatus::Finished],
+        // Only games on the wishlist have a price, so the list is empty with the cache too.
+        |f| f.on_sale_only = true,
+    ];
+    for change in harmless {
+        pc.settings(|s| {
+            s.filter = Filter::default();
+            change(&mut s.filter);
+        });
+        let ids = pc.bnh(&["list", "--json"]).ids().len();
+        pc.with_unread(Unread::Cache, || {
+            assert_eq!(pc.bnh(&["list", "--json"]).ids().len(), ids);
+        });
+    }
+    pc.settings(|s| s.filter = Filter::default());
+    pc.with_unread(Unread::Cache, || {
+        let run = pc.bnh(&["list", "--min-rating", "80"]);
+        assert_eq!((run.code, run.out.as_str()), (1, ""), "{}", run.err);
+        let why = "Could not read the cache: file is not a database";
+        assert_eq!(run.err.matches(why).count(), 1, "{}", run.err);
+    });
+    // Without a key either: nothing else reads the cache then.
+    pc.key = None;
+    pc.with_unread(Unread::Cache, || {
+        let run = pc.bnh(&["list"]);
+        assert_eq!(run.code, 0, "{}", run.err);
+        assert!(run.err.contains("file is not a database"), "{}", run.err);
+    });
+    // And the achievements it has are not used.
+    pc.settings(|s| s.filter.achievements_min = Some(1));
+    pc.with_unread(Unread::Cache, || {
+        let run = pc.bnh(&["list", "--json"]);
+        assert_eq!(run.ids(), [0_u64; 0], "{}", run.err);
+    });
+}
+
+/// The app goes on with an empty cache in memory then, which must not pass for one that was read.
+#[test]
+fn a_cache_that_cannot_be_opened_is_unread_too() {
+    let pc = Pc::new("unopened-cache");
+    let path = pc.data().join("cache.sqlite");
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let run = pc.bnh(&["list", "--min-rating", "80"]);
+    assert_eq!((run.code, run.out.as_str()), (1, ""), "{}", run.err);
+    let said = "The cache could not be read, so the list cannot be filtered";
+    assert!(run.err.contains(said), "{}", run.err);
+    assert_eq!(pc.bnh(&["list", "--json"]).ids().len(), 4);
+}
+
+/// Every column --sort takes, with the source that it needs. The games are right without it, but not
+/// their order, nor those that a limit keeps.
+#[test]
+fn an_order_by_an_unread_source_is_said_and_a_limit_fails() {
+    let pc = Pc::new("unread-order");
+    let sources: [(Unread, &[(&str, &str)]); 6] = [
+        (
+            Unread::Cache,
+            &[
+                ("name", "Name"),
+                ("tags", "Tags"),
+                ("rating", "Positive %"),
+                ("reviews", "Review count"),
+                ("players", "Players now"),
+                ("released", "Release date"),
+                ("wishlist_added", "Added to wishlist"),
+                ("updated", "Last update"),
+                ("achievements", "Achievement progress"),
+                ("score", "Score"),
+            ],
+        ),
+        (
+            Unread::Notes,
+            &[
+                ("status", "Status"),
+                ("finished_on", "Finished on"),
+                ("my_rating", "My rating"),
+                ("my_tags", "My tags"),
+                ("queue", "Queue"),
+            ],
+        ),
+        (Unread::Records, &[("recent", "Last 30 days")]),
+        (
+            Unread::Playtime,
+            &[
+                ("playtime", "Playtime"),
+                ("last_played", "Last played"),
+                ("score", "Score"),
+            ],
+        ),
+        (Unread::AppInfo, &[("updated", "Last update")]),
+        (
+            Unread::Achievements,
+            &[("achievements", "Achievement progress")],
+        ),
+    ];
+    let order = "The list is sorted by what could not be read";
+    let list = |options: &[&str]| pc.bnh(&[&["list", "--json"], options].concat());
+    let every = sources.iter().flat_map(|(_, columns)| *columns);
+    let mut every: Vec<&str> = every.map(|(id, _)| *id).collect();
+    // Only games on the wishlist have a price.
+    every.extend(["price", "discount"]);
+    for (id, _) in super::sort_fields() {
+        assert!(every.contains(&id), "{id} has no source here");
+        assert!(!list(&["--sort", id]).err.contains(order), "{id}");
+    }
+    for (source, columns) in sources {
+        pc.with_unread(source, || {
+            for id in &every {
+                let run = list(&["--sort", id]);
+                assert_eq!(run.ids().len(), 4, "{source:?}: {id}");
+                let label = columns.iter().find(|(c, _)| c == id).map(|(_, l)| *l);
+                let said = label.map(|label| format!("{order} ({label})"));
+                let right = match &said {
+                    Some(said) => run.err.matches(said.as_str()).count() == 1,
+                    None => !run.err.contains(order),
+                };
+                assert!(right, "{source:?}: {id}: {}", run.err);
+                let cut = list(&["--sort", id, "--limit", "3"]);
+                assert_eq!(cut.code, u8::from(said.is_some()), "{source:?}: {id}");
+                if let Some(said) = said {
+                    assert!(cut.out.is_empty(), "{source:?}: {id}");
+                    let which = "it is not known which games --limit keeps";
+                    assert!(
+                        cut.err.contains(&said) && cut.err.contains(which),
+                        "{}",
+                        cut.err
+                    );
+                }
+                assert_eq!(list(&["--sort", id, "--limit", "4"]).code, 0);
+            }
+        });
+    }
+    // One game, or none, has no order.
+    pc.with_unread(Unread::Notes, || {
+        let run = list(&["--sort", "status", "--collection", "uc-b"]);
+        assert_eq!((run.ids(), run.err.contains(order)), (vec![10], false));
+        let run = list(&["--sort", "status", "--min-rating", "80"]);
+        assert_eq!((run.ids().len(), run.err.contains(order)), (2, true));
+    });
+    pc.with_unread(Unread::Playtime, || {
+        let run = list(&[
+            "--sort",
+            "playtime",
+            "--sort",
+            "name",
+            "--sort",
+            "last_played",
+        ]);
+        let said = format!("{order} (Playtime, Last played)");
+        assert!(run.err.contains(&said), "{}", run.err);
+    });
+}
+
+/// The score rests on what its weights count, and on nothing else.
+#[test]
+fn a_score_rests_on_the_sources_of_its_weights() {
+    type Change = fn(&mut Weights);
+    let pc = Pc::new("unread-score");
+    let factors: [(Change, &[Unread]); 11] = [
+        (|w| w.rating = 1, &[Unread::Cache]),
+        (|w| w.reviews = 1, &[Unread::Cache]),
+        (|w| w.release = 1, &[Unread::Cache]),
+        (|w| w.update = 1, &[Unread::Cache, Unread::AppInfo]),
+        (|w| w.unplayed = 1, &[Unread::Playtime]),
+        (|w| w.idle = 1, &[Unread::Playtime]),
+        (|w| w.tags = 1, &[Unread::Cache]),
+        (|w| w.completion = 1, &[Unread::Cache, Unread::Achievements]),
+        (|w| w.my_rating = 1, &[Unread::Notes]),
+        (|w| w.status = 1, &[Unread::Notes]),
+        (|w| w.discount = 1, &[]),
+    ];
+    let said = |source| {
+        let mut said = false;
+        pc.with_unread(source, || {
+            let run = pc.bnh(&["list", "--sort", "score"]);
+            assert_eq!(run.code, 0, "{}", run.err);
+            said = run.err.contains("sorted by what could not be read (Score)");
+        });
+        said
+    };
+    for (change, sources) in factors {
+        let mut weights = Weights {
+            rating: 0,
+            reviews: 0,
+            release: 0,
+            update: 0,
+            unplayed: 0,
+            idle: 0,
+            tags: 0,
+            completion: 0,
+            my_rating: 0,
+            status: 0,
+            discount: 0,
+        };
+        change(&mut weights);
+        pc.settings(|s| {
+            s.score.weights = weights;
+            s.score.tag_prefs = vec![(19, 1)];
+        });
+        for source in [
+            Unread::Cache,
+            Unread::Notes,
+            Unread::Records,
+            Unread::Playtime,
+            Unread::AppInfo,
+            Unread::Achievements,
+        ] {
+            let context = format!("{weights:?}: {source:?}");
+            assert_eq!(said(source), sources.contains(&source), "{context}");
+        }
+        if weights.tags > 0 {
+            pc.settings(|s| s.score.tag_prefs = Vec::new());
+            assert!(!said(Unread::Cache), "no tag counts");
+        }
+    }
+}
+
+/// What may be in the list or missing from it, or stands for what is not known.
+#[test]
+fn a_list_says_what_an_unread_source_may_have_changed() {
+    let mut pc = Pc::new("unread-notes");
+    let list = |options: &[&str], said: &str, times: usize| {
+        let run = pc.bnh(&[&["list", "--json"], options].concat());
+        assert_eq!(run.code, 0, "{options:?}: {}", run.err);
+        assert_eq!(
+            run.err.matches(said).count(),
+            times,
+            "{options:?}: {}",
+            run.err
+        );
+    };
+
+    let entries = "The cache could not be read, so entries that are not games, or that the filter \
+                   hides by tags, may be in the list";
+    let shows_all = Filter {
+        show_non_games: true,
+        ..Filter::default()
+    };
+    let hides_tags = Filter {
+        tag_excluded: vec![19],
+        ..shows_all.clone()
+    };
+    for (filter, times) in [(Filter::default(), 1), (shows_all, 0), (hides_tags, 1)] {
+        pc.settings(|s| s.filter = filter);
+        list(&[], entries, 0);
+        pc.with_unread(Unread::Cache, || list(&[], entries, times));
+    }
+    pc.settings(|s| s.filter = Filter::default());
+
+    // The kept list of owned games, which is in the cache, may add games by dynamic collections.
+    let members = "games that are only in these collections may be missing from the list";
+    list(&[], members, 0);
+    pc.with_unread(Unread::Cache, || {
+        // The app reads the achievements in it too, which is no second error.
+        list(&[], "Could not read the cache", 1);
+        list(&[], "(×2)", 0);
+        list(&[], members, 1);
+        list(&["--collection", "Action Pack"], members, 0);
+    });
+    let unread = [Unread::AppInfo, Unread::Installed];
+    for source in unread {
+        pc.with_unread(source, || list(&[], members, 0));
+    }
+    let owned = r#"{"response":{"games":[{"appid":10},{"appid":50}]}}"#;
+    pc.cache()
+        .put_ok(0, Source::Owned(ACCOUNT), owned, NOW)
+        .unwrap();
+    list(&[], members, 0);
+    let steam = pc.root.join("steam");
+    let path = collections_path(&steam, ACCOUNT);
+    for (option, needed) in [("4", vec![Unread::AppInfo]), ("1", unread.to_vec())] {
+        // "Tagged" needs appinfo; "Dyn" lists what was not played, then what is installed.
+        let content = COLLECTIONS.replace("[4]", &format!("[{option}]"));
+        std::fs::write(&path, content).unwrap();
+        for source in unread {
+            let times = usize::from(needed.contains(&source));
+            pc.with_unread(source, || list(&[], members, times));
+        }
+    }
+    // Without dynamic collections that can be worked out nothing is missing.
+    let none_dynamic = COLLECTIONS.replace("\\\"filterSpec\\\"", "\\\"noSpec\\\"");
+    let no_conditions = COLLECTIONS.replace("[4]", "[]").replace("[19]", "[]");
+    for content in [none_dynamic, no_conditions] {
+        std::fs::write(&path, content).unwrap();
+        for source in [Unread::Cache, Unread::AppInfo] {
+            pc.with_unread(source, || list(&[], members, 0));
+        }
+    }
+    std::fs::write(&path, COLLECTIONS).unwrap();
+    pc.cache().remove(0, Source::Owned(ACCOUNT)).unwrap();
+
+    let zero = "The playtime could not be read, so it is given as 0";
+    let show = |times: usize| {
+        let run = pc.bnh(&["show", "10", "--json"]);
+        assert_eq!(run.code, 0, "{}", run.err);
+        assert_eq!(run.err.matches(zero).count(), times, "{}", run.err);
+    };
+    list(&[], zero, 0);
+    show(0);
+    pc.with_unread(Unread::Playtime, || {
+        list(&[], zero, 1);
+        show(1);
+    });
+    // Without the file the account may never have played, unless a kept list could tell.
+    std::fs::remove_file(localconfig_path(&steam, ACCOUNT)).unwrap();
+    list(&[], zero, 0);
+    pc.with_unread(Unread::Cache, || list(&[], zero, 1));
+
+    // Without a key the app uses no list of owned games.
+    pc.key = None;
+    pc.with_unread(Unread::Cache, || {
+        let run = pc.bnh(&["list", "--json"]);
+        assert_eq!(run.code, 0, "{}", run.err);
+        for said in [members, zero] {
+            assert!(!run.err.contains(said), "{}", run.err);
+        }
+    });
+}
+
+/// What no other test here holds: a backup without a part of the data is not made, the filter by
+/// friends says that it is not applied, and what is not there yet is no failure.
+#[test]
+fn unread_sources_in_a_backup_and_missing_ones_in_a_list() {
+    let pc = Pc::new("unread-rest");
+    for (source, why) in [
+        (Unread::Notes, "Could not open the notes file"),
+        (
+            Unread::Records,
+            "Could not read the playtime and price records",
+        ),
+    ] {
+        let path = pc.root.join("backup.json");
+        pc.with_unread(source, || {
+            let run = pc.bnh(&["export", "--out", path.to_str().unwrap()]);
+            assert_eq!((run.code, run.out.as_str()), (1, ""), "{source:?}");
+            assert!(run.err.contains(why), "{source:?}: {}", run.err);
+        });
+        assert!(!path.exists(), "{source:?}");
+    }
+
+    pc.settings(|s| s.filter.friends = vec![222]);
+    pc.with_unread(Unread::Cache, || {
+        let run = pc.bnh(&["list", "--json"]);
+        assert_eq!(run.ids().len(), 4);
+        let said = "so the “Friends” filter leaves it out";
+        assert!(run.err.contains(said), "{}", run.err);
+    });
+
+    std::fs::remove_file(pc.data().join("cache.sqlite")).unwrap();
+    pc.settings(|s| {
+        s.filter = Filter {
+            min_rating: Some(80),
+            year_from: Some(2000),
+            achievements_min: Some(1),
+            ..Filter::default()
+        }
+    });
+    let run = pc.bnh(&["list", "--json"]);
+    assert_eq!(run.ids(), [0_u64; 0], "nothing was fetched yet");
+    let run = pc.bnh(&["list", "--json", "--no-filter", "--limit", "3"]);
+    assert_eq!(run.ids().len(), 3);
+    assert!(!run.err.contains("could not be read"), "{}", run.err);
+}
+
+/// The statistics count the achievements of the local files, and those the app fetched with a key.
+#[test]
+fn stats_do_not_pass_unread_achievements_for_none() {
+    let mut pc = Pc::new("unread-unlocks");
+    let commands = [&["stats"][..], &["stats", "--json"], &["stats", "--csv"]];
+    let may_miss = "achievements that the app fetched may be missing from the statistics";
+    pc.with_unread(Unread::Achievements, || {
+        for args in commands {
+            let run = pc.bnh(args);
+            assert_eq!((run.code, run.out.as_str()), (1, ""), "{args:?}");
+            let why = "The achievements could not be read, so the statistics cannot count them";
+            assert!(run.err.contains(why), "{args:?}: {}", run.err);
+        }
+    });
+    let check = |pc: &Pc, times: usize| {
+        for args in commands {
+            let run = pc.bnh(args);
+            assert_eq!(run.code, 0, "{args:?}: {}", run.err);
+            assert_eq!(run.err.matches(may_miss).count(), times, "{}", run.err);
+        }
+    };
+    check(&pc, 0);
+    pc.with_unread(Unread::Cache, || check(&pc, 1));
+    pc.key = None;
+    pc.with_unread(Unread::Cache, || check(&pc, 0));
 }
 
 #[test]

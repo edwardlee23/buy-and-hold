@@ -232,6 +232,7 @@ src/app/game_history.rs    The "history" section of the details panel: one game'
 src/app/achievements.rs    Achievement list of the details panel (read when the panel opens), its order, rates and rare mark, and completion filled in through the API
 src/app/errors.rs          Error list (counts repeats, notes what was left out)
 src/app/reader.rs          What bnh reads from App: accounts, the list as the app shows it, one game, statistics
+src/app/unread.rs          For bnh: which source each condition, sort level and score weight rests on, and what fails or is said when that source is there but could not be read
 src/app/test_app.rs        App for unit tests (no Steam, window or key store), regression tests of the data source states, performance measurements
 tests/fixtures/            Sample files
 tests/icon.rs              Integration test: .ico and .icns sizes

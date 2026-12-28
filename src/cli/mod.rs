@@ -685,7 +685,9 @@ fn list(
     fail_on(app.account_problem(), app, err)?;
     apply_options(app, o).map_err(|e| with_problems(app, err, e))?;
     fail_on(
-        app.choice_problem().or_else(|| app.filter_problem()),
+        (app.choice_problem())
+            .or_else(|| app.filter_problem())
+            .or_else(|| app.limit_problem(o.limit?)),
         app,
         err,
     )?;
@@ -694,13 +696,15 @@ fn list(
     let notes = [
         (!asked).then(|| app.replaced_choice_note()).flatten(),
         app.hidden_note(),
-        app.hidden_by_notes_note(),
+        app.members_note(),
+        app.order_note(),
+        app.playtime_note(),
         app.filter_note(),
         app.players_note(),
         app.updates_note(),
         app.targets_note(),
     ];
-    let notes = notes.into_iter().flatten();
+    let notes = notes.into_iter().flatten().chain(app.hidden_notes());
     warn(err, app.problems().into_iter().chain(notes));
     let mut rows = app.shown_rows();
     rows.truncate(o.limit.unwrap_or(usize::MAX));
@@ -1003,12 +1007,14 @@ fn show(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), Failure> {
+    // The playtime and the note would pass for none.
+    fail_on(app.account_problem(), app, err)?;
     let appid = o.appid.unwrap_or_default();
     let Some(row) = app.game(appid) else {
         let failure = Failure::Run(t!("cli.game_not_found", appid = appid));
         return Err(with_problems(app, err, failure));
     };
-    warn(err, app.problems());
+    warn(err, app.problems().into_iter().chain(app.playtime_note()));
     if o.json {
         let play = app.play_of(appid, Period::Year).map(|p| p.bars);
         let value = ShowOut {
@@ -1216,7 +1222,7 @@ fn stats(app: &App, o: &Options, out: &mut dyn Write, err: &mut dyn Write) -> Re
         app,
         err,
     )?;
-    warn(err, app.problems());
+    warn(err, app.problems().into_iter().chain(app.stats_note()));
     if o.json || o.csv {
         let (stats, year, since) = match app.play_stats(period) {
             Some((s, year, since)) => (Some(s), year, since),

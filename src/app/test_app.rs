@@ -100,6 +100,7 @@ pub(super) fn app() -> (App, Receiver<Job>, Sender<Event>) {
         key_store_missing: false,
         key: Source::Ready("test-key".into()),
         cache: Some(Cache::open_in_memory().expect("in-memory cache")),
+        cache_unread: false,
         jobs: Some(jobs),
         key_version: Default::default(),
         events,
