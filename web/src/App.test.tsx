@@ -5,6 +5,7 @@ import { cardLayout } from "./Cards";
 import { moveIndex, visibleRange } from "./list";
 import { defaultWidth } from "./Table";
 import {
+    cellOf,
     menuGroups,
     sampleDetails,
     sampleGameActions,
@@ -549,6 +550,7 @@ test("statistics: explains when there is no record yet", async () => {
         unit: "day",
         bars: [],
         games: [],
+        finished: [],
     });
     await user.click(screen.getByRole("button", { name: "統計…" })); // cjk-ok: zh-TW wording
     expect(await screen.findByText(/還沒有紀錄/)).toBeTruthy(); // cjk-ok: zh-TW wording
@@ -558,7 +560,7 @@ test("price column: marks the lowest ever, and the tooltip says from which day i
     const rows = sampleRows(2);
     const hint = "記錄以來最低：NT$ 80（2026-12-10）\n從 2026-12-01 開始記錄"; // cjk-ok: zh-TW wording
     if (rows[0]) Object.assign(rows[0], { s: "史低（記錄以來）", h: hint }); // cjk-ok: zh-TW sample state
-    for (const r of rows) r.c[14] = "NT$ 80";
+    for (const r of rows) r.c[cellOf("price")] = "NT$ 80";
     await start(sampleUi(), rows);
     const cells = screen.getAllByRole("gridcell", { name: /NT\$ 80/ });
     expect(cells.map((c) => c.textContent)).toEqual(["史低（記錄以來）NT$ 80", "NT$ 80"]); // cjk-ok: zh-TW wording

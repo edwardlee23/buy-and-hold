@@ -336,10 +336,10 @@ pub(super) mod tests {
 
     use rusqlite::Connection;
 
-    use super::super::data::local_day;
     use super::super::test_app::{add_collection, app, col, refreshed};
     use super::*;
     use crate::cache::Source as CacheSource;
+    use crate::days::local_day;
     use crate::fetch::parse::WishlistItem;
     use crate::history::{History, Period, PlaySource, Total};
     use crate::i18n::{Lang, LangChoice, with_lang};
@@ -496,7 +496,7 @@ pub(super) mod tests {
             Note {
                 status: Some(NoteStatus::Want),
                 rating: Some(5),
-                text: String::new(),
+                ..Note::default()
             },
         );
         pc.note(2, 1, "Another account", 100);
@@ -566,6 +566,49 @@ pub(super) mod tests {
                 "each restore needs a check first"
             );
         });
+    }
+
+    /// With the day a game was finished, also the one that is kept for later; an older backup has
+    /// none.
+    #[test]
+    fn finish_days_are_restored() {
+        let mut old = Pc::new("finished-old");
+        let day: chrono::NaiveDate = "2020-02-29".parse().unwrap();
+        for (appid, status) in [(1, Some(NoteStatus::Finished)), (2, None)] {
+            let note = Note {
+                status,
+                finished_on: Some(day),
+                ..Note::default()
+            };
+            assert!(old.app.save_note(1, appid, note));
+        }
+        let file = old.back_up("backup.json");
+        let mut new = Pc::new("finished-new");
+        new.restore(&file).unwrap();
+        assert_eq!(new.content(), old.content());
+        assert_eq!(new.app.note_of(1).finished_day(), Some(day));
+        let status = NoteChange {
+            status: Some(Some(NoteStatus::Finished)),
+            ..NoteChange::default()
+        };
+        assert!(new.app.change_notes(1, &[2], status, None));
+        assert_eq!(new.app.note_of(2).finished_day(), Some(day));
+        let text = std::fs::read_to_string(&file).unwrap();
+        let older = new.file("older.json");
+        std::fs::write(&older, text.replace("\"finished_on\":\"2020-02-29\",", "")).unwrap();
+        // Its second note is empty without the day, which no version writes.
+        let empty = r#",{"account":1,"appid":2,"status":null"#;
+        let text = std::fs::read_to_string(&older).unwrap();
+        let start = text.find(empty).unwrap();
+        let end = start + text[start..].find('}').unwrap() + 1;
+        std::fs::write(&older, [&text[..start], &text[end..]].concat()).unwrap();
+        let mut newest = Pc::new("finished-newest");
+        newest.restore(&older).unwrap();
+        let note = newest.app.note_of(1);
+        assert_eq!(
+            (note.status, note.finished_on),
+            (Some(NoteStatus::Finished), None)
+        );
     }
 
     /// The tags of both are there afterwards, whichever is restored into which. One that was removed

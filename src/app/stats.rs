@@ -1,11 +1,13 @@
-//! Contents of the statistics window: total hours over a period and the most played games. The bar texts are shared with the details panel.
+//! Contents of the statistics window: total hours over a period, the most played games and the
+//! finished ones. The bar texts are shared with the details panel.
 
 use chrono::{Datelike, NaiveDate};
 use serde::Serialize;
 
 use super::App;
-use super::data::{local_day, now_secs};
+use super::data::now_secs;
 use super::format::format_recent;
+use crate::days::{FIRST_DAY, local_day};
 use crate::history::{self, Period, PlayStats, Recent, Unit};
 use crate::t;
 
@@ -64,6 +66,15 @@ pub struct Game {
     text: String,
 }
 
+/// A game finished in the period.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Finished {
+    pub(crate) id: u32,
+    pub(crate) name: String,
+    /// YYYY-MM-DD.
+    pub(crate) date: String,
+}
+
 /// Matches Stats in web/src/types.ts.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Stats {
@@ -76,11 +87,14 @@ pub struct Stats {
     unit: Unit,
     bars: Vec<Bar>,
     games: Vec<Game>,
+    /// The latest first.
+    finished: Vec<Finished>,
 }
 
 impl App {
     pub fn stats(&self, period: Period) -> Stats {
         let today = local_day(now_secs());
+        let finished = self.finished(period);
         let Some(log) = self.play_log() else {
             return Stats {
                 since: None,
@@ -89,6 +103,7 @@ impl App {
                 unit: Unit::Day,
                 bars: Vec::new(),
                 games: Vec::new(),
+                finished,
             };
         };
         let PlayStats { unit, bars, games } = log.stats(period, today);
@@ -110,7 +125,32 @@ impl App {
                     text: format_recent(r.minutes, r.earlier),
                 })
                 .collect(),
+            finished,
         }
+    }
+
+    /// The games of the current account finished in a period: the latest first, and by name on the
+    /// same day. The period is not cut to when recording started, as the play time
+    /// is: the days are the user's own.
+    pub(crate) fn finished(&self, period: Period) -> Vec<Finished> {
+        let today = local_day(now_secs());
+        let first = period.first_day(today).unwrap_or(FIRST_DAY);
+        let notes = self.notes.value().into_iter().flatten();
+        let mut finished: Vec<Finished> = notes
+            .filter_map(|(id, note)| Some((*id, note.finished_day()?)))
+            .filter(|(_, day)| (first..=today).contains(day))
+            .map(|(id, day)| Finished {
+                id,
+                name: self.game_name(id),
+                date: day.to_string(),
+            })
+            .collect();
+        finished.sort_by(|a, b| {
+            (b.date.cmp(&a.date))
+                .then_with(|| a.name.cmp(&b.name))
+                .then(a.id.cmp(&b.id))
+        });
+        finished
     }
 }
 
@@ -124,7 +164,7 @@ mod tests {
     use super::*;
     use crate::history::{Period, PlaySource, Total};
     use crate::i18n::{Lang, with_lang};
-    use crate::model::SortField;
+    use crate::model::{NoteStatus, SortField};
     use crate::state::Source;
     use crate::steam::SteamError;
     use crate::steam::loader::{LoadKind, LocalLoad};
@@ -433,6 +473,58 @@ mod tests {
             let units = [Period::Days30, Period::Days90].map(|p| app.stats(p).unit);
             assert_eq!(units, [Unit::Day, Unit::Week]);
         });
+    }
+
+    /// The first and the last day count. The days are the user's own, so they count from before
+    /// play time was recorded too, and without any record of it.
+    #[test]
+    fn finished_games_are_listed_by_period() {
+        let (mut app, _jobs, _ev) = app();
+        let today = local_day(now_secs());
+        let ago = |days| today.checked_sub_days(Days::new(days)).unwrap();
+        let note = |status, finished_on| crate::notes::Note {
+            status: Some(status),
+            finished_on: Some(finished_on),
+            ..Default::default()
+        };
+        let done = NoteStatus::Finished;
+        app.notes = Source::Ready(
+            [
+                (1, note(done, today)),
+                (2, note(done, ago(29))),
+                (3, note(done, ago(30))),
+                (4, note(done, ago(89))),
+                (5, note(done, ago(90))),
+                (6, note(done, ago(364))),
+                (7, note(done, ago(365))),
+                (8, note(done, today.succ_opt().unwrap())),
+                (9, note(NoteStatus::Playing, today)),
+                (11, note(done, ago(29))),
+            ]
+            .into(),
+        );
+        let ids = |app: &App, period| -> Vec<u32> {
+            app.stats(period).finished.iter().map(|f| f.id).collect()
+        };
+        assert!(app.play_log().is_none());
+        for recorded in [false, true] {
+            if recorded {
+                app.history
+                    .record_play(1, PlaySource::Local, total(1, 60), today);
+            }
+            // The same day: by name, as "App 11" is before "App 2".
+            assert_eq!(ids(&app, Period::Days30), [1, 11, 2]);
+            assert_eq!(ids(&app, Period::Days90), [1, 11, 2, 3, 4]);
+            assert_eq!(ids(&app, Period::Year), [1, 11, 2, 3, 4, 5, 6]);
+            assert_eq!(ids(&app, Period::All), [1, 11, 2, 3, 4, 5, 6, 7]);
+        }
+        let first = &app.stats(Period::Days30).finished[0];
+        assert_eq!(
+            (&first.name, &first.date),
+            (&"App 1".into(), &today.to_string())
+        );
+        app.notes = Source::NotLoaded;
+        assert_eq!(app.stats(Period::All).finished, []);
     }
 
     #[test]

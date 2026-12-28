@@ -44,6 +44,9 @@ export type Filter = {
     name_query: string;
     achievements_min: number | null;
     achievements_max: number | null;
+    /** YYYY-MM-DD, both days included. */
+    finished_from: string | null;
+    finished_to: string | null;
     hidden_statuses: NoteStatus[];
     on_sale_only: boolean;
     at_low_only: boolean;
@@ -160,6 +163,8 @@ export type Ui = {
     languages: Option[];
     statuses: { value: NoteStatus; label: string }[];
     this_year: number;
+    /** The local day, YYYY-MM-DD. */
+    today: string;
     score: {
         presets: { id: string; label: string }[];
         /** The id of the preset equal to the current weights. */
@@ -218,12 +223,24 @@ export type Row = {
     w?: boolean;
 };
 
-export type Note = { status: NoteStatus | null; rating: number | null; text: string };
+export type Note = {
+    status: NoteStatus | null;
+    rating: number | null;
+    text: string;
+    /** YYYY-MM-DD; kept under another status, but it only counts for a finished game. */
+    finished_on: string | null;
+};
 
 /**
  * The note fields to change: missing fields stay, null clears; an empty string clears the comment.
+ * Setting the status to finished without finished_on fills in today when there is no day yet.
  */
-export type NoteChange = { status?: NoteStatus | null; rating?: number | null; text?: string };
+export type NoteChange = {
+    status?: NoteStatus | null;
+    rating?: number | null;
+    text?: string;
+    finished_on?: string | null;
+};
 
 /** The user's own tags to add and remove, in the same change as a note. */
 export type TagChange = { add_tags?: string[]; remove_tags?: string[] };
@@ -377,6 +394,8 @@ export type Stats = {
     unit: Unit;
     bars: Bar[];
     games: { id: number; name: string; minutes: number; text: string }[];
+    /** The games finished in this period, the latest first; date is YYYY-MM-DD. */
+    finished: { id: number; name: string; date: string }[];
 };
 
 export type PriceItem = {

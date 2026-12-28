@@ -18,7 +18,7 @@ async function tagged(first: string[]) {
         account: 1,
         id,
         name: `Game ${id}`,
-        note: { status: null, rating: null, text: "" },
+        note: { status: null, rating: null, text: "", finished_on: null },
         tags: state.tags,
     });
     const { act: filters } = backend.replies;

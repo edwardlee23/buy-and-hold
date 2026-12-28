@@ -100,3 +100,27 @@ test("an old period that fails late does not show its reason over the current on
     await act(async () => release());
     expect(within(dialog).queryByRole("alert")).toBeNull();
 });
+
+test("the games finished in the period are listed with their dates", async () => {
+    const { backend, user, dialog } = await open();
+    const none = "這段期間沒有記下玩完日期的遊戲。"; // cjk-ok: zh-TW wording
+    expect(within(dialog).getByText(none)).toBeTruthy();
+    const finished = [
+        { id: 2, name: "Game 2", date: "2026-11-02" },
+        { id: 5, name: "Game 5", date: "2026-03-01" },
+    ];
+    // Also before the app has recorded any play time.
+    for (const stats of [yearly, { ...yearly, since: null, games: [], bars: [] }]) {
+        backend.replies.get_stats = () => ({ ...stats, finished });
+        await user.click(within(dialog).getByRole("button", { name: "近 90 天" })); // cjk-ok: zh-TW wording
+        const list = await within(dialog).findByRole("list", { name: "玩完 2 款遊戲" }); // cjk-ok: zh-TW wording
+        const rows = within(list).getAllByRole("listitem");
+        expect(rows.map((r) => [...r.children].map((c) => c.textContent))).toEqual([
+            ["Game 2", "2026-11-02"],
+            ["Game 5", "2026-03-01"],
+        ]);
+        expect(within(dialog).queryByText(none)).toBeNull();
+        await user.click(within(dialog).getByRole("button", { name: "近一年" })); // cjk-ok: zh-TW wording
+    }
+    expect(within(dialog).getByText(/還沒有紀錄/)).toBeTruthy(); // cjk-ok: zh-TW wording
+});

@@ -1,7 +1,9 @@
 //! Data model, multi-level sorting and filtering.
 
+use chrono::NaiveDate;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::days::optional_day_text;
 use crate::filter::{Bounds, FilterContext, extra_matches, friends_libraries};
 use crate::history::PriceTrend;
 use crate::my_tags::key;
@@ -229,6 +231,8 @@ pub enum SortField {
     Achievements,
     /// The status of the note (in the order want to play, playing, finished, abandoned).
     Status,
+    /// The day the game was finished, while its status says so.
+    FinishedOn,
     /// The rating of the note.
     MyRating,
     /// The first of the user's own tags.
@@ -323,6 +327,10 @@ fn cmp_key(
             d,
             |x, y| x.cmp(y),
         ),
+        SortField::FinishedOn => {
+            let (x, y) = (a.note.finished_day(), b.note.finished_day());
+            cmp_opt(x, y, d, |x, y| x.cmp(y))
+        }
         SortField::MyRating => cmp_opt(a.note.rating, b.note.rating, d, |x, y| x.cmp(y)),
         SortField::MyTag => cmp_opt(a.my_tags.first(), b.my_tags.first(), d, |x, y| {
             cmp_tag_names(x, y)
@@ -456,6 +464,11 @@ pub struct Filter {
     pub achievements_min: Option<u8>,
     #[serde(default)]
     pub achievements_max: Option<u8>,
+    /// The days a game was finished from and to (inclusive); games without one do not match.
+    #[serde(default, with = "optional_day_text")]
+    pub finished_from: Option<NaiveDate>,
+    #[serde(default, with = "optional_day_text")]
+    pub finished_to: Option<NaiveDate>,
     /// Hidden when the note status matches any of these; games without a status are not hidden.
     #[serde(default)]
     pub hidden_statuses: Vec<NoteStatus>,
@@ -555,6 +568,8 @@ pub fn filter_rows<'a>(rows: &'a [GameRow], f: &Filter, ctx: &FilterContext) -> 
 
 #[cfg(test)]
 mod tests {
+    use chrono::Datelike;
+
     use super::*;
 
     fn row(appid: u32, name: &str, tags: &[(u32, &str)], rev: Option<(u32, u32)>) -> GameRow {
@@ -771,6 +786,7 @@ mod tests {
             SortField::Score => [3, 5, 2, 4],
             SortField::Achievements => [3, 5, 4, 2],
             SortField::Status => [4, 2, 3, 5],
+            SortField::FinishedOn => [5, 3, 4, 2],
             SortField::MyRating => [4, 2, 5, 3],
             SortField::MyTag => [5, 4, 3, 2],
             SortField::Price => [4, 3, 2, 5],
@@ -825,6 +841,7 @@ mod tests {
                     ][rank],
                 );
             }
+            SortField::FinishedOn => r.note.finished_on = crate::days::FIRST_DAY.with_day(1 + n),
             SortField::MyRating => r.note.rating = Some(1 + small),
             SortField::MyTag => r.my_tags = vec![["a", "B", "c", "D"][rank].into()],
             SortField::Price => price.final_cents = 10_000 + u64::from(n),
@@ -863,6 +880,11 @@ mod tests {
                 let missing_first = field == SortField::Playtime && !desc;
                 want.insert(if missing_first { 0 } else { 4 }, 1);
                 let mut sorted = rows.clone();
+                if field == SortField::FinishedOn {
+                    for r in &mut sorted {
+                        r.note.status = Some(NoteStatus::Finished);
+                    }
+                }
                 sort_rows(&mut sorted, &[key(field, desc)]);
                 assert_eq!(ids(&sorted), want, "{field:?} desc={desc}");
             }
@@ -953,6 +975,25 @@ mod tests {
         assert_eq!(ids(&rows), vec![2, 3, 1, 4]);
         sort_rows(&mut rows, &[key(SortField::MyRating, false)]);
         assert_eq!(ids(&rows), vec![3, 2, 1, 4]);
+    }
+
+    /// The day that a game has kept from before is no day to sort by.
+    #[test]
+    fn only_finished_games_sort_by_their_day() {
+        let mut rows: Vec<GameRow> = (1..=4).map(|i| row(i, "A", &[], None)).collect();
+        for (r, (status, day)) in rows.iter_mut().zip([
+            (NoteStatus::Playing, Some(1)),
+            (NoteStatus::Finished, Some(3)),
+            (NoteStatus::Finished, None),
+            (NoteStatus::Finished, Some(2)),
+        ]) {
+            r.note.status = Some(status);
+            r.note.finished_on = day.and_then(|d| crate::days::FIRST_DAY.with_day(d));
+        }
+        sort_rows(&mut rows, &[key(SortField::FinishedOn, true)]);
+        assert_eq!(ids(&rows), [2, 4, 1, 3]);
+        sort_rows(&mut rows, &[key(SortField::FinishedOn, false)]);
+        assert_eq!(ids(&rows), [4, 2, 1, 3]);
     }
 
     #[test]

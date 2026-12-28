@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { sampleDetails } from "./test/backend";
 import { enter, start } from "./test/start";
@@ -11,7 +11,7 @@ import type { Action, Note, NoteChange } from "./types";
 async function open() {
     const { backend, user } = await start();
     const control = { fail: false };
-    const note: Note = { status: null, rating: null, text: "" };
+    const note: Note = { status: null, rating: null, text: "", finished_on: null };
     const save = (change: NoteChange) => {
         Object.assign(note, change);
         if (!note.text.trim()) note.text = "";
@@ -87,7 +87,7 @@ test("a comment that was not saved and was rewritten in the notes dialog is not 
     expect(text.value).toBe("A long rewritten review");
     await user.click(panel.getByRole("radio", { name: "★★" }));
     await waitFor(() => expect(note.rating).toBe(2));
-    expect(note).toEqual({ status: null, rating: 2, text: "A long rewritten review" });
+    expect(note).toMatchObject({ status: null, rating: 2, text: "A long rewritten review" });
 });
 
 test("a status that was not saved and was changed by multi-selection is not sent in its old form after typing a comment", async () => {
@@ -102,7 +102,7 @@ test("a status that was not saved and was changed by multi-selection is not sent
     expect(checked("玩到一半")).toBe(true); // cjk-ok: zh-TW wording
     await user.type(text, "x");
     await sent(3);
-    expect(note).toEqual({ status: "playing", rating: null, text: "x" });
+    expect(note).toMatchObject({ status: "playing", rating: null, text: "x" });
 });
 
 test("a saved status is not sent again, even before the panel fetches its data again", async () => {
@@ -115,7 +115,7 @@ test("a saved status is not sent again, even before the panel fetches its data a
     await user.type(text, "x");
     await sent(3);
     expect(backend.actions()[2]).toMatchObject({ change: { text: "x" } });
-    expect(note).toEqual({ status: "playing", rating: null, text: "x" });
+    expect(note).toMatchObject({ status: "playing", rating: null, text: "x" });
     await refresh();
     expect(checked("玩到一半")).toBe(true); // cjk-ok: zh-TW wording
 });
@@ -148,7 +148,7 @@ test('picking "not set" for status or rating clears it', async () => {
         await sent(before + 1);
         expect(backend.actions().at(-1)).toMatchObject({ change: { [field]: null } });
     }
-    expect(note).toEqual({ status: null, rating: null, text: "" });
+    expect(note).toMatchObject({ status: null, rating: null, text: "" });
 });
 
 test("the last save succeeded and saving fails before the panel updates: the input stays after the update and is sent with the next change", async () => {
@@ -165,7 +165,7 @@ test("the last save succeeded and saving fails before the panel updates: the inp
     control.fail = false;
     await user.click(panel.getByRole("radio", { name: "★★" }));
     await sent(3);
-    expect(note).toEqual({ status: null, rating: 2, text: "AB" });
+    expect(note).toMatchObject({ status: null, rating: 2, text: "AB" });
 });
 
 test("changing the next field while the previous one is still saving: nothing is sent again, and the input stays if the previous one fails", async () => {
@@ -181,7 +181,7 @@ test("changing the next field while the previous one is still saving: nothing is
     await act(async () => release());
     await sent(2);
     expect(backend.actions()[1]).toMatchObject({ change: { rating: 2 } });
-    expect(note).toEqual({ status: null, rating: 2, text: "" });
+    expect(note).toMatchObject({ status: null, rating: 2, text: "" });
     await refresh();
     expect(text.value).toBe("Review");
 });
@@ -264,4 +264,90 @@ test("after a failed save with no further change, closing the panel does not res
     expect(screen.queryByRole("complementary")).toBeNull();
     await act(() => new Promise((done) => setTimeout(done, 50)));
     expect(backend.actions()).toHaveLength(1);
+});
+
+const DAY = "玩完日期"; // cjk-ok: zh-TW wording
+
+/** The panel of a game with that note; day is its finish date field. */
+async function openFinished(finished_on: string | null) {
+    const opened = await open();
+    opened.save({ status: "finished", finished_on });
+    await opened.refresh();
+    return { ...opened, day: opened.panel.getByLabelText<HTMLInputElement>(DAY) };
+}
+
+test("the finish date shows only for a finished game, and the back end fills it in", async () => {
+    const { user, save, sent, refresh, panel, backend } = await open();
+    expect(panel.queryByLabelText(DAY)).toBeNull();
+    await user.click(panel.getByRole("radio", { name: "玩完" })); // cjk-ok: zh-TW wording
+    await sent(1);
+    expect(backend.actions()[0]).toMatchObject({ change: { status: "finished" } });
+    expect(backend.actions()[0], "no date of its own").not.toHaveProperty("change.finished_on");
+    save({ finished_on: "2026-12-16" });
+    await refresh();
+    expect(panel.getByLabelText<HTMLInputElement>(DAY).value).toBe("2026-12-16");
+    await user.click(panel.getByRole("radio", { name: "玩到一半" })); // cjk-ok: zh-TW wording
+    expect(panel.queryByLabelText(DAY)).toBeNull();
+});
+
+test("a finish date is sent when its field is left or on Enter, and only a valid new one", async () => {
+    const { user, note, sent, backend, day } = await openFinished("2026-12-16");
+    /** Longer than the pause after which other fields send. */
+    const pause = () => act(() => new Promise((done) => setTimeout(done, 300)));
+    // Before 1970, the year still being typed, after today, and the same day again.
+    for (const bad of ["1969-12-31", "0002-05-03", "2026-12-17", "2026-12-16"]) {
+        fireEvent.change(day, { target: { value: bad } });
+        fireEvent.blur(day);
+        await pause();
+        expect(day.value, bad).toBe("2026-12-16");
+        expect(backend.actions(), bad).toEqual([]);
+    }
+    fireEvent.change(day, { target: { value: "2009-05-03" } });
+    await pause();
+    expect(backend.actions(), "still typing").toEqual([]);
+    fireEvent.blur(day);
+    await sent(1);
+    expect(note.finished_on).toBe("2009-05-03");
+    fireEvent.change(day, { target: { value: "2010-05-03" } });
+    act(() => day.focus());
+    await user.keyboard("{Enter}");
+    await sent(2);
+    expect(backend.actions()[1]).toMatchObject({ change: { finished_on: "2010-05-03" } });
+});
+
+test("a finish date being typed is saved when the panel closes", async () => {
+    const { user, note, sent, day, panel } = await openFinished(null);
+    expect(day.value).toBe("");
+    fireEvent.change(day, { target: { value: "2009-05-03" } });
+    fireEvent.click(panel.getByRole("button", { name: "關閉" })); // cjk-ok: zh-TW wording
+    await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+    await sent(1);
+    expect(note.finished_on).toBe("2009-05-03");
+    expect(user).toBeTruthy();
+});
+
+test("a finish date can be cleared with its button or by emptying the field", async () => {
+    const { user, note, save, sent, refresh, panel, day } = await openFinished("2026-12-16");
+    const clear = () => panel.queryByRole("button", { name: "清除日期" }); // cjk-ok: zh-TW wording
+    await user.click(clear() as HTMLElement);
+    await sent(1);
+    expect(note.finished_on).toBeNull();
+    expect(note.status).toBe("finished");
+    await refresh();
+    expect(day.value).toBe("");
+    expect(clear(), "nothing to clear").toBeNull();
+    save({ finished_on: "2026-12-10" });
+    await refresh();
+    fireEvent.change(day, { target: { value: "" } });
+    fireEvent.blur(day);
+    await sent(2);
+    expect(note.finished_on).toBeNull();
+});
+
+test("the note dialog does not know the finish date, so it does not show it", async () => {
+    const { user, dialog } = await open();
+    await user.dblClick(screen.getByRole("gridcell", { name: "Game 1" }));
+    await screen.findByRole("dialog");
+    await user.click(dialog().getByRole("radio", { name: "玩完" })); // cjk-ok: zh-TW wording
+    expect(dialog().queryByLabelText(DAY)).toBeNull();
 });

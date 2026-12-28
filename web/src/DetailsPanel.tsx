@@ -201,6 +201,7 @@ export function DetailsPanel({
                     edit={note}
                     version={details.version}
                     statuses={ui.statuses}
+                    today={ui.today}
                     run={run}
                 />
             ) : (

@@ -51,6 +51,9 @@ pub struct Settings {
     pub column_widths: HashMap<String, u16>,
     /// The codes of the columns left out of the table, which keep their widths; not part of a view.
     pub hidden_columns: Vec<String>,
+    /// The codes of the columns that are left out until the user shows them, and that the user
+    /// shows; not part of a view.
+    pub shown_columns: Vec<String>,
     /// The codes of the columns in the user's order, empty for the original order; not part of a
     /// view.
     pub column_order: Vec<String>,
@@ -211,11 +214,39 @@ impl Settings {
         self.column_widths = widths;
         self.hidden_columns.extend(folded.into_keys());
         self.hidden_columns = columns::clean_hidden(&self.hidden_columns);
+        self.shown_columns = columns::clean_shown(&self.shown_columns);
         self.column_order = columns::clean_order(&self.column_order);
     }
 
     pub fn column_shown(&self, id: &str) -> bool {
-        !self.hidden_columns.iter().any(|hidden| hidden == id)
+        let named = |list: &[String]| list.iter().any(|c| c == id);
+        if columns::hidden_at_first(id) {
+            named(&self.shown_columns)
+        } else {
+            !named(&self.hidden_columns)
+        }
+    }
+
+    /// Shows a column or leaves it out; one that can_hide does not allow is the caller's to refuse.
+    pub fn show_column(&mut self, id: &str, shown: bool) {
+        let at_first = columns::hidden_at_first(id);
+        // Only what differs from a new installation is kept.
+        let list = if at_first {
+            &mut self.shown_columns
+        } else {
+            &mut self.hidden_columns
+        };
+        list.retain(|c| c != id);
+        if shown == at_first {
+            list.push(id.to_string());
+        }
+    }
+
+    /// Shows the columns of a new installation, in their order; the widths stay.
+    pub fn reset_columns(&mut self) {
+        self.hidden_columns.clear();
+        self.shown_columns.clear();
+        self.column_order.clear();
     }
 
     /// Saves the current state as a view named name.
@@ -659,7 +690,7 @@ const OLD_DEFAULT_WIDTHS: [(&str, u16); 15] = [
 ];
 
 /// Columns added since widths are saved under ids; they never had an old title.
-const NEWER_COLUMNS: [&str; 2] = ["players", "my_tags"];
+const NEWER_COLUMNS: [&str; 3] = ["players", "my_tags", "finished_on"];
 
 /// Converts widths saved under the old column titles to column ids. Ids stay, and win over
 /// the old title of the same column; unknown keys are dropped.
@@ -1376,6 +1407,37 @@ mod tests {
         assert_eq!(order[..4], ["thumbnail", "name", "tags", "rating"]);
         assert_eq!(order.len(), columns::COLUMNS.len());
         assert_eq!(order.iter().filter(|id| *id == "tags").count(), 1);
+    }
+
+    /// A file from before the column says nothing about it, and one of now only that it is shown.
+    #[test]
+    fn a_column_hidden_at_first_is_shown_only_when_chosen() {
+        let load = |text: &str| {
+            let mut s: Settings = serde_json::from_str(text).unwrap();
+            s.clean_columns();
+            s
+        };
+        let mut s = load(r#"{"hidden_columns": ["tags", "finished_on"], "views": []}"#);
+        assert_eq!(s.hidden_columns, ["tags"]);
+        assert!(!s.column_shown("finished_on") && !s.column_shown("tags"));
+        assert!(s.column_shown("status"));
+        for _ in 0..2 {
+            s.show_column("finished_on", true);
+            s.show_column("tags", true);
+        }
+        assert!(s.column_shown("finished_on") && s.column_shown("tags"));
+        assert_eq!(s.shown_columns, ["finished_on"]);
+        assert!(s.hidden_columns.is_empty());
+        s = load(&serde_json::to_string(&s).unwrap());
+        assert!(s.column_shown("finished_on"));
+        s.show_column("status", false);
+        s.reset_columns();
+        assert!(!s.column_shown("finished_on") && s.column_shown("status"));
+        s.show_column("finished_on", true);
+        s.show_column("finished_on", false);
+        assert!(!s.column_shown("finished_on") && s.hidden_columns.is_empty());
+        let s = load(r#"{"shown_columns": ["x", "tags", "finished_on", "finished_on"]}"#);
+        assert_eq!(s.shown_columns, ["finished_on"]);
     }
 
     /// Versions before 1.0.0 saved the widths of all columns once one was dragged.

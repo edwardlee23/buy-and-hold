@@ -7,6 +7,7 @@ use super::columns::{
     ALL_FIELDS, can_hide, can_move, cell_index, column_label, direction_label, field_label,
     header_hint, in_order,
 };
+use super::data::now_secs;
 use super::format::{ReviewClass, cell_texts, price_hint, review_class, row_mark, score_share};
 use super::friends::FriendMenu;
 use super::menus::{
@@ -15,6 +16,7 @@ use super::menus::{
 };
 use super::my_tags::MyTag;
 use super::score_options::{addable_tags, preset_id, preset_label};
+use crate::days::local_day;
 use crate::filter::{
     FEATURE_OPTIONS, FilterContext, KeyNotRead, LANGUAGE_OPTIONS, Label, unavailable_note,
 };
@@ -199,6 +201,8 @@ pub struct Ui<'a> {
     languages: Vec<Item>,
     statuses: Vec<Status>,
     this_year: i32,
+    /// YYYY-MM-DD, in the local time zone; no game can be finished after it.
+    today: String,
     score: Score,
     progress: Option<String>,
     errors: Vec<String>,
@@ -224,8 +228,8 @@ pub struct Ui<'a> {
 #[derive(Serialize)]
 pub struct Row<'a> {
     id: u32,
-    /// The text of the 16 columns other than the thumbnail, always in the order of COLUMNS.
-    c: [String; 16],
+    /// The text of the 17 columns other than the thumbnail, always in the order of COLUMNS.
+    c: [String; 17],
     /// Thumbnail version; goes up by one after a new download.
     t: u32,
     /// The thumbnail download failed.
@@ -431,6 +435,7 @@ impl App {
                 })
                 .collect(),
             this_year: chrono::Datelike::year(&chrono::Local::now()),
+            today: local_day(now_secs()).to_string(),
             score: self.score_view(),
             progress: self
                 .progress
@@ -630,23 +635,24 @@ mod tests {
             assert_eq!(
                 columns,
                 [
-                    ("thumbnail", "縮圖"),     // cjk-ok: zh-TW wording
-                    ("name", "名稱"),          // cjk-ok: zh-TW wording
-                    ("score", "分數"),         // cjk-ok: zh-TW wording
-                    ("tags", "標籤"),          // cjk-ok: zh-TW wording
-                    ("rating", "評價"),        // cjk-ok: zh-TW wording
-                    ("players", "線上人數"),   // cjk-ok: zh-TW wording
-                    ("updated", "最近更新"),   // cjk-ok: zh-TW wording
-                    ("released", "發行日"),    // cjk-ok: zh-TW wording
-                    ("playtime", "時數"),      // cjk-ok: zh-TW wording
-                    ("recent", "近 30 天"),    // cjk-ok: zh-TW wording
-                    ("last_played", "最後玩"), // cjk-ok: zh-TW wording
-                    ("achievements", "成就"),  // cjk-ok: zh-TW wording
-                    ("status", "狀態"),        // cjk-ok: zh-TW wording
-                    ("my_rating", "自評"),     // cjk-ok: zh-TW wording
-                    ("my_tags", "自訂標籤"),   // cjk-ok: zh-TW wording
-                    ("price", "價格"),         // cjk-ok: zh-TW wording
-                    ("discount", "折扣"),      // cjk-ok: zh-TW wording
+                    ("thumbnail", "縮圖"),       // cjk-ok: zh-TW wording
+                    ("name", "名稱"),            // cjk-ok: zh-TW wording
+                    ("score", "分數"),           // cjk-ok: zh-TW wording
+                    ("tags", "標籤"),            // cjk-ok: zh-TW wording
+                    ("rating", "評價"),          // cjk-ok: zh-TW wording
+                    ("players", "線上人數"),     // cjk-ok: zh-TW wording
+                    ("updated", "最近更新"),     // cjk-ok: zh-TW wording
+                    ("released", "發行日"),      // cjk-ok: zh-TW wording
+                    ("playtime", "時數"),        // cjk-ok: zh-TW wording
+                    ("recent", "近 30 天"),      // cjk-ok: zh-TW wording
+                    ("last_played", "最後玩"),   // cjk-ok: zh-TW wording
+                    ("achievements", "成就"),    // cjk-ok: zh-TW wording
+                    ("status", "狀態"),          // cjk-ok: zh-TW wording
+                    ("finished_on", "玩完日期"), // cjk-ok: zh-TW wording
+                    ("my_rating", "自評"),       // cjk-ok: zh-TW wording
+                    ("my_tags", "自訂標籤"),     // cjk-ok: zh-TW wording
+                    ("price", "價格"),           // cjk-ok: zh-TW wording
+                    ("discount", "折扣"),        // cjk-ok: zh-TW wording
                 ]
             );
         });
@@ -665,7 +671,7 @@ mod tests {
         assert_eq!(rows(&app), before);
         let json = ui(&app);
         let columns = json["columns"].as_array().unwrap();
-        assert_eq!(columns.len(), 17);
+        assert_eq!(columns.len(), 18);
         let about = |i: usize| {
             let c = &columns[i];
             let can = ["can_hide", "can_move_up", "can_move_down"].map(|k| c[k] == true);
@@ -680,9 +686,10 @@ mod tests {
         let null = serde_json::Value::Null;
         assert_eq!(about(0), ("thumbnail", &null, true, [false; 3]));
         assert_eq!(about(1), ("name", &cell(0), true, [false; 3]));
-        assert_eq!(about(2), ("discount", &cell(15), true, [true, false, true]));
+        assert_eq!(about(2), ("discount", &cell(16), true, [true, false, true]));
         assert_eq!(about(3), ("score", &cell(1), false, [true; 3]));
-        assert_eq!(about(16), ("price", &cell(14), true, [true, true, false]));
+        assert_eq!(about(14), ("finished_on", &cell(12), false, [true; 3]));
+        assert_eq!(about(17), ("price", &cell(15), true, [true, true, false]));
     }
 
     #[test]

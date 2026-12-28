@@ -10,6 +10,7 @@ use serde::Serialize;
 use super::App;
 use super::data::now_secs;
 use super::undo::What;
+use crate::days::{FIRST_DAY, local_day};
 use crate::env::APP_ID;
 use crate::files::{self, is_taken};
 use crate::my_tags::TagMap;
@@ -233,6 +234,13 @@ impl App {
             self.push_error(t!("notes.bad_rating", max = RATING_MAX));
             return false;
         }
+        let days = FIRST_DAY..=local_day(now_secs());
+        if let Some(Some(day)) = change.finished_on
+            && !days.contains(&day)
+        {
+            self.push_error(t!("notes.bad_finish_day", first = FIRST_DAY));
+            return false;
+        }
         let result = self.store_for(account).and_then(|store| {
             store
                 .change(account, ids, &change, now_secs())
@@ -264,6 +272,7 @@ impl App {
             status: Some(note.status),
             rating: Some(note.rating),
             text: Some(Some(note.text)),
+            finished_on: Some(note.finished_on),
             ..NoteChange::default()
         };
         self.change_notes(account, &[appid], change, None)
@@ -321,6 +330,7 @@ pub(super) mod tests {
             status: Some(NoteStatus::Finished),
             rating: Some(4),
             text: "Great ending".into(),
+            finished_on: None,
         }
     }
 
@@ -436,6 +446,7 @@ pub(super) mod tests {
             status,
             rating,
             text: text.into(),
+            finished_on: None,
         };
         let want = Some(NoteStatus::Want);
         // (fields to change, result for 1, result for 2); 1 had all three fields, 2 had no note.
@@ -469,6 +480,45 @@ pub(super) mod tests {
         }
         assert_eq!(stored(&app, 1).len(), 1, "emptied means deleted");
         assert!(app.errors.lines().is_empty());
+    }
+
+    /// A day that cannot be is refused, and the one that the game has stays.
+    #[test]
+    fn a_finish_day_is_from_1970_to_today() {
+        let (mut app, _jobs, _ev) = app();
+        app.load_notes();
+        app.rebuild_all(false);
+        let today = local_day(now_secs());
+        assert!(bulk(
+            &mut app,
+            1,
+            &[1, 2],
+            serde_json::json!({"status": "finished"})
+        ));
+        assert_eq!(row_note(&app, 2).finished_day(), Some(today));
+        for day in [today.succ_opt().unwrap(), FIRST_DAY.pred_opt().unwrap()] {
+            app.errors = Default::default();
+            let change = serde_json::json!({"rating": 1, "finished_on": day.to_string()});
+            assert!(!bulk(&mut app, 1, &[1], change));
+            assert_eq!(
+                app.errors.lines(),
+                ["The finish date has to be from 1970-01-01 to today, so it was not saved"]
+            );
+            let note = row_note(&app, 1);
+            assert_eq!((note.rating, note.finished_on), (None, Some(today)));
+        }
+        for day in [FIRST_DAY, today] {
+            let change = serde_json::json!({"finished_on": day.to_string()});
+            assert!(bulk(&mut app, 1, &[1], change));
+            assert_eq!(row_note(&app, 1).finished_day(), Some(day));
+        }
+        assert!(bulk(
+            &mut app,
+            1,
+            &[1],
+            serde_json::json!({"finished_on": null})
+        ));
+        assert_eq!(row_note(&app, 1).finished_day(), None);
     }
 
     /// The edit window and the details panel send only the changed fields.

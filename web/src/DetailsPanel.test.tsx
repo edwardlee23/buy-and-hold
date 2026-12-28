@@ -8,7 +8,7 @@ test("clearing all of the notes", async () => {
     const { backend, user } = await start();
     backend.replies.get_details = () => {
         const d = sampleDetails(1);
-        if (d.note) d.note.note = { status: "want", rating: 3, text: "Fun" };
+        if (d.note) d.note.note = { status: "want", rating: 3, text: "Fun", finished_on: null };
         return d;
     };
     await user.click(screen.getByRole("gridcell", { name: "Game 1" }));
@@ -20,7 +20,7 @@ test("clearing all of the notes", async () => {
                 type: "save_note",
                 account: 1,
                 id: 1,
-                change: { status: null, rating: null, text: "" },
+                change: { status: null, rating: null, text: "", finished_on: null },
                 editor: expect.any(Number),
             },
         ]),

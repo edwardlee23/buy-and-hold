@@ -139,6 +139,9 @@ input[type="radio"] {
 
 input[type="number"] {
     width: 100px;
+}
+
+:is(input[type="number"], input[type="date"]) {
     margin: 0 4px;
 }
 
@@ -1106,6 +1109,22 @@ form {
 
 .top li > span:last-child {
     text-align: right;
+}
+
+.finished {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.finished li {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.finished li > span:last-child {
+    white-space: nowrap;
 }
 
 th,

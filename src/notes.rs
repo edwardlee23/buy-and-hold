@@ -9,9 +9,11 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension, Transaction};
+use chrono::NaiveDate;
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::days::{FIRST_DAY, local_day, optional_day_text, parse_day};
 use crate::my_tags::{self, TagMap, TagRow};
 use crate::region::Region;
 use crate::t;
@@ -83,7 +85,7 @@ impl NoteStatus {
     }
 }
 
-/// The note of one game; when none of the three is set, it is the same as no note.
+/// The note of one game; without a status, rating or remark it is the same as no note.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Note {
     pub status: Option<NoteStatus>,
@@ -91,12 +93,22 @@ pub struct Note {
     pub rating: Option<u8>,
     /// Remark; an empty string means none.
     pub text: String,
+    /// The day the game was finished. It outlives a change of status, so that a mistake costs
+    /// nothing; finished_day is what to show and count.
+    #[serde(default, with = "optional_day_text")]
+    pub finished_on: Option<NaiveDate>,
 }
 
 impl Note {
-    /// No status or rating, and the remark is only blanks.
+    /// No status or rating, and the remark is only blanks. A day alone is not shown anywhere.
     pub fn is_empty(&self) -> bool {
         self.status.is_none() && self.rating.is_none() && self.text.trim().is_empty()
+    }
+
+    /// The day the game was finished, only while its status says that it is.
+    pub fn finished_day(&self) -> Option<NaiveDate> {
+        self.finished_on
+            .filter(|_| self.status == Some(NoteStatus::Finished))
     }
 }
 
@@ -112,6 +124,8 @@ pub struct NoteChange {
     pub rating: Option<Option<u8>>,
     #[serde(default, deserialize_with = "present")]
     pub text: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present_day")]
+    pub finished_on: Option<Option<NaiveDate>>,
     #[serde(default)]
     pub add_tags: Vec<String>,
     #[serde(default)]
@@ -126,6 +140,10 @@ where
     D: Deserializer<'de>,
 {
     T::deserialize(d).map(Some)
+}
+
+fn present_day<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<NaiveDate>>, D::Error> {
+    optional_day_text::deserialize(d).map(Some)
 }
 
 /// Highest rating.
@@ -175,6 +193,13 @@ struct ExportEntry {
     rating: Option<u8>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     note: String,
+    /// Up to 1.5.0 there was none; those versions ignore it.
+    #[serde(
+        default,
+        with = "optional_day_text",
+        skip_serializing_if = "Option::is_none"
+    )]
+    finished_on: Option<NaiveDate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     updated_at: Option<i64>,
 }
@@ -192,16 +217,25 @@ pub struct NoteRow {
     #[serde(deserialize_with = "Option::deserialize")]
     pub rating: Option<u8>,
     pub note: String,
+    /// Backups from before there was a day have none, and only a backup with a day has the field:
+    /// older versions refuse a field that they do not know.
+    #[serde(
+        default,
+        with = "optional_day_text",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub finished_on: Option<NaiveDate>,
     pub updated_at: i64,
 }
 
 /// The content of a row as it is stored, with what this version does not know (a status of a newer
-/// version), so an edit can leave it alone.
+/// version, a day in another form), so an edit can leave it alone.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Content {
     status: Option<String>,
     rating: Option<i64>,
     text: Option<String>,
+    finished_on: Option<String>,
 }
 
 /// A row as it is stored.
@@ -214,13 +248,15 @@ pub struct Stored {
 impl Row for Stored {
     fn read(conn: &Connection, account: u32) -> rusqlite::Result<Rows<Stored>> {
         conn.prepare(
-            "SELECT appid, status, rating, note, updated_at FROM notes WHERE accountid = ?1",
+            "SELECT appid, status, rating, note, updated_at, finished_on FROM notes
+             WHERE accountid = ?1",
         )?
         .query_map([account], |r| {
             let content = Content {
                 status: r.get(1)?,
                 rating: r.get(2)?,
                 text: r.get(3)?,
+                finished_on: r.get(5)?,
             };
             let updated_at = r.get(4)?;
             Ok((
@@ -260,13 +296,14 @@ fn row_key(appid: u32) -> Key {
 }
 
 impl Content {
-    /// What this version knows of it. A status it does not know and a rating outside 1–5 count as
-    /// not set.
+    /// What this version knows of it. A status it does not know, a rating outside 1–5 and a day
+    /// that valid_day refuses count as not set.
     fn note(&self) -> Note {
         Note {
             status: self.status.as_deref().and_then(NoteStatus::parse),
             rating: valid_rating(self.rating),
             text: self.text.clone().unwrap_or_default(),
+            finished_on: valid_day(self.finished_on.as_deref()),
         }
     }
 
@@ -282,6 +319,7 @@ impl From<&Note> for Content {
             status: note.status.map(|s| s.as_str().to_string()),
             rating: valid_rating(note.rating.map(i64::from)).map(i64::from),
             text: some_text(&note.text),
+            finished_on: note.finished_on.map(|d| d.to_string()),
         }
     }
 }
@@ -291,14 +329,27 @@ fn some_text(text: &str) -> Option<String> {
     (!text.trim().is_empty()).then(|| text.to_string())
 }
 
+/// The day of a stored text. None for one that is no day, or before the days a user can give.
+fn valid_day(text: Option<&str>) -> Option<NaiveDate> {
+    text.and_then(parse_day).filter(|d| *d >= FIRST_DAY)
+}
+
 impl NoteRow {
     pub fn is_empty(&self) -> bool {
+        self.shows_nothing() && self.finished_on.is_none()
+    }
+
+    /// As Note::is_empty: at most a day, which the note keeps for when it is finished again.
+    fn shows_nothing(&self) -> bool {
         self.status.is_none() && self.rating.is_none() && self.note.trim().is_empty()
     }
 }
 
 /// A version of the app only makes the tables it knows and leaves the others alone, so new data gets
-/// a table of its own: the versions before it still open the file and keep that data.
+/// a table of its own: the versions before it still open the file and keep that data. What belongs
+/// to a note, and is replaced together with it, is a column that may be NULL instead: older versions
+/// name the columns that they write, so theirs leave it as it is (only when they delete the whole
+/// row is it lost). add_finish_day gives it to files from before it.
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS notes (
     accountid INTEGER NOT NULL,
     appid INTEGER NOT NULL,
@@ -306,6 +357,7 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS notes (
     rating INTEGER NULL,
     note TEXT NULL,
     updated_at INTEGER NOT NULL,
+    finished_on TEXT NULL,
     PRIMARY KEY (accountid, appid)
 );
 CREATE TABLE IF NOT EXISTS my_tags (
@@ -326,6 +378,38 @@ CREATE TABLE IF NOT EXISTS price_targets (
     PRIMARY KEY (accountid, appid, region)
 );";
 
+/// Gives the notes table of a file up to 1.5.0 the day a game was finished. One transaction, so the
+/// file stays as it was on an error, and two copies of the app do not add it twice.
+fn add_finish_day(conn: &mut Connection) -> rusqlite::Result<()> {
+    if has_finish_day(conn)? {
+        return Ok(());
+    }
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if !has_finish_day(&tx)? {
+        tx.execute_batch("ALTER TABLE notes ADD COLUMN finished_on TEXT NULL")?;
+    }
+    tx.commit()
+}
+
+fn has_finish_day(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.prepare("SELECT 1 FROM pragma_table_info('notes') WHERE name = 'finished_on'")?
+        .exists([])
+}
+
+/// The same for a reader, which cannot change the file: a view of its own connection, in memory,
+/// stands before the table, so every query finds the column.
+fn show_finish_day(conn: &Connection) -> rusqlite::Result<()> {
+    if has_finish_day(conn)? {
+        return Ok(());
+    }
+    conn.execute_batch(
+        "PRAGMA temp_store = MEMORY;
+         CREATE TEMP VIEW notes AS
+            SELECT accountid, appid, status, rating, note, updated_at, NULL AS finished_on
+            FROM main.notes;",
+    )
+}
+
 /// The error of a write to the file as a message.
 fn text(e: rusqlite::Error) -> String {
     e.to_string()
@@ -342,7 +426,9 @@ impl NotesStore {
     /// Opens (and if needed creates) the file; returns a `DatabaseCorrupt` error when the content
     /// is corrupt.
     pub fn open(path: &Path) -> rusqlite::Result<NotesStore> {
-        userdb::open(path, SCHEMA).map(NotesStore::with)
+        let mut conn = userdb::open(path, SCHEMA)?;
+        add_finish_day(&mut conn)?;
+        Ok(NotesStore::with(conn))
     }
 
     pub fn open_in_memory() -> rusqlite::Result<NotesStore> {
@@ -367,6 +453,7 @@ impl NotesStore {
         }
         let opened = userdb::open_read_only(path).and_then(|(conn, leftovers)| {
             userdb::quick_check(&conn)?;
+            show_finish_day(&conn)?;
             Ok(NotesStore {
                 conn,
                 _leftovers: Some(leftovers),
@@ -390,7 +477,12 @@ impl NotesStore {
     /// Opens the notes file; a damaged file is backed up before a new one is made (see userdb).
     /// None means notes cannot be used this time.
     pub fn open_or_recover(path: &Path, now: i64) -> (Option<NotesStore>, Vec<String>) {
-        let (conn, mut errors) = userdb::open_or_recover(path, now, SCHEMA, UserData::Notes);
+        let (mut conn, mut errors) = userdb::open_or_recover(path, now, SCHEMA, UserData::Notes);
+        if let Some(Err(e)) = conn.as_mut().map(add_finish_day) {
+            // Not used without the column: a day could not be saved.
+            errors.push(UserData::Notes.not_opened(&e));
+            return (None, errors);
+        }
         let store = conn.map(NotesStore::with);
         errors.extend(store.iter().flat_map(NotesStore::left_out));
         (store, errors)
@@ -438,7 +530,7 @@ impl NotesStore {
         load(&self.conn, accountid)
     }
 
-    /// Saves the whole note of one game (in a transaction); when all three are cleared, the row is
+    /// Saves the whole note of one game (in a transaction); when everything is cleared, the row is
     /// deleted. The program only changes fields, with change.
     #[cfg(test)]
     pub fn set(
@@ -457,6 +549,8 @@ impl NotesStore {
     /// fails nothing changes.
     /// Only the given fields are written, so a status this version does not know stays until the
     /// user picks another or clears it.
+    /// A game that becomes finished gets the day of now, unless it has a day or the change gives
+    /// one (or none). One that is finished already gets no day: when that was is not known.
     /// Rows whose content did not change are not written; the others get a later time than before.
     /// The caller checks that a rating is within 1–5. Returns all notes and tags of this account
     /// after the change, and what it replaced.
@@ -474,12 +568,19 @@ impl NotesStore {
                 let mut new = old.clone();
                 if let Some(status) = change.status {
                     new.status = status.map(|s| s.as_str().to_string());
+                    let finished = status == Some(NoteStatus::Finished) && new.status != old.status;
+                    if finished && new.note().finished_on.is_none() {
+                        new.finished_on = Some(local_day(now).to_string());
+                    }
                 }
                 if let Some(rating) = change.rating {
                     new.rating = rating.map(i64::from);
                 }
                 if let Some(text) = &change.text {
                     new.text = text.as_deref().and_then(some_text);
+                }
+                if let Some(day) = change.finished_on {
+                    new.finished_on = day.map(|d| d.to_string());
                 }
                 if new != old {
                     let at = row.map_or(now, |r| later(now, r.updated_at));
@@ -584,12 +685,15 @@ impl NotesStore {
         })
         .collect();
         let notes = (self.all().map_err(text)?.into_iter())
-            .filter(|n| n.account == accountid)
+            // An older version takes an entry with only a day for an empty one, which deletes the
+            // note that the game has there.
+            .filter(|n| n.account == accountid && !n.shows_nothing())
             .map(|n| ExportEntry {
                 appid: n.appid,
                 status: n.status,
                 rating: n.rating,
                 note: n.note,
+                finished_on: n.finished_on,
                 updated_at: Some(n.updated_at),
             })
             .collect();
@@ -604,8 +708,9 @@ impl NotesStore {
     /// Imports into one account: the games in the file are overwritten, the others left alone. The
     /// whole batch is one transaction; if any row is wrong or a game is there twice, nothing is
     /// imported. Its tags are added and none is removed. A status that this version does not know
-    /// stays when the file has none for the game, as an export leaves it out; an entry without any
-    /// content still deletes the note.
+    /// stays when the file has none for the game, as an export leaves it out, and so does the day a
+    /// game was finished, which older versions do not export; an entry without any content still
+    /// deletes the note.
     /// Returns the number of notes imported, without the entries that have no content, and the
     /// number of games with tags in the file.
     pub fn import_json(
@@ -629,6 +734,10 @@ impl NotesStore {
                 appid = bad.appid,
                 max = RATING_MAX
             ));
+        }
+        let early = |n: &ExportEntry| n.finished_on.filter(|d| *d < FIRST_DAY);
+        if let Some((appid, day)) = (file.notes.iter()).find_map(|n| Some((n.appid, early(n)?))) {
+            return Err(t!("notes.import.bad_day", appid = appid, date = day));
         }
         let mut seen = HashSet::new();
         if let Some(repeated) = file.notes.iter().find(|n| !seen.insert(n.appid)) {
@@ -655,6 +764,7 @@ impl NotesStore {
                 status: n.status,
                 rating: n.rating,
                 text: n.note.clone(),
+                finished_on: n.finished_on,
             };
             imported += usize::from(!note.is_empty());
             let at = match n.updated_at {
@@ -662,10 +772,12 @@ impl NotesStore {
                 None => edit_time(&tx, accountid, n.appid, now),
             };
             let mut row = Content::from(&note);
-            if row.status.is_none() && !note.is_empty() {
-                // The export left it out.
-                row.status =
-                    (old.remove(&row_key(n.appid))).and_then(|r| r.content.unknown_status());
+            if !note.is_empty()
+                && let Some(Stored { content, .. }) = old.remove(&row_key(n.appid))
+            {
+                // What the export left out.
+                row.finished_on = row.finished_on.or_else(|| content.finished_on.clone());
+                row.status = row.status.or_else(|| content.unknown_status());
             }
             at.and_then(|at| put(&tx, accountid, n.appid, &row, at))
                 .map_err(text)?;
@@ -677,11 +789,11 @@ impl NotesStore {
 }
 
 impl NotesStore {
-    /// The notes of all accounts, sorted by account and appid. A status it does not know and a
-    /// rating outside 1–5 count as not set.
+    /// The notes of all accounts, sorted by account and appid, with those that have only a day. What
+    /// this version does not know counts as not set.
     pub fn all(&self) -> rusqlite::Result<Vec<NoteRow>> {
         let mut stmt = self.conn.prepare(
-            "SELECT accountid, appid, status, rating, note, updated_at FROM notes
+            "SELECT accountid, appid, status, rating, note, updated_at, finished_on FROM notes
              ORDER BY accountid, appid",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -692,6 +804,7 @@ impl NotesStore {
                 status: status.as_deref().and_then(NoteStatus::parse),
                 rating: valid_rating(r.get(3)?),
                 note: r.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                finished_on: valid_day(r.get::<_, Option<String>>(6)?.as_deref()),
                 updated_at: r.get(5)?,
             })
         })?;
@@ -720,11 +833,12 @@ impl NotesStore {
     ) -> rusqlite::Result<Transaction<'_>> {
         let tx = self.conn.transaction()?;
         let mut stmt = tx.prepare(
-            "INSERT INTO notes (accountid, appid, status, rating, note, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO notes (accountid, appid, status, rating, note, updated_at, finished_on)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT(accountid, appid) DO UPDATE SET
                 status = excluded.status, rating = excluded.rating,
-                note = excluded.note, updated_at = excluded.updated_at
+                note = excluded.note, updated_at = excluded.updated_at,
+                finished_on = excluded.finished_on
              WHERE excluded.updated_at > notes.updated_at",
         )?;
         for r in rows {
@@ -735,6 +849,7 @@ impl NotesStore {
                 r.rating,
                 (!r.note.trim().is_empty()).then_some(r.note.as_str()),
                 r.updated_at,
+                r.finished_on.map(|d| d.to_string()),
             ))?;
         }
         drop(stmt);
@@ -779,13 +894,22 @@ fn put(
         return Ok(());
     }
     conn.prepare_cached(
-        "INSERT INTO notes (accountid, appid, status, rating, note, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        "INSERT INTO notes (accountid, appid, status, rating, note, updated_at, finished_on)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT(accountid, appid) DO UPDATE SET
             status = excluded.status, rating = excluded.rating,
-            note = excluded.note, updated_at = excluded.updated_at",
+            note = excluded.note, updated_at = excluded.updated_at,
+            finished_on = excluded.finished_on",
     )?
-    .execute((accountid, appid, &row.status, row.rating, &row.text, at))?;
+    .execute((
+        accountid,
+        appid,
+        &row.status,
+        row.rating,
+        &row.text,
+        at,
+        &row.finished_on,
+    ))?;
     Ok(())
 }
 
@@ -808,6 +932,7 @@ mod tests {
             status,
             rating,
             text: text.into(),
+            finished_on: None,
         }
     }
 
@@ -897,14 +1022,18 @@ mod tests {
     fn unknown_status_and_bad_rating_read_as_unset() {
         let s = NotesStore::open_in_memory().unwrap();
         s.conn
-            .execute("INSERT INTO notes VALUES (1, 10, 'someday', 9, 'n', 1)", [])
+            .execute_batch(
+                "INSERT INTO notes (accountid, appid, status, rating, note, updated_at)
+                 VALUES (1, 10, 'someday', 9, 'n', 1)",
+            )
             .unwrap();
         assert_eq!(s.load(1).unwrap()[&10], note(None, None, "n"));
     }
 
     /// Games 10 (only a status) and 11 (also a remark) with a status of a newer version, and 12
     /// with one that is known.
-    const NEWER: &str = "INSERT INTO notes VALUES
+    const NEWER: &str = "INSERT INTO notes
+        (accountid, appid, status, rating, note, updated_at) VALUES
         (1, 10, 'someday', NULL, NULL, 1), (1, 11, 'someday', NULL, 'n', 1),
         (1, 12, 'want', NULL, NULL, 1)";
 
@@ -1295,6 +1424,358 @@ mod tests {
         assert_eq!(
             en[4],
             "A tag of appid 10 cannot be used: a tag needs a name"
+        );
+    }
+
+    /// notes.sqlite as 1.5.0 makes it, with a note for each of three games.
+    const OLD_FILE: &str = "CREATE TABLE notes (
+            accountid INTEGER NOT NULL, appid INTEGER NOT NULL, status TEXT NULL,
+            rating INTEGER NULL, note TEXT NULL, updated_at INTEGER NOT NULL,
+            PRIMARY KEY (accountid, appid));
+        INSERT INTO notes VALUES (1, 10, 'finished', 4, 'great ending', 1),
+            (1, 11, 'want', NULL, NULL, 2), (2, 10, 'someday', NULL, 'n', 3);";
+
+    fn old_file(tag: &str) -> (PathBuf, PathBuf) {
+        let dir = temp_dir(tag);
+        let path = dir.join("notes.sqlite");
+        let conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        conn.execute_batch(OLD_FILE).unwrap();
+        (dir, path)
+    }
+
+    fn day(text: &str) -> NaiveDate {
+        text.parse().unwrap()
+    }
+
+    /// The Unix seconds of a local time.
+    fn at(text: &str) -> i64 {
+        let time: chrono::NaiveDateTime = text.parse().unwrap();
+        let local = time.and_local_timezone(chrono::Local);
+        local.earliest().unwrap().timestamp()
+    }
+
+    fn set_status(status: impl Into<Option<NoteStatus>>) -> NoteChange {
+        NoteChange {
+            status: Some(status.into()),
+            ..NoteChange::default()
+        }
+    }
+
+    fn set_day(day: Option<NaiveDate>) -> NoteChange {
+        NoteChange {
+            finished_on: Some(day),
+            ..NoteChange::default()
+        }
+    }
+
+    fn stored_day(s: &NotesStore, appid: u32) -> Option<String> {
+        let sql = "SELECT finished_on FROM notes WHERE accountid = 1 AND appid = ?1";
+        s.conn.query_row(sql, [appid], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn a_file_from_before_finish_days_keeps_every_note() {
+        let (dir, path) = old_file("old");
+        let want = NoteMap::from([
+            (
+                10,
+                note(Some(NoteStatus::Finished), Some(4), "great ending"),
+            ),
+            (11, note(Some(NoteStatus::Want), None, "")),
+        ]);
+        let before = std::fs::read(&path).unwrap();
+        // A reader cannot add the column.
+        let (s, problems) = NotesStore::open_read_only(&path);
+        let s = s.unwrap();
+        assert_eq!(problems.len(), 1, "only the unknown status: {problems:?}");
+        assert_eq!(s.load(1).unwrap(), want);
+        let rows = s.all().unwrap();
+        assert_eq!(rows.len(), 3);
+        assert!(s.export_json(1).is_ok());
+        drop(s);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        // The day of a game that was finished already is not guessed.
+        for _ in 0..2 {
+            let (s, problems) = NotesStore::open_or_recover(&path, 5);
+            let s = s.unwrap();
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert_eq!(s.load(1).unwrap(), want);
+            assert_eq!(s.all().unwrap(), rows);
+            assert_eq!(s.unknown_statuses().unwrap(), 1);
+            assert_eq!(stored_day(&s, 10), None);
+        }
+        let mut s = NotesStore::open(&path).unwrap();
+        s.change(1, &[10], &set_day(Some(day("2019-05-06"))), 9)
+            .unwrap();
+        drop(s);
+        let (s, _) = NotesStore::open_read_only(&path);
+        let finished = s.unwrap().load(1).unwrap()[&10].finished_day();
+        assert_eq!(finished, Some(day("2019-05-06")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Another program has the file locked: it is neither changed nor taken for a damaged one, and
+    /// opens the next time.
+    #[test]
+    fn a_file_that_cannot_get_the_day_stays_as_it_is() {
+        let (dir, path) = old_file("not-converted");
+        // The other tables are there, so nothing but the column has to be written.
+        let schema = SCHEMA.replace("    finished_on TEXT NULL,\n", "");
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch(&schema).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let (s, problems) = NotesStore::open_or_recover(&path, 5);
+        assert!(s.is_none());
+        assert!(
+            problems.len() == 1 && problems[0].contains("locked"),
+            "{problems:?}"
+        );
+        other.execute_batch("ROLLBACK").unwrap();
+        let notes: i64 = other
+            .query_row("SELECT COUNT(*) FROM notes", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(notes, 3);
+        drop(other);
+        assert!(!dir.join("notes.sqlite.5.bak").exists());
+        let s = NotesStore::open(&path).unwrap();
+        assert_eq!(s.load(1).unwrap().len(), 2);
+        drop(s);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The statements of 1.5.0, which names its columns: it neither fails nor clears the day.
+    #[test]
+    fn an_older_version_writes_to_the_new_file_and_keeps_the_day() {
+        let mut s = NotesStore::open_in_memory().unwrap();
+        s.change(
+            1,
+            &[10],
+            &set_status(NoteStatus::Finished),
+            at("2026-03-04T12:00:00"),
+        )
+        .unwrap();
+        let write = "INSERT INTO notes (accountid, appid, status, rating, note, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(accountid, appid) DO UPDATE SET
+                status = excluded.status, rating = excluded.rating,
+                note = excluded.note, updated_at = excluded.updated_at";
+        for appid in [10, 11] {
+            let row = (1, appid, "finished", 5, "edited", 9_000_000_000_i64);
+            s.conn.execute(write, row).unwrap();
+        }
+        let notes = s.load(1).unwrap();
+        assert_eq!(notes[&10].text, "edited");
+        assert_eq!(notes[&10].finished_on, Some(day("2026-03-04")));
+        assert_eq!(notes[&11].finished_on, None);
+    }
+
+    #[test]
+    fn finishing_a_game_records_the_day_once() {
+        let mut s = NotesStore::open_in_memory().unwrap();
+        let mut change = |change: &NoteChange, time: &str| {
+            let (notes, ..) = s.change(1, &[10], change, at(time)).unwrap();
+            assert_eq!(notes, s.load(1).unwrap());
+            notes.get(&10).cloned().unwrap_or_default()
+        };
+        let first = Some(day("2026-03-04"));
+        let n = change(&set_status(NoteStatus::Finished), "2026-03-04T12:00:00");
+        assert_eq!((n.finished_on, n.finished_day()), (first, first));
+        // Any other status keeps it, but it is not a finished game's day.
+        for status in [Some(NoteStatus::Playing), Some(NoteStatus::Abandoned)] {
+            let n = change(&set_status(status), "2026-03-05T12:00:00");
+            assert_eq!((n.finished_on, n.finished_day()), (first, None));
+        }
+        assert_eq!(
+            change(&set_status(None), "2026-03-05T12:00:00"),
+            Note::default()
+        );
+        let n = change(&set_status(NoteStatus::Finished), "2026-03-06T12:00:00");
+        assert_eq!(n.finished_day(), first);
+        // Another day, and none: a game that is finished already gets no day by itself.
+        let other = Some(day("2011-11-11"));
+        assert_eq!(
+            change(&set_day(other), "2026-03-07T12:00:00").finished_day(),
+            other
+        );
+        for c in [
+            set_day(None),
+            set_status(NoteStatus::Finished),
+            set_text("a remark"),
+        ] {
+            assert_eq!(change(&c, "2026-03-08T12:00:00").finished_on, None);
+        }
+        // Both at once: the day given counts, also when it is none.
+        for given in [other, None] {
+            change(&set_status(NoteStatus::Want), "2026-03-09T12:00:00");
+            let both = NoteChange {
+                finished_on: Some(given),
+                ..set_status(NoteStatus::Finished)
+            };
+            assert_eq!(change(&both, "2026-03-09T12:00:00").finished_on, given);
+            change(&set_day(None), "2026-03-09T12:00:00");
+        }
+    }
+
+    #[test]
+    fn several_games_finished_at_once_keep_the_days_they_have() {
+        let mut s = NotesStore::open_in_memory().unwrap();
+        s.set(1, 11, &note(Some(NoteStatus::Finished), None, ""), 1)
+            .unwrap();
+        s.change(1, &[12], &set_day(Some(day("2001-02-03"))), 1)
+            .unwrap();
+        let ids = [10, 11, 12];
+        let (notes, _, replaced) = s
+            .change(
+                1,
+                &ids,
+                &set_status(NoteStatus::Finished),
+                at("2026-03-04T12:00:00"),
+            )
+            .unwrap();
+        assert_eq!(
+            ids.map(|id| notes[&id].finished_day()),
+            [Some(day("2026-03-04")), None, Some(day("2001-02-03"))],
+            "new; finished before there were days; with a day"
+        );
+        // Undo gives back what there was, a day alone included.
+        s.undo(&replaced, at("2026-03-05T12:00:00")).unwrap();
+        assert_eq!(s.load(1).unwrap().into_keys().collect::<Vec<_>>(), [11]);
+        assert_eq!(stored_day(&s, 12), Some("2001-02-03".into()));
+    }
+
+    #[test]
+    fn the_day_is_the_local_one() {
+        let mut s = NotesStore::open_in_memory().unwrap();
+        for (appid, time, want) in [
+            (1, "2026-07-31T23:59:59", "2026-07-31"),
+            (2, "2026-08-01T00:00:00", "2026-08-01"),
+        ] {
+            let (notes, ..) = s
+                .change(1, &[appid], &set_status(NoteStatus::Finished), at(time))
+                .unwrap();
+            assert_eq!(notes[&appid].finished_on, Some(day(want)));
+        }
+    }
+
+    /// What this version cannot read as a day counts as none and stays until there is a day.
+    #[test]
+    fn unknown_days_read_as_none_and_stay() {
+        let mut s = NotesStore::open_in_memory().unwrap();
+        for (appid, text) in [(10, "soon"), (11, "1969-12-31"), (12, "1970-01-01")] {
+            s.conn
+                .execute(
+                    "INSERT INTO notes (accountid, appid, status, updated_at, finished_on)
+                     VALUES (1, ?1, 'finished', 1, ?2)",
+                    (appid, text),
+                )
+                .unwrap();
+        }
+        let notes = s.load(1).unwrap();
+        let days = [10, 11, 12].map(|id| notes[&id].finished_on);
+        assert_eq!(days, [None, None, Some(day("1970-01-01"))]);
+        assert_eq!(
+            s.all()
+                .unwrap()
+                .iter()
+                .map(|r| r.finished_on)
+                .collect::<Vec<_>>(),
+            days
+        );
+        s.change(1, &[10], &set_text("n"), 2).unwrap();
+        assert_eq!(stored_day(&s, 10), Some("soon".into()));
+    }
+
+    /// A day alone is no note: a version that does not know it would take its entry in an export
+    /// for an empty one, which deletes the note of the game. The backup has it.
+    #[test]
+    fn a_day_alone_is_backed_up_but_not_exported() {
+        let mut s = NotesStore::open_in_memory().unwrap();
+        s.change(1, &[10], &set_day(Some(day("2020-02-29"))), 7)
+            .unwrap();
+        assert!(s.load(1).unwrap().is_empty());
+        let json: serde_json::Value = serde_json::from_str(&s.export_json(1).unwrap()).unwrap();
+        assert_eq!(json["notes"], serde_json::json!([]));
+        let rows = s.all().unwrap();
+        assert_eq!(rows[0].finished_on, Some(day("2020-02-29")));
+        let mut restored = NotesStore::open_in_memory().unwrap();
+        restored.merge(&rows, &[]).unwrap().commit().unwrap();
+        assert_eq!(restored.all().unwrap(), rows);
+    }
+
+    /// The newer note wins as a whole, the day included.
+    #[test]
+    fn a_merge_takes_the_day_of_the_newer_note() {
+        let finished = |day: Option<&str>, updated_at| NoteRow {
+            account: 1,
+            appid: 10,
+            status: Some(NoteStatus::Finished),
+            rating: None,
+            note: String::new(),
+            finished_on: day.map(self::day),
+            updated_at,
+        };
+        let mut s = NotesStore::open_in_memory().unwrap();
+        for (row, want) in [
+            (finished(Some("2020-01-01"), 5), Some("2020-01-01")),
+            (finished(Some("2021-01-01"), 5), Some("2020-01-01")),
+            (finished(Some("2022-01-01"), 6), Some("2022-01-01")),
+            (finished(None, 7), None),
+        ] {
+            s.merge(&[row], &[]).unwrap().commit().unwrap();
+            assert_eq!(s.all().unwrap()[0].finished_on, want.map(day));
+        }
+    }
+
+    #[test]
+    fn an_export_carries_the_day() {
+        let mut s = NotesStore::open_in_memory().unwrap();
+        s.set(1, 11, &note(None, Some(2), ""), 1).unwrap();
+        s.change(
+            1,
+            &[10],
+            &set_status(NoteStatus::Finished),
+            at("2026-03-04T12:00:00"),
+        )
+        .unwrap();
+        let json = s.export_json(1).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(value["version"], 1, "1.5.0 ignores the day");
+        assert_eq!(value["notes"][0]["finished_on"], "2026-03-04");
+        assert!(value["notes"][1].get("finished_on").is_none());
+        s.import_json(2, &json, 99).unwrap();
+        assert_eq!(s.load(2).unwrap(), s.load(1).unwrap());
+        // A file from before there were days says nothing about them; an entry without any content
+        // still deletes the note.
+        let import = |s: &mut NotesStore, entry: &str| {
+            let json = format!(r#"{{"version": 1, "notes": [{entry}]}}"#);
+            s.import_json(1, &json, 99)
+        };
+        import(
+            &mut s,
+            r#"{"appid": 10, "status": "finished", "rating": 5}"#,
+        )
+        .unwrap();
+        let got = s.load(1).unwrap().remove(&10).unwrap();
+        assert_eq!(
+            (got.rating, got.finished_on),
+            (Some(5), Some(day("2026-03-04")))
+        );
+        for bad in ["2026-3-4", "1969-12-31", "2026-02-30"] {
+            let entry = format!(r#"{{"appid": 10, "status": "want", "finished_on": "{bad}"}}"#);
+            let error = import(&mut s, &entry).unwrap_err();
+            assert!(error.contains(bad), "{error}");
+        }
+        assert_eq!(s.load(1).unwrap()[&10], got);
+        let first = r#"{"appid": 12, "status": "finished", "finished_on": "1970-01-01"}"#;
+        import(&mut s, first).unwrap();
+        assert_eq!(s.load(1).unwrap()[&12].finished_on, Some(FIRST_DAY));
+        import(&mut s, r#"{"appid": 10}"#).unwrap();
+        assert!(
+            s.all()
+                .unwrap()
+                .iter()
+                .all(|r| (r.account, r.appid) != (1, 10))
         );
     }
 }

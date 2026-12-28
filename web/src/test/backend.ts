@@ -33,6 +33,7 @@ const COLUMNS: [string, string, string | null][] = [
     ["last_played", "最後玩", "LastPlayed"], // cjk-ok: zh-TW sample state
     ["achievements", "成就", "Achievements"], // cjk-ok: zh-TW sample state
     ["status", "狀態", "Status"], // cjk-ok: zh-TW sample state
+    ["finished_on", "玩完日期", "FinishedOn"], // cjk-ok: zh-TW sample state
     ["my_rating", "自評", "MyRating"], // cjk-ok: zh-TW sample state
     ["my_tags", "自訂標籤", "MyTag"], // cjk-ok: zh-TW sample state
     ["price", "價格", "Price"], // cjk-ok: zh-TW sample state
@@ -95,7 +96,8 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
             hint: "點擊：只依此欄排序", // cjk-ok: zh-TW sample state
             width: null,
             cell: i === 0 ? null : i - 1,
-            shown: true,
+            // Hidden until the user shows it.
+            shown: id !== "finished_on",
             can_hide: i > 1,
             can_move_up: i > 2,
             can_move_down: i > 1 && i < COLUMNS.length - 1,
@@ -125,6 +127,8 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
             name_query: "",
             achievements_min: null,
             achievements_max: null,
+            finished_from: null,
+            finished_to: null,
             hidden_statuses: [],
             on_sale_only: false,
             at_low_only: false,
@@ -157,8 +161,10 @@ export function sampleUi(patch: Partial<Ui> = {}): Ui {
         statuses: [
             { value: "want", label: "想玩" }, // cjk-ok: zh-TW sample state
             { value: "playing", label: "玩到一半" }, // cjk-ok: zh-TW sample state
+            { value: "finished", label: "玩完" }, // cjk-ok: zh-TW sample state
         ],
         this_year: 2026,
+        today: "2026-12-16",
         score: {
             presets: [
                 { id: "balanced", label: "均衡" }, // cjk-ok: zh-TW sample state
@@ -201,6 +207,7 @@ export function sampleStats(): Stats {
             { id: 1, name: "Game 1", minutes: 150, text: "2.5 小時" }, // cjk-ok: zh-TW sample state
             { id: 2, name: "Game 2", minutes: 60, text: "1.0 小時" }, // cjk-ok: zh-TW sample state
         ],
+        finished: [],
     };
 }
 
@@ -288,7 +295,7 @@ export function sampleDetails(id: number): Details {
             account: 1,
             id,
             name: `Game ${id}`,
-            note: { status: null, rating: null, text: "" },
+            note: { status: null, rating: null, text: "", finished_on: null },
             tags: [],
         },
         note_problem: null,
@@ -507,7 +514,7 @@ export function fakeBackend(ui: Ui, rows: Row[]) {
             account: 1,
             id,
             name: `Game ${id}`,
-            note: { status: null, rating: null, text: "" },
+            note: { status: null, rating: null, text: "", finished_on: null },
             tags: [],
         }),
         get_stats: () => sampleStats(),

@@ -666,6 +666,7 @@ fn json_is_the_same_in_every_language() {
         "recent_earlier",
         "my_tags",
         "target_price_cents",
+        "finished_on",
     ];
     expected.sort_unstable();
     assert_eq!(fields, expected);
@@ -704,9 +705,9 @@ fn csv_quotes_and_defuses_formulas() {
         "appid,name,score,tags,rating_percent,review_count,updated_at,release_date,released_at,\
          playtime_minutes,recent_minutes,last_played_at,achievements_unlocked,achievements_total,\
          status,my_rating,note,price_cents,original_price_cents,discount_percent,region,players,\
-         recent_earlier,my_tags,target_price_cents"
+         recent_earlier,my_tags,target_price_cents,finished_on"
     );
-    assert!(lines[3].ends_with(",'=short;Deck,"), "{}", lines[3]);
+    assert!(lines[3].ends_with(",'=short;Deck,,"), "{}", lines[3]);
     assert!(
         lines[1].starts_with(&format!("40,{WIDE_NAME},")),
         "{}",
@@ -1340,7 +1341,7 @@ fn targets_choose_wishlist_games_and_are_shown() {
     );
     let csv = pc.bnh(&["list", "--at-target", "--csv"]).out;
     let row = csv.lines().nth(1).unwrap();
-    assert!(row.starts_with("70,") && row.ends_with(",8000"), "{row}");
+    assert!(row.starts_with("70,") && row.ends_with(",8000,"), "{row}");
     put("8001");
     assert_eq!(pc.bnh(&list).ids(), [] as [u64; 0]);
     // Shown whatever the list is, with the region also when there is no price.
@@ -1354,6 +1355,77 @@ fn targets_choose_wishlist_games_and_are_shown() {
     assert_eq!(
         (&game["target_price_cents"], &game["region"]),
         (&json!(8_000), &json!("TW"))
+    );
+}
+
+/// Alpha is finished today, Beta was long ago; "Formula" is not finished any more.
+#[test]
+fn finished_games_are_shown_and_counted() {
+    let pc = Pc::new("finished");
+    let without = pc.bnh(&["list", "--no-filter"]).out;
+    assert!(!without.contains("Finished on"), "{without}");
+    let none = pc.bnh(&["stats"]).out;
+    assert!(!none.contains("Finished"), "{none}");
+    let today = chrono::Local::now().date_naive();
+    let path = pc.data().join("notes.sqlite");
+    let mut notes = NotesStore::open(&path).unwrap();
+    for (appid, status, day) in [
+        (10, NoteStatus::Finished, Some(today)),
+        (20, NoteStatus::Finished, "2010-02-03".parse().ok()),
+        (30, NoteStatus::Playing, Some(today)),
+    ] {
+        let change = NoteChange {
+            status: Some(Some(status)),
+            finished_on: Some(day),
+            ..NoteChange::default()
+        };
+        notes.change(ACCOUNT, &[appid], &change, NOW).unwrap();
+    }
+    drop(notes);
+    let today = today.to_string();
+    let listed = pc.bnh(&["list", "--json", "--no-filter", "--sort", "finished_on"]);
+    assert_eq!(listed.ids()[..2], [10, 20]);
+    let days: Vec<Value> = (listed.json()["games"].as_array().unwrap().iter())
+        .map(|g| g["finished_on"].clone())
+        .collect();
+    assert_eq!(days[..3], [json!(today), json!("2010-02-03"), Value::Null]);
+    let table = pc.bnh(&["list", "--no-filter"]).out;
+    assert!(
+        table.lines().next().unwrap().contains("Finished on"),
+        "{table}"
+    );
+    assert!(table.contains("Finished   2010-02-03"), "{table}");
+    let csv = pc.bnh(&["list", "--csv", "--no-filter"]).out;
+    assert!(csv.contains(",2010-02-03\r\n"), "{csv}");
+    let line = |appid| {
+        let out = pc.bnh(&["show", appid]).out;
+        let line = out.lines().find(|l| l.contains("Finished on"));
+        line.map(|l| {
+            l.trim()
+                .trim_start_matches("Finished on")
+                .trim()
+                .to_string()
+        })
+    };
+    assert_eq!(line("20").as_deref(), Some("2010-02-03"));
+    assert_eq!(line("30"), None);
+
+    let stats =
+        |period| pc.bnh(&["stats", "--json", "--period", period]).json()["finished"].clone();
+    let alpha = json!({"appid": 10, "name": "Alpha", "finished_on": today});
+    let beta = json!({"appid": 20, "name": "Beta", "finished_on": "2010-02-03"});
+    assert_eq!(stats("days30"), json!([alpha]));
+    assert_eq!(stats("all"), json!([alpha, beta]));
+    let text = pc.bnh(&["stats", "--period", "all"]).out;
+    assert!(text.contains("\nFinished: 2 games\n"), "{text}");
+    assert!(text.contains("2010-02-03"), "{text}");
+    // Without any record of play time too.
+    std::fs::remove_file(pc.data().join("history.sqlite")).unwrap();
+    std::fs::remove_file(pc.root.join("steam/userdata/2/config/localconfig.vdf")).unwrap();
+    let text = pc.bnh(&["stats"]).out;
+    assert!(
+        text.contains("no records yet") && text.contains("Finished: 1 game\n"),
+        "{text}"
     );
 }
 
@@ -1371,6 +1443,23 @@ fn notes_from_before_own_tags_are_read() {
     let game: Value = serde_json::from_str(&run.out).unwrap();
     assert_eq!(game["game"]["my_rating"], 4);
     assert_eq!(game["game"]["my_tags"], json!([]));
+}
+
+/// The same for the day a game was finished, a column of the notes since then.
+#[test]
+fn notes_from_before_finish_days_are_read() {
+    let pc = Pc::new("no-finish-day");
+    let path = pc.data().join("notes.sqlite");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("ALTER TABLE notes DROP COLUMN finished_on")
+        .unwrap();
+    drop(conn);
+    let run = pc.bnh(&["show", "10", "--json"]);
+    assert_eq!(run.code, 0, "{}", run.err);
+    assert!(!run.err.contains("notes"), "{}", run.err);
+    let game: Value = serde_json::from_str(&run.out).unwrap();
+    assert_eq!(game["game"]["my_rating"], 4);
+    assert_eq!(game["game"]["finished_on"], Value::Null);
 }
 
 #[test]
@@ -1472,7 +1561,7 @@ fn time_that_may_be_from_before_the_period_is_marked() {
     for args in [&["list", "--csv"][..], &["show", "10", "--csv"]] {
         let csv = pc.bnh(args).out;
         let line = csv.lines().find(|l| l.starts_with("10,")).unwrap();
-        assert!(line.ends_with(",true,'=short;Deck,"), "{args:?}: {line}");
+        assert!(line.ends_with(",true,'=short;Deck,,"), "{args:?}: {line}");
     }
 }
 

@@ -424,7 +424,7 @@ impl App {
             window_shown: true,
             worker_gone: false,
             players_forced: Vec::new(),
-            today: data::local_day(data::now_secs()),
+            today: crate::days::local_day(data::now_secs()),
             changes: None,
             version: 0,
         };
@@ -504,7 +504,7 @@ impl App {
 
     /// A new day: "last 30 days" moves on by a day and the list is rebuilt.
     fn handle_new_day(&mut self) {
-        let today = data::local_day(data::now_secs());
+        let today = crate::days::local_day(data::now_secs());
         if self.today == today {
             return;
         }

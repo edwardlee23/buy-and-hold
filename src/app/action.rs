@@ -66,7 +66,7 @@ pub enum Action {
         id: String,
         up: bool,
     },
-    /// Show all columns, in the original order; the widths stay.
+    /// Show the columns of a new installation, in their order; the widths stay.
     ResetColumns,
     /// Fields of the filter to change; the rest stay.
     Filter {
@@ -311,7 +311,7 @@ impl App {
             }
             Action::ShowColumn { id, shown } => {
                 if can_hide(&id) {
-                    set_item(&mut self.settings.hidden_columns, id, !shown);
+                    self.settings.show_column(&id, shown);
                     self.columns_shown_changed();
                 }
             }
@@ -322,8 +322,7 @@ impl App {
                 }
             }
             Action::ResetColumns => {
-                self.settings.hidden_columns.clear();
-                self.settings.column_order.clear();
+                self.settings.reset_columns();
                 self.columns_shown_changed();
             }
             Action::Filter { filter } => {
@@ -896,7 +895,11 @@ mod tests {
             action: ViewAction::SaveAs("A".into()),
         });
         let original = listed(&app);
-        assert_eq!(original, COLUMNS.map(|c| c.id));
+        let at_first = |c: super::super::columns::ColumnDef| match c.id {
+            "finished_on" => "-finished_on".to_string(),
+            id => id.to_string(),
+        };
+        assert_eq!(original, COLUMNS.map(at_first));
         app.settings.column_widths = [("tags".into(), 300)].into();
         let change = |app: &mut App, action: serde_json::Value| {
             app.settings_dirty = None;
@@ -934,6 +937,9 @@ mod tests {
         assert_eq!(listed(&app)[4], "tags");
         assert_eq!(app.settings.column_widths.get("tags"), Some(&300));
         send(&mut app, hide("price"));
+        let show = serde_json::json!({"type": "show_column", "id": "finished_on", "shown": true});
+        assert_eq!(change(&mut app, show), (true, Some(true)));
+        assert!(listed(&app).contains(&"finished_on".to_string()));
         let reset = serde_json::json!({"type": "reset_columns"});
         assert_eq!(change(&mut app, reset), (true, Some(true)));
         assert_eq!(listed(&app), original);

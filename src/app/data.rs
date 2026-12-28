@@ -3,13 +3,12 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use chrono::NaiveDate;
-
 use super::App;
 use super::format::Pending;
 use super::menus::effective_choice;
 use super::players::players_of;
 use crate::cache::{Cache, Cached, Source as CacheSource};
+use crate::days::local_day;
 use crate::fetch::parse::OwnedGame;
 use crate::history::{PlayLog, PlaySource, Total};
 use crate::i18n::{Lang, lang};
@@ -34,14 +33,6 @@ pub(super) fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-}
-
-/// The date of Unix seconds in the local time zone.
-pub(super) fn local_day(ts: i64) -> NaiveDate {
-    chrono::DateTime::from_timestamp(ts, 0)
-        .unwrap_or_default()
-        .with_timezone(&chrono::Local)
-        .date_naive()
 }
 
 /// A source with no record at all in the cache counts as "not fetched yet". Store data and reviews do not, once there is any record of GetItems

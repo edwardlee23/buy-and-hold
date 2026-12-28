@@ -12,6 +12,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::days;
 use crate::history::{FIRST_DAY, HistoryRows, PlayRow, PlaySource, PriceRow, ReadRow};
 use crate::my_tags::{self, TagRow};
 use crate::notes::{NoteRow, RATING_MAX};
@@ -222,9 +223,12 @@ impl Backup {
                 |number, e| t!("backup.bad_note", number = number, error = e),
                 notes,
                 |n: &NoteRow| (n.account, n.appid),
-                |n| match n.rating {
-                    Some(r) if !(1..=RATING_MAX).contains(&r) => {
+                |n| match (n.rating, n.finished_on) {
+                    (Some(r), _) if !(1..=RATING_MAX).contains(&r) => {
                         Err(t!("backup.rating_out_of_range", max = RATING_MAX))
+                    }
+                    (_, Some(day)) if day < days::FIRST_DAY => {
+                        Err(t!("backup.bad_date", date = day))
                     }
                     _ if n.is_empty() => Err(t!("backup.empty_note")),
                     _ => Ok(()),
@@ -357,6 +361,35 @@ mod tests {
             assert!(!same(&first, broken) && !same(broken, &first), "{broken}");
         }
         assert!(!same("", ""), "not backups");
+    }
+
+    /// A backup without a day has no field for it, so versions before it can still read it.
+    #[test]
+    fn finish_days_are_carried_and_checked() {
+        let b = parse(&sample()).unwrap();
+        assert_eq!(b.notes[0].finished_on, None);
+        assert!(!b.to_json().unwrap().contains("finished_on"));
+        let with = |note: Value| {
+            let mut v = sample();
+            v["data"]["notes"] = json!([note]);
+            v
+        };
+        let note = |day: &str| {
+            json!({"account": 1, "appid": 620, "status": "finished", "rating": 4, "note": "good",
+                   "finished_on": day, "updated_at": 5})
+        };
+        // A day alone is kept too, and a future one can come from a clock that was ahead.
+        let alone = json!({"account": 1, "appid": 620, "status": null, "rating": null, "note": "",
+                           "finished_on": "1970-01-01", "updated_at": 5});
+        for note in [note("2026-03-04"), note("2999-01-01"), alone] {
+            let b = parse(&with(note.clone())).unwrap();
+            let again: Value = serde_json::from_str(&b.to_json().unwrap()).unwrap();
+            assert_eq!(again["data"]["notes"][0], note);
+        }
+        for bad in ["1969-12-31", "2026-3-4", "2026-02-30"] {
+            let e = parse(&with(note(bad))).err().unwrap();
+            assert!(e.contains("Note 1 is not valid") && e.contains(bad), "{e}");
+        }
     }
 
     #[test]

@@ -23,6 +23,7 @@ use chrono::{Datelike, Days, Months, NaiveDate};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
+use crate::days::day_text;
 use crate::model::Price;
 use crate::region::Region;
 use crate::t;
@@ -302,6 +303,19 @@ pub enum Period {
     Year,
     /// Since recording started.
     All,
+}
+
+impl Period {
+    /// The first day; None for all days.
+    pub fn first_day(self, today: NaiveDate) -> Option<NaiveDate> {
+        let days = match self {
+            Period::Days30 => return Some(window_start(today)),
+            Period::Days90 => 90,
+            Period::Year => 365,
+            Period::All => return None,
+        };
+        today.checked_sub_days(Days::new(days - 1))
+    }
 }
 
 /// How many days one bar combines.
@@ -617,15 +631,11 @@ impl PlayLog {
     /// started: earlier days have no records, which does not mean no play.
     fn period_start(&self, period: Period, today: NaiveDate) -> NaiveDate {
         let since = self.since().map_or(today, |d| d.min(today));
-        let days = match period {
-            Period::Days30 => return window_start(today),
-            Period::Days90 => 90,
-            Period::Year => 365,
-            Period::All => return since,
-        };
-        today
-            .checked_sub_days(Days::new(days - 1))
-            .map_or(since, |d| d.max(since))
+        match (period, period.first_day(today)) {
+            (_, None) => since,
+            (Period::Days30, Some(first)) => first,
+            (_, Some(first)) => first.max(since),
+        }
     }
 
     /// The time of one game in the period; None when there was never a record.
@@ -825,25 +835,6 @@ pub struct HistoryRows {
     /// In the order they were read.
     pub reads: Vec<ReadRow>,
     pub prices: Vec<PriceRow>,
-}
-
-/// Dates are stored as YYYY-MM-DD. The database sorts by text, so only this form is accepted.
-mod day_text {
-    use crate::t;
-    use chrono::NaiveDate;
-    use serde::{Deserialize, Deserializer, Serializer, de::Error};
-
-    pub fn serialize<S: Serializer>(day: &NaiveDate, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_str(day)
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<NaiveDate, D::Error> {
-        let text = String::deserialize(d)?;
-        text.parse()
-            .ok()
-            .filter(|day: &NaiveDate| text.len() == 10 && day.to_string() == text)
-            .ok_or_else(|| D::Error::custom(t!("backup.bad_date", date = text)))
-    }
 }
 
 /// Reads all records a backup needs; unknown sources and dates are skipped (as in load_play).

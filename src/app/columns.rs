@@ -1,9 +1,10 @@
 //! Table columns and sorting by column header.
 //!
-//! COLUMNS is the one list of columns. The user's choice is kept apart from it, as two lists of ids
-//! in the settings: the order and the hidden columns. A saved list is cleaned up and completed when
-//! it is read, so one from a version with other columns still works. The cells of a row stay in the
-//! order of COLUMNS whatever the user chooses, so moving a column does not send the rows again.
+//! COLUMNS is the one list of columns. The user's choice is kept apart from it, as lists of ids in
+//! the settings: the order, the hidden columns, and those shown that are hidden at first. A saved
+//! list is cleaned up and completed when it is read, so one from a version with other columns still
+//! works. The cells of a row stay in the order of COLUMNS whatever the user chooses, so moving a
+//! column does not send the rows again.
 
 use chrono::NaiveDate;
 
@@ -14,7 +15,7 @@ use crate::region::Region;
 use crate::t;
 
 /// Sortable columns, in the order of the "+ add level" menu.
-pub const ALL_FIELDS: [SortField; 18] = [
+pub const ALL_FIELDS: [SortField; 19] = [
     SortField::Name,
     SortField::Score,
     SortField::Tag,
@@ -28,6 +29,7 @@ pub const ALL_FIELDS: [SortField; 18] = [
     SortField::LastPlayed,
     SortField::Achievements,
     SortField::Status,
+    SortField::FinishedOn,
     SortField::MyRating,
     SortField::MyTag,
     SortField::Price,
@@ -50,7 +52,7 @@ const fn column(id: &'static str, field: Option<SortField>) -> ColumnDef {
 
 /// The table's columns, in the order that they have until the user moves one. The cells of a row
 /// always keep this order (see cell_index).
-pub const COLUMNS: [ColumnDef; 17] = [
+pub const COLUMNS: [ColumnDef; 18] = [
     column("thumbnail", None),
     column("name", Some(SortField::Name)),
     column("score", Some(SortField::Score)),
@@ -64,6 +66,7 @@ pub const COLUMNS: [ColumnDef; 17] = [
     column("last_played", Some(SortField::LastPlayed)),
     column("achievements", Some(SortField::Achievements)),
     column("status", Some(SortField::Status)),
+    column("finished_on", Some(SortField::FinishedOn)),
     column("my_rating", Some(SortField::MyRating)),
     column("my_tags", Some(SortField::MyTag)),
     column("price", Some(SortField::Price)),
@@ -75,6 +78,14 @@ const FIXED: usize = 2;
 
 fn is_fixed(id: &str) -> bool {
     COLUMNS[..FIXED].iter().any(|c| c.id == id)
+}
+
+/// Left out of the table until the user shows them: added later, and empty for most games. They
+/// have a list of their own in the settings, as a file from before them does not name them.
+const HIDDEN_AT_FIRST: [&str; 1] = ["finished_on"];
+
+pub fn hidden_at_first(id: &str) -> bool {
+    HIDDEN_AT_FIRST.contains(&id)
 }
 
 /// Whether the user can hide this column; not one that is unknown.
@@ -117,10 +128,21 @@ pub fn clean_order(saved: &[String]) -> Vec<String> {
     order_to_save(&in_order(saved))
 }
 
-/// The hidden columns without unknown and repeated ids and those that are always shown.
+/// The hidden columns without unknown and repeated ids, those that are always shown and those that
+/// are hidden at first anyway.
 pub fn clean_hidden(saved: &[String]) -> Vec<String> {
+    known(saved, |id| can_hide(id) && !hidden_at_first(id))
+}
+
+/// The columns that are hidden at first and that the user shows, without any other ids.
+pub fn clean_shown(saved: &[String]) -> Vec<String> {
+    known(saved, hidden_at_first)
+}
+
+/// The ids of saved that belong in the list, each once, in the order of COLUMNS.
+fn known(saved: &[String], belongs: impl Fn(&str) -> bool) -> Vec<String> {
     (COLUMNS.iter())
-        .filter(|c| can_hide(c.id) && saved.iter().any(|id| id == c.id))
+        .filter(|c| belongs(c.id) && saved.iter().any(|id| id == c.id))
         .map(|c| c.id.to_string())
         .collect()
 }
@@ -166,6 +188,7 @@ pub fn column_label(id: &'static str) -> String {
         "last_played" => t!("column.last_played"),
         "achievements" => t!("column.achievements"),
         "status" => t!("column.status"),
+        "finished_on" => t!("column.finished_on"),
         "my_rating" => t!("column.my_rating"),
         "my_tags" => t!("column.my_tags"),
         "price" => t!("column.price"),
@@ -189,6 +212,7 @@ pub fn field_label(f: SortField) -> String {
         SortField::Score => t!("column.score"),
         SortField::Achievements => t!("sort.achievements"),
         SortField::Status => t!("column.status"),
+        SortField::FinishedOn => t!("column.finished_on"),
         SortField::MyRating => t!("column.my_rating"),
         SortField::MyTag => t!("column.my_tags"),
         SortField::Price => t!("column.price"),
@@ -228,6 +252,7 @@ pub fn direction_label(key: SortKey) -> String {
         SortField::LastUpdate
         | SortField::Release
         | SortField::LastPlayed
+        | SortField::FinishedOn
         | SortField::WishlistAdded => {
             if d {
                 t!("sort.dir.newest")
@@ -362,12 +387,12 @@ mod tests {
         let odd = strings(&["price", "no_such", "price", "name", "Price", "thumbnail"]);
         let mut want = vec!["thumbnail", "name", "score", "tags", "rating", "players"];
         want.extend(["updated", "released", "playtime", "recent", "last_played"]);
-        want.extend(["achievements", "status", "my_rating", "my_tags"]);
-        want.extend(["price", "discount"]);
+        want.extend(["achievements", "status", "finished_on", "my_rating"]);
+        want.extend(["my_tags", "price", "discount"]);
         assert_eq!(ids(&in_order(&odd))[..2], ["thumbnail", "name"]);
         let got = ids(&in_order(&odd));
         assert_eq!(got.len(), COLUMNS.len());
-        assert_eq!(got.iter().position(|id| *id == "price"), Some(15));
+        assert_eq!(got.iter().position(|id| *id == "price"), Some(16));
         assert_eq!(got, want);
         // With only two of them saved, the others still come after the one they follow.
         let two = strings(&["discount", "score"]);
@@ -403,7 +428,7 @@ mod tests {
         ] {
             assert_eq!(move_from(&[], id, up), None, "{id} {up}");
         }
-        let last = with_moved("discount", 15);
+        let last = with_moved("discount", 16);
         assert_eq!(move_from(&[], "discount", true), Some(strings(&last)));
     }
 
@@ -411,7 +436,7 @@ mod tests {
     fn cells_leave_out_the_thumbnail() {
         assert_eq!(cell_index("thumbnail"), None);
         assert_eq!(cell_index("name"), Some(0));
-        assert_eq!(cell_index("discount"), Some(15));
+        assert_eq!(cell_index("discount"), Some(16));
         assert_eq!(cell_index("no_such"), None);
     }
 
@@ -525,6 +550,7 @@ mod tests {
             (LastPlayed, "Oldest first", "Newest first"),
             (Achievements, "Low to high", "High to low"),
             (Status, "Want to play first", "Abandoned first"),
+            (FinishedOn, "Oldest first", "Newest first"),
             (MyRating, "Low to high", "High to low"),
             (MyTag, "A to Z", "Z to A"),
             (Price, "Low to high", "High to low"),
@@ -585,6 +611,7 @@ mod tests {
                 "最後玩",           // cjk-ok: zh-TW wording
                 "成就完成度",       // cjk-ok: zh-TW wording
                 "狀態",             // cjk-ok: zh-TW wording
+                "玩完日期",         // cjk-ok: zh-TW wording
                 "自評",             // cjk-ok: zh-TW wording
                 "自訂標籤",         // cjk-ok: zh-TW wording
                 "價格",             // cjk-ok: zh-TW wording
@@ -608,6 +635,7 @@ mod tests {
                 "Last played",
                 "Achievement progress",
                 "Status",
+                "Finished on",
                 "My rating",
                 "My tags",
                 "Price",
