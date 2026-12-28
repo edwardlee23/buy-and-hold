@@ -224,6 +224,8 @@ fn thumb_source(picture: Picture, from: CoverFrom) -> Option<Cow<'static, str>> 
 
 /// How long a failure record holds, in seconds (1 day); less for some data (see Source::failure_secs).
 pub const FAILURE_TTL_SECS: i64 = 86_400;
+/// The user_version of a cache file without old content in its free space.
+const CLEAN_VERSION: i64 = 1;
 /// Cache lifetime of friends' game libraries in seconds (1 day).
 pub const FRIEND_TTL_SECS: i64 = 86_400;
 
@@ -287,9 +289,10 @@ pub struct Cache {
 
 impl Cache {
     /// Opens (creating it if needed) the file database; a missing parent folder is created too.
-    /// A damaged file is renamed to `<name>.bak` and replaced with a new one: kept in place, it would
-    /// have everything fetched again at every start. All of it can be fetched again, so only the
-    /// last damaged one is kept, and a full check of the content is not worth its time.
+    /// A damaged file is deleted and replaced with a new one: kept in place, it would have everything
+    /// fetched again at every start. All of it can be fetched again, so no copy is kept, which would
+    /// hold what is known about friends after the API key was deleted, and a full check of the
+    /// content is not worth its time.
     pub fn open(path: &Path) -> Result<Cache, CacheError> {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
@@ -297,12 +300,13 @@ impl Cache {
             system::create_private_dir(parent)
                 .map_err(|e| CacheError::CreateDir(parent.to_path_buf(), e))?;
         }
+        delete_old_backup(path);
         let damaged = match Self::open_file(path) {
             Err(e) if userdb::is_corrupt(&e) => e,
             opened => return Ok(opened?),
         };
-        // Not renamed while another program has it open: it stays, and so does the error.
-        if userdb::set_aside(path, &userdb::with_suffix(path, ".bak")).is_err() {
+        // Not deleted while another program has it open: it stays, and so does the error.
+        if delete_damaged(path).is_err() {
             return Err(damaged.into());
         }
         Ok(Self::open_file(path)?)
@@ -311,7 +315,34 @@ impl Cache {
     fn open_file(path: &Path) -> rusqlite::Result<Cache> {
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
-        Self::init(conn)
+        // What is deleted or replaced is overwritten with zeros: friends' names and libraries must
+        // not stay in the free space of the file.
+        conn.pragma_update(None, "secure_delete", "ON")?;
+        let cache = Self::init(conn)?;
+        // The cache works without it, and the next start tries again.
+        let _ = cache.clean_free_space_once();
+        Ok(cache)
+    }
+
+    /// Versions up to 1.7.0 left the content of what they deleted in the free space of the file.
+    /// Writes the file anew without it, once: user_version tells that it was done.
+    fn clean_free_space_once(&self) -> rusqlite::Result<()> {
+        let version: i64 = (self.conn).query_row("PRAGMA user_version", (), |r| r.get(0))?;
+        if version >= CLEAN_VERSION {
+            return Ok(());
+        }
+        self.conn.execute_batch("VACUUM")?;
+        self.conn
+            .pragma_update(None, "user_version", CLEAN_VERSION)?;
+        self.empty_wal();
+        Ok(())
+    }
+
+    /// Moves the write-ahead log into the file and empties it, as it still holds the pages from
+    /// before a deletion. It does not while another connection reads for longer than SQLite waits;
+    /// then the log goes when the last connection closes.
+    fn empty_wal(&self) {
+        let _ = (self.conn).query_row("PRAGMA wal_checkpoint(TRUNCATE)", (), |_| Ok(()));
     }
 
     /// Opens an existing cache file for reading only: no folder, file, table or -wal file is
@@ -578,10 +609,13 @@ impl Cache {
         self.remove_friends()
     }
 
-    /// Deletes the friend lists of every account and the friends' libraries, failures included.
+    /// Deletes the friend lists of every account and the friends' libraries, failures included, so
+    /// that nothing of them stays in the files either.
     pub fn remove_friends(&self) -> rusqlite::Result<()> {
         self.conn.execute("DELETE FROM friend_games", ())?;
-        self.remove_lists(FRIENDS_PREFIX)
+        self.remove_lists(FRIENDS_PREFIX)?;
+        self.empty_wal();
+        Ok(())
     }
 
     fn remove_lists(&self, prefix: &str) -> rusqlite::Result<()> {
@@ -749,6 +783,31 @@ impl Cache {
         self.conn
             .execute("DELETE FROM thumb_failures WHERE appid = ?1", (appid,))?;
         Ok(())
+    }
+}
+
+/// Deletes a damaged cache with its -wal, so the new file does not read it, and its -shm. An error
+/// while another copy of the app has the file open, which would go on writing to it: Windows
+/// refuses then, and elsewhere only the process with the lock of the data folder may do it.
+fn delete_damaged(path: &Path) -> std::io::Result<()> {
+    system::lock_data(path.parent().unwrap_or(Path::new("")))?;
+    std::fs::remove_file(path)?;
+    for suffix in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(userdb::with_suffix(path, suffix));
+    }
+    Ok(())
+}
+
+/// Versions up to 1.7.0 kept the last damaged cache. It is deleted under the same lock; what cannot
+/// be deleted now is tried again at the next start.
+fn delete_old_backup(path: &Path) {
+    let folder = path.parent().unwrap_or(Path::new(""));
+    let old = [".bak", ".bak-wal"].map(|suffix| userdb::with_suffix(path, suffix));
+    // Mostly there is none, and then no lock is needed.
+    for file in old.iter().filter(|file| file.exists()) {
+        if system::lock_data(folder).is_ok() {
+            let _ = std::fs::remove_file(file);
+        }
     }
 }
 
@@ -1635,23 +1694,121 @@ mod tests {
 
     const GARBAGE: &[u8] = b"this is not an SQLite file, only text that is long enough to be read";
 
-    /// Each damaged file takes the place of the last one set aside, so they do not pile up.
+    /// All of it can be fetched again, and it may hold what is known about friends.
     #[test]
-    fn a_damaged_file_is_set_aside_and_a_new_one_keeps_data() {
+    fn a_damaged_file_is_deleted_and_a_new_one_keeps_data() {
         let (dir, path) = dir_with_cache("damaged", GARBAGE);
         let src = Source::StoreItems(Lang::ZhTw);
-        for _ in 0..2 {
-            std::fs::write(&path, GARBAGE).unwrap();
-            let c = Cache::open(&path).unwrap();
-            c.put_ok(1, src, "x", 1).unwrap();
-            drop(c);
-            let c = Cache::open(&path).unwrap();
-            assert_eq!(c.get(1, src, 2).unwrap(), Cached::Fresh("x".into()));
-            drop(c);
-            assert_eq!(files_in(&dir), ["cache.sqlite", "cache.sqlite.bak"]);
-            let bak = std::fs::read(dir.join("cache.sqlite.bak")).unwrap();
-            assert_eq!(bak, GARBAGE);
+        std::fs::write(dir.join("cache.sqlite-wal"), GARBAGE).unwrap();
+        let c = Cache::open(&path).unwrap();
+        c.put_ok(1, src, "x", 1).unwrap();
+        drop(c);
+        let c = Cache::open(&path).unwrap();
+        assert_eq!(c.get(1, src, 2).unwrap(), Cached::Fresh("x".into()));
+        drop(c);
+        assert_eq!(files_in(&dir), ["cache.sqlite"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Versions up to 1.7.0 kept the last damaged file.
+    #[test]
+    fn a_damaged_file_kept_by_an_older_version_is_deleted() {
+        let (dir, path) = dir_with_cache("old-bak", b"");
+        let baks = ["cache.sqlite.bak", "cache.sqlite.bak-wal"].map(|name| dir.join(name));
+        for bak in &baks {
+            std::fs::write(bak, GARBAGE).unwrap();
         }
+        // Not the cache's, and never to be deleted.
+        let others = ["notes.sqlite.5.bak", "history.sqlite.5.bak"];
+        for name in others {
+            std::fs::write(dir.join(name), GARBAGE).unwrap();
+        }
+        drop(Cache::open_read_only(&path).unwrap());
+        assert!(baks.iter().all(|bak| bak.exists()), "a reader deletes none");
+        drop(Cache::open(&path).unwrap());
+        let mut left = files_in(&dir);
+        left.retain(|name| !others.contains(&name.as_str()));
+        assert_eq!(left, ["cache.sqlite"]);
+        assert_eq!(files_in(&dir).len(), 3);
+        // One that cannot be deleted does not keep the cache from opening.
+        std::fs::create_dir(&baks[0]).unwrap();
+        drop(Cache::open(&path).unwrap());
+        assert!(baks[0].exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    const FRIEND_NAME: &str = "Invented Friend Name";
+    const FRIEND_GAME: &str = "987654321";
+
+    fn put_friends(c: &Cache) {
+        let list = format!(r#"[{{"id":7,"name":"{FRIEND_NAME}"}}]"#);
+        c.put_ok(0, Source::Friends(1), &list, 1).unwrap();
+        c.put_friend_ok(7, &format!("[{FRIEND_GAME}]"), 1).unwrap();
+    }
+
+    /// What the files in the folder still hold of the friend.
+    fn left_of_friends(dir: &Path) -> Vec<String> {
+        let mut found = Vec::new();
+        for name in files_in(dir) {
+            let bytes = std::fs::read(dir.join(&name)).unwrap();
+            for text in [FRIEND_NAME, FRIEND_GAME] {
+                if bytes.windows(text.len()).any(|w| w == text.as_bytes()) {
+                    found.push(format!("{name}: {text}"));
+                }
+            }
+        }
+        found
+    }
+
+    /// The worker has the file open too, so closing one connection does not remove the -wal.
+    #[test]
+    fn nothing_of_deleted_friends_stays_in_the_files() {
+        let (dir, path) = dir_with_cache("friends", b"");
+        let ui = Cache::open(&path).unwrap();
+        let worker = Cache::open(&path).unwrap();
+        put_friends(&worker);
+        // A longer library is replaced: what it had is not left either.
+        let long = format!("[{}{FRIEND_GAME}]", "1234567,".repeat(5_000));
+        worker.put_friend_ok(8, &long, 1).unwrap();
+        worker.put_friend_ok(8, "[1]", 2).unwrap();
+        assert!(!left_of_friends(&dir).is_empty());
+        ui.remove_key_lists().unwrap();
+        assert_eq!(left_of_friends(&dir), [""; 0], "still open");
+        drop((ui, worker));
+        assert_eq!(left_of_friends(&dir), [""; 0], "closed");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Versions up to 1.7.0 left what they deleted in the free space of the file.
+    #[test]
+    fn what_older_versions_deleted_is_removed_from_the_file_once() {
+        let (dir, path) = dir_with_cache("free-space", b"");
+        let c = Cache::open(&path).unwrap();
+        c.conn.pragma_update(None, "secure_delete", "OFF").unwrap();
+        c.conn.pragma_update(None, "user_version", 0).unwrap();
+        put_friends(&c);
+        c.put_ok(1, Source::Players, "kept", 1).unwrap();
+        c.conn
+            .execute_batch("DELETE FROM friend_games; DELETE FROM entries WHERE appid = 0")
+            .unwrap();
+        drop(c);
+        assert!(!left_of_friends(&dir).is_empty());
+
+        let c = Cache::open(&path).unwrap();
+        assert_eq!(left_of_friends(&dir), [""; 0]);
+        assert_eq!(c.body(1, Source::Players).unwrap().unwrap(), "kept");
+        // Free space from now on is empty, so it is left for new data.
+        c.put_ok(2, Source::Players, &"x".repeat(50_000), 1)
+            .unwrap();
+        c.remove(2, Source::Players).unwrap();
+        drop(c);
+        let c = Cache::open(&path).unwrap();
+        let free: i64 = c
+            .conn
+            .query_row("PRAGMA freelist_count", (), |r| r.get(0))
+            .unwrap();
+        assert!(free > 0);
+        drop(c);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
