@@ -46,6 +46,20 @@ impl App {
         self.account_problem().filter(|_| unread)
     }
 
+    /// Which account is shown instead of the saved one; None when that one is shown, none was
+    /// saved, or there is no account at all.
+    pub(crate) fn replaced_account_note(&self, saved: Option<u32>) -> Option<String> {
+        let (saved, used) = (saved?, self.account()?);
+        (used.account_id != saved).then(|| {
+            t!(
+                "cli.replaced.account",
+                id = saved,
+                account = used.persona_name,
+                used = used.account_id
+            )
+        })
+    }
+
     /// Shows another account's data, read before it returns. The choice is not saved.
     pub(crate) fn use_account(&mut self, account_id: u32) {
         if self.settings.account_id == Some(account_id) {

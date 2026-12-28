@@ -949,6 +949,7 @@
     "cli.notes_not_read": "沒有讀到註記，無法依佇列、目標價、玩完日期或自訂標籤篩選清單",
     "cli.playtime_not_read": "沒有讀到遊玩時數，無法依遊玩時數篩選清單",
     "cli.hidden_not_known": "沒有讀到收藏，清單裡可能有在 Steam 隱藏的遊戲",
+    "cli.replaced.account": "這台電腦上沒有主程式選的帳號（ID {id}）；改用「{account}」（ID {used}）",
     "cli.replaced.needs_key": "主程式選的清單要從擁有的遊戲清單算出來，需要 API key；改列出所有收藏",
     "cli.replaced.unsupported": "主程式選的收藏含不支援的條件（{conditions}）；改列出所有收藏",
     "cli.replaced.gone": "這個帳號沒有主程式選的收藏；改列出所有收藏",

@@ -1015,6 +1015,7 @@
     "cli.notes_not_read": "The notes could not be read, so the list cannot be filtered by the queue, target prices, finish dates or your own tags",
     "cli.playtime_not_read": "The playtime could not be read, so the list cannot be filtered by it",
     "cli.hidden_not_known": "The collections could not be read, so games hidden in Steam may be in the list",
+    "cli.replaced.account": "The account chosen in the app (ID {id}) is not on this computer. “{account}” (ID {used}) is used instead",
     "cli.replaced.needs_key": "The list chosen in the app is worked out from the list of owned games, which needs an API key. All collections are listed instead",
     "cli.replaced.unsupported": "The collection chosen in the app has unsupported conditions ({conditions}). All collections are listed instead",
     "cli.replaced.gone": "The collection chosen in the app is not in this account. All collections are listed instead",

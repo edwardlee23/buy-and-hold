@@ -427,7 +427,7 @@ fn execute(
     let Some(command) = o.command else {
         return Ok(());
     };
-    let mut app = App::load_blocking(env).map_err(Failure::Run)?;
+    let (mut app, saved_account) = App::load_with_saved_account(env).map_err(Failure::Run)?;
     // The app's own messages were written in the saved language: compared in that language, the
     // problems they already say are left out, and the rest are said in the language asked for.
     let known = app.problems();
@@ -442,6 +442,9 @@ fn execute(
     if let Some(name) = &o.account {
         let id = find_account(app.accounts(), name).map_err(|e| with_problems(&app, err, e))?;
         app.use_account(id);
+    } else if OF_ACCOUNT.contains(&command) {
+        // Before anything else, as a command that fails may do so because of it.
+        warn(err, app.replaced_account_note(saved_account));
     }
     match out_path(o).filter(|_| command != Command::Export) {
         None => dispatch(command, &mut app, o, out, err),

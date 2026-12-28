@@ -2042,6 +2042,39 @@ fn what_rests_on_something_unread_fails_and_says_why() {
     });
 }
 
+#[test]
+fn an_account_that_replaces_the_chosen_one_is_said() {
+    let pc = Pc::new("account-gone");
+    let said = "The account chosen in the app (ID 7) is not on this computer. \
+                \u{201c}Persona Two\u{201d} (ID 2) is used instead";
+    let count = |args: &[&str]| {
+        let run = pc.bnh(args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.err);
+        run.err.matches(said).count()
+    };
+    let of_account = [&["list"][..], &["stats"], &["show", "10"]];
+    for (saved, times) in [(Some(7), 1), (Some(ACCOUNT), 0), (None, 0)] {
+        pc.settings(|s| s.account_id = saved);
+        for args in of_account {
+            assert_eq!(count(args), times, "{saved:?}: {args:?}");
+        }
+    }
+    pc.settings(|s| s.account_id = Some(7));
+    for account in ["1", "2"] {
+        for args in of_account {
+            let args = [args, &["--account", account]].concat();
+            assert_eq!(count(&args), 0, "{args:?}");
+        }
+    }
+    assert_eq!(count(&["accounts"]), 0, "it shows no data of an account");
+    assert_eq!(pc.bnh(&["list", "--account", "7"]).code, 1);
+    // Also when the command fails: it may be for the other account.
+    let failed = pc.bnh(&["list", "--collection", "Nothing"]);
+    assert_eq!((failed.code, failed.err.matches(said).count()), (1, 1));
+    let german = pc.bnh(&["stats", "--lang", "de"]);
+    assert!(german.err.contains("Der in der App"), "{}", german.err);
+}
+
 /// The conditions a view or the app saved count like the options.
 #[test]
 fn saved_conditions_on_unread_data_fail_too() {

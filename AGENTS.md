@@ -135,7 +135,7 @@ web/src/style.css          Styles
 web/src/test/              Fake back end and setup for the front-end tests
 src/main.rs                Executable entry point
 src/bin/bnh.rs             Entry point of bnh.exe, the command-line tool (installed next to the app)
-src/cli/mod.rs             bnh: options, commands and their output; reads the data read-only through App::load_blocking
+src/cli/mod.rs             bnh: options, commands and their output; reads the data read-only through App::load_with_saved_account
 src/cli/output.rs          bnh output: tables by display width, CSV cells
 src/cli/tests.rs           bnh on an invented Steam folder and app data (in the library, so the mutation tests run them)
 src/shell/mod.rs           Tauri shell: single instance, window, the thread that notifies the front end, saving on close
