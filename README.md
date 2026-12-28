@@ -25,7 +25,7 @@ Buy and Hold reads your Steam collections and play time from the Steam folder on
 - open a game's details: every column, its achievements and how rare they are, its developer's latest announcements, its DLC with those you are known to have marked, its hours over the last year and the prices recorded;
 - choose which columns the table shows, and in what order;
 - keep your own notes and tags per game (status, rating, remark, and tags you name yourself), score the library with weights you choose, and save views;
-- keep the day you finished a game: the app fills it in when you set the status to finished, and you can enter it yourself for games from years ago. It has a column and a filter, and the statistics list the games finished in a period;
+- keep the day you finished a game: the app fills it in when you set the status to finished, and you can enter it yourself for games from years ago. It has a column, hidden at first, and a filter, and the statistics list the games finished in a period;
 - line up the games to play next in a queue, in your own order: add a game from its menu or its details, and move it up, down or to the top. A game you finish or abandon leaves the queue. The queue has a column, hidden at first, and a filter;
 - undo your last changes to notes, tags, target prices and the queue, also one made to many games at once (until the app closes);
 - follow your play time over time: the app records it every day it runs.
@@ -134,7 +134,7 @@ The app also makes such a backup by itself, at most one a day and only when some
 
 To restore, choose "Check file" to see what the backup holds, then "Restore":
 
-- Notes and records are merged: nothing on this computer is deleted. For a game with a note or a target price on both sides the newer one is kept, and your own tags of both sides are kept. A note, tag or target price you deleted comes back if the backup has it. Of the queues of an account, the newer one replaces the whole other one.
+- Notes and records are merged: none of those on this computer is deleted. For a game with a note or a target price on both sides the newer one is kept, and your own tags of both sides are kept. A note, tag or target price you deleted comes back if the backup has it. Of the queues of an account, the newer one replaces the whole other one.
 - Play time from another computer is kept apart from this computer's: the difference between their totals does not count as played.
 - The settings and views are replaced by those in the backup.
 
