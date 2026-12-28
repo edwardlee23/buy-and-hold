@@ -12,7 +12,7 @@ use crate::cache::{Cache, Source};
 use crate::env::{Access, AppEnv, EnvProblem};
 use crate::history::History;
 use crate::i18n::{Lang, LangChoice, set_lang};
-use crate::model::{Price, SortField, SortKey};
+use crate::model::{Filter, Price, SortField, SortKey};
 use crate::notes::{NoteChange, NoteStatus, NotesStore};
 use crate::queue::QueueChange;
 use crate::region::Region;
@@ -1900,6 +1900,193 @@ fn all_collections_are_not_listed_as_empty_when_unreadable() {
     assert_eq!(pc.bnh(&["list", "--json"]).ids(), Vec::<u64>::new());
 }
 
+/// What a command could not read must not pass for an empty library, an empty queue or games
+/// never played; what is not there yet is no failure.
+#[test]
+fn what_rests_on_something_unread_fails_and_says_why() {
+    const EMPTY: &str = "\"users\" { }";
+    const NO_ACCOUNT: &str = "No Steam account was found on this computer";
+    const NO_PLAY: &str = "The playtime could not be read";
+    const NO_NOTES: &str = "The notes could not be read";
+    let pc = Pc::new("unread");
+    let steam = pc.root.join("steam");
+    let users = steam.join("config/loginusers.vdf");
+    let local = localconfig_path(&steam, ACCOUNT);
+    let notes = pc.data().join("notes.sqlite");
+    let mut store = NotesStore::open(&notes).unwrap();
+    let queue = QueueChange::Add(vec![20, 10]);
+    store.change_queue(ACCOUNT, &queue, NOW).unwrap();
+    drop(store);
+    let half = std::fs::read(&users).unwrap();
+    let half = &half[..half.len() / 2];
+
+    let run = |args: &[&str], steam_found: bool| {
+        let mut env = pc.env_with(Access::ReadOnly);
+        let mut problems = Vec::new();
+        if !steam_found {
+            env.steam_root = None;
+            problems.push(EnvProblem::Steam(SteamError::NotInstalled));
+        }
+        let args = std::iter::once("bnh").chain(args.iter().copied());
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let args = args.map(OsString::from);
+        let code = super::run_in(args, (env, problems), &mut out, &mut err);
+        Run {
+            code,
+            out: String::from_utf8(out).unwrap(),
+            err: String::from_utf8(err).unwrap(),
+        }
+    };
+    let fails = |state: &str, args: &[&str], steam_found: bool, said: &[&str]| {
+        let run = run(args, steam_found);
+        let context = format!("{state}: {args:?}: {}", run.err);
+        assert_eq!((run.code, run.out.as_str()), (1, ""), "{context}");
+        for text in said {
+            assert_eq!(run.err.matches(text).count(), 1, "{context}");
+        }
+    };
+    // Runs check while the file holds content, or is not there.
+    let with_file = |path: &Path, content: Option<&[u8]>, check: &dyn Fn()| {
+        let original = std::fs::read(path).unwrap();
+        match content {
+            Some(content) => std::fs::write(path, content).unwrap(),
+            None => std::fs::remove_file(path).unwrap(),
+        }
+        check();
+        std::fs::write(path, original).unwrap();
+    };
+
+    let of_account = [
+        &["list"][..],
+        &["list", "--json"],
+        &["list", "--csv", "--queue"],
+        &["list", "--json", "--unplayed"],
+        &["list", "--json", "--wishlist"],
+        &["list", "--json", "--library"],
+        &["list", "--json", "--collection", "Action Pack"],
+        &["stats"],
+        &["stats", "--json"],
+        &["stats", "--csv"],
+    ];
+    for (state, content, reason) in [
+        ("damaged", Some(half), Some("loginusers.vdf")),
+        ("missing", None, Some("loginusers.vdf")),
+        ("no accounts", Some(EMPTY.as_bytes()), None),
+    ] {
+        with_file(&users, content, &|| {
+            for args in of_account {
+                let said: Vec<&str> = reason.into_iter().chain([NO_ACCOUNT]).collect();
+                fails(state, args, true, &said);
+            }
+            if let Some(reason) = reason {
+                for args in [&["accounts"][..], &["accounts", "--json"]] {
+                    fails(state, args, true, &[reason, NO_ACCOUNT]);
+                }
+            } else {
+                let accounts = run(&["accounts", "--json"], true).json();
+                assert_eq!(accounts["accounts"], json!([]));
+            }
+        });
+    }
+    let not_installed = "Steam was not found on this computer";
+    for args in [&["list", "--json"][..], &["stats"], &["accounts"]] {
+        fails("no Steam", args, false, &[not_installed, NO_ACCOUNT]);
+    }
+
+    let ids = |args: &[&str]| {
+        let all: Vec<&str> = ["list", "--json"].iter().chain(args).copied().collect();
+        run(&all, true).ids()
+    };
+    let queued = ["--queue"];
+    let unplayed = ["--unplayed"];
+    assert_eq!(ids(&queued), [20, 10]);
+    assert_eq!(ids(&unplayed), [20, 40]);
+    with_file(
+        &notes,
+        Some(b"not a database, long enough to tell"),
+        &|| {
+            for option in [
+                &["--queue"][..],
+                &["--at-target"],
+                &["--queue", "--limit", "1"],
+            ] {
+                let args: Vec<&str> = ["list"].iter().chain(option).copied().collect();
+                fails("notes damaged", &args, true, &[NO_NOTES]);
+            }
+            assert_eq!(ids(&[]), [30, 10, 20, 40], "the rest is right");
+        },
+    );
+    with_file(&notes, None, &|| {
+        assert_eq!(ids(&queued), Vec::<u64>::new(), "no notes yet");
+        assert_eq!(ids(&[]), [30, 10, 20, 40]);
+    });
+    with_file(&local, Some(b"{{{"), &|| {
+        let args = ["list", "--json", "--unplayed"];
+        fails(
+            "playtime damaged",
+            &args,
+            true,
+            &[NO_PLAY, "localconfig.vdf"],
+        );
+        assert_eq!(ids(&[]), [30, 10, 20, 40], "the rest is right");
+        // The kept list of owned games has the playtime too.
+        let owned = r#"{"response":{"games":[{"appid":10,"playtime_forever":1200},{"appid":30,"playtime_forever":5}]}}"#;
+        let cache = pc.cache();
+        cache.put_ok(0, Source::Owned(ACCOUNT), owned, NOW).unwrap();
+        assert_eq!(ids(&unplayed), [20, 40]);
+        cache.remove(0, Source::Owned(ACCOUNT)).unwrap();
+    });
+    // The account may never have played.
+    with_file(&local, None, &|| {
+        assert_eq!(ids(&unplayed), [30, 10, 20, 40]);
+    });
+}
+
+/// The conditions a view or the app saved count like the options.
+#[test]
+fn saved_conditions_on_unread_data_fail_too() {
+    type Change = fn(&mut Filter);
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 1, 1);
+    let pc = Pc::new("unread-saved");
+    let local = localconfig_path(&pc.root.join("steam"), ACCOUNT);
+    let check = |filter: Filter, said: &str| {
+        pc.settings(|s| s.filter = filter.clone());
+        let run = pc.bnh(&["list"]);
+        assert_eq!(run.code, 1, "{filter:?}: {}", run.err);
+        assert_eq!(run.err.matches(said).count(), 1, "{}", run.err);
+    };
+    let of = |change: Change| {
+        let mut filter = Filter::default();
+        change(&mut filter);
+        filter
+    };
+    std::fs::write(&local, "{{{").unwrap();
+    for change in [
+        (|f| f.hours_min = Some(1)) as Change,
+        |f| f.hours_max = Some(1),
+        |f| f.unplayed_only = true,
+    ] {
+        check(of(change), "The playtime could not be read");
+    }
+    let junk = "not a database, long enough to tell";
+    std::fs::write(pc.data().join("notes.sqlite"), junk).unwrap();
+    for change in [
+        (|f| f.queued_only = true) as Change,
+        |f| f.at_target_only = true,
+        |f| f.my_tags = vec!["Deck".into()],
+    ] {
+        check(of(change), "The notes could not be read");
+    }
+    for (finished_from, finished_to) in [(day, None), (None, day)] {
+        let filter = Filter {
+            finished_from,
+            finished_to,
+            ..Filter::default()
+        };
+        check(filter, "The notes could not be read");
+    }
+}
+
 /// Which games are hidden is in the collections file; the rest of the list is right without it.
 #[test]
 fn the_library_says_when_hidden_games_are_not_known() {
@@ -2014,7 +2201,8 @@ fn problems_of_the_environment_are_said_by_data_commands_once() {
         1,
         "{err}"
     );
-    let (_, err) = run(&["list"], false);
+    let (code, err) = run(&["list"], false);
+    assert_eq!(code, 1, "{err}");
     let not_installed = crate::t!("steam.not_installed");
     assert_eq!(err.matches(&not_installed).count(), 1, "{err}");
     assert_eq!(err.matches(&no_folder).count(), 1, "{err}");

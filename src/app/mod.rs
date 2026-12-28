@@ -582,6 +582,8 @@ impl App {
                 // With a list from before, it and the data shown stay.
                 if self.accounts.is_empty() {
                     self.load_account();
+                    // Not an account list without accounts: which there are is not known.
+                    self.collections = Source::Unavailable(Reason::NoSteam);
                 }
             }
             LoaderEvent::Loaded(load) => self.apply_load(*load),

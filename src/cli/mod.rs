@@ -513,6 +513,13 @@ fn with_problems(app: &App, err: &mut dyn Write, failure: Failure) -> Failure {
     failure
 }
 
+/// Ends the command when there is a problem: what it would print is not right.
+fn fail_on(problem: Option<String>, app: &App, err: &mut dyn Write) -> Result<(), Failure> {
+    problem.map_or(Ok(()), |why| {
+        Err(with_problems(app, err, Failure::Run(why)))
+    })
+}
+
 /// An account by its ID or SteamID64, else by its name ignoring case. The IDs come first: the
 /// message for a name that several have says to use one, so it has to work whatever the names are.
 fn find_account(accounts: &[Account], wanted: &str) -> Result<u32, Failure> {
@@ -671,10 +678,14 @@ fn list(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), Failure> {
+    // First, as without an account no collection or tag is found either.
+    fail_on(app.account_problem(), app, err)?;
     apply_options(app, o).map_err(|e| with_problems(app, err, e))?;
-    if let Some(why) = app.choice_problem() {
-        return Err(with_problems(app, err, Failure::Run(why)));
-    }
+    fail_on(
+        app.choice_problem().or_else(|| app.filter_problem()),
+        app,
+        err,
+    )?;
     // A list asked for is not the saved one, so what became of that does not matter.
     let asked = o.view.is_some() || o.at_target || CHOICES.iter().any(|c| o.given.contains(c));
     let notes = [
@@ -1196,6 +1207,7 @@ struct StatsGame {
 
 fn stats(app: &App, o: &Options, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), Failure> {
     let period = o.period.unwrap_or(Period::Days30);
+    fail_on(app.account_problem(), app, err)?;
     warn(err, app.problems());
     if o.json || o.csv {
         let (stats, year, since) = match app.play_stats(period) {
@@ -1328,6 +1340,7 @@ fn accounts(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), Failure> {
+    fail_on(app.accounts_problem(), app, err)?;
     warn(err, app.problems());
     let current = app.account().map(|a| a.account_id);
     let all: Vec<AccountOut> = (app.accounts().iter())
