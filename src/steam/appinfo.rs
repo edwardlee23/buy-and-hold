@@ -32,7 +32,7 @@
 //! that fails either is unreadable as a whole. An app whose entry cannot be read skips only that
 //! app.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -78,6 +78,31 @@ pub struct AppMetaLoad {
     /// Shard files that could not be read again when the user asked for it, whose apps still have
     /// the data from before.
     pub kept_shards: usize,
+    /// What the map lacks after this reading, also when an earlier one has reported it.
+    pub unread: UnreadApps,
+}
+
+impl AppMetaLoad {
+    fn skip(&mut self, appid: u32) {
+        self.skipped += 1;
+        self.unread.skipped.insert(appid);
+    }
+}
+
+/// Apps whose appinfo entry is there but was not read. Most apps that the data lacks have none.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct UnreadApps {
+    /// Apps whose entry was not understood.
+    pub skipped: HashSet<u32>,
+    /// A shard has no data because it could not be read: any app that was not read may be in it.
+    pub shards: bool,
+}
+
+impl UnreadApps {
+    /// Whether this app, which is not among those read, may have an entry.
+    pub fn may_have(&self, appid: u32) -> bool {
+        self.shards || self.skipped.contains(&appid)
+    }
 }
 
 /// common/controller_support.
@@ -619,7 +644,7 @@ fn parse_inner(bytes: &[u8]) -> Result<AppMetaLoad, String> {
                 out.map.insert(appid, extract(&Node::Object(parsed)));
             }
             Err(e) => {
-                out.skipped += 1;
+                out.skip(appid);
                 first_error
                     .get_or_insert_with(|| t!("appinfo.app_error", appid = appid, error = e));
             }
@@ -818,7 +843,7 @@ fn shard_body(bytes: &[u8], number: u8, h: &ShardHeader) -> Result<AppMetaLoad, 
         let summary = index.u32()? as usize;
         index.take(summary)?;
         let Some(body) = data.get(offset..).and_then(|d| d.get(..size)) else {
-            out.skipped += 1;
+            out.skip(appid);
             first_error
                 .get_or_insert_with(|| t!("appinfo.bad_app_size", appid = appid, size = size));
             continue;
@@ -836,7 +861,7 @@ fn shard_body(bytes: &[u8], number: u8, h: &ShardHeader) -> Result<AppMetaLoad, 
                 out.map.insert(appid, extract(&Node::Object(parsed)));
             }
             Err(e) => {
-                out.skipped += 1;
+                out.skip(appid);
                 first_error
                     .get_or_insert_with(|| t!("appinfo.app_error", appid = appid, error = e));
             }
@@ -867,6 +892,8 @@ struct Shard {
     stamp: FileStamp,
     /// The apps of the last reading that succeeded; None when none has.
     apps: Option<AppMetaMap>,
+    /// The apps that the same reading did not understand.
+    skipped: HashSet<u32>,
     /// Why the last reading failed (the apps, if any, are from before); None when it did not.
     failed: Option<SteamError>,
     /// Missing from the last listing; dropped when it is missing from the next one too.
@@ -947,6 +974,7 @@ impl AppInfoReader {
             let shard = self.shards.entry(number).or_insert(Shard {
                 stamp,
                 apps: None,
+                skipped: HashSet::new(),
                 failed: None,
                 missing: false,
             });
@@ -955,11 +983,13 @@ impl AppInfoReader {
                 Ok(load) => {
                     out.skipped += load.skipped;
                     shard.apps = Some(load.map);
+                    shard.skipped = load.unread.skipped;
                     shard.failed = None;
                 }
                 Err((e, apps)) => {
                     // A file that changed since the stamp is being written: it is read again
-                    // once it has settled, so it is not reported now.
+                    // once it has settled, so it is not reported now. A reader that reads only once
+                    // is told by out.unread.
                     let settled = std::fs::metadata(&path).is_ok_and(|m| file_stamp(&m) == stamp);
                     match (&shard.apps, apps) {
                         _ if !settled => {}
@@ -984,9 +1014,14 @@ impl AppInfoReader {
                 }
             }
         }
-        for apps in self.shards.values().filter_map(|s| s.apps.as_ref()) {
+        for shard in self.shards.values() {
+            let Some(apps) = &shard.apps else {
+                out.unread.shards = true;
+                continue;
+            };
             out.map
                 .extend(apps.iter().map(|(id, meta)| (*id, meta.clone())));
+            out.unread.skipped.extend(&shard.skipped);
         }
         Ok(out)
     }
@@ -1496,6 +1531,7 @@ pub(crate) mod tests {
             apps.insert(0, (5, vec![Kv::Raw(0x42, "x", &[])]));
             let load = parse_appinfo(&build(version, &apps)).unwrap();
             assert_eq!(load.skipped, 1, "version {version:#x}");
+            assert_eq!(load.unread.skipped, HashSet::from([5]));
             assert_eq!(load.map.len(), 2);
             assert_eq!(load.map[&10].store_tags, [19, 12095]);
         }
@@ -1716,6 +1752,18 @@ pub(crate) mod tests {
         )
     }
 
+    /// A shard with one game that has one store tag, and one whose entry is not understood.
+    pub(crate) fn half_understood_shard(number: u8, good: u32, tag: i32, bad: u32) -> Vec<u8> {
+        let common = vec![Kv::Obj("store_tags", vec![Kv::I32("0", tag)])];
+        build_shard(
+            number,
+            &[
+                (bad, vec![Kv::Raw(0x42, "x", &[])]),
+                (good, vec![Kv::Obj("common", common)]),
+            ],
+        )
+    }
+
     fn shard_reason(bytes: &[u8], number: u8) -> ShardFailure {
         match parse_shard(bytes, number) {
             Err(e) => e,
@@ -1880,6 +1928,7 @@ pub(crate) mod tests {
             fix_crcs(&mut b);
             let load = parse_shard(&b, 2).unwrap();
             assert_eq!(load.skipped, 1);
+            assert_eq!(load.unread.skipped, HashSet::from([10]));
             assert_eq!(load.map.keys().collect::<Vec<_>>(), [&20]);
         }
         // Every app past the end: the shard is unreadable, with its apps counted.
