@@ -447,6 +447,7 @@ mod tests {
             installed: Ok(Default::default()),
             app_meta: None,
             achievements: None,
+            unread_manifests: Default::default(),
             repeated: [false; 3],
         }
     }

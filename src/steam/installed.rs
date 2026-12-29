@@ -244,6 +244,15 @@ impl InstalledScan {
         self.installed.values().copied().collect()
     }
 
+    /// The games whose appmanifest could not be read.
+    pub fn unreadable_appids(&self) -> Vec<u32> {
+        let appid = |path: &PathBuf| {
+            let name = path.file_stem()?.to_str()?;
+            name.strip_prefix("appmanifest_")?.parse().ok()
+        };
+        self.unreadable.iter().filter_map(appid).collect()
+    }
+
     /// Whether any appmanifest that could not be read last time can be read now; releasing a lock does not change the modification time, so only a read attempt tells.
     /// Called on every watch, so it does not retry.
     pub fn any_readable_again(&self) -> bool {

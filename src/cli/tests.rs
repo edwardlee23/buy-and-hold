@@ -78,6 +78,8 @@ impl KeyStore for NoSecretService {
 struct Pc {
     root: PathBuf,
     key: Option<&'static str>,
+    /// The key store is there, but does not answer.
+    locked: bool,
     _one: MutexGuard<'static, ()>,
 }
 
@@ -173,6 +175,17 @@ const LOCALCONFIG: &str = r#""UserLocalConfigStore"
 	}
 }"#;
 
+/// The kept list of owned games: 20 was played on another computer, and 50 is in no collection.
+const OWNED: &str = r#"{"response":{"games":[
+    {"appid":10,"playtime_forever":1200},
+    {"appid":20,"playtime_forever":600,"rtime_last_played":1700000300},
+    {"appid":50,"name":"Fifty","playtime_forever":7,"rtime_last_played":1700000300}]}}"#;
+
+/// What Steam's Web API says of the achievements of a game: one of two is unlocked.
+const FETCHED: &str = r#"{"playerstats":{"success":true,"achievements":[
+    {"apiname":"A","achieved":1,"unlocktime":1700000000},
+    {"apiname":"B","achieved":0,"unlocktime":0}]}}"#;
+
 /// A name that is a formula, with a comma and quotes.
 const FORMULA_NAME: &str = "=Sum, \"Q\"";
 /// Three Chinese characters, two columns each.
@@ -209,6 +222,7 @@ impl Pc {
         let pc = Pc {
             root,
             key: Some("test-key"),
+            locked: false,
             _one: one,
         };
         let mut app = App::new(pc.env_with(Access::Offline), Arc::new(|| {}));
@@ -332,10 +346,17 @@ impl Pc {
     }
 
     fn env_with(&self, access: Access) -> AppEnv {
+        let locked = NoSecretService {
+            missing: false,
+            waits: true,
+        };
         AppEnv {
             root: self.root.join("app"),
             steam_root: Some(self.root.join("steam")),
-            key_store: Box::new(Keys(self.key)),
+            key_store: match self.locked {
+                true => Box::new(locked),
+                false => Box::new(Keys(self.key)),
+            },
             access,
         }
     }
@@ -379,6 +400,11 @@ impl Pc {
             Some(content) => std::fs::write(&path, content).unwrap(),
             None => std::fs::remove_file(&path).unwrap(),
         }
+    }
+
+    /// Keeps this in the cache, as the app does with what it fetched.
+    fn keep(&self, appid: u32, source: Source, body: &str) {
+        self.cache().put_ok(appid, source, body, NOW).unwrap();
     }
 
     /// The rows the app itself shows, read-only, in its own order.
@@ -2067,11 +2093,11 @@ fn what_rests_on_something_unread_fails_and_says_why() {
             &[NO_PLAY, "localconfig.vdf"],
         );
         assert_eq!(ids(&[]), [30, 10, 20, 40], "the rest is right");
-        // The kept list of owned games has the playtime too.
+        // The kept list of owned games has the playtime too, but the file may have a newer one.
         let owned = r#"{"response":{"games":[{"appid":10,"playtime_forever":1200},{"appid":30,"playtime_forever":5}]}}"#;
         let cache = pc.cache();
         cache.put_ok(0, Source::Owned(ACCOUNT), owned, NOW).unwrap();
-        assert_eq!(ids(&unplayed), [20, 40]);
+        fails("playtime damaged, list kept", &args, true, &[NO_PLAY]);
         cache.remove(0, Source::Owned(ACCOUNT)).unwrap();
     });
     // The account may never have played.
@@ -2086,18 +2112,21 @@ fn what_rests_on_something_unread_fails_and_says_why() {
 fn every_condition_on_an_unread_source_fails() {
     type Change = fn(&mut Filter);
     let mut pc = Pc::new("unread-conditions");
+    pc.keep(0, Source::Owned(ACCOUNT), OWNED);
     let not_read = |source| match source {
         Unread::Cache => "The cache could not be read, so the list cannot be filtered",
         Unread::Notes => "The notes could not be read, so the list cannot be filtered",
         Unread::Records => "The price records could not be read, so the list cannot be filtered",
         Unread::Playtime => "The playtime could not be read, so the list cannot be filtered",
-        Unread::AppInfo => "appinfo data could not be read, so the list cannot be filtered",
-        Unread::Installed => "install data could not be read, so the list cannot be filtered",
+        Unread::AppInfo => "appinfo data could not be read in full, so the list cannot be filtered",
+        Unread::Installed => {
+            "install data could not be read in full, so the list cannot be filtered"
+        }
         Unread::Achievements => {
-            "The achievements could not be read, so the list cannot be filtered"
+            "The achievements could not be read in full, so the list cannot be filtered"
         }
     };
-    let conditions: [(Unread, Change); 24] = [
+    let conditions: [(Unread, Change); 27] = [
         (Unread::Cache, |f| f.name_query = "a".into()),
         (Unread::Cache, |f| f.tag_ids = vec![19]),
         (Unread::Cache, |f| f.legacy_tags = vec!["Action".into()]),
@@ -2110,6 +2139,10 @@ fn every_condition_on_an_unread_source_fails() {
         (Unread::Cache, |f| f.updated_within = Some(1)),
         (Unread::Cache, |f| f.not_updated_for = Some(1)),
         (Unread::Cache, |f| f.achievements_min = Some(1)),
+        // The kept list of owned games may have a newer playtime than Steam's file.
+        (Unread::Cache, |f| f.unplayed_only = true),
+        (Unread::Cache, |f| f.hours_min = Some(1)),
+        (Unread::Cache, |f| f.hours_max = Some(1)),
         (Unread::AppInfo, |f| f.updated_within = Some(1)),
         (Unread::AppInfo, |f| f.not_updated_for = Some(1)),
         (Unread::AppInfo, |f| f.features = vec![7]),
@@ -2141,10 +2174,9 @@ fn every_condition_on_an_unread_source_fails() {
         });
     }
     // These choose no other games without the cache.
-    let harmless: [Change; 5] = [
+    let harmless: [Change; 4] = [
         |f| f.name_query = " ".into(),
         |f| f.min_reviews = Some(0),
-        |f| f.unplayed_only = true,
         |f| f.hidden_statuses = vec![NoteStatus::Finished],
         // Only games on the wishlist have a price, so the list is empty with the cache too.
         |f| f.on_sale_only = true,
@@ -2210,6 +2242,8 @@ fn an_order_by_an_unread_source_is_said_and_a_limit_fails() {
                 ("reviews", "Review count"),
                 ("players", "Players now"),
                 ("released", "Release date"),
+                ("playtime", "Playtime"),
+                ("last_played", "Last played"),
                 ("wishlist_added", "Added to wishlist"),
                 ("updated", "Last update"),
                 ("achievements", "Achievement progress"),
@@ -2309,8 +2343,8 @@ fn a_score_rests_on_the_sources_of_its_weights() {
         (|w| w.reviews = 1, &[Unread::Cache]),
         (|w| w.release = 1, &[Unread::Cache]),
         (|w| w.update = 1, &[Unread::Cache, Unread::AppInfo]),
-        (|w| w.unplayed = 1, &[Unread::Playtime]),
-        (|w| w.idle = 1, &[Unread::Playtime]),
+        (|w| w.unplayed = 1, &[Unread::Cache, Unread::Playtime]),
+        (|w| w.idle = 1, &[Unread::Cache, Unread::Playtime]),
         (|w| w.tags = 1, &[Unread::Cache]),
         (|w| w.completion = 1, &[Unread::Cache, Unread::Achievements]),
         (|w| w.my_rating = 1, &[Unread::Notes]),
@@ -2396,7 +2430,7 @@ fn a_list_says_what_an_unread_source_may_have_changed() {
     pc.settings(|s| s.filter = Filter::default());
 
     // The kept list of owned games, which is in the cache, may add games by dynamic collections.
-    let members = "games that are only in these collections may be missing from the list";
+    let members = "games of dynamic collections may be missing from the list";
     list(&[], members, 0);
     pc.with_unread(Unread::Cache, || {
         // The app reads the achievements in it too, which is no second error.
@@ -2437,7 +2471,7 @@ fn a_list_says_what_an_unread_source_may_have_changed() {
     std::fs::write(&path, COLLECTIONS).unwrap();
     pc.cache().remove(0, Source::Owned(ACCOUNT)).unwrap();
 
-    let zero = "The playtime could not be read, so it is given as 0";
+    let zero = "could not be read, so these values may be wrong: Score, Playtime\n";
     let show = |times: usize| {
         let run = pc.bnh(&["show", "10", "--json"]);
         assert_eq!(run.code, 0, "{}", run.err);
@@ -2463,6 +2497,379 @@ fn a_list_says_what_an_unread_source_may_have_changed() {
             assert!(!run.err.contains(said), "{}", run.err);
         }
     });
+}
+
+/// Asserts that bnh does it and says this once.
+fn says(pc: &Pc, args: &[&str], said: &str) -> Run {
+    let run = pc.bnh(args);
+    assert_eq!(run.code, 0, "{args:?}: {}", run.err);
+    assert_eq!(run.err.matches(said).count(), 1, "{args:?}: {}", run.err);
+    run
+}
+
+/// Asserts that bnh does not do it, and says why once.
+fn refuses(pc: &Pc, args: &[&str], why: &str) {
+    let run = pc.bnh(args);
+    assert_eq!((run.code, run.out.as_str()), (1, ""), "{args:?}");
+    assert_eq!(run.err.matches(why).count(), 1, "{args:?}: {}", run.err);
+}
+
+/// Asserts that bnh lists these games, and says of nothing that it may be wrong.
+fn lists(pc: &Pc, options: &[&str], ids: &[u64]) {
+    let run = pc.bnh(&[&["list", "--json"], options].concat());
+    assert_eq!(run.ids(), ids, "{options:?}: {}", run.err);
+    for doubt in [
+        "may be wrong:",
+        "may be missing",
+        "may be in the list",
+        "is not right",
+    ] {
+        assert!(!run.err.contains(doubt), "{options:?}: {}", run.err);
+    }
+}
+
+/// Steam's file knows what this computer has synced, and the kept list what Steam knew when it was
+/// fetched, so either may have the newer playtime.
+#[test]
+fn a_playtime_rests_on_the_file_and_on_the_kept_list() {
+    let pc = Pc::new("both-playtimes");
+    pc.keep(0, Source::Owned(ACCOUNT), OWNED);
+    let by_playtime = ["--sort", "playtime", "--limit", "2"];
+    lists(&pc, &["--unplayed"], &[40]);
+    lists(&pc, &by_playtime, &[10, 20]);
+    let minutes = |run: Run| run.json()["game"]["playtime_minutes"].clone();
+    assert_eq!(minutes(pc.bnh(&["show", "20", "--json"])), 600);
+
+    let limited = [&["list"][..], &by_playtime].concat();
+    let order = "The list is sorted by what could not be read (Playtime), so it is not known";
+    pc.with_unread(Unread::Cache, || {
+        let why = "The cache could not be read, so the list cannot be filtered";
+        refuses(&pc, &["list", "--unplayed"], why);
+        refuses(&pc, &limited, order);
+        let wrong = "The cache could not be read, so these values may be wrong: Score, Playtime\n";
+        assert_eq!(minutes(says(&pc, &["show", "20", "--json"], wrong)), 0);
+        let wrong = "these values may be wrong: Score, Playtime, Last played\n";
+        says(&pc, &["show", "10"], wrong);
+    });
+    pc.with_unread(Unread::Playtime, || {
+        let why = "The playtime could not be read, so the list cannot be filtered";
+        refuses(&pc, &["list", "--unplayed"], why);
+        refuses(&pc, &limited, order);
+        let wrong = "The playtime could not be read, so these values may be wrong: \
+                     Score, Playtime, Last played\n";
+        assert_eq!(minutes(says(&pc, &["show", "20", "--json"], wrong)), 600);
+        // "Dyn" has the games never played.
+        let why = "The playtime could not be read, so it is not known which games are in the \
+                   chosen dynamic collection";
+        refuses(&pc, &["list", "--collection", "Dyn"], why);
+        says(
+            &pc,
+            &["list", "--collection", "Action Pack"],
+            "these values may be wrong",
+        );
+        let members =
+            "The playtime could not be read, so games of dynamic collections may be missing";
+        says(&pc, &["list"], members);
+    });
+}
+
+/// The app uses what it fetched with the key only when it has the key. A keyring that is locked, as
+/// from cron, must not pass for having none.
+#[test]
+fn what_was_fetched_with_a_key_that_cannot_be_read_is_not_passed_over() {
+    let mut pc = Pc::new("locked-key");
+    let steam = pc.root.join("steam");
+    std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+    let library = steam.join("steamapps/libraryfolders.vdf");
+    std::fs::write(library, "\"libraryfolders\" { }").unwrap();
+    let manifest = "\"AppState\" { \"appid\" \"50\" \"StateFlags\" \"4\" }";
+    std::fs::write(steam.join("steamapps/appmanifest_50.acf"), manifest).unwrap();
+    // "Dyn" has the installed games instead.
+    let collections = COLLECTIONS.replace("[4]", "[1]");
+    std::fs::write(collections_path(&steam, ACCOUNT), collections).unwrap();
+
+    // Without anything that was kept, the key would change nothing.
+    pc.locked = true;
+    lists(&pc, &["--unplayed"], &[20, 40]);
+    lists(&pc, &["--sort", "playtime", "--limit", "2"], &[10, 30]);
+    let stats = pc.bnh(&["stats"]);
+    assert!(!stats.err.contains("may be missing"), "{}", stats.err);
+
+    pc.locked = false;
+    pc.keep(0, Source::Owned(ACCOUNT), OWNED);
+    let fetched = Source::Achievements(ACCOUNT, Lang::En);
+    pc.keep(20, fetched, FETCHED);
+    lists(&pc, &[], &[30, 10, 20, 50, 40]);
+    lists(&pc, &["--unplayed"], &[40]);
+    pc.settings(|s| s.filter.achievements_min = Some(1));
+    lists(&pc, &[], &[20]);
+
+    pc.locked = true;
+    let why = "The API key could not be read, so the list cannot be filtered";
+    refuses(&pc, &["list"], why);
+    refuses(&pc, &["list", "--unplayed", "--no-filter"], why);
+    pc.settings(|s| s.filter = Filter::default());
+    let args = ["list", "--sort", "playtime", "--limit", "2"];
+    refuses(&pc, &args, "sorted by what could not be read (Playtime)");
+    refuses(&pc, &args, "Could not read the API key: no answer");
+    let args = ["list", "--sort", "achievements", "--limit", "2"];
+    refuses(
+        &pc,
+        &args,
+        "sorted by what could not be read (Achievement progress)",
+    );
+    let members = "The API key could not be read, so games of dynamic collections may be missing";
+    says(&pc, &["list"], members);
+    let wrong = "The API key could not be read, so these values may be wrong: Score, Playtime";
+    says(&pc, &["list"], wrong);
+    says(&pc, &["show", "20"], wrong);
+    let unlocks =
+        "The API key could not be read, so achievements may be missing from the statistics";
+    says(&pc, &["stats", "--period", "all"], unlocks);
+    // The rest of the filter does not rest on it.
+    says(
+        &pc,
+        &["list", "--tag", "Action", "--min-rating", "65"],
+        wrong,
+    );
+
+    // The list has the names of games that the store data does not have, and only those matter.
+    pc.settings(|s| s.filter.name_query = "a".into());
+    assert_eq!(pc.bnh(&["list", "--json"]).ids(), [10, 20]);
+    pc.cache().remove(10, Source::StoreItems(Lang::En)).unwrap();
+    let named = OWNED.replace("\"appid\":10,", "\"appid\":10,\"name\":\"Ten\",");
+    pc.keep(0, Source::Owned(ACCOUNT), &named);
+    pc.settings(|s| s.filter.name_query = "ten".into());
+    refuses(&pc, &["list"], why);
+    says(
+        &pc,
+        &["list", "--no-filter"],
+        "sorted by what could not be read (Name)",
+    );
+    pc.locked = false;
+    lists(&pc, &[], &[10]);
+
+    // Without a key, or a store for one, the app uses neither: nothing is missing.
+    pc.settings(|s| s.filter = Filter::default());
+    pc.key = None;
+    lists(&pc, &["--unplayed"], &[20, 40]);
+    let mut env = pc.env_with(Access::ReadOnly);
+    env.key_store = Box::new(NoSecretService {
+        missing: true,
+        waits: true,
+    });
+    let args = ["bnh", "list", "--unplayed"].map(OsString::from);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = super::run(args.into_iter(), env, &mut out, &mut err);
+    let err = String::from_utf8(err).unwrap();
+    assert_eq!(code, 0, "{err}");
+    assert!(!err.contains("could not be read"), "{err}");
+}
+
+/// The factors that are left are averaged, so there is a score without them too.
+#[test]
+fn a_score_without_all_its_sources_is_said_to_be_wrong() {
+    let pc = Pc::new("score-value");
+    pc.settings(|s| {
+        s.filter.show_non_games = true;
+        s.score.weights.my_rating = 3;
+    });
+    let commands = [
+        &["list", "--json", "--sort", "playtime"][..],
+        &["list", "--csv"],
+        &["show", "10"],
+        &["show", "10", "--json"],
+    ];
+    let wrong = "these values may be wrong";
+    for args in commands {
+        assert!(!pc.bnh(args).err.contains(wrong), "{args:?}");
+    }
+    for (source, reason) in [
+        (Unread::Cache, "The cache could not be read"),
+        (Unread::Notes, "The notes could not be read"),
+    ] {
+        pc.with_unread(source, || {
+            for args in commands {
+                says(&pc, args, &format!("{reason}, so {wrong}: Score"));
+            }
+        });
+    }
+    pc.settings(|s| {
+        s.score.weights.my_rating = 0;
+        s.score.weights.status = 0;
+    });
+    pc.with_unread(Unread::Notes, || {
+        for args in commands {
+            assert!(!pc.bnh(args).err.contains(wrong), "{args:?}");
+        }
+    });
+}
+
+/// Writes tags of a game as Steam's appinfo data has them.
+fn write_shard(steam: &Path, number: u8, appid: u32) -> PathBuf {
+    let path = steam.join(format!("appcache/appinfo/appinfo_{number:02}.vdf"));
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let shard = crate::steam::appinfo::tests::tagged_shard(number, appid, 19);
+    std::fs::write(&path, shard).unwrap();
+    path
+}
+
+/// Tags come from appinfo first, so a game without store data may have them only there.
+#[test]
+fn tags_rest_on_appinfo_too() {
+    let pc = Pc::new("appinfo-tags");
+    pc.cache().remove(20, Source::StoreItems(Lang::En)).unwrap();
+    let shard = write_shard(&pc.root.join("steam"), 1, 20);
+    let hides = |s: &mut Settings| s.filter.tag_excluded = vec![19];
+    lists(&pc, &["--tag", "Action"], &[10, 40, 20]);
+    pc.settings(hides);
+    lists(&pc, &[], &[30]);
+    pc.settings(|s| s.filter = Filter::default());
+
+    std::fs::write(shard, "junk").unwrap();
+    let reason = "appinfo data could not be read in full, so";
+    let why =
+        format!("{reason} the list cannot be filtered by features, hardware, languages, tags");
+    refuses(&pc, &["list", "--tag", "Action"], &why);
+    says(
+        &pc,
+        &["list", "--sort", "tags"],
+        "sorted by what could not be read (Tags)",
+    );
+    // The tags of the store are the same, so nothing is missing with them.
+    lists(&pc, &["--tag", "Action", "--collection", "uc-b"], &[10]);
+    pc.settings(hides);
+    let hidden = "games that the filter hides by tags may be in the list";
+    let run = says(&pc, &["list", "--json"], &format!("{reason} {hidden}"));
+    assert_eq!(run.ids(), [30, 20]);
+    let run = pc.bnh(&["list", "--json", "--no-filter"]);
+    assert!(!run.err.contains(hidden), "{}", run.err);
+}
+
+/// One file of many that cannot be read, such as one that Steam has locked, leaves the source in
+/// place without the games in it.
+#[test]
+fn a_source_that_was_read_in_part_does_not_pass_for_all_of_it() {
+    use crate::steam::achievements::tests::{sample_schema, sample_user};
+    let pc = Pc::new("in-part");
+    let steam = pc.root.join("steam");
+    pc.keep(0, Source::Owned(ACCOUNT), OWNED);
+    // "Dyn" has the installed games instead.
+    let collections = COLLECTIONS.replace("[4]", "[1]");
+    std::fs::write(collections_path(&steam, ACCOUNT), collections).unwrap();
+    let write = |path: &str, content: &[u8]| {
+        let path = steam.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, content).unwrap();
+        path
+    };
+    write("steamapps/libraryfolders.vdf", b"\"libraryfolders\" { }");
+    let mut files = Vec::new();
+    for (number, id) in [(1, 10), (2, 20)] {
+        let schema = format!("appcache/stats/UserGameStatsSchema_{id}.bin");
+        write(&schema, &sample_schema());
+        let user = format!("appcache/stats/UserGameStats_{ACCOUNT}_{id}.bin");
+        let manifest = format!("\"AppState\" {{ \"appid\" \"{id}\" \"StateFlags\" \"4\" }}");
+        files = vec![
+            write(
+                &format!("steamapps/appmanifest_{id}.acf"),
+                manifest.as_bytes(),
+            ),
+            write(&user, &sample_user()),
+            write_shard(&steam, number, id),
+        ];
+    }
+    let achieved = |s: &mut Settings| s.filter.achievements_min = Some(1);
+    let updated = |s: &mut Settings| s.filter.updated_within = Some(1);
+    lists(&pc, &["--installed"], &[10, 20]);
+    lists(&pc, &["--collection", "Tagged"], &[10, 20]);
+    lists(&pc, &["--collection", "Dyn"], &[10, 20]);
+    // Neither looks at the playtime.
+    pc.with_unread(Unread::Playtime, || {
+        for name in ["Tagged", "Dyn"] {
+            let run = pc.bnh(&["list", "--json", "--collection", name]);
+            assert_eq!(run.ids(), [10, 20], "{name}");
+        }
+    });
+    pc.settings(achieved);
+    lists(&pc, &[], &[10, 20]);
+    pc.settings(|s| s.filter = Filter::default());
+
+    // A folder cannot be read as a file, as one that another program has locked.
+    for path in &files {
+        std::fs::remove_file(path).unwrap();
+        std::fs::create_dir(path).unwrap();
+    }
+    let install = "install data could not be read in full, so";
+    let achievements = "The achievements could not be read in full, so";
+    let appinfo = "appinfo data could not be read in full, so";
+    refuses(
+        &pc,
+        &["list", "--installed"],
+        &format!("{install} the list cannot be filtered"),
+    );
+    let file = "The install data of 1 game could not be read";
+    refuses(&pc, &["list", "--installed"], file);
+    // It is not about this game.
+    lists(&pc, &["--installed", "--collection", "uc-b"], &[10]);
+    let chosen = "it is not known which games are in the chosen dynamic collection";
+    refuses(
+        &pc,
+        &["list", "--collection", "Dyn"],
+        &format!("{install} {chosen}"),
+    );
+    refuses(
+        &pc,
+        &["list", "--collection", "Tagged"],
+        &format!("{appinfo} {chosen}"),
+    );
+    let run = says(
+        &pc,
+        &["list", "--json"],
+        "so games of dynamic collections may be missing",
+    );
+    assert_eq!(run.ids(), [30, 10, 20, 40]);
+    assert!(run.err.contains(file), "{}", run.err);
+    for (change, reason) in [
+        (achieved as fn(&mut Settings), achievements),
+        (updated, appinfo),
+    ] {
+        pc.settings(change);
+        let why = format!("{reason} the list cannot be filtered");
+        refuses(&pc, &["list"], &why);
+        pc.settings(|s| s.filter = Filter::default());
+    }
+    let sorted = ["list", "--sort", "achievements"];
+    says(
+        &pc,
+        &sorted,
+        "sorted by what could not be read (Achievement progress)",
+    );
+    let missing = format!("{achievements} achievements may be missing from the statistics");
+    let stats = says(&pc, &["stats", "--json", "--period", "all"], &missing).json();
+    assert_eq!(stats["achievements"]["games"].as_array().unwrap().len(), 1);
+
+    // What the cache has in place of it may be older.
+    let wrong = "these values may be wrong";
+    for id in ["10", "20"] {
+        assert!(!pc.bnh(&["show", id]).err.contains(wrong), "{id}");
+    }
+    let news = r#"{"appnews":{"newsitems":[{"gid":"1","title":"T","url":"","date":1700000000,"feedname":"steam_community_announcements"}]}}"#;
+    for id in [10, 20] {
+        pc.keep(id, Source::Achievements(ACCOUNT, Lang::En), FETCHED);
+        pc.keep(id, Source::News, news);
+    }
+    assert!(!pc.bnh(&["show", "10"]).err.contains(wrong));
+    says(
+        &pc,
+        &["show", "20"],
+        &format!("{appinfo} {wrong}: Last update\n"),
+    );
+    says(
+        &pc,
+        &["show", "20"],
+        &format!("{achievements} {wrong}: Achievement progress\n"),
+    );
 }
 
 /// What no other test here holds: a backup without a part of the data is not made, the filter by
@@ -2515,7 +2922,8 @@ fn unread_sources_in_a_backup_and_missing_ones_in_a_list() {
 fn stats_do_not_pass_unread_achievements_for_none() {
     let mut pc = Pc::new("unread-unlocks");
     let commands = [&["stats"][..], &["stats", "--json"], &["stats", "--csv"]];
-    let may_miss = "achievements that the app fetched may be missing from the statistics";
+    let may_miss =
+        "The cache could not be read, so achievements may be missing from the statistics";
     pc.with_unread(Unread::Achievements, || {
         for args in commands {
             let run = pc.bnh(args);

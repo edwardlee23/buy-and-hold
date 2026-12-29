@@ -21,7 +21,7 @@ use crate::steam::appinfo::AppMetaMap;
 use crate::steam::collections::{
     Collection, GameFacts, Known, MissingData, remove_hidden, union_apps,
 };
-use crate::steam::loader::{LoadKind, LocalLoad};
+use crate::steam::loader::{LoadKind, LocalLoad, UnreadManifests};
 use crate::t;
 use crate::tag_names::TagNames;
 use crate::worker::{
@@ -286,6 +286,7 @@ impl App {
         let (meta_changed, meta_err) = match load.app_meta {
             Some(r) => {
                 if let Ok(l) = &r {
+                    self.read_in_part.appinfo = l.skipped > 0 || l.unread_shards > 0;
                     if l.skipped > 0 {
                         self.push_error(t!("steam_files.appinfo_skipped", count = l.skipped));
                     }
@@ -314,9 +315,18 @@ impl App {
         // Same file unchanged with the same error: the user may have closed the message already, so do not show it again.
         let [cols_repeated, local_repeated, inst_repeated] = load.repeated;
         let (inst_changed, inst_err) = take_global(&mut self.installed, load.installed);
-        for e in [meta_err, inst_err.filter(|_| !inst_repeated)]
-            .into_iter()
-            .flatten()
+        let UnreadManifests { appids, repeated } = load.unread_manifests;
+        let count = appids.len();
+        let unread_manifests =
+            (count > 0 && !repeated).then(|| t!("steam_files.manifests_unread", count = count));
+        self.read_in_part.installed = appids;
+        for e in [
+            meta_err,
+            inst_err.filter(|_| !inst_repeated),
+            unread_manifests,
+        ]
+        .into_iter()
+        .flatten()
         {
             self.push_error(e);
         }
@@ -384,6 +394,7 @@ impl App {
             unreadable,
             repeated,
         } = load;
+        self.read_in_part.achievements.clone_from(&unreadable);
         if unreadable.is_empty() {
             return map;
         }
@@ -1322,6 +1333,7 @@ mod tests {
             installed: Ok(HashSet::new()),
             app_meta: None,
             achievements: None,
+            unread_manifests: Default::default(),
             repeated: [false; 3],
         }
     }
@@ -1817,6 +1829,62 @@ mod tests {
                 last.contains("重新抓取") && !last.contains("沿用"), // cjk-ok: zh-TW wording
                 "{last}"
             );
+        });
+    }
+
+    /// Whether for a reader some of appinfo is unread: a file, or the entry of a game.
+    #[test]
+    fn appinfo_with_a_part_that_was_not_understood_is_read_in_part() {
+        use crate::steam::appinfo::AppMetaLoad;
+        let (mut app, _jobs, _events) = app();
+        for (skipped, unread_shards) in [(1, 0), (0, 0), (0, 1), (0, 0)] {
+            let mut l = load(app.load_gen, LoadKind::Reload, Ok(app.cols().to_vec()));
+            l.app_meta = Some(Ok(AppMetaLoad {
+                skipped,
+                unread_shards,
+                ..AppMetaLoad::default()
+            }));
+            app.apply_load(l);
+            let in_part = skipped + unread_shards > 0;
+            assert_eq!(app.read_in_part.appinfo, in_part);
+        }
+    }
+
+    /// An appmanifest that cannot be read is said, also at the start; one that still cannot be read is not said again.
+    #[test]
+    fn unread_manifests_are_reported_once() {
+        with_lang(Lang::En, || {
+            let (mut app, _jobs, _events) = app();
+            let mut send = |appids: &[u32], repeated| {
+                let mut l = load(app.load_gen, LoadKind::Reload, Ok(app.cols().to_vec()));
+                l.unread_manifests = UnreadManifests {
+                    appids: appids.to_vec(),
+                    repeated,
+                };
+                app.apply_load(l);
+                let lines = app.errors.lines();
+                for line in &lines {
+                    app.errors.dismiss(line);
+                }
+                lines
+            };
+            let retry = "Click “Refresh” to try again";
+            assert_eq!(
+                send(&[1], false),
+                [format!(
+                    "The install data of 1 game could not be read, so it may be wrongly shown as \
+                     installed or not installed. {retry}"
+                )]
+            );
+            assert_eq!(
+                send(&[1, 2], false),
+                [format!(
+                    "The install data of 2 games could not be read, so they may be wrongly shown \
+                     as installed or not installed. {retry}"
+                )]
+            );
+            assert!(send(&[1, 2], true).is_empty());
+            assert!(send(&[], false).is_empty());
         });
     }
 

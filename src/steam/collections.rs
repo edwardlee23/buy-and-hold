@@ -386,6 +386,11 @@ impl DynamicFilter {
         self.conds().any(|c| c == Cond::Installed)
     }
 
+    /// Has a "played" or "never played" condition.
+    pub fn needs_playtime(&self) -> bool {
+        (self.conds()).any(|c| matches!(c, Cond::Played | Cond::Unplayed))
+    }
+
     /// Friend accountids in the "friends" conditions (ascending, without duplicates).
     pub fn friend_ids(&self) -> Vec<u32> {
         let mut ids: Vec<u32> = self
