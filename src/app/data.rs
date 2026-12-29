@@ -286,7 +286,7 @@ impl App {
         let (meta_changed, meta_err) = match load.app_meta {
             Some(r) => {
                 if let Ok(l) = &r {
-                    self.read_in_part.appinfo = l.skipped > 0 || l.unread_shards > 0;
+                    self.read_in_part.appinfo.clone_from(&l.unread);
                     if l.skipped > 0 {
                         self.push_error(t!("steam_files.appinfo_skipped", count = l.skipped));
                     }
@@ -1832,21 +1832,53 @@ mod tests {
         });
     }
 
-    /// Whether for a reader some of appinfo is unread: a file, or the entry of a game.
+    /// For a reader, an entry that was not understood is unread for its own game, and a shard that
+    /// failed for every game that was not read. The rows are games 1 and 2; appinfo has neither.
     #[test]
-    fn appinfo_with_a_part_that_was_not_understood_is_read_in_part() {
-        use crate::steam::appinfo::AppMetaLoad;
-        let (mut app, _jobs, _events) = app();
-        for (skipped, unread_shards) in [(1, 0), (0, 0), (0, 1), (0, 0)] {
-            let mut l = load(app.load_gen, LoadKind::Reload, Ok(app.cols().to_vec()));
-            l.app_meta = Some(Ok(AppMetaLoad {
-                skipped,
-                unread_shards,
-                ..AppMetaLoad::default()
-            }));
-            app.apply_load(l);
-            let in_part = skipped + unread_shards > 0;
-            assert_eq!(app.read_in_part.appinfo, in_part);
+    fn unread_appinfo_counts_for_the_games_it_may_be_about() {
+        use crate::steam::appinfo::tests::{ShardRoot, half_understood_shard, tagged_shard};
+        use crate::steam::appinfo::{AppInfoReader, appinfo_stamp};
+        let mut cut = tagged_shard(2, 200, 1);
+        cut.pop();
+        for (tag, shard, being_written, unread) in [
+            ("other", half_understood_shard(2, 200, 1, 300), false, false),
+            ("listed", half_understood_shard(2, 200, 1, 2), false, true),
+            ("damaged", b"garbage".to_vec(), false, true),
+            // Its header tells how many games it has, but not which.
+            ("cut", cut.clone(), false, true),
+            ("written", b"garbage".to_vec(), true, true),
+            ("written-cut", cut, true, true),
+        ] {
+            let root = ShardRoot::new(&format!("unread-{tag}"));
+            root.shard(1, &tagged_shard(1, 100, 1), 0);
+            root.shard(2, &tagged_shard(2, 200, 1), 0);
+            let (mut app, _jobs, _events) = app();
+            app.settings.filter.features = vec![14];
+            let mut reader = AppInfoReader::default();
+            let mut read = |before| {
+                let mut l = load(app.load_gen, LoadKind::Reload, Ok(app.cols().to_vec()));
+                l.app_meta = Some(reader.load(&root.0, &before, false));
+                app.apply_load(l);
+                let messages = app.errors.lines().len();
+                app.errors = Default::default();
+                (app.filter_problem().is_some(), messages)
+            };
+            let listed = appinfo_stamp(&root.0);
+            root.shard(2, &shard, 10);
+            let before = if being_written {
+                listed
+            } else {
+                appinfo_stamp(&root.0)
+            };
+            // The app reads one that is being written again, so it says nothing yet.
+            assert_eq!(read(before), (unread, usize::from(!being_written)), "{tag}");
+            if !being_written {
+                // Another shard changes: what is unread of this one stays so.
+                root.shard(1, &tagged_shard(1, 100, 2), 10);
+                assert_eq!(read(appinfo_stamp(&root.0)), (unread, 0), "{tag}");
+            }
+            root.shard(2, &tagged_shard(2, 200, 1), 20);
+            assert_eq!(read(appinfo_stamp(&root.0)), (false, 0), "{tag}");
         }
     }
 

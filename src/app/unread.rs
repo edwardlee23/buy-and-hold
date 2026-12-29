@@ -44,14 +44,15 @@ use crate::model::{Filter, GameRow, SortField};
 use crate::score::{FACTORS, Factor};
 use crate::settings::CollectionChoice;
 use crate::state::Source;
+use crate::steam::appinfo::UnreadApps;
 use crate::steam::collections::DynamicFilter;
 use crate::t;
 
 /// What could not be read of the sources that have a part per game, when the rest could.
 #[derive(Default)]
 pub(super) struct ReadInPart {
-    /// Some of appinfo. Which games it is about is not known, but they are not in what was read.
-    pub(super) appinfo: bool,
+    /// Games whose appinfo entry was not read, as far as it is known which they are.
+    pub(super) appinfo: UnreadApps,
     /// Games whose appmanifest could not be read.
     pub(super) installed: Vec<u32>,
     /// Games whose stats file could not be read.
@@ -145,7 +146,7 @@ impl App {
             || match data {
                 Data::AppInfo => {
                     let read = self.app_meta.value();
-                    part.appinfo && !read.is_some_and(|m| m.contains_key(&appid))
+                    !read.is_some_and(|m| m.contains_key(&appid)) && part.appinfo.may_have(appid)
                 }
                 Data::Installed => part.installed.contains(&appid),
                 Data::Achievements => part.achievements.contains(&appid),

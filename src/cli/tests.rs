@@ -2746,6 +2746,38 @@ fn tags_rest_on_appinfo_too() {
     assert!(!run.err.contains(hidden), "{}", run.err);
 }
 
+/// Games without an appinfo entry are normal, so one that is not understood is only about its own app.
+#[test]
+fn an_appinfo_entry_that_is_not_understood_counts_only_for_its_game() {
+    use crate::steam::appinfo::tests::half_understood_shard;
+    let pc = Pc::new("appinfo-entry");
+    pc.keep(0, Source::Owned(ACCOUNT), OWNED);
+    pc.cache().remove(30, Source::StoreItems(Lang::En)).unwrap();
+    let shard = write_shard(&pc.root.join("steam"), 1, 10);
+    // App 999 is in no list.
+    for other in [false, true] {
+        if other {
+            std::fs::write(&shard, half_understood_shard(1, 10, 19, 999)).unwrap();
+        }
+        lists(&pc, &["--tag", "Action"], &[10, 20, 40]);
+        lists(&pc, &["--collection", "Tagged"], &[10]);
+        lists(&pc, &["--sort", "updated", "--limit", "2"], &[10, 20]);
+        lists(&pc, &[], &[10, 20, 40, 30]);
+    }
+
+    // Without store data its tags could only be in appinfo.
+    pc.cache().remove(20, Source::StoreItems(Lang::En)).unwrap();
+    std::fs::write(&shard, half_understood_shard(1, 10, 19, 20)).unwrap();
+    let unread = "appinfo data could not be read in full, so";
+    for options in [["--tag", "Action"], ["--collection", "Tagged"]] {
+        refuses(&pc, &[&["list"], &options[..]].concat(), unread);
+    }
+    let limited = ["list", "--sort", "updated", "--limit", "2"];
+    refuses(&pc, &limited, "Last update");
+    let missing = "games of dynamic collections may be missing";
+    says(&pc, &["list", "--json"], missing);
+}
+
 /// One file of many that cannot be read, such as one that Steam has locked, leaves the source in
 /// place without the games in it.
 #[test]
