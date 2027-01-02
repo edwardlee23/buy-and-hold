@@ -1,8 +1,8 @@
 # Builds, signs and drafts a release when a v* tag is pushed (see AGENTS.md, Releases).
 #
 # The tag must be "v" followed by the version in Cargo.toml, and annotated: its message is the
-# release notes, shown in the app's update bar. The release is a draft; a person tests the
-# files and publishes it, and only then does the app offer the update. A tag with "-" (such as
+# release notes, shown in the app's update bar. The release is a draft; its files are
+# checked and it is published by hand, and only then does the app offer the update. A tag with "-" (such as
 # -rc.1 or -beta.1) is a prerelease, which never becomes releases/latest.
 #
 # The signing key is only in the job "sign", which builds nothing: a build runs the code of every
